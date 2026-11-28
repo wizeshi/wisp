@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:wisp_assets/wisp_assets.dart';
-import 'package:wisp_newpipe_manager/services/wisp_support_directory.dart';
+import 'package:wisp_jvm/wisp_jvm.dart';
 
 const appRepo = "${WispInfo.author}/wisp";
 

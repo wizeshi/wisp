@@ -3,9 +3,11 @@
 library;
 
 import 'dart:async';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source.dart';
+import 'package:wisp/data/sources/lyrics/ttml_parser.dart';
 import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
 
 /// A modular lyrics source powered by the shared sandboxed JavaScript runtime.
@@ -98,19 +100,55 @@ class JsLyricsSource extends LyricsSource {
     }
   }
 
+  @visibleForTesting
+  LyricsResult? parseJsResultForTesting(
+    Map<String, dynamic> data,
+    LyricsSyncMode requestedMode,
+  ) =>
+      _parseJsResult(data, requestedMode);
+
   LyricsResult? _parseJsResult(
     Map<String, dynamic> data,
     LyricsSyncMode requestedMode,
   ) {
     try {
-      final result = LyricsResult.fromWlfJson(
-        data,
-        fallbackProvider: id,
-        fallbackName: name,
-      );
+      final rawTtml = data['ttml']?.toString();
+      final isTtmlPayload =
+          rawTtml != null &&
+          rawTtml.trim().isNotEmpty &&
+          (data['format']?.toString().toLowerCase() == 'ttml' ||
+              !(data['lines'] is List && (data['lines'] as List).isNotEmpty));
+
+      final LyricsResult result;
+      if (isTtmlPayload) {
+        final providerKey =
+            (data['provider'] as String? ?? id).trim().toLowerCase();
+        final providerName = data['providerName'] as String? ?? name;
+        final parsed = TtmlParser.parse(
+          rawTtml,
+          defaultProviderName: providerName,
+        );
+        final matchedType = LyricsProviderType.values
+            .where((e) => e.name.toLowerCase() == providerKey)
+            .firstOrNull;
+        result = LyricsResult(
+          provider: matchedType ?? LyricsProviderType.custom,
+          customProviderName:
+              matchedType == null ? providerName : parsed.customProviderName,
+          syncMode: parsed.syncMode,
+          attribution: data['attribution'] as String? ?? parsed.attribution,
+          lines: parsed.lines,
+        );
+      } else {
+        result = LyricsResult.fromWlfJson(
+          data,
+          fallbackProvider: id,
+          fallbackName: name,
+        );
+      }
 
       if (result.lines.isEmpty) {
-        logger.w('[JsLyricsSource/$id] WLF result contained 0 valid lyric lines');
+        logger.w('[JsLyricsSource/$id] Lyrics result contained 0 valid lyric lines');
         return null;
       }
 
@@ -120,7 +158,7 @@ class JsLyricsSource extends LyricsSource {
 
       return result;
     } catch (e, stack) {
-      logger.e('[JsLyricsSource/$id] Error parsing WLF result: $e', error: e, stackTrace: stack);
+      logger.e('[JsLyricsSource/$id] Error parsing lyrics result: $e', error: e, stackTrace: stack);
       return null;
     }
   }

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
@@ -102,7 +103,8 @@ class ProvidersRepositoryService {
           .timeout(const Duration(seconds: 6));
 
       if (treeRes.statusCode == 200) {
-        final treeData = jsonDecode(treeRes.body) as Map<String, dynamic>;
+        final treeData =
+            (await JsonUtils.decode(treeRes.body)) as Map<String, dynamic>;
         final tree =
             (treeData['tree'] as List<dynamic>?)
                 ?.cast<Map<String, dynamic>>() ??

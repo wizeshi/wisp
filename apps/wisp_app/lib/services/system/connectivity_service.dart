@@ -17,16 +17,31 @@ class ConnectivityService {
   StreamSubscription<List<ConnectivityResult>>? _subscription;
 
   bool _isOnline = true;
+  List<ConnectivityResult> _lastResults = const [ConnectivityResult.none];
   final ValueNotifier<bool> isOnlineNotifier = ValueNotifier<bool>(true);
 
   /// Whether internet network connectivity is currently available.
   bool get isOnline => _isOnline;
+
+  /// Latest raw connectivity result interfaces.
+  List<ConnectivityResult> get currentResults => List.unmodifiable(_lastResults);
+
+  /// Whether the device is currently on Wi-Fi or Ethernet.
+  bool get isOnWifiOrEthernet =>
+      _lastResults.contains(ConnectivityResult.wifi) ||
+      _lastResults.contains(ConnectivityResult.ethernet);
 
   /// Stream of online boolean status changes.
   final StreamController<bool> _connectivityStreamController =
       StreamController<bool>.broadcast();
   Stream<bool> get onConnectivityChanged =>
       _connectivityStreamController.stream;
+
+  /// Stream of raw [ConnectivityResult] list changes.
+  final StreamController<List<ConnectivityResult>> _resultsStreamController =
+      StreamController<List<ConnectivityResult>>.broadcast();
+  Stream<List<ConnectivityResult>> get onResultsChanged =>
+      _resultsStreamController.stream;
   bool _disposed = false;
 
   /// Initialize connectivity listeners at app startup.
@@ -48,36 +63,57 @@ class ConnectivityService {
   }
 
   void _updateStatus(List<ConnectivityResult> results) {
+    _lastResults = List<ConnectivityResult>.from(results);
+    if (!_disposed && !_resultsStreamController.isClosed) {
+      _resultsStreamController.add(_lastResults);
+    }
+
     final online =
         results.isNotEmpty &&
         !results.every((r) => r == ConnectivityResult.none);
     if (_isOnline != online) {
       _isOnline = online;
       isOnlineNotifier.value = online;
-      _connectivityStreamController.add(online);
+      if (!_disposed && !_connectivityStreamController.isClosed) {
+        _connectivityStreamController.add(online);
+      }
       logger.d(
         '[ConnectivityService] Connectivity changed: ${online ? 'online' : 'offline'} ($results)',
       );
     }
   }
 
-  /// Perform an active connectivity check.
-  Future<bool> checkOnline() async {
+  /// Perform an active check returning raw [ConnectivityResult] entries.
+  Future<List<ConnectivityResult>> checkConnectivity() async {
     try {
       final results = await _connectivity.checkConnectivity();
       _updateStatus(results);
-      return _isOnline;
+      return _lastResults;
     } catch (e) {
-      logger.w('[ConnectivityService] checkOnline failed: $e');
-      return _isOnline;
+      logger.w('[ConnectivityService] checkConnectivity failed: $e');
+      return _lastResults;
     }
+  }
+
+  /// Perform an active connectivity check.
+  Future<bool> checkOnline() async {
+    await checkConnectivity();
+    return _isOnline;
   }
 
   @visibleForTesting
   void setMockOnline(bool online) {
+    _lastResults = online
+        ? const [ConnectivityResult.wifi]
+        : const [ConnectivityResult.none];
+    if (!_disposed && !_resultsStreamController.isClosed) {
+      _resultsStreamController.add(_lastResults);
+    }
     _isOnline = online;
     isOnlineNotifier.value = online;
-    _connectivityStreamController.add(online);
+    if (!_disposed && !_connectivityStreamController.isClosed) {
+      _connectivityStreamController.add(online);
+    }
   }
 
   void dispose() {
@@ -86,5 +122,6 @@ class ConnectivityService {
     _subscription?.cancel();
     _subscription = null;
     _connectivityStreamController.close();
+    _resultsStreamController.close();
   }
 }

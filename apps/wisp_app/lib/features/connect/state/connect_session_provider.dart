@@ -86,6 +86,7 @@ class ConnectSessionProvider extends ChangeNotifier
   int get lastAckedSequence => _lastAckedSequence;
 
   int _nextPositionPulseSeq = 0;
+  int _nextStateDeltaSeq = 1;
 
   final ValueNotifier<Duration> _linkedPositionNotifier =
       ValueNotifier<Duration>(Duration.zero);
@@ -179,7 +180,8 @@ class ConnectSessionProvider extends ChangeNotifier
   Timer? _pruneTimer;
   Timer? _targetPulseTimer;
   Timer? _hostInterpolationTimer;
-  Object? _lastTargetSnapshotSignature;
+  Object? _lastTargetQueueSignature;
+  Object? _lastTargetStateSignature;
   DateTime? _lastTargetSnapshotSentAt;
   int _lastHostDeltaSeq = -1;
   int _lastHostDeltaTs = -1;
@@ -1272,7 +1274,8 @@ class ConnectSessionProvider extends ChangeNotifier
     }
     _lastAppliedSequence = -1;
     _lastAckedSequence = -1;
-    _lastTargetSnapshotSignature = null;
+    _lastTargetQueueSignature = null;
+    _lastTargetStateSignature = null;
     _lastTargetSnapshotSentAt = null;
     _lastHostDeltaSeq = -1;
     _lastHostDeltaTs = -1;
@@ -1308,7 +1311,8 @@ class ConnectSessionProvider extends ChangeNotifier
     _linkedPeerAddress = null;
     _linkedPeerName = null;
     _activeLinkMode = ConnectLinkMode.fullHandoff;
-    _lastTargetSnapshotSignature = null;
+    _lastTargetQueueSignature = null;
+    _lastTargetStateSignature = null;
     _lastTargetSnapshotSentAt = null;
     _lastHostDeltaSeq = -1;
     _lastHostDeltaTs = -1;
@@ -2119,9 +2123,10 @@ class ConnectSessionProvider extends ChangeNotifier
     _hostInterpolationTimer = null;
   }
 
-  void _sendTargetPlaybackPulse() {
+  void _sendTargetPlaybackPulse({String? peerAddressOverride}) {
     if (!isTarget) return;
-    final peerAddress = _linkedPeerAddress ?? _pairingTargetAddress;
+    final peerAddress =
+        peerAddressOverride ?? _linkedPeerAddress ?? _pairingTargetAddress;
     if (peerAddress == null || peerAddress.isEmpty) {
       logger.w(
         '[Handoff] _sendTargetPlaybackPulse: no valid peer address (linked=$_linkedPeerAddress, pairing=$_pairingTargetAddress)',
@@ -2158,26 +2163,49 @@ class ConnectSessionProvider extends ChangeNotifier
     final currentTrackId = audio.currentTrack?.id;
     final currentIndex = audio.currentIndex;
     final queue = audio.queueTracks;
-    final signature = (
+    final queueSignature = (queue.length, identityHashCode(queue));
+    final stateSignature = (
       currentTrackId,
       currentIndex,
-      queue.length,
-      identityHashCode(queue),
       audio.isPlaying,
       audio.shuffleEnabled,
       audio.repeatMode,
+      audio.volume,
     );
     final now = DateTime.now();
     final shouldSendSnapshot =
-        signature != _lastTargetSnapshotSignature ||
+        queueSignature != _lastTargetQueueSignature ||
         _lastTargetSnapshotSentAt == null ||
         now.difference(_lastTargetSnapshotSentAt!).inSeconds >= 30;
     if (shouldSendSnapshot) {
-      _lastTargetSnapshotSignature = signature;
+      _lastTargetQueueSignature = queueSignature;
+      _lastTargetStateSignature = stateSignature;
       _lastTargetSnapshotSentAt = now;
       _sendCurrentSnapshotToHost(peerAddress);
+    } else if (stateSignature != _lastTargetStateSignature) {
+      _lastTargetStateSignature = stateSignature;
+      _transport.sendStateDelta(
+        targetAddress: peerAddress,
+        fromDeviceId: _localDeviceId,
+        delta: ConnectStateDelta(
+          deviceId: _localDeviceId,
+          seq: _nextStateDeltaSeq++,
+          ts: now.millisecondsSinceEpoch,
+          positionMs: positionMs,
+          currentIndex: currentIndex,
+          isPlaying: isPlaying,
+          shuffleEnabled: audio.shuffleEnabled,
+          repeatMode: audio.repeatMode.toJson(),
+          durationMs: audio.duration.inMilliseconds,
+          volume: audio.volume,
+        ),
+      );
     }
   }
+
+  @visibleForTesting
+  void sendTargetPlaybackPulseForTesting({String? peerAddress}) =>
+      _sendTargetPlaybackPulse(peerAddressOverride: peerAddress);
 
   void _sendCurrentSnapshotToTarget(String? targetAddress) {
     final address = targetAddress ?? _pairingTargetAddress;

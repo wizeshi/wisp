@@ -3,8 +3,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/cache/audio/audio_storage_service.dart';
@@ -181,19 +181,19 @@ void main() {
         isUserDownload: false,
       );
 
-      final dio = Dio();
-      final res = await dio.get<List<int>>(
-        proxyUrl,
-        options: Options(
-          headers: {'range': 'bytes=0-3'},
-          responseType: ResponseType.bytes,
-          validateStatus: (s) => true,
-        ),
-      );
+      final client = http.Client();
+      try {
+        final req = http.Request('GET', Uri.parse(proxyUrl))
+          ..headers['range'] = 'bytes=0-3';
+        final streamed = await client.send(req);
+        final res = await http.Response.fromStream(streamed);
 
-      expect(res.statusCode, equals(206));
-      expect(res.headers.value('content-range'), equals('bytes 0-3/${dummyAudioBytes.length}'));
-      expect(utf8.decode(res.data!), equals('OggS'));
+        expect(res.statusCode, equals(206));
+        expect(res.headers['content-range'], equals('bytes 0-3/${dummyAudioBytes.length}'));
+        expect(utf8.decode(res.bodyBytes), equals('OggS'));
+      } finally {
+        client.close();
+      }
 
       await proxy.stop();
       try {

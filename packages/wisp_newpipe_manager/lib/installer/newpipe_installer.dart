@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:wisp_jvm/wisp_jvm.dart';
-import 'package:wisp_shared/models/youtube_engine.dart';
 
 /// Handles installation of NewPipeStreamExtractor and Java runtime.
 class NewPipeInstaller {

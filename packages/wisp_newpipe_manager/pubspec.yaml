@@ -11,13 +11,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  
-  archive: ^4.0.9
   path: ^1.9.1
-  path_provider: ^2.1.5
-  http: ^1.6.0
-  wisp_shared: any
   wisp_jvm: any
+  wisp_shared: any
 
 dev_dependencies:
   flutter_test:

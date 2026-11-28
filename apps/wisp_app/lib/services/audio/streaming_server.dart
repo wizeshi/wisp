@@ -4,10 +4,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:dio/dio.dart' hide Response;
+import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:pointycastle/export.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
@@ -25,12 +26,6 @@ class AudioStreamingProxy {
 
   HttpServer? _server;
   int _port = 0;
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(minutes: 10),
-    ),
-  );
   final Map<String, Future<void>> _inFlightSpools = {};
 
   int get port => _port;
@@ -293,42 +288,43 @@ class AudioStreamingProxy {
         requestHeaders['range'] = rangeHeader;
       }
 
-      final cancelToken = CancelToken();
-      final options = Options(
-        headers: requestHeaders,
-        responseType: ResponseType.stream,
-        validateStatus: (status) => status != null && status < 500,
-      );
+      final cancelToken = HttpCancelToken();
+      final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
+        ..headers.addAll(requestHeaders);
 
-      final response = await _dio.get<ResponseBody>(
-        targetUrl,
-        options: options,
+      final response = await AppHttpClient.instance.send(
+        upstreamRequest,
         cancelToken: cancelToken,
+        timeout: const Duration(seconds: 30),
       );
 
-      final statusCode = response.statusCode ?? 200;
+      final statusCode = response.statusCode;
+      if (statusCode >= 500) {
+        unawaited(response.stream.listen(null).cancel());
+        return shelf.Response.internalServerError(
+          body: 'Upstream error: HTTP $statusCode',
+        );
+      }
+
       final headers = <String, String>{};
-      response.headers.forEach((name, values) {
-        final lower = name.toLowerCase();
-        // Strip hop-by-hop headers: Dio already de-chunks upstream streams,
+      for (final entry in response.headers.entries) {
+        final lower = entry.key.toLowerCase();
+        // Strip hop-by-hop headers: HttpClient already de-chunks upstream streams,
         // and shelf_io re-parses transfer-encoding as raw chunked framing if left set.
         if (lower == 'transfer-encoding' ||
             lower == 'connection' ||
             lower == 'keep-alive' ||
             lower == 'upgrade') {
-          return;
+          continue;
         }
-        if (values.isNotEmpty) {
-          headers[name] = values.first;
+        if (entry.value.isNotEmpty) {
+          headers[entry.key] = entry.value;
         }
-      });
+      }
       headers['accept-ranges'] = 'bytes';
       headers['content-type'] ??= 'audio/mp4';
 
-      final upstreamStream = response.data?.stream;
-      if (upstreamStream == null) {
-        return shelf.Response(statusCode, headers: headers);
-      }
+      final upstreamStream = response.stream;
 
       final isStartOfStream = rangeHeader == null ||
           rangeHeader == 'bytes=0-' ||
@@ -349,7 +345,7 @@ class AudioStreamingProxy {
         final partFile = File(tempPartPath);
         final sink = partFile.openWrite();
 
-        StreamSubscription<Uint8List>? upstreamSub;
+        StreamSubscription<List<int>>? upstreamSub;
         var finalizedOrAborted = false;
 
         Future<void> abortSpool() async {
@@ -437,7 +433,7 @@ class AudioStreamingProxy {
       }
 
       // Non-spooled passthrough with backpressure and prompt HTTP abort on cancel
-      StreamSubscription<Uint8List>? passthroughSub;
+      StreamSubscription<List<int>>? passthroughSub;
       var passthroughAborted = false;
       late final StreamController<List<int>> passthroughController;
       passthroughController = StreamController<List<int>>(
@@ -520,21 +516,17 @@ class AudioStreamingProxy {
         }
       }
 
-      final cancelToken = CancelToken();
+      final cancelToken = HttpCancelToken();
 
       // 1. Fetch initialization segment (Metadata & segment table)
-      final initRes = await _dio.get<List<int>>(
+      final initBytes = await AppHttpClient.instance.getBytes(
         descriptor.initSegmentUrl,
         cancelToken: cancelToken,
-        options: Options(responseType: ResponseType.bytes),
+        timeout: const Duration(seconds: 30),
       );
-      if (initRes.data == null || initRes.data!.isEmpty) {
+      if (initBytes.isEmpty) {
         throw Exception('Failed to download audio initialization segment');
       }
-
-      final initData = initRes.data!;
-      final initBytes =
-          initData is Uint8List ? initData : Uint8List.fromList(initData);
       final seg0Info = JumoCryptoUtils.parseSegment0(
         initBytes,
         initUuidHex: cipherConfig?.initUuidHex,
@@ -621,20 +613,17 @@ class AudioStreamingProxy {
             if (isCancelled || streamController.isClosed) break;
 
             final segUrl = descriptor.segmentUrlTemplate.replaceAll(r'$SEGMENT$', s.toString());
-            final segRes = await _dio.get<List<int>>(
+            final rawSegmentBytes = await AppHttpClient.instance.getBytes(
               segUrl,
               cancelToken: cancelToken,
-              options: Options(responseType: ResponseType.bytes),
+              timeout: const Duration(seconds: 30),
             );
             if (isCancelled || streamController.isClosed) break;
 
-            final segData = segRes.data;
-            if (segData == null || segData.isEmpty) {
+            if (rawSegmentBytes.isEmpty) {
               throw Exception('Segment $s download failed');
             }
 
-            final rawSegmentBytes =
-                segData is Uint8List ? segData : Uint8List.fromList(segData);
             final audioBytes = contentKey.isNotEmpty
                 ? JumoCryptoUtils.decryptSegmentAudio(
                     segmentBytes: rawSegmentBytes,
@@ -686,8 +675,7 @@ class AudioStreamingProxy {
             }
           }
         } catch (e, st) {
-          if (isCancelled ||
-              (e is DioException && e.type == DioExceptionType.cancel)) {
+          if (isCancelled || e is HttpCancelledException) {
             logger.d('[AudioStreamingProxy] Segmented stream cancelled: $trackTitle');
             await cleanupPartialFile();
             if (!streamController.isClosed) {
@@ -792,24 +780,24 @@ class AudioStreamingProxy {
       final cipher = CTRStreamCipher(AESEngine());
       cipher.init(false, ParametersWithIV(KeyParameter(keyBytes), ivBytes));
 
-      final cancelToken = CancelToken();
-      final options = Options(
-        headers: headers,
-        responseType: ResponseType.stream,
-        validateStatus: (status) => status != null && status < 500,
-      );
+      final cancelToken = HttpCancelToken();
+      final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
+        ..headers.addAll(headers);
 
-      final response = await _dio.get<ResponseBody>(
-        targetUrl,
-        options: options,
+      final response = await AppHttpClient.instance.send(
+        upstreamRequest,
         cancelToken: cancelToken,
+        timeout: const Duration(seconds: 30),
       );
 
-      final statusCode = response.statusCode ?? 200;
-      final upstreamStream = response.data?.stream;
-      if (upstreamStream == null) {
-        return shelf.Response(statusCode);
+      final statusCode = response.statusCode;
+      if (statusCode >= 500) {
+        unawaited(response.stream.listen(null).cancel());
+        return shelf.Response.internalServerError(
+          body: 'Upstream error: HTTP $statusCode',
+        );
       }
+      final upstreamStream = response.stream;
 
       final isStartOfStream = request.headers['range'] == null ||
           request.headers['range'] == 'bytes=0-' ||
@@ -839,7 +827,7 @@ class AudioStreamingProxy {
         _inFlightSpools[spoolKey] = spoolCompleter.future;
       }
 
-      StreamSubscription<Uint8List>? upstreamSub;
+      StreamSubscription<List<int>>? upstreamSub;
       var finalizedOrAborted = false;
       var spoolReleased = false;
       var skipRemaining = skipBytes;
@@ -882,7 +870,9 @@ class AudioStreamingProxy {
       upstreamSub = upstreamStream.listen(
         (chunk) {
           if (finalizedOrAborted || streamController.isClosed) return;
-          final decrypted = cipher.process(chunk);
+          final chunkBytes =
+              chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+          final decrypted = cipher.process(chunkBytes);
           if (skipRemaining > 0) {
             if (decrypted.length <= skipRemaining) {
               skipRemaining -= decrypted.length;

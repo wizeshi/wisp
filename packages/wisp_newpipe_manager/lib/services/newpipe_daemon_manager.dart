@@ -24,7 +24,7 @@ class NewPipeDaemonException implements Exception {
 
 /// Owns a single instance of the NewPipeExtractor daemon process and
 /// multiplexes concurrent stream-URL requests over its line-delimited JSON
-/// stdin/stdout protocol.
+/// stdin/stdout protocol via [JvmDaemonProcess].
 ///
 /// Safe to call `getStreamUrl` concurrently from multiple call sites: each
 /// call gets its own request id, and responses are routed back to the
@@ -63,14 +63,14 @@ class NewPipeDaemonManager {
   final Future<String> Function() _javaExecutableResolver;
   final Future<String> Function() _jarPathResolver;
 
-  Process? _process;
+  JvmDaemonProcess? _daemon;
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};
   int _idCounter = 0;
   Completer<void>? _starting;
 
-  bool get isRunning => _process != null;
+  bool get isRunning => _daemon?.isRunning ?? false;
 
   static Future<String> _defaultJarPath() async {
     final supportDir = await WispSupportDirectory().get();
@@ -86,7 +86,7 @@ class NewPipeDaemonManager {
   /// Starts the daemon if it isn't already running. Concurrent callers block
   /// until startup is complete or fails.
   Future<void> _ensureStarted() async {
-    if (_process != null) return;
+    if (_daemon != null && _daemon!.isRunning) return;
 
     final existing = _starting;
     if (existing != null) {
@@ -106,13 +106,11 @@ class NewPipeDaemonManager {
         [...defaultJvmArgs, '-jar', jar],
       );
 
-      _process = process;
+      final daemon = JvmDaemonProcess(process);
+      _daemon = daemon;
 
       // Process stdout line-by-line
-      _stdoutSub = process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
+      _stdoutSub = daemon.stdoutLines.listen((line) {
         try {
           final response = json.decode(line) as Map<String, dynamic>;
           final id = response['id']?.toString();
@@ -125,18 +123,15 @@ class NewPipeDaemonManager {
         }
       });
 
-      // Log stderr for debugging
-      _stderrSub = process.stderr
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
+      // Consume stderr stream cleanly
+      _stderrSub = daemon.stderrLines.listen((line) {
         // Optionally log: print('[NewPipe Daemon] $line');
       });
 
       // Clean up on exit
-      unawaited(process.exitCode.then((_) {
-        if (identical(_process, process)) {
-          _process = null;
+      unawaited(daemon.exitCode.then((_) {
+        if (identical(_daemon, daemon)) {
+          _daemon = null;
           unawaited(_stdoutSub?.cancel());
           _stdoutSub = null;
           unawaited(_stderrSub?.cancel());
@@ -181,8 +176,8 @@ class NewPipeDaemonManager {
   }) async {
     await _ensureStarted();
 
-    final process = _process;
-    if (process == null) {
+    final daemon = _daemon;
+    if (daemon == null || !daemon.isRunning) {
       throw NewPipeDaemonException('daemon failed to start');
     }
 
@@ -194,7 +189,7 @@ class NewPipeDaemonManager {
     final requestLine = json.encode({'id': id, 'url': url});
 
     try {
-      process.stdin.writeln(requestLine);
+      daemon.writeLine(requestLine);
     } catch (e) {
       _pending.remove(id);
       throw NewPipeDaemonException('failed to write request to daemon: $e');
@@ -236,8 +231,8 @@ class NewPipeDaemonManager {
       );
     }
 
-    final process = _process;
-    _process = null;
+    final daemon = _daemon;
+    _daemon = null;
 
     await _stdoutSub?.cancel();
     _stdoutSub = null;
@@ -253,13 +248,7 @@ class NewPipeDaemonManager {
     }
     _pending.clear();
 
-    if (process == null) return;
-
-    try {
-      process.kill();
-      await process.exitCode.timeout(const Duration(seconds: 2));
-    } catch (_) {
-      // Best-effort shutdown; ignore timeouts or signals already delivered
-    }
+    if (daemon == null) return;
+    await daemon.shutdown(timeout: const Duration(seconds: 2));
   }
 }

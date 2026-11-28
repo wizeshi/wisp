@@ -16,8 +16,6 @@ dependencies:
   wisp_shared: any
   path: any
   path_provider: any
-  archive: any
-  http: any
 
 dev_dependencies:
   flutter_test:

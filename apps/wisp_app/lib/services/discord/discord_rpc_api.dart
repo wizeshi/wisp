@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 
 import 'types.dart';
@@ -174,7 +173,7 @@ class DiscordRpcApi {
 
   Future<Map<String, dynamic>> _decodePayload(Uint8List bytes) async {
     if (bytes.isEmpty) return <String, dynamic>{};
-    final decoded = (await JsonUtils.decode(utf8.decode(bytes)));
+    final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is Map<String, dynamic>) return decoded;
     return <String, dynamic>{};
   }

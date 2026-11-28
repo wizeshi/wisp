@@ -7,7 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wisp/data/cache/youtube/youtube_mapping_store.dart';
+import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
+import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
@@ -62,7 +63,7 @@ void main() {
     });
   });
 
-  group('YouTubeMappingStore', () {
+  group('AudioMappingStore (YouTube mappings)', () {
     test('stores, retrieves, flushes, and migrates from legacy SharedPreferences', () async {
       final legacyData = {
         'track_1': 'yt_vid_1',
@@ -72,43 +73,48 @@ void main() {
         'youtube_video_id_cache': json.encode(legacyData),
       });
 
-      final store = YouTubeMappingStore.instance;
+      final store = AudioMappingStore.instance;
+      store.resetForTesting();
       await store.initialize(supportDirectory: tempDir);
 
       // Verify migration
-      expect(store.getVideoId('track_1'), 'yt_vid_1');
-      expect(store.getVideoId('track_2'), 'yt_vid_2');
-      expect(store.contains('track_1'), isTrue);
+      expect(YouTubeProvider.getCachedVideoId('track_1'), 'yt_vid_1');
+      expect(YouTubeProvider.getCachedVideoId('track_2'), 'yt_vid_2');
 
       // Verify legacy SharedPreferences key was removed to free space
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('youtube_video_id_cache'), isFalse);
 
       // Add a new track with rich metadata
-      await store.setVideoId(
+      await YouTubeProvider.cacheVideoId(
         'track_3',
         'yt_vid_3',
         title: 'Song Title',
+        artists: const ['Artist Name'],
         durationSecs: 210,
         isManualOverride: true,
       );
       await store.flush();
 
-      final entry = store.getEntry('track_3');
+      final canonicalKey = AudioMappingStore.canonicalKey(
+        title: 'Song Title',
+        artists: const ['Artist Name'],
+      );
+      final entry = store.getMapping(canonicalKey, 'youtube');
       expect(entry, isNotNull);
-      expect(entry!.videoId, 'yt_vid_3');
-      expect(entry.isManualOverride, isTrue);
-      expect(entry.durationSecs, 210);
+      expect(entry!.mediaID, 'yt_vid_3');
+      expect(entry.manualOverride, isTrue);
 
       // Verify snapshot
-      final snapshot = store.getSnapshot();
-      expect(snapshot['track_3'], 'yt_vid_3');
+      final snapshot = YouTubeProvider.getVideoIdCacheSnapshot();
+      expect(snapshot['track_1'], 'yt_vid_1');
+      expect(snapshot[canonicalKey], 'yt_vid_3');
       expect(snapshot.length, 3);
 
       // Verify clear
-      await store.clear();
-      expect(store.count, 0);
-      expect(store.getVideoId('track_1'), isNull);
+      await YouTubeProvider.clearVideoIdCache();
+      expect(YouTubeProvider.getVideoIdCacheSnapshot(), isEmpty);
+      expect(YouTubeProvider.getCachedVideoId('track_1'), isNull);
     });
   });
 

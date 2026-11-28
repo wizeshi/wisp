@@ -7,9 +7,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/audio/audio_storage_service.dart';
 import 'package:wisp/data/cache/audio/track_download_state_coordinator.dart';
@@ -17,6 +18,7 @@ import 'package:wisp/data/cache/models/audio_cache_entry.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/notification_service.dart';
+import 'package:wisp/services/system/connectivity_service.dart';
 
 export 'package:wisp/data/cache/audio/audio_storage_service.dart';
 export 'package:wisp/data/cache/audio/track_download_state_coordinator.dart';
@@ -63,7 +65,7 @@ class DownloadTask {
   double progress;
   String? errorMessage;
   int retryCount;
-  CancelToken? cancelToken;
+  HttpCancelToken? cancelToken;
 
   DownloadTask({
     required this.trackId,
@@ -116,16 +118,7 @@ class AudioCacheManager extends ChangeNotifier {
   int _batchTotalCount = 0;
   int _batchCompletedCount = 0;
 
-  // Dio instance for downloads
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(minutes: 5),
-    ),
-  );
-
   // Connectivity
-  final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _isOnWifi = false;
 
@@ -221,10 +214,11 @@ class AudioCacheManager extends ChangeNotifier {
       await _storage.initialize();
       await _loadSettings();
 
-      _connectivitySubscription =
-          _connectivity.onConnectivityChanged.listen(_handleConnectivityChange);
-      final result = await _connectivity.checkConnectivity();
-      _isOnWifi = _isWifiOrEthernet(result);
+      await ConnectivityService.instance.initialize();
+      _connectivitySubscription = ConnectivityService.instance.onResultsChanged
+          .listen(_handleConnectivityChange);
+      await ConnectivityService.instance.checkConnectivity();
+      _isOnWifi = ConnectivityService.instance.isOnWifiOrEthernet;
 
       _initialized = true;
       logger.i(
@@ -384,7 +378,7 @@ class AudioCacheManager extends ChangeNotifier {
 
   Future<bool> _hasPreferredNetwork() async {
     try {
-      final result = await _connectivity.checkConnectivity();
+      final result = await ConnectivityService.instance.checkConnectivity();
       if (result.contains(ConnectivityResult.none)) {
         if (_wifiOnlyDownloads) return _isOnWifi;
         return true;
@@ -420,7 +414,7 @@ class AudioCacheManager extends ChangeNotifier {
 
     logger.i('[AudioCacheManager] Starting download: ${task.trackTitle}');
     task.status = DownloadStatus.downloading;
-    task.cancelToken = CancelToken();
+    task.cancelToken = HttpCancelToken();
     _activeDownloads.add(trackId);
     _coordinator.setProgress(trackId, 0.0);
     notifyListeners();
@@ -490,19 +484,17 @@ class AudioCacheManager extends ChangeNotifier {
         _coordinator.setProgress(trackId, 1.0);
         onDownloadProgress?.call(trackId, 1.0);
       } else {
-        await _dio.download(
-          streamUrl,
-          tempPartPath,
+        await _downloadFileWithProgress(
+          url: streamUrl,
+          destinationPath: tempPartPath,
           cancelToken: task.cancelToken,
-          options: Options(
-            headers: {
-              'User-Agent': Platform.isAndroid
-                  ? 'com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip'
-                  : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-              ...?pending.requestHeaders,
-              ...?streamInfo.headers,
-            },
-          ),
+          headers: {
+            'User-Agent': Platform.isAndroid
+                ? 'com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip'
+                : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            ...?pending.requestHeaders,
+            ...?streamInfo.headers,
+          },
           onReceiveProgress: (received, total) {
             if (total > 0) {
               task.progress = received / total;
@@ -576,7 +568,7 @@ class AudioCacheManager extends ChangeNotifier {
         } catch (_) {}
       }
 
-      if (e is DioException && e.type == DioExceptionType.cancel) {
+      if (e is HttpCancelledException) {
         task.status = DownloadStatus.cancelled;
         _downloadQueue.remove(trackId);
         _coordinator.setRemoved(trackId);
@@ -850,6 +842,70 @@ class AudioCacheManager extends ChangeNotifier {
     }
   }
 
+  Future<void> _downloadFileWithProgress({
+    required String url,
+    required String destinationPath,
+    required Map<String, String> headers,
+    required void Function(int received, int total) onReceiveProgress,
+    HttpCancelToken? cancelToken,
+  }) async {
+    final request = http.Request('GET', Uri.parse(url))
+      ..headers.addAll(headers);
+    final response = await AppHttpClient.instance.send(
+      request,
+      cancelToken: cancelToken,
+      timeout: const Duration(seconds: 30),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      unawaited(response.stream.listen(null).cancel());
+      throw HttpException(
+        'Download failed with HTTP ${response.statusCode}',
+        uri: Uri.parse(url),
+      );
+    }
+
+    final total = response.contentLength ?? -1;
+    final sink = File(destinationPath).openWrite();
+    var received = 0;
+    final completer = Completer<void>();
+    late final StreamSubscription<List<int>> sub;
+
+    sub = response.stream.listen(
+      (chunk) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (total > 0) {
+          onReceiveProgress(received, total);
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (!completer.isCompleted) {
+          completer.completeError(e, st);
+        }
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      },
+      cancelOnError: true,
+    );
+
+    cancelToken?.onCancel(() {
+      unawaited(sub.cancel());
+      if (!completer.isCompleted) {
+        completer.completeError(HttpCancelledException(cancelToken.reason));
+      }
+    });
+
+    try {
+      await completer.future.timeout(const Duration(minutes: 5));
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+  }
+
   @override
   void dispose() {
     _connectivitySubscription?.cancel();
@@ -857,7 +913,6 @@ class AudioCacheManager extends ChangeNotifier {
     _storage.removeListener(_handleStorageChanged);
     _coordinator.dispose();
     cancelAllDownloads();
-    _dio.close();
     super.dispose();
   }
 }

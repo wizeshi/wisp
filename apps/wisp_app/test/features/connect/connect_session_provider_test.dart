@@ -2,14 +2,17 @@
 
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
 import 'package:wisp/features/connect/services/connect_transport.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp_audio_output_info/models/types.dart';
 
 class FakeConnectTransport implements ConnectTransport {
   final StreamController<ConnectDevice> _discoveredDeviceController =
@@ -37,6 +40,8 @@ class FakeConnectTransport implements ConnectTransport {
 
   int broadcastDiscoveryCallCount = 0;
   int startCallCount = 0;
+  int sendSnapshotCallCount = 0;
+  final List<ConnectStateDelta> sentDeltas = [];
   bool isStarted = false;
 
   @override
@@ -167,14 +172,18 @@ class FakeConnectTransport implements ConnectTransport {
     required ConnectPlaybackSnapshot snapshot,
     bool includeOriginalQueue = true,
     bool includeResolvedYoutubeIds = true,
-  }) {}
+  }) {
+    sendSnapshotCallCount++;
+  }
 
   @override
   void sendStateDelta({
     required String targetAddress,
     required String fromDeviceId,
     required ConnectStateDelta delta,
-  }) {}
+  }) {
+    sentDeltas.add(delta);
+  }
 
   @override
   void sendUnlink({
@@ -189,6 +198,65 @@ class FakeConnectTransport implements ConnectTransport {
   void emitDeviceLeft(String deviceId) {
     _deviceLeftController.add(deviceId);
   }
+}
+
+class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
+  @override
+  Duration position = const Duration(seconds: 12);
+  @override
+  Duration duration = const Duration(seconds: 180);
+  @override
+  bool isPlaying = true;
+  @override
+  bool shuffleEnabled = false;
+  @override
+  RepeatMode repeatMode = RepeatMode.off;
+  @override
+  double volume = 0.8;
+  @override
+  int currentIndex = 0;
+  @override
+  List<GenericSong> queueTracks = [
+    GenericSong(
+      id: 't1',
+      source: 'spotify',
+      title: 'Track 1',
+      artists: const [],
+      thumbnailUrl: '',
+      explicit: false,
+      durationSecs: 180,
+    ),
+  ];
+
+  @override
+  GenericSong? get currentTrack =>
+      queueTracks.isNotEmpty ? queueTracks[currentIndex] : null;
+
+  @override
+  List<AudioOutputDevice> get outputDevices => const [];
+
+  @override
+  AudioOutputDevice? get activeOutputDevice => null;
+
+  @override
+  void setIsHandoffHost(bool isHost) {}
+
+  @override
+  ConnectPlaybackSnapshot buildConnectSnapshot() => ConnectPlaybackSnapshot(
+        queue: queueTracks,
+        originalQueue: queueTracks,
+        currentIndex: currentIndex,
+        positionMs: position.inMilliseconds,
+        durationMs: duration.inMilliseconds,
+        isPlaying: isPlaying,
+        shuffleEnabled: shuffleEnabled,
+        repeatMode: repeatMode.toString(),
+        volume: volume,
+        resolvedYoutubeIds: const {},
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -359,6 +427,31 @@ void main() {
 
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(fakeTransport.startCallCount, 1);
+
+      provider.dispose();
+    });
+
+    test('target emits lightweight ConnectStateDelta when playback state changes without queue change', () {
+      final fakeTransport = FakeConnectTransport();
+      final provider = ConnectSessionProvider(transport: fakeTransport);
+      final fakeAudio = _FakeAudioHandler();
+      provider.bindAudioHandler(fakeAudio);
+      provider.markLinkedSyncingAsTarget('host_1', 'Host Desktop');
+
+      // Simulate first pulse -> sends full snapshot
+      provider.sendTargetPlaybackPulseForTesting(peerAddress: '127.0.0.1:4567');
+      expect(fakeTransport.sendSnapshotCallCount, equals(1));
+      expect(fakeTransport.sentDeltas, isEmpty);
+
+      // Pause without changing queue -> sends ConnectStateDelta instead of full snapshot
+      fakeAudio.isPlaying = false;
+      fakeAudio.position = const Duration(seconds: 15);
+      provider.sendTargetPlaybackPulseForTesting(peerAddress: '127.0.0.1:4567');
+
+      expect(fakeTransport.sendSnapshotCallCount, equals(1));
+      expect(fakeTransport.sentDeltas.length, equals(1));
+      expect(fakeTransport.sentDeltas.single.isPlaying, isFalse);
+      expect(fakeTransport.sentDeltas.single.positionMs, equals(15000));
 
       provider.dispose();
     });

@@ -3,7 +3,6 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:wisp_jvm/wisp_jvm.dart";
 import "package:wisp_newpipe_manager/services/android_extractor_delegate.dart";
-import "package:wisp_shared/models/youtube_engine.dart";
 import "package:wisp_newpipe_manager/installer/newpipe_installer.dart";
 import "package:wisp_newpipe_manager/services/newpipe_daemon_manager.dart";
 

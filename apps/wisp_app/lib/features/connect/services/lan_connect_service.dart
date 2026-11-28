@@ -12,6 +12,7 @@ import 'package:wisp/features/connect/services/connect_packet_models.dart';
 import 'package:wisp/features/connect/services/connect_packet_router.dart';
 import 'package:wisp/features/connect/services/connect_transport.dart';
 import 'package:flutter_multicast_lock/flutter_multicast_lock.dart';
+import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 
 class LanConnectService implements ConnectTransport {
@@ -501,6 +502,7 @@ class LanConnectService implements ConnectTransport {
 
     // Buffer for incomplete messages
     String buffer = '';
+    Future<void> pendingLines = Future<void>.value();
 
     socket.listen(
       (List<int> data) {
@@ -511,37 +513,15 @@ class LanConnectService implements ConnectTransport {
           // Keep last incomplete line in buffer
           buffer = lines.isNotEmpty ? lines.last : '';
 
-          for (int i = 0; i < lines.length - 1; i++) {
-            final line = lines[i].trim();
-            if (line.isEmpty) {
-              continue;
-            }
+          final completedLines = <String>[
+            for (int i = 0; i < lines.length - 1; i++)
+              if (lines[i].trim().isNotEmpty) lines[i].trim(),
+          ];
+          if (completedLines.isEmpty) return;
 
-            try {
-              final jsonMap = json.decode(line) as Map<String, dynamic>;
-              final packet = ConnectPacketEnvelope.fromJson(jsonMap);
-              // Route through packet router
-              _packetRouter.route(
-                packet: packet,
-                localDeviceId: _localDeviceId ?? '',
-                sourceAddress: peerAddress,
-                onPairRequest: _pairRequestController.add,
-                onPairResponse: _pairResponseController.add,
-                onSnapshotSync: _snapshotController.add,
-                onStateDelta: _stateDeltaController.add,
-                onPositionPulse: _positionPulseController.add,
-                onCommandIntent: _commandIntentController.add,
-                onCommandApply: _commandApplyController.add,
-                onCommandAck: _commandAckController.add,
-                onUnlink: _unlinkController.add,
-              );
-            } catch (error) {
-              logger.e(
-                '[Connect/LAN] FAIL: Failed to parse TCP packet from $peerAddress',
-                error: error,
-              );
-            }
-          }
+          pendingLines = pendingLines.then(
+            (_) => _processTcpLines(completedLines, peerAddress),
+          );
         } catch (error) {
           logger.e(
             '[Connect/LAN] FAIL: Error processing TCP data from $peerAddress',
@@ -560,6 +540,37 @@ class LanConnectService implements ConnectTransport {
         _closePeerConnectionForSocket(peerAddress, socket);
       },
     );
+  }
+
+  Future<void> _processTcpLines(
+    List<String> lines,
+    String peerAddress,
+  ) async {
+    for (final line in lines) {
+      try {
+        final jsonMap = (await JsonUtils.decode(line)) as Map<String, dynamic>;
+        final packet = ConnectPacketEnvelope.fromJson(jsonMap);
+        _packetRouter.route(
+          packet: packet,
+          localDeviceId: _localDeviceId ?? '',
+          sourceAddress: peerAddress,
+          onPairRequest: _pairRequestController.add,
+          onPairResponse: _pairResponseController.add,
+          onSnapshotSync: _snapshotController.add,
+          onStateDelta: _stateDeltaController.add,
+          onPositionPulse: _positionPulseController.add,
+          onCommandIntent: _commandIntentController.add,
+          onCommandApply: _commandApplyController.add,
+          onCommandAck: _commandAckController.add,
+          onUnlink: _unlinkController.add,
+        );
+      } catch (error) {
+        logger.e(
+          '[Connect/LAN] FAIL: Failed to parse TCP packet from $peerAddress',
+          error: error,
+        );
+      }
+    }
   }
 
   void _sendViaTcp(String address, ConnectPacketEnvelope packet) {
@@ -1031,21 +1042,30 @@ class LanConnectService implements ConnectTransport {
     final datagram = _controlSocket?.receive();
     if (datagram == null) return;
 
+    final message = utf8.decode(datagram.data);
+    final sourceAddress = datagram.address.address;
+    unawaited(_handleControlMessage(message, sourceAddress));
+  }
+
+  Future<void> _handleControlMessage(
+    String message,
+    String sourceAddress,
+  ) async {
     try {
-      final message = utf8.decode(datagram.data);
-      final jsonMap = json.decode(message) as Map<String, dynamic>;
+      final jsonMap =
+          (await JsonUtils.decode(message)) as Map<String, dynamic>;
       final packet = ConnectPacketEnvelope.fromJson(jsonMap);
       _rememberPeerDevice(
-        datagram.address.address,
+        sourceAddress,
         packet.payload['from_device_id'] as String?,
       );
       logger.d(
-        '[Connect/LAN] control datagram from=${datagram.address.address} packet=${packet.packetType} from_device_id=${packet.payload['from_device_id'] ?? 'unknown'}',
+        '[Connect/LAN] control datagram from=$sourceAddress packet=${packet.packetType} from_device_id=${packet.payload['from_device_id'] ?? 'unknown'}',
       );
       _packetRouter.route(
         packet: packet,
         localDeviceId: _localDeviceId ?? '',
-        sourceAddress: datagram.address.address,
+        sourceAddress: sourceAddress,
         onPairRequest: _pairRequestController.add,
         onPairResponse: _pairResponseController.add,
         onSnapshotSync: _snapshotController.add,

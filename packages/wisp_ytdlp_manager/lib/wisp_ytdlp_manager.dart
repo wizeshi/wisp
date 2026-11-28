@@ -3,22 +3,19 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:wisp_shared/models/youtube_engine.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:wisp_shared/wisp_shared.dart';
 import 'package:wisp_ytdlp_manager/installer/ytdlp_installer.dart';
-import 'package:wisp_ytdlp_manager/services/wisp_support_directory.dart';
 
 class WispYtdlpManager implements YoutubeEngine {
   static final WispYtdlpManager _instance = WispYtdlpManager._internal();
 
   static const platform = MethodChannel('dev.wizeshi.wisp_ytdlp_manager');
 
-  late final WispSupportDirectory _supportDirectory;
-
   YoutubeEngineState _state = YoutubeEngineState.uninitialized;
   late final StreamController<YoutubeEngineState> _stateController;
 
   WispYtdlpManager._internal() {
-    _supportDirectory = WispSupportDirectory();
     _stateController = StreamController<YoutubeEngineState>.broadcast();
   }
 
@@ -125,7 +122,8 @@ class WispYtdlpManager implements YoutubeEngine {
     Duration? timeout,
   }) async {
     try {
-      final supportDirectory = await _supportDirectory.get();
+      final supportDirectory =
+          resolveWispSupportDirectory(await getApplicationSupportDirectory());
       final ytdlpPath = p.join(
         supportDirectory.path,
         'yt-dlp',
@@ -203,7 +201,8 @@ class WispYtdlpManager implements YoutubeEngine {
     bool nodeJsExists = false;
 
     try {
-      final supportDirectory = await _supportDirectory.get();
+      final supportDirectory =
+          resolveWispSupportDirectory(await getApplicationSupportDirectory());
       final ytdlpFile = File(
         p.join(supportDirectory.path, 'yt-dlp', _getYtDlpExecutable()),
       );
@@ -213,7 +212,8 @@ class WispYtdlpManager implements YoutubeEngine {
     }
 
     try {
-      final supportDirectory = await _supportDirectory.get();
+      final supportDirectory =
+          resolveWispSupportDirectory(await getApplicationSupportDirectory());
       final nodeJsBin = Directory(p.join(supportDirectory.path, 'node'));
       nodeJsExists = await nodeJsBin.exists();
     } catch (e) {

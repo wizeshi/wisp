@@ -1,11 +1,11 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -117,7 +117,8 @@ class PlaybackSessionStore {
         try {
           final content = await _file!.readAsString();
           if (content.trim().isNotEmpty) {
-            final jsonMap = json.decode(content) as Map<String, dynamic>;
+            final jsonMap =
+                (await JsonUtils.decode(content)) as Map<String, dynamic>;
             _currentSession = PlaybackSession.fromJson(jsonMap);
             _initialized = true;
             logger.i(
@@ -153,7 +154,7 @@ class PlaybackSessionStore {
       final queueJson = prefs.getString('audio_queue');
       if (queueJson == null) return null;
 
-      final list = json.decode(queueJson) as List;
+      final list = (await JsonUtils.decode(queueJson)) as List;
       final queue = list
           .whereType<Map<String, dynamic>>()
           .map((item) => GenericSong.fromJson(item))
@@ -162,7 +163,7 @@ class PlaybackSessionStore {
       List<GenericSong> originalQueue = [];
       final originalQueueJson = prefs.getString('audio_original_queue');
       if (originalQueueJson != null) {
-        final origList = json.decode(originalQueueJson) as List;
+        final origList = (await JsonUtils.decode(originalQueueJson)) as List;
         originalQueue = origList
             .whereType<Map<String, dynamic>>()
             .map((item) => GenericSong.fromJson(item))
@@ -259,7 +260,11 @@ class PlaybackSessionStore {
     if (_file == null || _currentSession == null) return;
 
     try {
-      final jsonString = json.encode(_currentSession!.toJson());
+      final jsonString = await JsonUtils.encode(
+        _currentSession!.toJson(),
+        itemCountHint:
+            _currentSession!.queue.length + _currentSession!.originalQueue.length,
+      );
       await _file!.writeAsString(jsonString, flush: true);
     } catch (e) {
       logger.e('[PlaybackSessionStore] Error writing session to disk', error: e);

@@ -1,16 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:path/path.dart' as p;
-import 'package:wisp_shared/models/youtube_engine.dart';
-import 'package:wisp_ytdlp_manager/services/platform_info.dart';
-import 'package:wisp_ytdlp_manager/services/wisp_support_directory.dart';
-import 'package:wisp_ytdlp_manager/services/download_service.dart';
-import 'package:wisp_ytdlp_manager/services/extract_service.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:wisp_shared/wisp_shared.dart';
 
 class YtDlpInstaller {
   static const String _nodeVersion = 'v24.18.0';
 
-  final WispSupportDirectory _supportDirectory = WispSupportDirectory();
   final DownloadService _downloadService = DownloadService();
   final ExtractService _extractService = ExtractService();
 
@@ -19,8 +15,9 @@ class YtDlpInstaller {
   /// Install YT-DLP and Node.js for desktop platforms
   /// Yields progress updates as installation proceeds
   Stream<EngineInstallProgress> installYtDlpAndNode() async* {
-    final platform = PlatformInfo.current();
-    final supportDirectory = await _supportDirectory.get();
+    final platform = WispPlatformInfo.current();
+    final supportDirectory =
+        resolveWispSupportDirectory(await getApplicationSupportDirectory());
     final ytDlpBinaryName = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
     final ytDlpFile = File(p.join(supportDirectory.path, 'yt-dlp', ytDlpBinaryName));
     final nodeDirectory = Directory(p.join(supportDirectory.path, 'node'));

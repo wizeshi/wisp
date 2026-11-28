@@ -7,7 +7,6 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:audio_service/audio_service.dart';
@@ -49,6 +48,7 @@ import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/alert/wisp_toast_host.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
@@ -59,7 +59,6 @@ import 'package:wisp/services/system/app_focus_service.dart';
 void main() async {
   debugRepaintRainbowEnabled = false;
 
-  MediaKit.ensureInitialized();
   WidgetsFlutterBinding.ensureInitialized();
 
   // Clamp image cache size to prevent unbounded memory growth on desktop
@@ -271,6 +270,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
       MetadataSourceManager.instance.dispose();
       LyricsSourceManager.instance.dispose();
       SharedJsRuntime.instance.dispose();
+      AppHttpClient.instance.close();
       await InnerTubeXBackend.instance.shutdown();
       await NewPipeDaemonManager.instance.shutdown();
       await WispYtdlpManager.instance.dispose();

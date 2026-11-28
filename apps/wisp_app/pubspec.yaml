@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+486
+version: 26.12.1+487
 
 environment:
   sdk: ^3.10.7
@@ -28,7 +28,6 @@ dependencies:
   video_player: ^2.13.0
   video_player_win: ^3.3.1
   fvp: ^0.38.1
-  media_kit: ^1.2.6
   media_kit_libs_audio: ^1.0.7
   wisp_playback_engine: any
   wisp_audio_output_info: any
@@ -45,7 +44,6 @@ dependencies:
   http: ^1.2.0
   connectivity_plus: ^7.0.0
   shelf: ^1.4.1
-  dio: ^5.7.0
   flutter_local_notifications: ^22.0.0
   flutter_foreground_task: ^11.0.1
 

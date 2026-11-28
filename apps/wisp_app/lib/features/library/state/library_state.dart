@@ -668,18 +668,11 @@ class LibraryState extends ChangeNotifier {
     pruneUnusedPlaylists();
   }
 
-  /// Prunes non-library playlists and albums from L1 memory cache and strips
-  /// any lingering full song lists on library playlists.
+  /// Prunes unreferenced playlist track index entries and inactive download notifiers.
   void pruneUnusedPlaylists({Set<String> activeIds = const {}}) {
     final libraryPlaylistIds = _remotePlaylists.map((p) => p.id).toSet();
-    final libraryAlbumIds = _albums.map((a) => a.id).toSet();
     _playlistTrackIndex.removeWhere(
       (id, _) => !libraryPlaylistIds.contains(id) && !activeIds.contains(id),
-    );
-    MetadataCacheStore.instance.pruneNonLibraryFromL1(
-      libraryPlaylistIds: libraryPlaylistIds,
-      libraryAlbumIds: libraryAlbumIds,
-      activeIds: activeIds,
     );
     AudioCacheManager.instance.pruneInactiveDownloadNotifiers();
   }

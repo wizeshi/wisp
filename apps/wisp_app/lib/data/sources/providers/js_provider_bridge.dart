@@ -11,8 +11,8 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
@@ -80,17 +80,12 @@ class JsProviderBridge {
     r'"query"\s*:\s*"\s*(query|mutation|subscription)\s+([A-Za-z0-9_]+)',
   );
 
-  static IOClient? _sharedHttpClient;
-
-  static IOClient _getSharedHttpClient() {
-    return _sharedHttpClient ??= IOClient(
-      CryptoBridgeUtils.createBridgeHttpClient(),
-    );
+  static http.Client _getSharedHttpClient() {
+    return AppHttpClient.instance.bridgeClient;
   }
 
   static void closeSharedHttpClient() {
-    _sharedHttpClient?.close();
-    _sharedHttpClient = null;
+    AppHttpClient.instance.closeBridgeClient();
   }
 
   static void resolveJsCallback(

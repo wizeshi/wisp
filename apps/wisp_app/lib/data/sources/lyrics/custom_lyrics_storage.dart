@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'ttml_parser.dart';
@@ -101,7 +102,7 @@ class CustomLyricsStorage {
       if (await indexFile.exists()) {
         final content = await indexFile.readAsString();
         if (content.trim().isNotEmpty) {
-          final decoded = jsonDecode(content);
+          final decoded = await JsonUtils.decode(content);
           if (decoded is List) {
             _byTrackId.clear();
             _byTitleArtist.clear();
@@ -222,7 +223,7 @@ class CustomLyricsStorage {
       final jsonFile = File('${dir.path}/${meta.jsonFileName}');
       if (await jsonFile.exists()) {
         final content = await jsonFile.readAsString();
-        final decoded = jsonDecode(content);
+        final decoded = await JsonUtils.decode(content);
         if (decoded is Map<String, dynamic>) {
           return LyricsResult.fromWlfJson(decoded);
         }

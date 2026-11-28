@@ -152,14 +152,15 @@ class PlaylistPlaybackHelper {
     BuildContext context,
     GenericPlaylist playlist,
   ) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     if (audioHandler != null &&
         audioHandler.playbackContext?.type == PlaybackContextType.playlist &&
         audioHandler.playbackContext?.id == playlist.id) {
       if (audioHandler.isPlaying) {
-        return audioHandler.pause();
+        return coordinator.pause();
       } else {
-        return audioHandler.play();
+        return coordinator.play();
       }
     } else {
       return startPlaylistPlayback(context, playlist);
@@ -171,12 +172,13 @@ class PlaylistPlaybackHelper {
     BuildContext context,
     GenericPlaylist playlist,
   ) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     if (audioHandler != null &&
         audioHandler.playbackContext?.type == PlaybackContextType.playlist &&
         audioHandler.playbackContext?.id == playlist.id) {
       if (!audioHandler.isPlaying) {
-        return audioHandler.play();
+        return coordinator.play();
       }
       return startPlaylistPlayback(context, playlist);
     }

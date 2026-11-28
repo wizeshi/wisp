@@ -6,15 +6,17 @@ library;
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:newpipeextractor_dart/newpipeextractor_dart.dart';
 import 'package:wisp_newpipe_manager/services/android_extractor_delegate.dart';
 import 'package:wisp_newpipe_manager/wisp_newpipe_manager.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
-import 'package:wisp/data/cache/youtube/youtube_mapping_store.dart';
+import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 
 enum YouTubeEngine {
   // ignore: constant_identifier_names
@@ -104,13 +106,7 @@ class NativeAndroidNewPipeDelegate implements NewPipeAndroidDelegate {
 
 class YouTubeProvider {
   final YoutubeExplode _youtube = YoutubeExplode();
-  HttpClient? _validationClient;
   static const _platform = MethodChannel('dev.wizeshi.wisp/youtube');
-
-  HttpClient get _httpValidationClient => _validationClient ??= HttpClient()
-    ..connectionTimeout = const Duration(seconds: 5)
-    ..idleTimeout = const Duration(seconds: 15)
-    ..maxConnectionsPerHost = 4;
 
   List<YouTubeEngine> preferredEngineOrder = [
     YouTubeEngine.YouTubeKit,
@@ -139,29 +135,55 @@ class YouTubeProvider {
     return 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
   }
 
-  /// Load video ID cache via YouTubeMappingStore (with automatic legacy migration)
+  /// Load video ID cache via [AudioMappingStore].
   static Future<void> loadVideoIdCache() async {
-    await YouTubeMappingStore.instance.initialize();
+    await AudioMappingStore.instance.initialize();
   }
 
-  /// Get cached video ID for a track
-  static String? getCachedVideoId(String trackId) =>
-      YouTubeMappingStore.instance.getVideoId(trackId);
+  /// Get cached video ID for a track, preferring canonical title+artists key when available.
+  static String? getCachedVideoId(
+    String trackId, {
+    String? title,
+    Iterable<String>? artists,
+  }) {
+    final canonicalKey = (title != null && title.isNotEmpty)
+        ? AudioMappingStore.canonicalKey(
+            title: title,
+            artists: artists ?? const [],
+          )
+        : null;
+    return AudioMappingStore.instance.findMediaId(
+      providerId: 'youtube',
+      canonicalKey: canonicalKey,
+      trackId: trackId,
+    );
+  }
 
-  /// Cache a video ID for a track
+  /// Cache a video ID for a track in [AudioMappingStore].
+  ///
+  /// Uses a canonical `title + artists` key when non-empty [artists] and [title]
+  /// are provided; otherwise stores under [trackId] so callers without artist
+  /// metadata do not write mismatched `artists: const []` canonical keys.
   static Future<void> cacheVideoId(
     String trackId,
     String videoId, {
     String? title,
+    Iterable<String>? artists,
     int? durationSecs,
     bool isManualOverride = false,
   }) async {
-    await YouTubeMappingStore.instance.setVideoId(
-      trackId,
-      videoId,
-      title: title,
-      durationSecs: durationSecs,
-      isManualOverride: isManualOverride,
+    final artistList = artists?.where((a) => a.trim().isNotEmpty).toList() ??
+        const <String>[];
+    final key = (title != null && title.isNotEmpty && artistList.isNotEmpty)
+        ? AudioMappingStore.canonicalKey(title: title, artists: artistList)
+        : trackId;
+    await AudioMappingStore.instance.setMapping(
+      key,
+      AudioMappingItem(
+        providerID: 'youtube',
+        mediaID: videoId,
+        manualOverride: isManualOverride,
+      ),
     );
   }
 
@@ -170,6 +192,7 @@ class YouTubeProvider {
     String trackId,
     String videoId, {
     String? title,
+    Iterable<String>? artists,
     int? durationSecs,
     bool isManualOverride = false,
   }) async {
@@ -177,29 +200,47 @@ class YouTubeProvider {
       trackId,
       videoId,
       title: title,
+      artists: artists,
       durationSecs: durationSecs,
       isManualOverride: isManualOverride,
     );
   }
 
   /// Remove cached video ID for a track
-  static Future<void> removeCachedVideoId(String trackId) async {
-    await YouTubeMappingStore.instance.remove(trackId);
+  static Future<void> removeCachedVideoId(
+    String trackId, {
+    String? title,
+    Iterable<String>? artists,
+  }) async {
+    if (title != null && title.isNotEmpty) {
+      final canonicalKey = AudioMappingStore.canonicalKey(
+        title: title,
+        artists: artists ?? const [],
+      );
+      await AudioMappingStore.instance.removeMapping(
+        canonicalKey,
+        providerId: 'youtube',
+      );
+    }
+    await AudioMappingStore.instance.removeMapping(
+      trackId,
+      providerId: 'youtube',
+    );
   }
 
-  /// Clears the entire video ID cache
+  /// Clears all YouTube video ID mappings.
   static Future<void> clearVideoIdCache() async {
-    await YouTubeMappingStore.instance.clear();
+    await AudioMappingStore.instance.clearProvider('youtube');
   }
 
-  /// Returns a copy of the full track -> video ID cache.
+  /// Returns a copy of the cached track key -> YouTube video ID map.
   static Map<String, String> getVideoIdCacheSnapshot() {
-    return YouTubeMappingStore.instance.getSnapshot();
+    return AudioMappingStore.instance.getProviderSnapshot('youtube');
   }
 
-  /// Merges provided track -> video ID mappings into the cache.
+  /// Merges provided track -> YouTube video ID mappings into [AudioMappingStore].
   static Future<void> mergeVideoIdCache(Map<String, String> map) async {
-    await YouTubeMappingStore.instance.merge(map);
+    await AudioMappingStore.instance.mergeProviderMappings('youtube', map);
   }
 
   /// Search YouTube for a track by artist and title
@@ -371,7 +412,6 @@ class YouTubeProvider {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final client = _httpValidationClient;
     try {
       final effectiveHeaders = <String, String>{
         ...?headers,
@@ -381,15 +421,19 @@ class YouTubeProvider {
       if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'range')) {
         effectiveHeaders['Range'] = 'bytes=0-0';
       }
-      final req = await client
-          .getUrl(Uri.parse(url))
-          .timeout(const Duration(seconds: 5));
-      effectiveHeaders.forEach((key, value) => req.headers.set(key, value));
-      final response = await req.close().timeout(const Duration(seconds: 5));
-      if (response.contentLength >= 0 && response.contentLength <= 1024) {
-        await response.drain<void>().catchError((_) {});
+      final req = http.Request('GET', Uri.parse(url))
+        ..headers.addAll(effectiveHeaders);
+      final response = await AppHttpClient.instance.send(
+        req,
+        timeout: const Duration(seconds: 5),
+      );
+      final contentLen = response.contentLength ?? -1;
+      if (contentLen >= 0 && contentLen <= 1024) {
+        await response.stream.drain<void>().catchError((_) {});
       } else {
-        await response.listen(null, onError: (_) {}, cancelOnError: true).cancel();
+        await response.stream
+            .listen(null, onError: (_) {}, cancelOnError: true)
+            .cancel();
       }
       if (response.statusCode == 200 || response.statusCode == 206) {
         return true;
@@ -898,8 +942,6 @@ class YouTubeProvider {
   /// Dispose resources
   void dispose() {
     _youtube.close();
-    _validationClient?.close(force: true);
-    _validationClient = null;
     unawaited(NewPipeManager.instance.dispose());
     unawaited(InnerTubeXBackend.instance.shutdown());
     unawaited(WispYtdlpManager.instance.dispose());

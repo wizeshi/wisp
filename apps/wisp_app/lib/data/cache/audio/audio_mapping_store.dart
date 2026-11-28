@@ -1,10 +1,12 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 
 /// Single provider resolution entry within a track's audio mapping list.
@@ -63,6 +65,16 @@ class AudioMappingStore {
   bool get isDirty => _isDirty;
   int get count => _mappings.length;
 
+  @visibleForTesting
+  void resetForTesting() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _mappings.clear();
+    _file = null;
+    _initialized = false;
+    _isDirty = false;
+  }
+
   /// Generates a normalized, canonical track key from title and artist names.
   ///
   /// Extracts alphanumeric words, lowercases them, removes duplicates, sorts them
@@ -105,7 +117,8 @@ class AudioMappingStore {
         try {
           final content = await _file!.readAsString();
           if (content.trim().isNotEmpty) {
-            final Map<String, dynamic> decoded = json.decode(content);
+            final Map<String, dynamic> decoded =
+                (await JsonUtils.decode(content)) as Map<String, dynamic>;
             for (final entry in decoded.entries) {
               if (entry.value is List) {
                 final list = (entry.value as List)
@@ -128,8 +141,9 @@ class AudioMappingStore {
         }
       }
 
-      // One-time migration from legacy youtube_mappings.json
+      // One-time migration from legacy youtube_mappings.json & SharedPreferences
       await _migrateFromLegacyFile(dir);
+      await _migrateFromLegacyPrefs();
 
       _initialized = true;
     } catch (e) {
@@ -144,9 +158,13 @@ class AudioMappingStore {
       if (!await legacyFile.exists()) return;
 
       final content = await legacyFile.readAsString();
-      if (content.trim().isEmpty) return;
+      if (content.trim().isEmpty) {
+        await legacyFile.delete();
+        return;
+      }
 
-      final Map<String, dynamic> decoded = json.decode(content);
+      final Map<String, dynamic> decoded =
+          (await JsonUtils.decode(content)) as Map<String, dynamic>;
       var migrated = 0;
 
       for (final entry in decoded.entries) {
@@ -169,24 +187,28 @@ class AudioMappingStore {
 
         if (videoId.isEmpty) continue;
 
-        // Determine key: if title is present, generate canonical key, else fallback to track ID
-        final key = (title != null && title.isNotEmpty)
-            ? canonicalKey(title: title, artists: const [])
-            : entry.key;
+        final item = AudioMappingItem(
+          providerID: 'youtube',
+          mediaID: videoId,
+          manualOverride: isManual,
+          resolvedAt: resolvedAt,
+        );
 
-        final existing = _mappings[key] ?? [];
-        final hasYt = existing.any((item) => item.providerID == 'youtube');
-        if (!hasYt) {
-          existing.add(
-            AudioMappingItem(
-              providerID: 'youtube',
-              mediaID: videoId,
-              manualOverride: isManual,
-              resolvedAt: resolvedAt,
-            ),
-          );
-          _mappings[key] = existing;
-          migrated++;
+        // Preserve track ID key AND title-based canonical key (when available)
+        // so both direct trackId lookups and canonical lookups continue hitting.
+        final candidateKeys = <String>{entry.key};
+        if (title != null && title.isNotEmpty) {
+          candidateKeys.add(canonicalKey(title: title, artists: const []));
+        }
+
+        for (final key in candidateKeys) {
+          final existing = List<AudioMappingItem>.from(_mappings[key] ?? const []);
+          final hasYt = existing.any((m) => m.providerID == 'youtube');
+          if (!hasYt) {
+            existing.add(item);
+            _mappings[key] = existing;
+            migrated++;
+          }
         }
       }
 
@@ -197,9 +219,67 @@ class AudioMappingStore {
           '[AudioMappingStore] Migrated $migrated legacy mappings from youtube_mappings.json',
         );
       }
+
+      // Retire legacy file after migration completes so startup never repeats it.
+      await legacyFile.delete();
     } catch (e) {
       logger.w('[AudioMappingStore] Legacy migration skipped or failed', error: e);
     }
+  }
+
+  Future<void> _migrateFromLegacyPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final legacyJson = prefs.getString('youtube_video_id_cache');
+      if (legacyJson == null || legacyJson.trim().isEmpty) return;
+
+      final Map<String, dynamic> legacyMap =
+          (await JsonUtils.decode(legacyJson)) as Map<String, dynamic>;
+      var migrated = 0;
+      for (final entry in legacyMap.entries) {
+        final mediaId = entry.value.toString();
+        if (mediaId.isEmpty) continue;
+        final existing = List<AudioMappingItem>.from(_mappings[entry.key] ?? const []);
+        if (!existing.any((m) => m.providerID == 'youtube')) {
+          existing.add(AudioMappingItem(providerID: 'youtube', mediaID: mediaId));
+          _mappings[entry.key] = existing;
+          migrated++;
+        }
+      }
+
+      await prefs.remove('youtube_video_id_cache');
+      if (migrated > 0) {
+        _isDirty = true;
+        await flush();
+        logger.i(
+          '[AudioMappingStore] Migrated $migrated legacy mappings from SharedPreferences and removed key',
+        );
+      }
+    } catch (e) {
+      logger.w('[AudioMappingStore] Legacy prefs migration skipped or failed', error: e);
+    }
+  }
+
+  /// Resolves the first cached media ID for [providerId], checking [canonicalKey]
+  /// first and falling back to [trackId] if provided.
+  String? findMediaId({
+    required String providerId,
+    String? canonicalKey,
+    String? trackId,
+  }) {
+    if (canonicalKey != null && canonicalKey.isNotEmpty) {
+      final byCanonical = getMapping(canonicalKey, providerId);
+      if (byCanonical != null && byCanonical.mediaID.isNotEmpty) {
+        return byCanonical.mediaID;
+      }
+    }
+    if (trackId != null && trackId.isNotEmpty) {
+      final byTrackId = getMapping(trackId, providerId);
+      if (byTrackId != null && byTrackId.mediaID.isNotEmpty) {
+        return byTrackId.mediaID;
+      }
+    }
+    return null;
   }
 
   /// Gets the resolution entry for a specific provider under [canonicalKey].
@@ -301,6 +381,60 @@ class AudioMappingStore {
     });
   }
 
+  /// Returns a key -> mediaId snapshot for a single [providerId].
+  Map<String, String> getProviderSnapshot(String providerId) {
+    final snapshot = <String, String>{};
+    for (final entry in _mappings.entries) {
+      for (final item in entry.value) {
+        if (item.providerID == providerId && item.mediaID.isNotEmpty) {
+          snapshot[entry.key] = item.mediaID;
+          break;
+        }
+      }
+    }
+    return snapshot;
+  }
+
+  /// Merges `key -> mediaId` mappings for [providerId] into the cache.
+  Future<void> mergeProviderMappings(
+    String providerId,
+    Map<String, String> map,
+  ) async {
+    if (map.isEmpty) return;
+    for (final entry in map.entries) {
+      if (entry.value.isEmpty) continue;
+      final existing = List<AudioMappingItem>.from(_mappings[entry.key] ?? const []);
+      final newItem = AudioMappingItem(
+        providerID: providerId,
+        mediaID: entry.value,
+      );
+      final idx = existing.indexWhere((e) => e.providerID == providerId);
+      if (idx >= 0) {
+        existing[idx] = newItem;
+      } else {
+        existing.add(newItem);
+      }
+      _mappings[entry.key] = existing;
+    }
+    _scheduleDebouncedFlush();
+  }
+
+  /// Removes all mapping entries for [providerId] and flushes to disk.
+  Future<void> clearProvider(String providerId) async {
+    final emptyKeys = <String>[];
+    for (final entry in _mappings.entries) {
+      entry.value.removeWhere((item) => item.providerID == providerId);
+      if (entry.value.isEmpty) {
+        emptyKeys.add(entry.key);
+      }
+    }
+    for (final key in emptyKeys) {
+      _mappings.remove(key);
+    }
+    _isDirty = true;
+    await flush();
+  }
+
   /// Flushes dirty in-memory mappings to disk atomically.
   Future<void> flush() async {
     _debounceTimer?.cancel();
@@ -310,7 +444,10 @@ class AudioMappingStore {
       final jsonMap = _mappings.map(
         (key, list) => MapEntry(key, list.map((item) => item.toJson()).toList()),
       );
-      final jsonString = json.encode(jsonMap);
+      final jsonString = await JsonUtils.encode(
+        jsonMap,
+        itemCountHint: _mappings.length,
+      );
       await _file!.writeAsString(jsonString, flush: true);
       _isDirty = false;
     } catch (e) {

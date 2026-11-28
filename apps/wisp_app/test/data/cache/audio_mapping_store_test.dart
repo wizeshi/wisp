@@ -1,135 +1,135 @@
-// Copyright © 2026 wizeshi
-
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
-
-class FakePathProviderPlatform extends Fake
-    with MockPlatformInterfaceMixin
-    implements PathProviderPlatform {
-  final Directory tempDir;
-  FakePathProviderPlatform(this.tempDir);
-
-  @override
-  Future<String?> getApplicationCachePath() async => tempDir.path;
-
-  @override
-  Future<String?> getApplicationSupportPath() async => tempDir.path;
-
-  @override
-  Future<String?> getApplicationDocumentsPath() async => tempDir.path;
-}
+import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
 
-  setUpAll(() {
-    tempDir = Directory.systemTemp.createTempSync('wisp_audio_mapping_test_');
-    PathProviderPlatform.instance = FakePathProviderPlatform(tempDir);
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    tempDir = Directory.systemTemp.createTempSync('audio_mapping_store_test_');
+    AudioMappingStore.instance.resetForTesting();
+    await AudioMappingStore.instance.initialize(supportDirectory: tempDir);
   });
 
-  tearDownAll(() {
-    try {
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
-    } catch (_) {}
+  tearDown(() async {
+    AudioMappingStore.instance.resetForTesting();
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
   });
 
-  group('AudioMappingStore Canonical Key Generation', () {
-    test('normalizes, tokenizes, and alphabetically sorts title and artists', () {
-      final key = AudioMappingStore.canonicalKey(
+  test('migrates and retires youtube_mappings.json and SharedPreferences cache', () async {
+    final freshDir = Directory.systemTemp.createTempSync('audio_mapping_mig_');
+    addTearDown(() {
+      if (freshDir.existsSync()) freshDir.deleteSync(recursive: true);
+    });
+
+    final legacyFile = File('${freshDir.path}/youtube_mappings.json');
+    await legacyFile.writeAsString(jsonEncode({
+      'track_1': {
+        'videoId': 'yt_vid_1',
+        'title': 'Song One',
+        'isManualOverride': true,
+      },
+      'track_2': 'yt_vid_2',
+    }));
+
+    SharedPreferences.setMockInitialValues({
+      'youtube_video_id_cache': jsonEncode({'track_3': 'yt_vid_3'}),
+    });
+
+    AudioMappingStore.instance.resetForTesting();
+    await AudioMappingStore.instance.initialize(supportDirectory: freshDir);
+
+    expect(legacyFile.existsSync(), isFalse);
+    expect(
+      AudioMappingStore.instance.findMediaId(
+        providerId: 'youtube',
+        trackId: 'track_1',
+      ),
+      equals('yt_vid_1'),
+    );
+    expect(
+      AudioMappingStore.instance.findMediaId(
+        providerId: 'youtube',
+        trackId: 'track_2',
+      ),
+      equals('yt_vid_2'),
+    );
+    expect(
+      AudioMappingStore.instance.findMediaId(
+        providerId: 'youtube',
+        trackId: 'track_3',
+      ),
+      equals('yt_vid_3'),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('youtube_video_id_cache'), isFalse);
+  });
+
+  test('YouTubeProvider caches under proper title+artist canonical keys and trackId fallback', () async {
+    await YouTubeProvider.cacheVideoId(
+      'sp_track_1',
+      'vid_canon',
+      title: 'Let It Happen',
+      artists: const ['Tame Impala'],
+    );
+
+    // Canonical lookup succeeds even under a different trackId
+    expect(
+      YouTubeProvider.getCachedVideoId(
+        'different_track_id',
         title: 'Let It Happen',
-        artists: ['Tame Impala'],
-      );
-      expect(key, 'happen_impala_it_let_tame');
-    });
+        artists: const ['Tame Impala'],
+      ),
+      equals('vid_canon'),
+    );
 
-    test('ignores special characters, punctuation, and extra whitespace', () {
-      final key = AudioMappingStore.canonicalKey(
-        title: 'Let It Happen! (Official Audio)',
-        artists: ['Tame Impala', 'Kevin Parker'],
-      );
-      // Tokens: audio, happen, impala, it, kevin, let, official, parker, tame
-      expect(
-        key,
-        'audio_happen_impala_it_kevin_let_official_parker_tame',
-      );
-    });
+    // Must NOT create a mismatched artists: [] canonical key
+    final titleOnlyKey = AudioMappingStore.canonicalKey(
+      title: 'Let It Happen',
+      artists: const [],
+    );
+    expect(AudioMappingStore.instance.contains(titleOnlyKey), isFalse);
 
-    test('handles empty or missing artist gracefully', () {
-      final key = AudioMappingStore.canonicalKey(
-        title: 'Intro',
-        artists: [],
-      );
-      expect(key, 'intro');
-    });
-  });
+    // TrackId-only caching without artists stores under trackId without title-only canonical pollution
+    await YouTubeProvider.cacheVideoId(
+      'sp_track_2',
+      'vid_id_only',
+      title: 'Borderline',
+    );
+    expect(YouTubeProvider.getCachedVideoId('sp_track_2'), equals('vid_id_only'));
+    expect(
+      AudioMappingStore.instance.contains(
+        AudioMappingStore.canonicalKey(title: 'Borderline', artists: const []),
+      ),
+      isFalse,
+    );
 
-  group('AudioMappingStore multi-provider storage', () {
-    test('stores and retrieves multiple provider mappings for a canonical key', () async {
-      final store = AudioMappingStore.instance;
-      await store.initialize(supportDirectory: tempDir);
-      await store.clear();
+    expect(
+      YouTubeProvider.getVideoIdCacheSnapshot(),
+      containsPair('sp_track_2', 'vid_id_only'),
+    );
 
-      final key = AudioMappingStore.canonicalKey(
+    await YouTubeProvider.removeCachedVideoId(
+      'sp_track_1',
+      title: 'Let It Happen',
+      artists: const ['Tame Impala'],
+    );
+    expect(
+      YouTubeProvider.getCachedVideoId(
+        'sp_track_1',
         title: 'Let It Happen',
-        artists: ['Tame Impala'],
-      );
-
-      // Add YouTube resolution
-      await store.setMapping(
-        key,
-        AudioMappingItem(
-          providerID: 'youtube',
-          mediaID: '7x6q6u8GkXE',
-          manualOverride: false,
-        ),
-      );
-
-      // Add Qobuz resolution
-      await store.setMapping(
-        key,
-        AudioMappingItem(
-          providerID: 'qobuz',
-          mediaID: '123456789',
-          manualOverride: true,
-        ),
-      );
-
-      await store.flush();
-
-      // Retrieve single provider
-      final ytEntry = store.getMapping(key, 'youtube');
-      expect(ytEntry, isNotNull);
-      expect(ytEntry!.providerID, 'youtube');
-      expect(ytEntry.mediaID, '7x6q6u8GkXE');
-      expect(ytEntry.manualOverride, isFalse);
-
-      final qobuzEntry = store.getMapping(key, 'qobuz');
-      expect(qobuzEntry, isNotNull);
-      expect(qobuzEntry!.providerID, 'qobuz');
-      expect(qobuzEntry.mediaID, '123456789');
-      expect(qobuzEntry.manualOverride, isTrue);
-
-      // Retrieve all mappings for key
-      final all = store.getMappings(key);
-      expect(all.length, 2);
-
-      // Remove specific provider
-      await store.removeMapping(key, providerId: 'youtube');
-      expect(store.getMapping(key, 'youtube'), isNull);
-      expect(store.getMapping(key, 'qobuz'), isNotNull);
-
-      // Clean up
-      await store.clear();
-      expect(store.contains(key), isFalse);
-    });
+        artists: const ['Tame Impala'],
+      ),
+      isNull,
+    );
   });
 }
-

@@ -378,27 +378,6 @@ class MetadataCacheStore {
     );
   }
 
-  /// Prunes playlist, album, artist, and home entries from L1 memory cache
-  /// (unless in [activeIds]). L2 disk cache remains intact for fast reloads.
-  void pruneNonLibraryFromL1({
-    required Set<String> libraryPlaylistIds,
-    Set<String> libraryAlbumIds = const {},
-    Set<String> activeIds = const {},
-  }) {
-    _l1MemoryCache.removeWhere((_, entry) {
-      if (activeIds.contains(entry.id)) return false;
-      if (entry.type == 'playlist' ||
-          entry.type == 'full_playlist' ||
-          entry.type == 'album' ||
-          entry.type == 'artist' ||
-          entry.type == 'home' ||
-          entry.type == 'user_home') {
-        return true;
-      }
-      return false;
-    });
-  }
-
   /// Calculates total size of metadata files on disk in bytes.
   Future<int> getDiskSizeBytes() async {
     await _ensureInitialized();

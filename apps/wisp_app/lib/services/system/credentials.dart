@@ -7,8 +7,6 @@ library;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 
-import 'package:wisp/core/utils/json.dart';
-
 class SpotifyCredentials {
   final String clientId;
   final String clientSecret;
@@ -81,7 +79,9 @@ class CredentialsService {
     if (json == null || json.isEmpty) return null;
 
     try {
-      return SpotifyCredentials.fromJson((await JsonUtils.decode(json)));
+      return SpotifyCredentials.fromJson(
+        jsonDecode(json) as Map<String, dynamic>,
+      );
     } catch (e) {
       return null;
     }
@@ -109,7 +109,7 @@ class CredentialsService {
     if (json == null || json.isEmpty) return null;
 
     try {
-      return SpotifyToken.fromJson((await JsonUtils.decode(json)));
+      return SpotifyToken.fromJson(jsonDecode(json) as Map<String, dynamic>);
     } catch (e) {
       return null;
     }
@@ -149,7 +149,7 @@ class CredentialsService {
     if (jsonStr == null || jsonStr.isEmpty) return null;
     try {
       final Map<String, dynamic> parsed =
-          (await JsonUtils.decode(jsonStr)) as Map<String, dynamic>;
+          jsonDecode(jsonStr) as Map<String, dynamic>;
       return parsed.map((k, v) => MapEntry(k, v as String));
     } catch (e) {
       return null;

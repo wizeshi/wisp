@@ -582,7 +582,7 @@ class AudioStorageService extends ChangeNotifier {
         try {
           final content = await _indexFile!.readAsString();
           if (content.trim().isNotEmpty) {
-            final parsed = _parseEntriesJson(content);
+            final parsed = await _parseEntriesJson(content);
             if (parsed) {
               loadedFromFile = true;
               logger.i(
@@ -603,7 +603,7 @@ class AudioStorageService extends ChangeNotifier {
         try {
           final content = await _backupIndexFile!.readAsString();
           if (content.trim().isNotEmpty) {
-            final parsed = _parseEntriesJson(content);
+            final parsed = await _parseEntriesJson(content);
             if (parsed) {
               loadedFromFile = true;
               logger.w(
@@ -626,9 +626,9 @@ class AudioStorageService extends ChangeNotifier {
     }
   }
 
-  bool _parseEntriesJson(String jsonString) {
+  Future<bool> _parseEntriesJson(String jsonString) async {
     try {
-      final decoded = json.decode(jsonString);
+      final decoded = await JsonUtils.decode(jsonString);
       if (decoded is! Map<String, dynamic>) {
         return false;
       }
@@ -658,7 +658,8 @@ class AudioStorageService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final legacyJson = prefs.getString(_legacyPrefsKeyCacheEntries);
       if (legacyJson != null && legacyJson.trim().isNotEmpty) {
-        final Map<String, dynamic> legacyMap = json.decode(legacyJson);
+        final Map<String, dynamic> legacyMap =
+            (await JsonUtils.decode(legacyJson)) as Map<String, dynamic>;
         var migrated = 0;
         for (final entry in legacyMap.entries) {
           if (!_cacheEntries.containsKey(entry.key)) {

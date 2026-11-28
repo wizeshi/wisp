@@ -7,10 +7,10 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:audio_session/audio_session.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
+import 'package:wisp/services/system/connectivity_service.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
 import 'package:wisp_playback_engine/wisp_playback_engine.dart';
 
@@ -140,7 +140,6 @@ class _StreamUrlCacheEntry {
 class WispAudioHandler extends audio_service.BaseAudioHandler
     with ChangeNotifier {
   final WispPlaybackEngine _engine;
-  final Connectivity _connectivity = Connectivity();
 
   double _lastVolume = 1.0;
   double? _savedVolume;
@@ -205,7 +204,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   StreamSubscription<void>? _engineCompletedSubscription;
   StreamSubscription<List<AudioOutputDevice>>? _outputDevicesSubscription;
   StreamSubscription<AudioOutputDevice?>? _activeOutputDeviceSubscription;
-  StreamSubscription? _connectivitySubscription;
+  StreamSubscription<bool>? _connectivitySubscription;
   Timer? _rpcTimer;
   Timer? _mprisTimer;
   Timer? _volumeSaveDebounceTimer;
@@ -356,7 +355,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   Map<String, String> getResolvedYoutubeIdsForTracks(List<GenericSong> tracks) {
     final ids = <String, String>{};
     for (final track in tracks) {
-      final resolved = YouTubeProvider.getCachedVideoId(track.id);
+      final resolved = YouTubeProvider.getCachedVideoId(
+        track.id,
+        title: track.title,
+        artists: track.artists.map((a) => a.name),
+      );
       if (resolved != null && resolved.isNotEmpty) {
         ids[track.id] = resolved;
       }
@@ -611,14 +614,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     await _engine.updateSettings(_buildEngineSettings());
     _attachEngineListeners();
 
-    _connectivitySubscription = _connectivity.onConnectivityChanged.listen((
-      result,
-    ) {
-      _isOnline = !result.contains(ConnectivityResult.none);
+    await ConnectivityService.instance.initialize();
+    _connectivitySubscription =
+        ConnectivityService.instance.onConnectivityChanged.listen((online) {
+      _isOnline = online;
       notifyListeners();
     });
-    final result = await _connectivity.checkConnectivity();
-    _isOnline = !result.contains(ConnectivityResult.none);
+    _isOnline = await ConnectivityService.instance.checkOnline();
     AudioCacheManager.instance.addListener(_handleCacheSettingsChanged);
 
     if (_savedVolume != null) {
@@ -1810,7 +1812,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _prefetchSourceTasks.remove(track.id);
     _trackQualityCache.remove(track.id);
 
-    final cachedVideoId = YouTubeProvider.getCachedVideoId(track.id);
+    final cachedVideoId = YouTubeProvider.getCachedVideoId(
+      track.id,
+      title: track.title,
+      artists: track.artists.map((a) => a.name),
+    );
     if (cachedVideoId != null && cachedVideoId.isNotEmpty) {
       _streamUrlCache.remove(cachedVideoId);
     }
@@ -2791,7 +2797,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _streamUrlCache.remove(mediaId);
     }
 
-    final updatedVideoId = YouTubeProvider.getCachedVideoId(trackId);
+    final matchingTrack = _queue.where((t) => t.id == trackId).firstOrNull;
+    final updatedVideoId = YouTubeProvider.getCachedVideoId(
+      trackId,
+      title: matchingTrack?.title,
+      artists: matchingTrack?.artists.map((a) => a.name),
+    );
     if (updatedVideoId != null && updatedVideoId.isNotEmpty) {
       _streamUrlCache.remove(updatedVideoId);
     }
