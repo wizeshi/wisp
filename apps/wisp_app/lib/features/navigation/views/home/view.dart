@@ -1,7 +1,6 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,12 +8,13 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_state.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
@@ -24,6 +24,7 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 import 'home_view_data.dart';
+import '../list/view.dart' show SharedListType;
 import 'desktop/spotify.dart';
 import 'desktop/apple_music.dart';
 import 'desktop/original.dart';
@@ -300,8 +301,7 @@ class HomePageState extends State<HomePage> {
       return _buildUnsupportedHomeView();
     }
 
-    final bool isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final bool isDesktop = isDesktopPlatform;
     final isAuthenticated = context.select<MetadataManager, bool>(
       (metadata) => metadata.isAuthenticated,
     );
@@ -341,40 +341,29 @@ class HomePageState extends State<HomePage> {
 
     final actions = HomeViewActions(
       onRefresh: () => refresh(),
-      onPlaylistTap: (p) => NavigationService.instance.pushList(
+      onPlaylistTap: (p) => AppNavigation.instance.openSharedList(
+        context,
         id: p.id,
-        type: 'playlist',
+        type: SharedListType.playlist,
+        initialTitle: p.title,
+        initialThumbnailUrl: p.thumbnailUrl,
         source: p.source,
       ),
-      onAlbumTap: (a) => NavigationService.instance.pushList(
+      onAlbumTap: (a) => AppNavigation.instance.openSharedList(
+        context,
         id: a.id,
-        type: 'album',
+        type: SharedListType.album,
+        initialTitle: a.title,
+        initialThumbnailUrl: a.thumbnailUrl,
         source: a.source,
       ),
-      onArtistTap: (a) => NavigationService.instance.pushArtist(
-        id: a.id,
+      onArtistTap: (a) => AppNavigation.instance.openArtist(
+        context,
+        artistId: a.id,
+        initialArtist: a,
         source: a.source,
       ),
-      onItemTap: (item) {
-        if (item is GenericPlaylist) {
-          NavigationService.instance.pushList(
-            id: item.id,
-            type: 'playlist',
-            source: item.source,
-          );
-        } else if (item is GenericAlbum) {
-          NavigationService.instance.pushList(
-            id: item.id,
-            type: 'album',
-            source: item.source,
-          );
-        } else if (item is GenericSimpleArtist) {
-          NavigationService.instance.pushArtist(
-            id: item.id,
-            source: item.source,
-          );
-        }
-      },
+      onItemTap: (item) => AppNavigation.instance.openLibraryItem(context, item),
       onPlaySong: (song) async {
         final coordinator = context.read<PlaybackCoordinator>();
         await coordinator.setQueue([song], startIndex: 0, play: true);
@@ -382,10 +371,10 @@ class HomePageState extends State<HomePage> {
       onShowTrackMenu: (song) {
         EntityContextMenus.showTrackMenu(context, track: song);
       },
-      onOpenSearch: () => NavigationService.instance.goSearch(),
-      onOpenSettings: () => NavigationService.instance.pushSettings(),
-      onOpenDJ: () => NavigationService.instance.pushDJ(),
-      onOpenDebug: () => NavigationService.instance.pushDebug(),
+      onOpenSearch: () => AppNavigation.instance.goSearch(),
+      onOpenSettings: () => AppNavigation.instance.openSettings(),
+      onOpenDJ: () => AppNavigation.instance.navigateToDJView(context),
+      onOpenDebug: () => AppNavigation.instance.openDebug(context),
     );
 
     final style = context.select<PreferencesProvider, AppStyle>(
@@ -479,12 +468,12 @@ class HomePageState extends State<HomePage> {
               alignment: WrapAlignment.center,
               children: [
                 GenericFilledButton.icon(
-                  onPressed: () => NavigationService.instance.goSearch(),
+                  onPressed: () => AppNavigation.instance.goSearch(),
                   icon: const Icon(Symbols.search_rounded),
                   label: const Text('Go to Search'),
                 ),
                 GenericOutlinedButton.icon(
-                  onPressed: () => NavigationService.instance.pushSettings(),
+                  onPressed: () => AppNavigation.instance.openSettings(),
                   icon: const Icon(Symbols.settings_rounded),
                   label: const Text('Open Settings'),
                 ),
@@ -510,7 +499,7 @@ class HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: 24),
           GenericElevatedButton.icon(
-            onPressed: () => NavigationService.instance.pushSettings(),
+            onPressed: () => AppNavigation.instance.openSettings(),
             icon: const Icon(Icons.settings),
             label: const Text('Go to Settings'),
           ),

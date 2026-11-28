@@ -3,7 +3,7 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show File;
 import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
@@ -25,6 +26,7 @@ import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/sliding_track_background.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import '_lyrics_line_item.dart';
 
@@ -83,9 +85,8 @@ class _LyricsViewState extends State<LyricsView>
 
   static const Duration _lineScrollDuration = Duration(milliseconds: 620);
 
-  bool get _isMobile => Platform.isAndroid || Platform.isIOS;
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isMobile => isMobilePlatform;
+  bool get _isDesktop => isDesktopPlatform;
 
   @override
   void initState() {
@@ -1104,82 +1105,78 @@ class _LyricsViewState extends State<LyricsView>
                               return false;
                             },
                             child: RepaintBoundary(
-                              child: WispSmoothScroll(
+                              child: WispListView.builder(
+                                key: _listKey,
                                 controller: _scrollController,
-                                builder: (context, smoothController, smoothPhysics) =>
-                                    ListView.builder(
-                                  key: _listKey,
-                                  controller: smoothController,
-                                  physics: smoothPhysics,
-                                  padding: EdgeInsets.fromLTRB(
-                                    horizontalPadding,
-                                    topPadding,
-                                    horizontalPadding,
-                                    edgeCenterPadding,
-                                  ),
-                                  itemCount:
-                                      lyrics.lines.length + (_isMobile ? 1 : 0),
-                                  itemBuilder: (context, index) {
-                                    if (_isMobile && index == lyrics.lines.length) {
-                                      return Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 12,
-                                          bottom: 16,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Lyrics provided by ${lyrics.providerLabel}',
-                                              style: TextStyle(
-                                                color: ink.withValues(
-                                                  alpha: 0.65,
-                                                ),
-                                                fontSize: 12,
+                                padding: EdgeInsets.fromLTRB(
+                                  horizontalPadding,
+                                  topPadding,
+                                  horizontalPadding,
+                                  edgeCenterPadding,
+                                ),
+                                itemCount:
+                                    lyrics.lines.length + (_isMobile ? 1 : 0),
+                                itemBuilder: (context, index) {
+                                  if (_isMobile && index == lyrics.lines.length) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: 12,
+                                        bottom: 16,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Lyrics provided by ${lyrics.providerLabel}',
+                                            style: TextStyle(
+                                              color: ink.withValues(
+                                                alpha: 0.65,
                                               ),
-                                              textAlign: TextAlign.left,
+                                              fontSize: 12,
                                             ),
-                                            if (lyrics.attribution != null && lyrics.attribution!.trim().isNotEmpty) ...[
-                                              const SizedBox(height: 3),
-                                              _buildAttributionText(
-                                                lyrics.attribution!,
-                                                baseStyle: TextStyle(
-                                                  color: ink.withValues(
-                                                    alpha: 0.55,
-                                                  ),
-                                                  fontSize: 11,
+                                            textAlign: TextAlign.left,
+                                          ),
+                                          if (lyrics.attribution != null && lyrics.attribution!.trim().isNotEmpty) ...[
+                                            const SizedBox(height: 3),
+                                            _buildAttributionText(
+                                              lyrics.attribution!,
+                                              baseStyle: TextStyle(
+                                                color: ink.withValues(
+                                                  alpha: 0.55,
                                                 ),
-                                                linkStyle: TextStyle(
-                                                  color: ink,
-                                                  fontSize: 11,
-                                                  decoration: TextDecoration.underline,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
+                                                fontSize: 11,
                                               ),
-                                            ],
+                                              linkStyle: TextStyle(
+                                                color: ink,
+                                                fontSize: 11,
+                                                decoration: TextDecoration.underline,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                           ],
-                                        ),
-                                      );
-                                    }
-                                    final line = lyrics.lines[index];
-                                    return LyricsLineItem(
-                                      key: _lineKeys[index],
-                                      line: line,
-                                      index: index,
+                                        ],
+                                      ),
+                                    );
+                                  }
+                                  final line = lyrics.lines[index];
+                                  return LyricsLineItem(
+                                    key: _lineKeys[index],
+                                    line: line,
+                                    index: index,
                                       isDesktop: _isDesktop,
                                       syncMode: _syncMode,
                                       backgroundColor: backgroundColor,
                                       player: player,
                                       frameListenable: _lineTimingNotifiers[index],
                                       onSeek: (position) => player.seek(position),
+                                      pauseWhenUnfocused: _freezeWhenUnfocused,
                                     );
                                   },
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       );
                     },
                   ),
@@ -1675,43 +1672,38 @@ class _MobileLyricsPlaybackBarState extends State<_MobileLyricsPlaybackBar> {
                         return Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            SliderTheme(
-                              data: SliderThemeData(
-                                trackHeight: 3,
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 5,
-                                ),
-                                overlayShape: const RoundSliderOverlayShape(
-                                  overlayRadius: 10,
-                                ),
-                                activeTrackColor: barInk,
-                                inactiveTrackColor:
-                                    barInk.withValues(alpha: 0.22),
-                                thumbColor: barInk,
-                                overlayColor: barInk.withValues(alpha: 0.15),
+                            GenericSlider(
+                              value: progress,
+                              trackHeight: 3,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 5,
                               ),
-                              child: Slider(
-                                value: progress,
-                                onChangeStart: (val) {
-                                  setState(() {
-                                    _dragPositionRatio = val;
-                                  });
-                                },
-                                onChanged: (value) {
-                                  setState(() {
-                                    _dragPositionRatio = value;
-                                  });
-                                },
-                                onChangeEnd: (value) {
-                                  final targetMs = (value * maxMs).round();
-                                  coordinator.seek(
-                                    Duration(milliseconds: targetMs),
-                                  );
-                                  setState(() {
-                                    _dragPositionRatio = null;
-                                  });
-                                },
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 10,
                               ),
+                              activeTrackColor: barInk,
+                              inactiveTrackColor: barInk.withValues(alpha: 0.22),
+                              thumbColor: barInk,
+                              overlayColor: barInk.withValues(alpha: 0.15),
+                              onChangeStart: (val) {
+                                setState(() {
+                                  _dragPositionRatio = val;
+                                });
+                              },
+                              onChanged: (value) {
+                                setState(() {
+                                  _dragPositionRatio = value;
+                                });
+                              },
+                              onChangeEnd: (value) {
+                                final targetMs = (value * maxMs).round();
+                                coordinator.seek(
+                                  Duration(milliseconds: targetMs),
+                                );
+                                setState(() {
+                                  _dragPositionRatio = null;
+                                });
+                              },
                             ),
                             Padding(
                               padding:

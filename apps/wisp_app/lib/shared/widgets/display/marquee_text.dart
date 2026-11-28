@@ -3,7 +3,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 
 class MarqueeText extends StatefulWidget {
@@ -15,7 +17,7 @@ class MarqueeText extends StatefulWidget {
     this.gap = 24.0,
     this.scrollSpeed = 40.0,
     this.pauseDuration = const Duration(seconds: 3),
-    this.pauseWhenUnfocused = true,
+    this.pauseWhenUnfocused,
   });
 
   final String text;
@@ -24,7 +26,7 @@ class MarqueeText extends StatefulWidget {
   final double gap;
   final double scrollSpeed;
   final Duration pauseDuration;
-  final bool pauseWhenUnfocused;
+  final bool? pauseWhenUnfocused;
 
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
@@ -47,15 +49,29 @@ class _MarqueeTextState extends State<MarqueeText>
   bool _metricsUpdateScheduled = false;
   bool _focusListenerAttached = false;
   bool _isHolding = false;
+  bool _effectivePauseWhenUnfocused = true;
 
   bool get _canAnimate => _hasOverflow && mounted;
 
+  bool _resolvePauseWhenUnfocused() {
+    final explicit = widget.pauseWhenUnfocused;
+    if (explicit != null) return explicit;
+    if (!mounted) return _effectivePauseWhenUnfocused;
+    try {
+      return context.read<PreferencesProvider>().pausedBackgroundWidgetsEnabled
+          .contains(PausedBackgroundWidget.marqueeText);
+    } catch (_) {
+      return true;
+    }
+  }
+
   bool get _shouldPauseForFocus =>
-      widget.pauseWhenUnfocused && !AppFocusService.instance.isFocused.value;
+      _effectivePauseWhenUnfocused && !AppFocusService.instance.isFocused.value;
 
   @override
   void initState() {
     super.initState();
+    _effectivePauseWhenUnfocused = widget.pauseWhenUnfocused ?? true;
     _attachFocusListenerIfNeeded();
   }
 
@@ -63,7 +79,10 @@ class _MarqueeTextState extends State<MarqueeText>
   void didUpdateWidget(covariant MarqueeText oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.pauseWhenUnfocused != widget.pauseWhenUnfocused) {
+    final nextPause = _resolvePauseWhenUnfocused();
+    if (nextPause != _effectivePauseWhenUnfocused ||
+        oldWidget.pauseWhenUnfocused != widget.pauseWhenUnfocused) {
+      _effectivePauseWhenUnfocused = nextPause;
       _attachFocusListenerIfNeeded();
       _applyFocusState();
     }
@@ -86,7 +105,7 @@ class _MarqueeTextState extends State<MarqueeText>
   }
 
   void _attachFocusListenerIfNeeded() {
-    if (widget.pauseWhenUnfocused) {
+    if (_effectivePauseWhenUnfocused) {
       if (!_focusListenerAttached) {
         AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
         _focusListenerAttached = true;
@@ -224,6 +243,24 @@ class _MarqueeTextState extends State<MarqueeText>
 
   @override
   Widget build(BuildContext context) {
+    bool nextPause = widget.pauseWhenUnfocused ?? true;
+    if (widget.pauseWhenUnfocused == null) {
+      try {
+        nextPause = context.select<PreferencesProvider, bool>(
+          (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+            PausedBackgroundWidget.marqueeText,
+          ),
+        );
+      } catch (_) {}
+    }
+    if (nextPause != _effectivePauseWhenUnfocused) {
+      _effectivePauseWhenUnfocused = nextPause;
+      _attachFocusListenerIfNeeded();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyFocusState();
+      });
+    }
+
     final defaultTextStyle = DefaultTextStyle.of(context);
     var effectiveStyle = widget.style;
     if (effectiveStyle.inherit) {

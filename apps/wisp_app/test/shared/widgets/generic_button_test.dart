@@ -3,6 +3,7 @@
 import 'dart:ui' show PointerDeviceKind;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -309,5 +310,222 @@ void main() {
       expect(find.byType(ElevatedButton), findsOneWidget);
       expect(find.byType(CupertinoButton), findsNothing);
     });
+  });
+
+  group('Original M3E button variants', () {
+    testWidgets('GenericIconButton renders M3EIconButton for AppStyle.Original', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Original),
+          home: Scaffold(
+            body: GenericIconButton(
+              icon: const Icon(Icons.play_arrow),
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(M3EIconButton), findsOneWidget);
+      expect(find.byType(CupertinoButton), findsNothing);
+    });
+
+    testWidgets('GenericFilledButton and GenericButton render M3EButton for AppStyle.Original', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Original),
+          home: Scaffold(
+            body: Column(
+              children: [
+                GenericFilledButton(
+                  onPressed: () {},
+                  child: const Text('Filled'),
+                ),
+                GenericOutlinedButton(
+                  onPressed: () {},
+                  child: const Text('Outlined'),
+                ),
+                GenericTextButton(
+                  onPressed: () {},
+                  child: const Text('Text'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(M3EButton), findsNWidgets(3));
+    });
+
+    testWidgets('GenericIconButton with zero padding and empty constraints renders tightly in Original', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Original),
+          home: Scaffold(
+            body: Center(
+              child: GenericIconButton(
+                style: AppStyle.Original,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: const Icon(Icons.volume_up, size: 18),
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final buttonSize = tester.getSize(find.byType(M3EIconButton));
+      expect(buttonSize, const Size(18, 18));
+    });
+
+    testWidgets(
+      'GenericFilledButton with CircleBorder in 48x48 renders circular md M3EIconButton',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: GenericFilledButton(
+                    style: AppStyle.Original,
+                    onPressed: () {},
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: const Icon(Icons.play_arrow, size: 26),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final m3eBtn = tester.widget<M3EIconButton>(find.byType(M3EIconButton));
+        expect(m3eBtn.size, M3EIconButtonSize.md);
+        expect(m3eBtn.shape, M3EIconButtonShapeVariant.round);
+        expect(tester.getSize(find.byType(M3EIconButton)), const Size(48, 48));
+
+        final innerIconButton = tester.widget<IconButton>(
+          find.byType(IconButton),
+        );
+        expect(innerIconButton.style?.fixedSize?.resolve({}), const Size(48, 48));
+        final resolvedShape =
+            innerIconButton.style?.shape?.resolve({}) as RoundedRectangleBorder;
+        final resolvedRadius =
+            resolvedShape.borderRadius.resolve(TextDirection.ltr);
+        expect(resolvedRadius.topLeft.x, greaterThanOrEqualTo(24));
+      },
+    );
+
+    testWidgets(
+      'GenericFilledButton with CircleBorder in 36x36 renders circular sm M3EIconButton',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: GenericFilledButton(
+                    style: AppStyle.Original,
+                    onPressed: () {},
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: const Icon(Icons.play_arrow, size: 20),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final m3eBtn = tester.widget<M3EIconButton>(find.byType(M3EIconButton));
+        expect(m3eBtn.size, M3EIconButtonSize.sm);
+        expect(m3eBtn.shape, M3EIconButtonShapeVariant.round);
+        expect(tester.getSize(find.byType(M3EIconButton)), const Size(36, 36));
+
+        final innerIconButton = tester.widget<IconButton>(
+          find.byType(IconButton),
+        );
+        final resolvedShape =
+            innerIconButton.style?.shape?.resolve({}) as RoundedRectangleBorder;
+        final resolvedRadius =
+            resolvedShape.borderRadius.resolve(TextDirection.ltr);
+        expect(resolvedRadius.topLeft.x, greaterThanOrEqualTo(18));
+      },
+    );
+
+    testWidgets(
+      'GenericButton.filled forwards CircleBorder to circular M3EIconButton',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: GenericButton.filled(
+                    style: AppStyle.Original,
+                    onPressed: () {},
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: const Icon(Icons.play_arrow, size: 24),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byType(M3EIconButton), findsOneWidget);
+        expect(tester.getSize(find.byType(M3EIconButton)), const Size(48, 48));
+      },
+    );
+
+    testWidgets(
+      'GenericIconButton and GenericFilledButton use Flutter Tooltip instead of M3ETooltip in Original',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  GenericIconButton(
+                    style: AppStyle.Original,
+                    tooltip: 'Like',
+                    icon: const Icon(Icons.favorite),
+                    onPressed: () {},
+                  ),
+                  GenericFilledButton(
+                    style: AppStyle.Original,
+                    tooltip: 'Play',
+                    onPressed: () {},
+                    child: const Text('Play'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byType(Tooltip), findsNWidgets(2));
+        expect(find.byType(M3ETooltip), findsNothing);
+      },
+    );
   });
 }

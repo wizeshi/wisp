@@ -129,7 +129,7 @@ List<Widget> buildHomeMobileHeaderActions(
     ),
     GenericIconButton(
       icon: Icon(
-        useAppleIcon ? CupertinoIcons.settings : Icons.settings_outlined,
+        useAppleIcon ? CupertinoIcons.settings : context.tokens.settingsIcon,
         color: context.colors.textPrimary,
         size: useAppleIcon ? 26 : 24,
       ),

@@ -1,16 +1,22 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'dart:ui';
 
-extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
-  Widget _buildDesktopArtistContentApple({
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import '../view.dart';
+
+extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
+  Widget buildDesktopArtistContentApple({
     required String imageUrl,
     required String name,
     required int followers,
   }) {
     final colors = context.colors;
-    final hasTopSongs = (_artist?.topSongs ?? []).isNotEmpty;
-    final hasAlbums = (_artist?.albums ?? []).isNotEmpty;
+    final hasTopSongs = (artist?.topSongs ?? []).isNotEmpty;
+    final hasAlbums = (artist?.albums ?? []).isNotEmpty;
 
     return Stack(
       children: [
@@ -20,12 +26,14 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
               imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
               child: Opacity(
                 opacity: colors.isDark ? 0.35 : 0.25,
-                child: CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 200,
-                  memCacheHeight: 200,
-                  errorWidget: (context, url, error) => Container(
+                child: ArtworkThumbnail(
+                  source: ArtworkSource.fromUrl(imageUrl),
+                  size: ArtworkSize.large,
+                  sizeOverride: 200,
+                  width: double.infinity,
+                  height: double.infinity,
+                  borderRadius: BorderRadius.zero,
+                  errorWidget: Container(
                     color: colors.isDark
                         ? colors.artworkPlaceholder
                         : colors.canvas,
@@ -57,7 +65,7 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
           bottom: false,
           child: WispCustomScrollView(
             key: PageStorageKey('artist_desktop_apple_${widget.artistId}'),
-            controller: _scrollController,
+            controller: scrollController,
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
@@ -66,7 +74,7 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
                     name,
                     imageUrl,
                     followers,
-                    _artist?.monthlyListeners,
+                    artist?.monthlyListeners,
                   ),
                 ),
               ),
@@ -77,14 +85,14 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (hasTopSongs) ...[
-                        _buildDesktopTopSongsSection(),
+                        buildDesktopTopSongsSection(),
                         const SizedBox(height: 36),
                       ],
                       if (hasAlbums) ...[
-                        _buildAlbumsGrid(true),
+                        buildAlbumsGrid(true),
                         const SizedBox(height: 36),
                       ],
-                      _buildAboutSection(),
+                      buildAboutSection(),
                     ],
                   ),
                 ),
@@ -103,8 +111,8 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
     int? monthlyListeners,
   ) {
     final subtitle = (monthlyListeners != null && monthlyListeners > 0)
-        ? '${_formatNumber(monthlyListeners)} monthly listeners'
-        : '${_formatNumber(followers)} followers';
+        ? '${formatNumber(monthlyListeners)} monthly listeners'
+        : '${formatNumber(followers)} followers';
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -114,12 +122,13 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
           fit: StackFit.expand,
           children: [
             if (imageUrl.isNotEmpty)
-              CachedNetworkImage(
-                imageUrl: imageUrl,
-                fit: BoxFit.cover,
-                memCacheHeight: 720,
-                errorWidget: (context, url, error) =>
-                    Container(color: Colors.grey[900]),
+              ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(imageUrl),
+                size: ArtworkSize.full,
+                height: 360,
+                width: double.infinity,
+                borderRadius: BorderRadius.zero,
+                errorWidget: Container(color: Colors.grey[900]),
               )
             else
               Container(color: Colors.grey[900]),
@@ -160,7 +169,7 @@ extension _DesktopAppleMusicStyle on _ArtistDetailViewState {
                     style: TextStyle(color: Colors.grey[300], fontSize: 14),
                   ),
                   const SizedBox(height: 18),
-                  _buildActionsRow(useAppleIcons: true, onDarkMedia: true),
+                  buildActionsRow(useAppleIcons: true, onDarkMedia: true),
                 ],
               ),
             ),

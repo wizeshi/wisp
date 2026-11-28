@@ -3,8 +3,8 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -821,21 +821,24 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   Widget _buildArtworkMode(String imageUrl) {
     return _buildMainVisualViewport(
       aspectRatio: 1.0,
-      child: ClipRRect(
+      child: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(imageUrl),
+        size: ArtworkSize.full,
+        width: double.infinity,
+        height: double.infinity,
         borderRadius: BorderRadius.circular(16),
-        child: CachedNetworkImage(
-          imageUrl: imageUrl,
-          fit: BoxFit.cover,
-          placeholder: (context, url) => Container(
-            color: Colors.grey[900],
-            child: const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        useOldImageOnUrlChange: true,
+        placeholder: Container(
+          color: Colors.grey[900],
+          child: const Center(
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          errorWidget: (context, url, error) => Container(
-            color: Colors.grey[900],
-            child: const Icon(Icons.music_note, size: 120, color: Colors.grey),
-          ),
+        ),
+        errorWidget: Container(
+          color: Colors.grey[900],
+          child: const Icon(Icons.music_note, size: 120, color: Colors.grey),
         ),
       ),
     );

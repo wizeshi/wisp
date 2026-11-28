@@ -1,9 +1,11 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import '../view.dart';
+import 'spotify.dart';
 
-extension _DesktopOriginalLibraryStyle on LibraryTabViewState {
-  Widget _buildDesktopOriginalLibraryContent(double padding) {
-    return _buildDesktopSpotifyLibraryContent(padding);
+extension DesktopOriginalLibraryStyle on LibraryTabViewState {
+  Widget buildDesktopOriginalLibraryContent(double padding) {
+    return buildDesktopSpotifyLibraryContent(padding);
   }
 }

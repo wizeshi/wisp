@@ -1,16 +1,18 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import '../view.dart';
+import 'spotify.dart';
 
-extension _MobileOriginalStyle on _ArtistDetailViewState {
-  Widget _buildMobileArtistContentOriginal({
+extension MobileOriginalArtistStyle on ArtistDetailViewState {
+  Widget buildMobileArtistContentOriginal({
     required String imageUrl,
     required String name,
     required int followers,
   }) {
     // Currently redirects to Spotify style.
     // Planned for future Material 3 Expressive / Liquid Glass implementation.
-    return _buildMobileArtistContentSpotify(
+    return buildMobileArtistContentSpotify(
       imageUrl: imageUrl,
       name: name,
       followers: followers,

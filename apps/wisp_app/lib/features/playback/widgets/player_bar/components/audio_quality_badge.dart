@@ -2,13 +2,13 @@
 
 library;
 
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 
 /// Compact, interactive audio quality pill badge in the player bar.
 ///
@@ -38,10 +38,10 @@ class _AudioQualityBadgeState extends State<AudioQualityBadge> {
   OverlayEntry? _overlayEntry;
 
   bool get _isMobile {
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (isMobilePlatform) {
       return true;
     }
-    return MediaQuery.sizeOf(context).width < 600;
+    return context.isCompactWidth;
   }
 
   @override
@@ -456,7 +456,7 @@ class QualityInfoSheet extends StatelessWidget {
         }
 
         return SafeArea(
-          child: SingleChildScrollView(
+          child: WispSingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -493,7 +493,7 @@ class QualityInfoSheet extends StatelessWidget {
                         ),
                       ],
                     ),
-                    (Platform.isAndroid || Platform.isIOS)
+                    isMobilePlatform
                         ? const SizedBox.shrink() // No close button on mobile
                         : GestureDetector(
                       onTap: onClose,

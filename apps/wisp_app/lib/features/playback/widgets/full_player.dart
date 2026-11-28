@@ -1,13 +1,12 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async' show unawaited;
-import 'dart:io' show Platform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/playback/widgets/full_player/styles/desktop/original_full_player.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -35,8 +34,7 @@ export 'full_player/components/rotating_blurred_cover_background.dart';
 class FullScreenPlayer extends StatelessWidget {
   const FullScreenPlayer({super.key});
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   static const Duration mobileTransitionDuration = Duration(milliseconds: 360);
   static const Duration mobileReverseTransitionDuration =
@@ -104,7 +102,7 @@ class FullScreenPlayer extends StatelessWidget {
   }
 
   static void show(BuildContext context) {
-    if (NavigationService.instance.isInitialized) {
+    if (AppNavigation.instance.isInitialized) {
       unawaited(AppNavigation.instance.openFullPlayer());
       return;
     }

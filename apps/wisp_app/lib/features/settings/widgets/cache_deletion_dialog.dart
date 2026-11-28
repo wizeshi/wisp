@@ -10,6 +10,7 @@ import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 class _CacheCategory {
@@ -147,7 +148,7 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
       ),
       content: SizedBox(
         width: 520,
-        child: SingleChildScrollView(
+        child: WispSingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: _categories.map((cat) {

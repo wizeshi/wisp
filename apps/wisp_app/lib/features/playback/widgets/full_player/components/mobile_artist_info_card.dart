@@ -1,12 +1,12 @@
 // Copyright © 2026 wizeshi
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 class MobileArtistInfoCard extends StatefulWidget {
   final GenericSimpleArtist artist;
@@ -60,17 +60,14 @@ class _MobileArtistInfoCardState extends State<MobileArtistInfoCard> {
                   ),
                   child: Stack(
                     children: [
-                      SizedBox(
+                      ArtworkThumbnail(
+                        source: ArtworkSource.fromUrl(imageUrl),
+                        size: ArtworkSize.full,
                         height: 320,
                         width: double.infinity,
-                        child: imageUrl.isEmpty
-                            ? Container(color: Colors.grey[850])
-                            : CachedNetworkImage(
-                                imageUrl: imageUrl,
-                                fit: BoxFit.cover,
-                                errorWidget: (context, url, error) =>
-                                    Container(color: Colors.grey[850]),
-                              ),
+                        borderRadius: BorderRadius.zero,
+                        placeholderColor: Colors.grey[850],
+                        errorWidget: Container(color: Colors.grey[850]),
                       ),
                       Positioned(
                         left: 16,

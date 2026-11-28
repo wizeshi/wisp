@@ -4,18 +4,19 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -71,7 +72,7 @@ class _DebugViewState extends State<DebugView> {
     setState(() {
       _selectedTab = tab;
 
-      final isMobile = MediaQuery.of(context).size.width < 700;
+      final isMobile = context.isCompactWidth;
       if (isMobile) {
         _isSidebarExpanded = false;
       }
@@ -141,7 +142,7 @@ class _DebugViewState extends State<DebugView> {
   @override
   Widget build(BuildContext context) {
     final highlightColor = Theme.of(context).colorScheme.primary;
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
 
     return Scaffold(
       body: SafeArea(
@@ -270,7 +271,7 @@ class PlayerStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
 
     final player = context.watch<WispAudioHandler>();
 
@@ -281,7 +282,7 @@ class PlayerStateView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: SingleChildScrollView(
+          child: WispSingleChildScrollView(
             scrollDirection: Axis.vertical,
             padding: const EdgeInsets.only(right: 16),
             child: Column(
@@ -1534,7 +1535,7 @@ class ProviderStateView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: SingleChildScrollView(
+          child: WispSingleChildScrollView(
             scrollDirection: Axis.vertical,
             padding: const EdgeInsets.only(right: 16),
             child: Column(
@@ -1900,7 +1901,7 @@ class _GenresDebugViewState extends State<GenresDebugView> {
           displayGenres.sort((a, b) => a.compareTo(b));
         }
 
-        return ListView(
+        return WispListView(
           padding: const EdgeInsets.all(16),
           children: [
             // Top Summary Cards
@@ -2471,11 +2472,10 @@ class SimpleTrackRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              CachedNetworkImage(
-                imageUrl: track.thumbnailUrl,
-                width: 50,
-                height: 50,
-                fit: BoxFit.cover,
+              ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(track.thumbnailUrl),
+                size: ArtworkSize.small,
+                sizeOverride: 50,
               ),
               const SizedBox(width: 16),
               Column(

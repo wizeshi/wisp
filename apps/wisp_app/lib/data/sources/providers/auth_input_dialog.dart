@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 /// Modal dialog for user-provided text inputs (e.g. API keys, personal access tokens, custom server URLs).
@@ -81,7 +82,7 @@ class _AuthInputDialogState extends State<AuthInputDialog> {
           fontWeight: FontWeight.bold,
         ),
       ),
-      content: SingleChildScrollView(
+      content: WispSingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -123,7 +124,7 @@ class _AuthInputDialogState extends State<AuthInputDialog> {
                   borderSide: BorderSide(color: Theme.of(context).colorScheme.primary),
                 ),
                 suffixIcon: widget.isSecret
-                    ? IconButton(
+                    ? GenericIconButton(
                         icon: Icon(
                           _obscured ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                           color: colors.textSecondary,

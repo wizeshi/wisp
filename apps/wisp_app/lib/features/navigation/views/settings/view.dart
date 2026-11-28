@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -20,7 +21,7 @@ import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/data/sources/audio/audio_source.dart';
-import 'settings_downloads_view.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/data/sources/providers/providers_repository_service.dart';
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/features/settings/widgets/settings_content.dart';
@@ -30,10 +31,13 @@ import 'package:wisp/features/settings/widgets/update_widget.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  final String? initialSection;
+
+  const SettingsPage({super.key, this.initialSection});
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -42,7 +46,7 @@ class SettingsPage extends StatefulWidget {
 typedef SettingsView = SettingsPage;
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool get _isMobile => Platform.isAndroid || Platform.isIOS;
+  bool get _isMobile => isMobilePlatform;
 
   @override
   void initState() {
@@ -252,8 +256,7 @@ class _SettingsPageState extends State<SettingsPage> {
     context.showInfoAlert(message);
   }
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   Future<Directory> _resolveAudioCacheDirectory() async {
     await AudioCacheManager.instance.initialize();
@@ -289,10 +292,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
 
     final content = SettingsContent(
+      initialSection: widget.initialSection,
       buildYouTubeCard: _buildYouTubeCard,
       buildProviderCard: _buildProviderCard,
       buildCacheSettingsCard: _buildCacheSettingsCard,
@@ -623,13 +626,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                   Expanded(
                     child: GenericOutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const DownloadsSettingsPage(),
-                          ),
-                        );
-                      },
+                      onPressed: () => AppNavigation.instance.openDownloads(),
                       icon: const Icon(Icons.download_outlined, size: 18),
                       label: const Text('Downloads'),
                       foregroundColor: colors.textSecondary,
@@ -2002,58 +1999,63 @@ class _SettingsPageState extends State<SettingsPage> {
                       Theme.of(dialogContext).colorScheme.onPrimary;
                   return AlertDialog(
                     title: const Text('Paused Background Widgets'),
-                    content: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'Some background widgets are paused when the app is not in focus.\n'
-                          'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
-                          'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
-                        ),
-                        const SizedBox(height: 16),
-                        Selector<
-                          PreferencesProvider,
-                          List<PausedBackgroundWidget>
-                        >(
-                          selector: (context, prefs) =>
-                              prefs.pausedBackgroundWidgetsEnabled,
-                          builder: (context, selectedWidgets, child) {
-                            return Column(
-                              children: PausedBackgroundWidget.values.map((
-                                widget,
-                              ) {
-                                final isSelected = selectedWidgets.contains(
-                                  widget,
-                                );
-                                return CheckboxListTile(
-                                  title: Text(
-                                    widget.displayName,
-                                    style: TextStyle(
-                                      color: dialogColors.textPrimary,
-                                    ),
-                                  ),
-                                  value: isSelected,
-                                  onChanged: (value) {
-                                    final prefs = context
-                                        .read<PreferencesProvider>();
-                                    prefs.setPausedBackgroundWidgetsEnabled(
-                                      isSelected
-                                          ? selectedWidgets
-                                                .where((w) => w != widget)
-                                                .toList()
-                                          : [...selectedWidgets, widget],
+                    content: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 420),
+                      child: WispSingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'Some background widgets are paused when the app is not in focus.\n'
+                              'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
+                              'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
+                            ),
+                            const SizedBox(height: 16),
+                            Selector<
+                              PreferencesProvider,
+                              List<PausedBackgroundWidget>
+                            >(
+                              selector: (context, prefs) =>
+                                  prefs.pausedBackgroundWidgetsEnabled,
+                              builder: (context, selectedWidgets, child) {
+                                return Column(
+                                  children: PausedBackgroundWidget.values.map((
+                                    widget,
+                                  ) {
+                                    final isSelected = selectedWidgets.contains(
+                                      widget,
                                     );
-                                  },
-                                  activeColor: Theme.of(
-                                    context,
-                                  ).colorScheme.primary,
-                                  checkColor: onPrimary,
+                                    return CheckboxListTile(
+                                      title: Text(
+                                        widget.displayName,
+                                        style: TextStyle(
+                                          color: dialogColors.textPrimary,
+                                        ),
+                                      ),
+                                      value: isSelected,
+                                      onChanged: (value) {
+                                        final prefs = context
+                                            .read<PreferencesProvider>();
+                                        prefs.setPausedBackgroundWidgetsEnabled(
+                                          isSelected
+                                              ? selectedWidgets
+                                                    .where((w) => w != widget)
+                                                    .toList()
+                                              : [...selectedWidgets, widget],
+                                        );
+                                      },
+                                      activeColor: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                      checkColor: onPrimary,
+                                    );
+                                  }).toList(),
                                 );
-                              }).toList(),
-                            );
-                          },
+                              },
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                     actions: [
                       GenericFilledButton(

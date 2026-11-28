@@ -1,9 +1,14 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/text_parser.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import '../view.dart';
 
-extension _DesktopSpotifyStyle on _ArtistDetailViewState {
-  Widget _buildDesktopArtistContentSpotify({
+extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
+  Widget buildDesktopArtistContentSpotify({
     required String imageUrl,
     required String name,
     required int followers,
@@ -15,12 +20,12 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
     final contentSurfaceColor = colors.canvas;
     final headerInk = colors.onColor(headerColor);
     final headerSubtleInk = headerInk.withValues(alpha: 0.82);
-    final monthlyListeners = _artist?.monthlyListeners;
+    final monthlyListeners = artist?.monthlyListeners;
 
     final displayDescription = description.isEmpty
         ? 'No description available for this artist yet.'
         : removeUselessSingleNewlines(description);
-    final hasAlbums = (_artist?.albums ?? []).isNotEmpty;
+    final hasAlbums = (artist?.albums ?? []).isNotEmpty;
 
     return Stack(
       children: [
@@ -29,7 +34,7 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
           bottom: false,
           child: WispListView(
             key: PageStorageKey('artist_desktop_spotify_${widget.artistId}'),
-            controller: _scrollController,
+            controller: scrollController,
             padding: EdgeInsets.zero,
             children: [
               Container(
@@ -67,8 +72,8 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
                           const SizedBox(height: 14),
                           Text(
                             monthlyListeners != null && monthlyListeners > 0
-                                ? '${_formatNumber(monthlyListeners)} monthly listeners'
-                                : '${_formatNumber(followers)} followers',
+                                ? '${formatNumber(monthlyListeners)} monthly listeners'
+                                : '${formatNumber(followers)} followers',
                             style: TextStyle(
                               color: headerSubtleInk,
                               fontSize: 15,
@@ -80,7 +85,7 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
                   ),
                 ),
               ),
-              _buildActionsRow(
+              buildActionsRow(
                 useAppleIcons: false,
                 backgroundGradient: LinearGradient(
                   begin: Alignment.topCenter,
@@ -96,13 +101,13 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildTopTracksSection(
+                    buildTopTracksSection(
                       title: 'Popular',
                       spotifyStyle: true,
                     ),
                     const SizedBox(height: 28),
                     if (hasAlbums) ...[
-                      _buildSpotifyAlbumsSection(isDesktop: true),
+                      buildSpotifyAlbumsSection(isDesktop: true),
                       const SizedBox(height: 28),
                     ],
                     Container(
@@ -148,17 +153,17 @@ extension _DesktopSpotifyStyle on _ArtistDetailViewState {
                                   children: [
                                     if (monthlyListeners != null &&
                                         monthlyListeners > 0)
-                                      _buildAboutStat(
+                                      buildAboutStat(
                                         'MONTHLY LISTENERS',
-                                        _formatNumber(monthlyListeners),
+                                        formatNumber(monthlyListeners),
                                       ),
-                                    _buildAboutStat(
+                                    buildAboutStat(
                                       'FOLLOWERS',
-                                      _formatNumber(followers),
+                                      formatNumber(followers),
                                     ),
-                                    _buildAboutStat(
+                                    buildAboutStat(
                                       'ALBUMS',
-                                      '${_artist?.albums.length ?? 0}',
+                                      '${artist?.albums.length ?? 0}',
                                     ),
                                   ],
                                 ),

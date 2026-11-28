@@ -1,19 +1,12 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
-/// Whether the current platform supports mouse hover.
-///
-/// Hover affordances (play buttons that fade in, cursor changes) only make
-/// sense on desktop — there's no hover state on a touch screen, so mobile
-/// falls back to whatever [HoverPlayOverlay.showOnMobile] / the surrounding
-/// tap target provides instead.
-bool get isDesktopPlatform =>
-    Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+export 'package:wisp/core/utils/platform_utils.dart'
+    show isApplePlatform, isDesktopPlatform, isMobilePlatform;
 
 /// Tracks hover state for a region of the UI and makes it available to
 /// descendants (e.g. a [HoverPlayOverlay] nested a few levels below it)

@@ -1,9 +1,7 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show File;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
@@ -113,12 +111,6 @@ class DesktopAppleMusicListView extends StatelessWidget {
     required this.scrollController,
   });
 
-  bool _isLocalImagePath(String path) {
-    return path.startsWith('file://') ||
-        path.startsWith('/') ||
-        (path.length > 2 && path[1] == ':');
-  }
-
   String _formatDuration(int seconds) {
     final hours = seconds ~/ 3600;
     final minutes = (seconds % 3600) ~/ 60;
@@ -212,38 +204,16 @@ class DesktopAppleMusicListView extends StatelessWidget {
                   aspectRatio: 1,
                   child: isLikedPlaylist
                       ? const LikedSongsArt()
-                      : (imageUrl.isNotEmpty
-                            ? (_isLocalImagePath(imageUrl)
-                                  ? Image.file(
-                                      File(
-                                        imageUrl.replaceFirst('file://', ''),
-                                      ),
-                                      fit: BoxFit.cover,
-                                      cacheWidth: 260,
-                                      cacheHeight: 260,
-                                      errorBuilder: (_, _, _) => Container(
-                                        color: colors.artworkPlaceholder,
-                                      ),
-                                    )
-                                  : CachedNetworkImage(
-                                      imageUrl: imageUrl,
-                                      fit: BoxFit.cover,
-                                      memCacheWidth: 260,
-                                      memCacheHeight: 260,
-                                      placeholder: (_, _) => Container(
-                                        color: colors.artworkPlaceholder,
-                                      ),
-                                      errorWidget: (_, _, _) => Container(
-                                        color: colors.artworkPlaceholder,
-                                      ),
-                                    ))
-                            : Icon(
-                                type == SharedListType.playlist
-                                    ? Icons.playlist_play
-                                    : Icons.album,
-                                color: colors.textMuted,
-                                size: 48,
-                              )),
+                      : ArtworkThumbnail(
+                          source: ArtworkSource.fromUrl(imageUrl),
+                          size: ArtworkSize.large,
+                          sizeOverride: 220,
+                          borderRadius: BorderRadius.circular(12),
+                          fallbackIcon: type == SharedListType.playlist
+                              ? Icons.playlist_play
+                              : Icons.album,
+                          placeholderColor: colors.artworkPlaceholder,
+                        ),
                 ),
               ),
               const SizedBox(width: 16),

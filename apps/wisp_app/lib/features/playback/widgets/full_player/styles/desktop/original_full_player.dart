@@ -2,15 +2,15 @@
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' as math;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/lyrics_view.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
@@ -387,9 +387,12 @@ class _OriginalDesktopFullScreenPlayerState
 
     Future<void> openAlbum(GenericSimpleAlbum targetAlbum) async {
       await AppNavigation.instance.closeFullPlayer();
-      NavigationService.instance.pushList(
+      if (!context.mounted) return;
+      AppNavigation.instance.openSharedList(
+        context,
         id: targetAlbum.id,
-        type: 'album',
+        type: SharedListType.album,
+        initialTitle: targetAlbum.title,
         source: targetAlbum.source,
       );
     }
@@ -415,16 +418,16 @@ class _OriginalDesktopFullScreenPlayerState
                     ),
                   ],
                 ),
-                child: ClipRRect(
+                child: ArtworkThumbnail(
+                  source: ArtworkSource.fromUrl(imageUrl),
+                  size: ArtworkSize.full,
+                  width: double.infinity,
+                  height: double.infinity,
                   borderRadius: BorderRadius.circular(16),
-                  child: imageUrl.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, error) =>
-                              _buildPlaceholderCover(),
-                        )
-                      : _buildPlaceholderCover(),
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  useOldImageOnUrlChange: true,
+                  errorWidget: _buildPlaceholderCover(),
                 ),
               ),
             ),
@@ -932,14 +935,12 @@ class _VinylDiscWidget extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipOval(
-        child: thumbnailUrl.isNotEmpty
-            ? CachedNetworkImage(
-                imageUrl: thumbnailUrl,
-                fit: BoxFit.cover,
-                errorWidget: (context, url, error) => _buildPlaceholderLabel(),
-              )
-            : _buildPlaceholderLabel(),
+      child: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(thumbnailUrl),
+        size: ArtworkSize.medium,
+        sizeOverride: labelSize,
+        shape: ArtworkShape.circle,
+        errorWidget: _buildPlaceholderLabel(),
       ),
     );
   }

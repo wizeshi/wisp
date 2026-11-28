@@ -257,4 +257,169 @@ void main() {
       expect(controller.offset, 50.0);
     });
   });
+
+  group('GlobalKey and primary ScrollController safety', () {
+    testWidgets('WispListView supports GlobalKey without duplicate-key assertion', (
+      tester,
+    ) async {
+      final listKey = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 200,
+              child: WispListView(
+                key: listKey,
+                children: const [
+                  SizedBox(height: 50, child: Text('Row A')),
+                  SizedBox(height: 50, child: Text('Row B')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(listKey), findsOneWidget);
+      expect(find.text('Row A'), findsOneWidget);
+    });
+
+    testWidgets('WispSingleChildScrollView supports GlobalKey and primary=true', (
+      tester,
+    ) async {
+      final scrollKey = GlobalKey();
+      final primaryController = ScrollController();
+      addTearDown(primaryController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PrimaryScrollController(
+            controller: primaryController,
+            child: Scaffold(
+              body: SizedBox(
+                height: 200,
+                child: WispSingleChildScrollView(
+                  key: scrollKey,
+                  primary: true,
+                  child: const SizedBox(height: 400, child: Text('Content')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(scrollKey), findsOneWidget);
+      expect(find.text('Content'), findsOneWidget);
+    });
+  });
+
+  group('DraggableScrollableSheet integration', () {
+    testWidgets(
+      'WispSingleChildScrollView preserves custom DraggableScrollableSheet controller and allows downward drag',
+      (tester) async {
+        late ScrollController sheetScrollController;
+        final extents = <double>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotificationListener<DraggableScrollableNotification>(
+                onNotification: (notification) {
+                  extents.add(notification.extent);
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  initialChildSize: 1.0,
+                  minChildSize: 0.45,
+                  maxChildSize: 1.0,
+                  snap: true,
+                  snapSizes: const [0.45, 1.0],
+                  builder: (context, scrollController) {
+                    sheetScrollController = scrollController;
+                    return WispSingleChildScrollView(
+                      controller: scrollController,
+                      physics: const ClampingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                      child: const SizedBox(
+                        height: 800,
+                        child: Center(child: Text('Sheet Body')),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(sheetScrollController.hasClients, isTrue);
+        expect(sheetScrollController.position, isNot(isA<SmoothScrollPosition>()));
+        expect(() => sheetScrollController.offset, returnsNormally);
+        expect(() => sheetScrollController.toString(), returnsNormally);
+
+        await tester.drag(find.text('Sheet Body'), const Offset(0, 300));
+        await tester.pumpAndSettle();
+
+        expect(extents, isNotEmpty);
+        expect(extents.any((e) => e < 1.0), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'WispSingleChildScrollView works with DraggableScrollableSheet for short content',
+      (tester) async {
+        late ScrollController sheetScrollController;
+        final extents = <double>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotificationListener<DraggableScrollableNotification>(
+                onNotification: (notification) {
+                  extents.add(notification.extent);
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  initialChildSize: 1.0,
+                  minChildSize: 0.45,
+                  maxChildSize: 1.0,
+                  snap: true,
+                  snapSizes: const [0.45, 1.0],
+                  builder: (context, scrollController) {
+                    sheetScrollController = scrollController;
+                    return WispSingleChildScrollView(
+                      controller: scrollController,
+                      child: const SizedBox(
+                        height: 150,
+                        child: Center(child: Text('Short Sheet Body')),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(sheetScrollController.hasClients, isTrue);
+        expect(sheetScrollController.position, isNot(isA<SmoothScrollPosition>()));
+        expect(() => sheetScrollController.offset, returnsNormally);
+        expect(() => sheetScrollController.toString(), returnsNormally);
+
+        await tester.drag(find.text('Short Sheet Body'), const Offset(0, 300));
+        await tester.pumpAndSettle();
+
+        expect(extents, isNotEmpty);
+        expect(extents.any((e) => e < 1.0), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }

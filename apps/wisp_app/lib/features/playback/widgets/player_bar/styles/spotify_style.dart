@@ -212,28 +212,14 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
 
   Widget _buildMobileAlbumArt(BuildContext context, dynamic currentTrack) {
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
-    final colors = context.colors;
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(6),
-      child: ClipRRect(
+      child: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(imageUrl),
+        size: ArtworkSize.small,
+        sizeOverride: 44,
         borderRadius: BorderRadius.circular(6),
-        child: Container(
-          width: 44,
-          height: 44,
-          color: colors.artworkPlaceholder,
-          child: imageUrl.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 132,
-                  memCacheHeight: 132,
-                  placeholder: (context, url) =>
-                      Container(color: colors.artworkPlaceholder),
-                  errorWidget: (context, url, error) =>
-                      Icon(Icons.music_note, color: colors.textMuted),
-                )
-              : Icon(Icons.music_note, color: colors.textMuted),
-        ),
+        fallbackIcon: Icons.music_note,
       ),
     );
   }
@@ -674,30 +660,16 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final track = currentTrack!;
-    final colors = context.colors;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
+        ArtworkThumbnail(
+          source: ArtworkSource.fromUrl(currentTrack!.thumbnailUrl),
+          size: ArtworkSize.small,
+          sizeOverride: 56,
           borderRadius: BorderRadius.circular(4),
-          child: Container(
-            width: 56,
-            height: 56,
-            color: colors.artworkPlaceholder,
-            child: currentTrack!.thumbnailUrl.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: currentTrack!.thumbnailUrl,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 168,
-                    memCacheHeight: 168,
-                    placeholder: (context, url) =>
-                        Container(color: colors.artworkPlaceholder),
-                    errorWidget: (context, url, error) =>
-                        Icon(Icons.music_note, color: colors.textMuted),
-                  )
-                : Icon(Icons.music_note, color: colors.textMuted),
-          ),
+          fallbackIcon: Icons.music_note,
         ),
         SizedBox(width: 12),
         Flexible(

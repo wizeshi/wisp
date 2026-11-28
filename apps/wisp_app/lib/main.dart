@@ -50,6 +50,7 @@ import 'package:wisp/services/audio/playback_session_store.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/alert/wisp_toast_host.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
@@ -65,7 +66,7 @@ void main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 18 * 1024 * 1024; // 18 MB
   PaintingBinding.instance.imageCache.maximumSize = 80;
 
-  bool isDesktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool isDesktop = isDesktopPlatform;
 
   if (isDesktop) {
     // Register the custom protocol handler for desktop platforms
@@ -107,7 +108,7 @@ void main() async {
   playbackCoordinator.bindAudioHandler(handler);
 
   // Initialize window manager with custom titlebar (desktop only)
-  if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+  if (isDesktopPlatform) {
     try {
       await windowManager.ensureInitialized();
 
@@ -223,8 +224,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
   late final PreferencesProvider _preferences;
   late final GoRouter _router;
 
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool get _isDesktop => isDesktopPlatform;
 
   @override
   void initState() {

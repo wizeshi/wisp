@@ -3,10 +3,10 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/best_match_card.dart';
@@ -47,12 +47,22 @@ class SearchPageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SearchView();
+    return SearchView(
+      initialQuery: query,
+      initialSource: source,
+    );
   }
 }
 
 class SearchView extends StatefulWidget {
-  const SearchView({super.key});
+  final String? initialQuery;
+  final String? initialSource;
+
+  const SearchView({
+    super.key,
+    this.initialQuery,
+    this.initialSource,
+  });
 
   @override
   State<SearchView> createState() => _SearchViewState();
@@ -94,9 +104,66 @@ class _SearchViewState extends State<SearchView> {
     _searchController.addListener(_onSearchChanged);
     _searchState.addListener(_onSearchSubmitted);
 
-    final initialQuery = _searchController.text.trim();
-    if (initialQuery.isNotEmpty) {
-      _performSearch(initialQuery);
+    final hasRouteParams =
+        (widget.initialQuery?.trim().isNotEmpty ?? false) ||
+        (widget.initialSource?.trim().isNotEmpty ?? false);
+    if (hasRouteParams) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _applyRouteParams(
+          query: widget.initialQuery,
+          source: widget.initialSource,
+          fallbackToController: true,
+        );
+      });
+    } else {
+      final controllerQuery = _searchController.text.trim();
+      if (controllerQuery.isNotEmpty) {
+        _performSearch(controllerQuery);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialQuery != oldWidget.initialQuery ||
+        widget.initialSource != oldWidget.initialSource) {
+      _applyRouteParams(
+        query: widget.initialQuery,
+        source: widget.initialSource,
+      );
+    }
+  }
+
+  void _applyRouteParams({
+    String? query,
+    String? source,
+    bool fallbackToController = false,
+  }) {
+    final trimmedSource = source?.trim();
+    if (trimmedSource != null && trimmedSource.isNotEmpty) {
+      _searchState.setSelectedSource(trimmedSource);
+    }
+
+    final trimmedQuery = query?.trim();
+    if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
+      _debounceTimer?.cancel();
+      if (_searchController.text != trimmedQuery) {
+        _searchController.text = trimmedQuery;
+        _searchController.selection = TextSelection.collapsed(
+          offset: _searchController.text.length,
+        );
+      }
+      _performSearch(trimmedQuery);
+      return;
+    }
+
+    if (fallbackToController) {
+      final controllerQuery = _searchController.text.trim();
+      if (controllerQuery.isNotEmpty) {
+        _performSearch(controllerQuery);
+      }
     }
   }
 
@@ -258,8 +325,7 @@ class _SearchViewState extends State<SearchView> {
       });
     }
 
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
 
     // The parent Scaffold has resizeToAvoidBottomInset: false (the player bar
     // and nav bar live outside it in the Column, so enabling it there causes
@@ -444,7 +510,7 @@ class _SearchViewState extends State<SearchView> {
     }
 
     final colors = context.colors;
-    return SingleChildScrollView(
+    return WispSingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: tabs.map((tab) {
@@ -614,48 +680,44 @@ class _SearchViewState extends State<SearchView> {
   Widget _buildDesktopContent() {
     final songs = _buildSuggestedSongs();
 
-    return WispSmoothScroll(
+    return WispSingleChildScrollView(
       controller: _scrollController,
-      builder: (context, controller, physics) => SingleChildScrollView(
-        controller: controller,
-        physics: physics,
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildDesktopTopRow(songs),
-              const SizedBox(height: 24),
-              if (_artists.isNotEmpty) ...[
-                CardRail(
-                  title: 'Artists',
-                  items: _artists.toList(),
-                  itemBuilder: (context, artist) {
-                    return ArtistCard(artist: artist);
-                  },
-                ),
-              ],
-              if (_albums.isNotEmpty) ...[
-                CardRail(
-                  title: 'Albums',
-                  items: _albums.toList(),
-                  itemBuilder: (context, album) {
-                    return AlbumCard(album: album);
-                  },
-                ),
-              ],
-              if (_playlists.isNotEmpty) ...[
-                CardRail(
-                  title: 'Playlists',
-                  items: _playlists.toList(),
-                  itemBuilder: (context, playlist) {
-                    return PlaylistCard(playlist: playlist);
-                  },
-                ),
-              ],
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildDesktopTopRow(songs),
+            const SizedBox(height: 24),
+            if (_artists.isNotEmpty) ...[
+              CardRail(
+                title: 'Artists',
+                items: _artists.toList(),
+                itemBuilder: (context, artist) {
+                  return ArtistCard(artist: artist);
+                },
+              ),
             ],
-          ),
+            if (_albums.isNotEmpty) ...[
+              CardRail(
+                title: 'Albums',
+                items: _albums.toList(),
+                itemBuilder: (context, album) {
+                  return AlbumCard(album: album);
+                },
+              ),
+            ],
+            if (_playlists.isNotEmpty) ...[
+              CardRail(
+                title: 'Playlists',
+                items: _playlists.toList(),
+                itemBuilder: (context, playlist) {
+                  return PlaylistCard(playlist: playlist);
+                },
+              ),
+            ],
+          ],
         ),
       ),
     );

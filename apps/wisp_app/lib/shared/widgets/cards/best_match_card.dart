@@ -1,7 +1,5 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
-
 import 'package:material_ui/material_ui.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
@@ -316,7 +314,7 @@ class BestMatchCard extends StatelessWidget {
     return HoverRegion(
       onTap: onTap,
       onSecondaryTapDown: onSecondaryTapDown,
-      onLongPress: Platform.isWindows || Platform.isMacOS || Platform.isLinux
+      onLongPress: isDesktopPlatform
           ? null
           : onLongPress,
       borderRadius: BorderRadius.circular(14),

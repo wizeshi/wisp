@@ -1,18 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 class GenericSlider extends StatelessWidget {
   final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeStart;
+  final ValueChanged<double>? onChangeEnd;
   final Color? activeTrackColor;
+  final Color? secondaryActiveTrackColor;
   final Color? inactiveTrackColor;
   final Color? thumbColor;
   final Color? overlayColor;
   final double? trackHeight;
+  final SliderComponentShape? thumbShape;
+  final SliderComponentShape? overlayShape;
+  final SliderTrackShape? trackShape;
+  final EdgeInsetsGeometry? padding;
   final double value;
+  final double? secondaryTrackValue;
   final double min;
   final double max;
   final int? divisions;
@@ -22,74 +30,208 @@ class GenericSlider extends StatelessWidget {
     super.key,
     required this.value,
     this.onChanged,
+    this.onChangeStart,
+    this.onChangeEnd,
     this.activeTrackColor,
+    this.secondaryActiveTrackColor,
     this.inactiveTrackColor,
     this.thumbColor,
     this.overlayColor,
     this.trackHeight,
-    required this.min,
-    required this.max,
+    this.thumbShape,
+    this.overlayShape,
+    this.trackShape,
+    this.padding,
+    this.secondaryTrackValue,
+    this.min = 0.0,
+    this.max = 1.0,
     this.divisions,
     this.style,
   });
 
   @override
   Widget build(BuildContext context) {
-    final AppStyle? style =
-        this.style ??
-        context.select<PreferencesProvider, AppStyle?>(
-          (provider) => provider.style,
-        );
+    final effectiveStyle = style ?? context.appStyle;
+    final effectiveMax = max > min ? max : min + 1.0;
+    final effectiveValue = value.clamp(min, effectiveMax).toDouble();
+    final effectiveSecondary = secondaryTrackValue
+        ?.clamp(min, effectiveMax)
+        .toDouble();
+    final theme = Theme.of(context);
+    final colors = context.colors;
 
-    switch (style) {
+    switch (effectiveStyle) {
       case AppStyle.Original:
-        return M3ESlider(
-          value: value, 
+        final m3eColorScheme =
+            (activeTrackColor != null ||
+                inactiveTrackColor != null ||
+                thumbColor != null)
+            ? theme.colorScheme.copyWith(
+                primary:
+                    activeTrackColor ?? thumbColor ?? theme.colorScheme.primary,
+                secondaryContainer:
+                    inactiveTrackColor ?? theme.colorScheme.secondaryContainer,
+              )
+            : null;
+
+        final double? effectiveThumbLength;
+        if (thumbShape is RoundSliderThumbShape) {
+          final radius = (thumbShape as RoundSliderThumbShape).enabledThumbRadius;
+          effectiveThumbLength = (radius * 2.6).clamp(14.0, 24.0);
+        } else if (trackHeight != null) {
+          effectiveThumbLength = (trackHeight! * 3.0).clamp(16.0, 28.0);
+        } else {
+          effectiveThumbLength = null;
+        }
+        final double? effectiveCornerRadius =
+            trackHeight != null ? (trackHeight! / 2) : null;
+
+        Widget slider = M3ESlider(
+          value: effectiveValue,
           onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
           divisions: divisions,
           min: min,
-          max: max,
+          max: effectiveMax,
+          trackThickness: trackHeight,
+          cornerRadius: effectiveCornerRadius,
+          thumbLength: effectiveThumbLength,
+          enabled: onChanged != null,
         );
+
+        if (m3eColorScheme != null || effectiveThumbLength != null) {
+          final innerSlider = slider;
+          slider = Builder(
+            builder: (innerContext) {
+              final m3eTheme = M3ETheme.of(innerContext);
+              return M3ETheme(
+                data: m3eTheme.copyWith(
+                  colorScheme: m3eColorScheme != null
+                      ? M3EColorScheme.fromColorScheme(m3eColorScheme)
+                      : m3eTheme.colorScheme,
+                  sliderTheme: effectiveThumbLength != null
+                      ? m3eTheme.sliderTheme.copyWith(
+                          height: math.max(
+                            effectiveThumbLength + 4,
+                            (trackHeight ?? 4) + 12,
+                          ),
+                          handleHeight: effectiveThumbLength,
+                        )
+                      : m3eTheme.sliderTheme,
+                ),
+                child: innerSlider,
+              );
+            },
+          );
+        }
+
+        if (m3eColorScheme != null) {
+          slider = Theme(
+            data: theme.copyWith(colorScheme: m3eColorScheme),
+            child: slider,
+          );
+        }
+
+        if (onChangeStart != null && onChanged != null) {
+          slider = Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => onChangeStart!(effectiveValue),
+            child: slider,
+          );
+        }
+
+        if (padding != null) {
+          slider = Padding(padding: padding!, child: slider);
+        }
+
+        return slider;
       case AppStyle.Spotify:
         return SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            activeTrackColor:
-                activeTrackColor ?? Theme.of(context).colorScheme.primary,
-            inactiveTrackColor:
-                inactiveTrackColor ?? context.colors.trackInactive,
-            thumbColor: thumbColor ?? Theme.of(context).colorScheme.primary,
+            activeTrackColor: activeTrackColor ?? theme.colorScheme.primary,
+            secondaryActiveTrackColor: secondaryActiveTrackColor,
+            inactiveTrackColor: inactiveTrackColor ?? colors.trackInactive,
+            thumbColor: thumbColor ?? theme.colorScheme.primary,
             overlayColor:
-                overlayColor ??
-                Theme.of(context).colorScheme.primary.withValues(alpha: 0.2),
+                overlayColor ?? theme.colorScheme.primary.withValues(alpha: 0.2),
             trackHeight: trackHeight ?? 4,
+            thumbShape: thumbShape,
+            overlayShape: overlayShape,
+            trackShape: trackShape,
           ),
           child: Slider(
-            value: value,
+            value: effectiveValue,
+            secondaryTrackValue: effectiveSecondary,
             min: min,
-            max: max,
+            max: effectiveMax,
             divisions: divisions,
+            padding: padding,
+            onChangeStart: onChangeStart,
             onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
           ),
         );
       case AppStyle.AppleMusic:
-        return LayoutBuilder(
-          builder: ((context, constraints) => LiquidGlassSlider(
-            value: value,
-            minimumValue: min,
-            maximumValue: max,
-            onChanged: (value) {},
-            onChangeEnd: onChanged,
-            activeColor: activeTrackColor ?? Theme.of(context).colorScheme.primary,
-            inactiveColor:
-                inactiveTrackColor ?? context.colors.trackInactive,
-            thumbColor: thumbColor ?? context.colors.textSecondary,
-            isContinuous: false,
-            width: constraints.maxWidth,
-            height: trackHeight ?? 4,
-          )),
+        final enabled = onChanged != null;
+        final double restW;
+        final double restH;
+        final double liftedW;
+        final double liftedH;
+        if (thumbShape is RoundSliderThumbShape) {
+          final r = (thumbShape as RoundSliderThumbShape).enabledThumbRadius;
+          restH = (r * 2).clamp(8.0, 18.0);
+          restW = r <= 4 ? restH : (r * 2.5).clamp(12.0, 24.0);
+          liftedW = (restW * 1.45).clamp(14.0, 34.0);
+          liftedH = (restH * 1.45).clamp(12.0, 24.0);
+        } else {
+          restW = 28.0;
+          restH = 18.0;
+          liftedW = 40.0;
+          liftedH = 26.0;
+        }
+        final layoutHeight = math.max(liftedH + 4, (trackHeight ?? 6) + 12);
+
+        Widget glassSlider = LayoutBuilder(
+          builder: (context, constraints) {
+            final width =
+                constraints.hasBoundedWidth &&
+                    constraints.maxWidth.isFinite &&
+                    constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : 280.0;
+            return LiquidGlassSlider(
+              value: effectiveValue,
+              minimumValue: min,
+              maximumValue: effectiveMax,
+              onChangeStart: onChangeStart,
+              onChanged: onChanged ?? (_) {},
+              onChangeEnd: onChangeEnd,
+              activeColor: activeTrackColor ?? theme.colorScheme.primary,
+              inactiveColor: inactiveTrackColor ?? colors.trackInactive,
+              thumbColor: thumbColor ?? colors.textSecondary,
+              isContinuous: true,
+              layout: LiquidGlassSliderLayout(
+                width: width,
+                height: layoutHeight,
+                horizontalInset: 0,
+                thumbWidth: restW,
+                thumbHeight: restH,
+                liftedThumbWidth: liftedW,
+                liftedThumbHeight: liftedH,
+                trackHeight: trackHeight ?? 6,
+              ),
+            );
+          },
         );
-      case null:
-        return SizedBox.shrink();
+        if (!enabled) {
+          glassSlider = IgnorePointer(
+            child: Opacity(opacity: 0.5, child: glassSlider),
+          );
+        }
+        if (padding != null) {
+          glassSlider = Padding(padding: padding!, child: glassSlider);
+        }
+        return glassSlider;
     }
   }
 }

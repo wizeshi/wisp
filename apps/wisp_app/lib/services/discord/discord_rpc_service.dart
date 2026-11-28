@@ -3,8 +3,7 @@
 /// Discord RPC service wrapper (desktop only)
 library;
 
-import 'dart:io' show Platform;
-
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/discord/discord_rpc_api.dart';
 import 'package:wisp/services/discord/types.dart';
 
@@ -29,8 +28,7 @@ class DiscordRpcService {
 
   bool get isConnected => _initialized && DiscordRpcApi.instance.isConnected;
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   Future<void> initialize() async {
     if (!_isDesktop || isConnected) return;

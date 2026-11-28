@@ -1,11 +1,10 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
 
@@ -60,7 +59,7 @@ class ConnectMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
 
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
 
     return Consumer<ConnectSessionProvider>(
       builder: (context, connect, child) {
@@ -310,7 +309,7 @@ class _CurrentOutputCard extends StatelessWidget {
     final audioDevice = connect.activeAudioOutputDevice;
     final handoffType = connect.linkedDeviceType;
 
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
 
     late final Widget icon;
     late final String title;

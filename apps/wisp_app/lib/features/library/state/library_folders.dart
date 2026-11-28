@@ -538,6 +538,18 @@ class LibraryFolderState extends ChangeNotifier {
     await _savePrefs(keys: const {_prefsAssignments, _prefsPlaylistOrder});
   }
 
+  Future<void> setFolderCollapsed(String folderId, bool collapsed) async {
+    final currentlyCollapsed = _collapsedFolderIds.contains(folderId);
+    if (currentlyCollapsed == collapsed) return;
+    if (collapsed) {
+      _collapsedFolderIds.add(folderId);
+    } else {
+      _collapsedFolderIds.remove(folderId);
+    }
+    notifyListeners();
+    await _savePrefs(keys: const {_prefsCollapsedFolders});
+  }
+
   Future<void> toggleFolderCollapsed(String folderId) async {
     if (_collapsedFolderIds.contains(folderId)) {
       _collapsedFolderIds.remove(folderId);

@@ -21,6 +21,7 @@ import 'package:wisp/features/connect/services/lan_connect_service.dart';
 import 'package:wisp/features/connect/services/connect_transport.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
 
 // Structured error codes so the UI can react without brittle string matching.
@@ -1918,7 +1919,7 @@ class ConnectSessionProvider extends ChangeNotifier
       // whatever output the OS reports as current (even the built-in
       // speakers) IS the active audio device. Only mobile collapses an
       // integrated device (phone earpiece/speaker) down to "none".
-      final isMobile = Platform.isAndroid || Platform.isIOS;
+      final isMobile = isMobilePlatform;
       final isBuiltIn =
           nextOutput == null ||
           (isMobile &&

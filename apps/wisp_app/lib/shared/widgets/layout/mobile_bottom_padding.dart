@@ -1,13 +1,13 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
 /// Calculates the bottom padding required on mobile so that scrollable content
 /// can scroll underneath the floating player bar and bottom navigation bar,
 /// but still be fully accessible when scrolled to the end.
 double mobileBottomBarPadding(BuildContext context, {double extra = 20.0}) {
-  final isMobile = Platform.isAndroid || Platform.isIOS;
+  final isMobile = isMobilePlatform;
   if (!isMobile) return extra;
 
   final keyboardHeight = MediaQuery.viewInsetsOf(context).bottom;

@@ -19,6 +19,7 @@ import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/services/discord/discord_rpc_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
@@ -879,7 +880,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   // Slow reconnect check (30s) when playing on desktop in case Discord opened
   // or restarted after wisp; active presence stays event-driven.
   void _ensureRpcTimer() {
-    if (!(Platform.isLinux || Platform.isMacOS || Platform.isWindows)) return;
+    if (!isDesktopPlatform) return;
     if (!isPlaying || _currentTrack == null || _rpcTimer != null) return;
     _rpcTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_currentTrack == null) {

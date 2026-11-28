@@ -2,9 +2,9 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
@@ -50,8 +50,7 @@ class AppNavigation {
   NavigatorState? get _shellNavigator =>
       NavigationHistory.instance.navigatorKey.currentState;
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   NavigationState? get _navState {
     final shellNavigator = _shellNavigator;
@@ -90,6 +89,20 @@ class AppNavigation {
     return rootNavigator.maybePop();
   }
 
+  bool get isInitialized => NavigationService.instance.isInitialized;
+
+  bool canPop() => NavigationService.instance.canPop();
+
+  void pop<T>([T? result]) => NavigationService.instance.pop<T>(result);
+
+  void goHome() => NavigationService.instance.goHome();
+
+  void goSearch({String? query, String? source}) =>
+      NavigationService.instance.goSearch(query: query, source: source);
+
+  void goLibrary({String? filter, String? folderId}) =>
+      NavigationService.instance.goLibrary(filter: filter, folderId: folderId);
+
   Future<bool> maybePopShell() async {
     if (NavigationService.instance.canPop()) {
       NavigationService.instance.pop();
@@ -105,22 +118,36 @@ class AppNavigation {
   void pushTab(int index) {
     switch (index) {
       case 0:
-        NavigationService.instance.goHome();
+        goHome();
         break;
       case 1:
-        NavigationService.instance.goSearch();
+        goSearch();
         break;
       case 2:
-        NavigationService.instance.goLibrary();
+        goLibrary();
         break;
       case 3:
-        NavigationService.instance.pushSettings();
+        openSettings();
         break;
     }
   }
 
-  void openSettings() {
-    NavigationService.instance.pushSettings();
+  void openSettings({String? section}) {
+    NavigationService.instance.pushSettings(section: section);
+  }
+
+  Future<void> openDownloads() {
+    return NavigationService.instance.pushSettingsDownloads<void>();
+  }
+
+  Future<void> openProvidersMarketplace() {
+    return NavigationService.instance.pushSettingsMarketplace<void>();
+  }
+
+  Future<void> openOnboarding({bool fromSettings = false}) {
+    return NavigationService.instance.pushOnboarding<void>(
+      fromSettings: fromSettings,
+    );
   }
 
   void openLibraryItem(BuildContext context, dynamic item) {
@@ -193,8 +220,12 @@ class AppNavigation {
     required String userId,
     GenericUser? initialUser,
     AppStyle? style,
+    String? source,
   }) {
-    NavigationService.instance.pushUser(id: userId);
+    NavigationService.instance.pushUser(
+      id: userId,
+      source: source ?? initialUser?.source,
+    );
   }
 
   void openPlaybackContext(
@@ -292,7 +323,7 @@ class AppNavigation {
   }
 
   void openQueue([BuildContext? context]) {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     if (isMobile) {
       final ctx = context ??
           NavigationHistory.instance.navigatorKey.currentContext ??

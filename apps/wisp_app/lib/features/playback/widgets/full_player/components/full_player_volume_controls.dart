@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
 
 class FullPlayerVolumeQuickPanel extends StatelessWidget {
@@ -147,23 +148,19 @@ class _FullPlayerHoverVolumeSliderState
       onEnter: (_) => setState(() => _isHovering = true),
       onExit: (_) => setState(() => _isHovering = false),
       cursor: SystemMouseCursors.click,
-      child: SliderTheme(
-        data: SliderThemeData(
-          trackHeight: 4,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-          activeTrackColor: activeColor,
-          inactiveTrackColor: Colors.grey[700],
-          thumbColor: Colors.white,
-          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-        ),
-        child: Slider(
-          min: 0,
-          max: 1,
-          value: widget.value,
-          divisions: 100,
-          onChanged: widget.onChanged,
-        ),
+      child: GenericSlider(
+        min: 0,
+        max: 1,
+        value: widget.value,
+        divisions: 100,
+        trackHeight: 4,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+        activeTrackColor: activeColor,
+        inactiveTrackColor: Colors.grey[700],
+        thumbColor: Colors.white,
+        overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+        onChanged: widget.onChanged,
       ),
     );
   }

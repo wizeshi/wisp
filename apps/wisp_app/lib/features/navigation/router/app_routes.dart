@@ -8,6 +8,8 @@ class AppRoutes {
   static const String search = '/search';
   static const String library = '/library';
   static const String settings = '/settings';
+  static const String settingsDownloads = '/settings/downloads';
+  static const String settingsMarketplace = '/settings/marketplace';
   static const String list = '/list';
   static const String artist = '/artist';
   static const String user = '/user';
@@ -28,5 +30,6 @@ class AppRoutes {
   static const String paramFilter = 'filter';
   static const String paramFolderId = 'folderId';
   static const String paramSection = 'section';
+  static const String paramFromSettings = 'fromSettings';
 }
 

@@ -17,6 +17,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final tokens = context.tokens;
     final isDark = colors.isDark;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -38,7 +39,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
       LiquidGlassTabBarItem(
         label: 'Home',
         iconBuilder: (context, i) => Icon(
-          i.selected ? Icons.home : Icons.home_outlined,
+          tokens.homeIcon,
           size: i.size,
           color: i.color,
           shadows: i.selected ? selectedShadows : null,
@@ -47,7 +48,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
       LiquidGlassTabBarItem(
         label: 'Search',
         iconBuilder: (context, i) => Icon(
-          i.selected ? Icons.search : Icons.search_outlined,
+          tokens.searchIcon,
           size: i.size,
           color: i.color,
           shadows: i.selected ? selectedShadows : null,
@@ -56,7 +57,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
       LiquidGlassTabBarItem(
         label: 'Library',
         iconBuilder: (context, i) => Icon(
-          i.selected ? Icons.library_music : Icons.library_music_outlined,
+          tokens.libraryIcon,
           size: i.size,
           color: i.color,
           shadows: i.selected ? selectedShadows : null,

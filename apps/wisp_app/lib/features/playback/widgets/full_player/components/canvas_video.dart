@@ -1,22 +1,25 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async' show unawaited;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 class CanvasVideo extends StatefulWidget {
   final String url;
   final String fallbackUrl;
+  final PausedBackgroundWidget pausedWidgetCategory;
 
   const CanvasVideo({
     super.key,
     required this.url,
     required this.fallbackUrl,
+    this.pausedWidgetCategory =
+        PausedBackgroundWidget.animatedCanvasFullscreen,
   });
 
   @override
@@ -130,7 +133,7 @@ class _CanvasVideoState extends State<CanvasVideo> {
     );
     final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.animatedCanvasSidebar,
+        widget.pausedWidgetCategory,
       ),
     );
     _freezeWhenUnfocused = freezeWhenUnfocused;
@@ -142,12 +145,14 @@ class _CanvasVideoState extends State<CanvasVideo> {
         (!freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
     final controller = _controller;
     if (_initFailed || controller == null || !controller.value.isInitialized) {
-      return CachedNetworkImage(
-        imageUrl: widget.fallbackUrl,
-        fit: BoxFit.cover,
-        placeholder: (context, url) => Container(color: Colors.grey[900]),
-        errorWidget: (context, url, error) =>
-            Container(color: Colors.grey[900]),
+      return ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(widget.fallbackUrl),
+        size: ArtworkSize.full,
+        width: double.infinity,
+        height: double.infinity,
+        borderRadius: BorderRadius.zero,
+        placeholderColor: Colors.grey[900],
+        errorWidget: Container(color: Colors.grey[900]),
       );
     }
 

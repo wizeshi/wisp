@@ -1,15 +1,15 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:io' show Platform;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
@@ -49,8 +49,7 @@ class RightSidebar extends StatefulWidget {
 class _RightSidebarState extends State<RightSidebar> {
   bool _isHoveringSidebar = false;
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   @override
   Widget build(BuildContext context) {
@@ -677,7 +676,6 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
     return MarqueeText(
       text: track.title,
       style: style,
-      pauseWhenUnfocused: true,
       builder: (context, textStyle) => HoverUnderline(
         cursor: hasAlbum ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onTap: hasAlbum ? () => _openAlbum(context, album) : null,
@@ -739,7 +737,6 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                 return MarqueeText(
                   text: joinedText,
                   style: style,
-                  pauseWhenUnfocused: true,
                   builder: artists.length == 1
                       ? (context, textStyle) => HoverUnderline(
                           cursor: SystemMouseCursors.click,
@@ -909,27 +906,17 @@ class _TrackArtwork extends StatelessWidget {
   Widget _buildImage() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = constraints.maxWidth.toInt();
-        final placeholderColor = context.colors.artworkPlaceholder;
-
-        return url.isEmpty
-        ? Container(
-            color: placeholderColor,
-            child: Icon(Icons.music_note, color: context.colors.textMuted),
-          )
-        : CachedNetworkImage(
-            imageUrl: url,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.medium,
-            memCacheHeight: size,
-            memCacheWidth: size,
-            placeholder: (context, url) => Container(color: placeholderColor),
-            errorWidget: (context, url, error) => Container(
-              color: placeholderColor,
-              child: Icon(Icons.music_note, color: context.colors.textMuted),
-            ),
-          );
-      }
+        final size = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : ArtworkSize.large.logicalSize;
+        return ArtworkThumbnail(
+          source: ArtworkSource.fromUrl(url),
+          size: ArtworkSize.large,
+          sizeOverride: size,
+          borderRadius: BorderRadius.zero,
+          fallbackIcon: Icons.music_note,
+        );
+      },
     );
   }
 }
@@ -1344,25 +1331,16 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                             borderRadius: BorderRadius.circular(8),
                             child: AspectRatio(
                               aspectRatio: 1,
-                              child: imageUrl.isEmpty
-                                  ? Container(color: colors.artworkPlaceholder)
-                                  : LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      final size = constraints.maxWidth.toInt();
-                                      
-                                      return CachedNetworkImage(
-                                        imageUrl: imageUrl,
-                                        filterQuality: FilterQuality.medium,
-                                        memCacheHeight: size,
-                                        memCacheWidth: size,
-                                        fit: BoxFit.cover,
-                                        errorWidget: (context, url, error) =>
-                                            Container(
-                                              color: colors.artworkPlaceholder,
-                                            ),
-                                      );
-                                    }
-                                  ),
+                              child: ArtworkThumbnail(
+                                source: ArtworkSource.fromUrl(imageUrl),
+                                size: ArtworkSize.large,
+                                width: double.infinity,
+                                height: double.infinity,
+                                borderRadius: BorderRadius.circular(8),
+                                errorWidget: Container(
+                                  color: colors.artworkPlaceholder,
+                                ),
+                              ),
                             ),
                           ),
                           Positioned.fill(
@@ -1729,6 +1707,8 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                                             fontSize: 15,
                                             fontWeight: FontWeight.w600,
                                           ),
+                                          pauseWhenUnfocused:
+                                              freezeWhenUnfocused,
                                         );
                                       }
 

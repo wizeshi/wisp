@@ -1,21 +1,21 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
 import 'package:wisp/data/sources/providers/providers_repository_service.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/settings/views/providers_marketplace_view.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
-class SettingsContent extends StatelessWidget {
+class SettingsContent extends StatefulWidget {
+  final String? initialSection;
   final Widget Function(BuildContext, JsAuthSource, String, IconData, Color)
   buildProviderCard;
   final Widget Function(BuildContext)? buildYouTubeCard;
@@ -33,6 +33,7 @@ class SettingsContent extends StatelessWidget {
 
   const SettingsContent({
     super.key,
+    this.initialSection,
     required this.buildProviderCard,
     this.buildYouTubeCard,
     required this.buildCacheSettingsCard,
@@ -49,6 +50,61 @@ class SettingsContent extends StatelessWidget {
   });
 
   @override
+  State<SettingsContent> createState() => _SettingsContentState();
+}
+
+class _SettingsContentState extends State<SettingsContent> {
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _sectionKeys = {
+    'accounts': GlobalKey(),
+    'preferences': GlobalKey(),
+    'audio': GlobalKey(),
+    'handoff': GlobalKey(),
+    'cache': GlobalKey(),
+    'trash': GlobalKey(),
+    'debug': GlobalKey(),
+    'credits': GlobalKey(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleScrollToSection(widget.initialSection);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSection != oldWidget.initialSection) {
+      _scheduleScrollToSection(widget.initialSection);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleScrollToSection(String? section) {
+    final normalized = section?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return;
+    if (!_sectionKeys.containsKey(normalized)) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final targetContext = _sectionKeys[normalized]?.currentContext;
+      if (targetContext == null) return;
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        alignment: 0.05,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesProvider>();
     final colors = context.colors;
@@ -62,7 +118,7 @@ class SettingsContent extends StatelessWidget {
 
         final providerCards = authSources
             .map(
-              (auth) => buildProviderCard(
+              (auth) => widget.buildProviderCard(
                 context,
                 auth,
                 auth.displayName,
@@ -73,93 +129,102 @@ class SettingsContent extends StatelessWidget {
             .expand((w) => [w, const SizedBox(height: 16)])
             .toList();
 
-        return WispListView(
+        return WispSingleChildScrollView(
+          controller: _scrollController,
           padding: const EdgeInsets.all(24.0),
-          children: [
-            Text(
-              'ACCOUNTS',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: colors.textMuted,
-                letterSpacing: 1.5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'ACCOUNTS',
+                key: _sectionKeys['accounts'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (buildYouTubeCard != null) ...[
-              buildYouTubeCard!(context),
               const SizedBox(height: 16),
-            ],
-            ...providerCards,
-            _buildMarketplaceRow(context),
-        const SizedBox(height: 16),
-        Text(
-          'PREFERENCES',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: colors.textMuted,
-            letterSpacing: 1.5,
-          ),
-        ),
-        const SizedBox(height: 16),
-        buildStylePreferenceRow(),
-        const SizedBox(height: 16),
-        buildThemePreferenceRow(),
-        const SizedBox(height: 16),
-        buildAnimatedCanvasRow(),
-        const SizedBox(height: 16),
-        buildAllowWritingRow(),
-        if (!(Platform.isAndroid || Platform.isIOS)) ...[
-          const SizedBox(height: 16),
-          buildPausedBackgroundWidgetsRow(context),
-        ],
-        const SizedBox(height: 16),
-        Text(
-          'AUDIO',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: colors.textMuted,
-            letterSpacing: 1.5,
-          ),
-        ),
-        const SizedBox(height: 16),
-        buildAudioPreferenceRow(),
-        const SizedBox(height: 16),
-        Text(
-          'HANDOFF',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: colors.textMuted,
-            letterSpacing: 1.5,
-          ),
-        ),
-        const SizedBox(height: 16),
-        buildHandoffPreferenceRow(),
-        const SizedBox(height: 16),
-        Text(
-          'CACHE',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: colors.textMuted,
-            letterSpacing: 1.5,
-          ),
-        ),
-        const SizedBox(height: 16),
-        buildCacheSettingsCard(context),
-        const SizedBox(height: 16),
-        Text(
-          'TRASH',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: colors.textMuted,
-            letterSpacing: 1.5,
-          ),
-        ),
+              if (widget.buildYouTubeCard != null) ...[
+                widget.buildYouTubeCard!(context),
+                const SizedBox(height: 16),
+              ],
+              ...providerCards,
+              _buildMarketplaceRow(context),
+              const SizedBox(height: 16),
+              Text(
+                'PREFERENCES',
+                key: _sectionKeys['preferences'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              widget.buildStylePreferenceRow(),
+              const SizedBox(height: 16),
+              widget.buildThemePreferenceRow(),
+              const SizedBox(height: 16),
+              widget.buildAnimatedCanvasRow(),
+              const SizedBox(height: 16),
+              widget.buildAllowWritingRow(),
+              if (!isMobilePlatform) ...[
+                const SizedBox(height: 16),
+                widget.buildPausedBackgroundWidgetsRow(context),
+              ],
+              const SizedBox(height: 16),
+              Text(
+                'AUDIO',
+                key: _sectionKeys['audio'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              widget.buildAudioPreferenceRow(),
+              const SizedBox(height: 16),
+              Text(
+                'HANDOFF',
+                key: _sectionKeys['handoff'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              widget.buildHandoffPreferenceRow(),
+              const SizedBox(height: 16),
+              Text(
+                'CACHE',
+                key: _sectionKeys['cache'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              widget.buildCacheSettingsCard(context),
+              const SizedBox(height: 16),
+              Text(
+                'TRASH',
+                key: _sectionKeys['trash'],
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textMuted,
+                  letterSpacing: 1.5,
+                ),
+              ),
         const SizedBox(height: 12),
         Consumer<LocalPlaylistState>(
           builder: (context, trashState, child) {
@@ -210,7 +275,7 @@ class SettingsContent extends StatelessWidget {
                                 .restorePlaylist(p.id);
                             if (!context.mounted) return;
                             context.showSuccessAlert('Playlist restored');
-                            showSnackBar?.call('Playlist restored');
+                            widget.showSnackBar?.call('Playlist restored');
                           },
                         ),
                         GenericIconButton(
@@ -266,7 +331,7 @@ class SettingsContent extends StatelessWidget {
                                   .permanentlyDeletePlaylist(p.id);
                               if (!context.mounted) return;
                               context.showSuccessAlert('Playlist deleted');
-                              showSnackBar?.call('Playlist deleted');
+                              widget.showSnackBar?.call('Playlist deleted');
                             }
                           },
                         ),
@@ -350,7 +415,7 @@ class SettingsContent extends StatelessWidget {
                   final providerId = idController.text.trim();
                   if (providerId.isEmpty) {
                     context.showWarningAlert('No id entered');
-                    showSnackBar?.call('No id entered');
+                    widget.showSnackBar?.call('No id entered');
                     return;
                   }
                   if (!context.mounted) return;
@@ -361,7 +426,7 @@ class SettingsContent extends StatelessWidget {
                   const msg =
                       'Provider id unhidden — open provider playlist to restore';
                   context.showSuccessAlert(msg);
-                  showSnackBar?.call(msg);
+                  widget.showSnackBar?.call(msg);
                 }
               },
               child: const Text('Unhide'),
@@ -370,11 +435,15 @@ class SettingsContent extends StatelessWidget {
         ),
       ),
 
-        buildDebugSection(),
+        KeyedSubtree(
+          key: _sectionKeys['debug'],
+          child: widget.buildDebugSection(),
+        ),
 
         const SizedBox(height: 16),
         Text(
           'CREDITS',
+          key: _sectionKeys['credits'],
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.bold,
@@ -384,9 +453,10 @@ class SettingsContent extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        buildCreditsSection(),
+        widget.buildCreditsSection(),
       ],
-    );
+    ),
+  );
       },
     );
   }
@@ -521,7 +591,8 @@ class SettingsContent extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               GenericButton.tonalIcon(
-                onPressed: () => ProvidersMarketplaceView.push(context),
+                onPressed: () =>
+                    AppNavigation.instance.openProvidersMarketplace(),
                 icon: Icon(
                   hasUpdates ? Icons.system_update_alt : Icons.arrow_forward,
                   size: 16,

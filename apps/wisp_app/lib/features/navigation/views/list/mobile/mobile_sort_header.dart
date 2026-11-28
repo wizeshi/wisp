@@ -3,6 +3,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 
 import '../view.dart' show ListSortMethod, SharedListType;
 
@@ -53,7 +54,7 @@ class MobileListSortHeader extends StatelessWidget {
     final options = _options;
     final radius = _pillRadius;
 
-    return SingleChildScrollView(
+    return WispSingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(

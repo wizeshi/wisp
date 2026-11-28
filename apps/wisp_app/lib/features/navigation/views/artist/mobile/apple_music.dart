@@ -1,32 +1,37 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import '../view.dart';
 
-extension _MobileAppleMusicStyle on _ArtistDetailViewState {
-  Widget _buildMobileArtistContentApple({
+extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
+  Widget buildMobileArtistContentApple({
     required String imageUrl,
     required String name,
     required int followers,
   }) {
     return WispCustomScrollView(
       key: PageStorageKey('artist_mobile_apple_${widget.artistId}'),
-      controller: _scrollController,
+      controller: scrollController,
       slivers: [
         SliverToBoxAdapter(
           child: _buildMobileAppleHero(
             imageUrl: imageUrl,
             name: name,
             followers: followers,
-            monthlyListeners: _artist?.monthlyListeners,
+            monthlyListeners: artist?.monthlyListeners,
           ),
         ),
         SliverPersistentHeader(
           pinned: true,
-          delegate: _StickyActionBarDelegate(
+          delegate: StickyActionBarDelegate(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               color: context.colors.canvas,
-              child: _buildMobileActionsRow(useAppleIcons: true),
+              child: buildMobileActionsRow(useAppleIcons: true),
             ),
           ),
         ),
@@ -35,9 +40,9 @@ extension _MobileAppleMusicStyle on _ArtistDetailViewState {
             padding: const EdgeInsets.fromLTRB(0, 12, 0, 26),
             child: Column(
               children: [
-                _buildMobileAppleTopSongsGrid(),
+                buildMobileAppleTopSongsGrid(),
                 const SizedBox(height: 20),
-                _buildMobileAppleAlbumsRow(),
+                buildMobileAppleAlbumsRow(),
                 const SizedBox(height: 24),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -56,7 +61,7 @@ extension _MobileAppleMusicStyle on _ArtistDetailViewState {
                 const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: _buildMobileAboutSection(),
+                  child: buildMobileAboutSection(),
                 ),
               ],
             ),
@@ -74,8 +79,8 @@ extension _MobileAppleMusicStyle on _ArtistDetailViewState {
     required int? monthlyListeners,
   }) {
     final subtitle = (monthlyListeners != null && monthlyListeners > 0)
-        ? '${_formatNumber(monthlyListeners)} monthly listeners'
-        : '${_formatNumber(followers)} followers';
+        ? '${formatNumber(monthlyListeners)} monthly listeners'
+        : '${formatNumber(followers)} followers';
 
     return SizedBox(
       height: 430,
@@ -83,11 +88,13 @@ extension _MobileAppleMusicStyle on _ArtistDetailViewState {
         fit: StackFit.expand,
         children: [
           if (imageUrl.isNotEmpty)
-            CachedNetworkImage(
-              imageUrl: imageUrl,
-              fit: BoxFit.cover,
-              errorWidget: (context, url, error) =>
-                  Container(color: Colors.grey[900]),
+            ArtworkThumbnail(
+              source: ArtworkSource.fromUrl(imageUrl),
+              size: ArtworkSize.full,
+              height: 430,
+              width: double.infinity,
+              borderRadius: BorderRadius.zero,
+              errorWidget: Container(color: Colors.grey[900]),
             )
           else
             Container(color: Colors.grey[900]),

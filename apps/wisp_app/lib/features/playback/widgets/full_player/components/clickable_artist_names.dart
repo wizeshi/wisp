@@ -5,7 +5,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 
 /// Displays comma-separated clickable artist names (and an optional clickable
@@ -99,17 +99,23 @@ class _ClickableArtistNamesState extends State<ClickableArtistNames> {
 
   Future<void> _navigateToArtist(GenericSimpleArtist artist) async {
     await _prepareNavigation();
-    NavigationService.instance.pushArtist(
-      id: artist.id,
+    if (!mounted) return;
+    AppNavigation.instance.openArtist(
+      context,
+      artistId: artist.id,
+      initialArtist: artist,
       source: artist.source,
     );
   }
 
   Future<void> _navigateToAlbum(GenericSimpleAlbum album) async {
     await _prepareNavigation();
-    NavigationService.instance.pushList(
+    if (!mounted) return;
+    AppNavigation.instance.openSharedList(
+      context,
       id: album.id,
-      type: 'album',
+      type: SharedListType.album,
+      initialTitle: album.title,
       source: album.source,
     );
   }

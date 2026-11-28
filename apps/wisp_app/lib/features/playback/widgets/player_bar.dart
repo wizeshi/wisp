@@ -4,15 +4,14 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -22,6 +21,7 @@ import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/overlay/hover.dart';
 import 'full_player.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -31,6 +31,7 @@ import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -50,7 +51,7 @@ part 'player_bar/styles/apple_music_style.dart';
 class WispPlayerBar extends StatelessWidget {
   const WispPlayerBar({super.key});
 
-  bool get _isMobile => Platform.isAndroid || Platform.isIOS;
+  bool get _isMobile => isMobilePlatform;
 
   @override
   Widget build(BuildContext context) {
@@ -294,35 +295,31 @@ class _DesktopProgressBar extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SliderTheme(
-              data: SliderThemeData(
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 6,
-                ),
-                overlayShape: const RoundSliderOverlayShape(
-                  overlayRadius: 12,
-                ),
-                activeTrackColor: Theme.of(context).colorScheme.primary,
-                secondaryActiveTrackColor: colors.textPrimary.withValues(
-                  alpha: 0.25,
-                ),
-                inactiveTrackColor: colors.trackInactive,
-                thumbColor: colors.textPrimary,
-                overlayColor: (Theme.of(
-                  context,
-                ).colorScheme.primary).withValues(alpha: 0.2),
+            child: GenericSlider(
+              value: clampedProgress,
+              secondaryTrackValue: bufferedProgress.clamp(0.0, 1.0),
+              trackHeight: 4,
+              thumbShape: const RoundSliderThumbShape(
+                enabledThumbRadius: 6,
               ),
-              child: Slider(
-                value: clampedProgress,
-                secondaryTrackValue: bufferedProgress.clamp(0.0, 1.0),
-                onChanged: (value) {
-                  final newPosition = Duration(
-                    milliseconds: (value * duration.inMilliseconds).toInt(),
-                  );
-                  context.read<PlaybackCoordinator>().seek(newPosition);
-                },
+              overlayShape: const RoundSliderOverlayShape(
+                overlayRadius: 12,
               ),
+              activeTrackColor: Theme.of(context).colorScheme.primary,
+              secondaryActiveTrackColor: colors.textPrimary.withValues(
+                alpha: 0.25,
+              ),
+              inactiveTrackColor: colors.trackInactive,
+              thumbColor: colors.textPrimary,
+              overlayColor: (Theme.of(
+                context,
+              ).colorScheme.primary).withValues(alpha: 0.2),
+              onChanged: (value) {
+                final newPosition = Duration(
+                  milliseconds: (value * duration.inMilliseconds).toInt(),
+                );
+                context.read<PlaybackCoordinator>().seek(newPosition);
+              },
             ),
           ),
           Padding(
@@ -520,26 +517,12 @@ class _DesktopTrackInfo extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
+        ArtworkThumbnail(
+          source: ArtworkSource.fromUrl(currentTrack!.thumbnailUrl),
+          size: ArtworkSize.small,
+          sizeOverride: 56,
           borderRadius: BorderRadius.circular(4),
-          child: Container(
-            width: 56,
-            height: 56,
-            color: colors.artworkPlaceholder,
-            child: currentTrack!.thumbnailUrl.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: currentTrack!.thumbnailUrl,
-                    fit: BoxFit.cover,
-                    filterQuality: FilterQuality.high,
-                    memCacheHeight: 56,
-                    memCacheWidth: 56,
-                    placeholder: (context, url) =>
-                        Container(color: colors.artworkPlaceholder),
-                    errorWidget: (context, url, error) =>
-                        Icon(Icons.music_note, color: colors.textMuted),
-                  )
-                : Icon(Icons.music_note, color: colors.textMuted),
-          ),
+          fallbackIcon: Icons.music_note,
         ),
         SizedBox(width: 12),
         Flexible(
@@ -1111,7 +1094,7 @@ Future<void> _openConnectMenuWithAccent(BuildContext context) async {
   final connect = context.read<ConnectSessionProvider>();
   connect.startDiscovery();
 
-  final isMobile = Platform.isAndroid || Platform.isIOS;
+  final isMobile = isMobilePlatform;
 
   if (isMobile) {
     await showModalBottomSheet<void>(
@@ -1480,7 +1463,7 @@ class _ConnectPanelContent extends StatelessWidget {
                         ),
                       ),
                     )
-                  : ListView.separated(
+                  : WispListView.separated(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                       itemCount: devices.length,
                       separatorBuilder: (context, index) =>
@@ -1607,7 +1590,7 @@ class _ConnectMenuButton extends StatelessWidget {
       );
     }
 
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (isMobilePlatform) {
       return Selector<ConnectSessionProvider, bool>(
         selector: (context, connect) {
           return connect.isLinked;
@@ -1620,7 +1603,7 @@ class _ConnectMenuButton extends StatelessWidget {
       return Selector2<ConnectSessionProvider, NavigationState, bool>(
         selector: (context, connect, navigation) {
           final isDesktopConnectMenuOpen =
-              !(Platform.isAndroid || Platform.isIOS) &&
+              !isMobilePlatform &&
               navigation.rightSidebarVisible &&
               navigation.rightSidebarContent == RightSidebarContent.connect;
           return connect.isLinked || isDesktopConnectMenuOpen;
@@ -1834,23 +1817,19 @@ class _HoverVolumeSliderState extends State<_HoverVolumeSlider> {
       onEnter: (_) => setState(() => _isHovering = true),
       onExit: (_) => setState(() => _isHovering = false),
       cursor: SystemMouseCursors.click,
-      child: SliderTheme(
-        data: SliderThemeData(
-          trackHeight: 4,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-          activeTrackColor: activeColor,
-          inactiveTrackColor: colors.trackInactive,
-          thumbColor: colors.textPrimary,
-          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-        ),
-        child: Slider(
-          min: 0,
-          max: 1,
-          value: widget.value,
-          divisions: 100,
-          onChanged: widget.onChanged,
-        ),
+      child: GenericSlider(
+        min: 0,
+        max: 1,
+        value: widget.value,
+        divisions: 100,
+        trackHeight: 4,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+        activeTrackColor: activeColor,
+        inactiveTrackColor: colors.trackInactive,
+        thumbColor: colors.textPrimary,
+        overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+        onChanged: widget.onChanged,
       ),
     );
   }

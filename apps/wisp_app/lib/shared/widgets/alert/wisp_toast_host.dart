@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert.dart';
 
@@ -178,7 +179,7 @@ class _WispToastHostState extends State<WispToastHost>
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final isDesktop = mediaQuery.size.width >= 600;
+    final isDesktop = !context.isCompactWidth;
 
     return _WispToastScope(
       manager: this,

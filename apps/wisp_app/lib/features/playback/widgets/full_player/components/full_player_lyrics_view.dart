@@ -18,6 +18,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 
 /// Dedicated full-player lyrics container that resolves synced/unsynced lyrics
@@ -597,7 +598,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
               return false;
             },
             child: RepaintBoundary(
-              child: ListView.builder(
+              child: WispListView.builder(
                 key: _listKey,
                 controller: _scrollController,
                 scrollCacheExtent: ScrollCacheExtent.pixels(1500),
@@ -655,6 +656,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                   inactiveFontSize: widget.inactiveFontSize,
                   activeColor: widget.activeColor,
                   waitingDotColor: widget.waitingDotColor ?? Colors.white,
+                  pauseWhenUnfocused: freezeWhenUnfocused,
                   onSeek: (position) {
                     _resumeAutoScrollTimer?.cancel();
                     _userInteracting = false;
@@ -734,6 +736,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
   final double inactiveFontSize;
   final Color activeColor;
   final Color waitingDotColor;
+  final bool pauseWhenUnfocused;
 
   const _FullPlayerLyricsLineItem({
     super.key,
@@ -746,6 +749,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
     required this.inactiveFontSize,
     required this.activeColor,
     required this.waitingDotColor,
+    this.pauseWhenUnfocused = true,
   });
 
   @override
@@ -862,6 +866,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
             inactiveColor: widget.activeColor.withValues(alpha: 0.45 * opacity),
             textAlign: textAlign,
             enableTicker: false,
+            pauseWhenUnfocused: widget.pauseWhenUnfocused,
           );
         } else {
           textContent = Text(
@@ -952,6 +957,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
                 inactiveColor: inactiveWordColor,
                 textAlign: textAlign,
                 enableTicker: false,
+                pauseWhenUnfocused: widget.pauseWhenUnfocused,
               );
             } else {
               phraseWidget = Text(

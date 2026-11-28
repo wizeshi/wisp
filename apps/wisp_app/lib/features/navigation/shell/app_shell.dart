@@ -1,6 +1,5 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,13 +7,14 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/search/state/search_state.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
@@ -35,8 +35,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _searchAutoSwitchTimer;
   String _lastWindowTitle = 'wisp';
@@ -101,7 +100,7 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (logicalKey == LogicalKeyboardKey.escape) {
-      NavigationService.instance.closePlayer();
+      unawaited(AppNavigation.instance.closeFullPlayer());
       return true;
     }
 
@@ -153,20 +152,7 @@ class _AppShellState extends State<AppShell> {
   void _pushTab(int index) {
     final navState = context.read<NavigationState>();
     navState.setNavIndex(index);
-    switch (index) {
-      case 0:
-        NavigationService.instance.goHome();
-        break;
-      case 1:
-        NavigationService.instance.goSearch();
-        break;
-      case 2:
-        NavigationService.instance.goLibrary();
-        break;
-      case 3:
-        NavigationService.instance.pushSettings();
-        break;
-    }
+    AppNavigation.instance.pushTab(index);
   }
 
   void _scheduleSearchAutoSwitch(String value) {
@@ -217,8 +203,8 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _handlePop(BuildContext context, bool enableExitPrompt) async {
-    if (NavigationService.instance.canPop()) {
-      NavigationService.instance.pop();
+    if (AppNavigation.instance.canPop()) {
+      AppNavigation.instance.pop();
       return;
     }
     if (NavigationHistory.instance.canGoBack) {
@@ -422,30 +408,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _handleLibraryItemSelected(dynamic item) {
-    if (item is GenericPlaylist) {
-      NavigationService.instance.pushList(
-        id: item.id,
-        type: 'playlist',
-        source: item.source,
-      );
-      return;
-    }
-
-    if (item is GenericAlbum) {
-      NavigationService.instance.pushList(
-        id: item.id,
-        type: 'album',
-        source: item.source,
-      );
-      return;
-    }
-
-    if (item is GenericSimpleArtist) {
-      NavigationService.instance.pushArtist(
-        id: item.id,
-        source: item.source,
-      );
-    }
+    AppNavigation.instance.openLibraryItem(context, item);
   }
 }
 

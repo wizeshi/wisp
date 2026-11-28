@@ -1,10 +1,9 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show File;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/core/utils/text_parser.dart';
@@ -148,12 +147,6 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
         _showTitle = shouldShow;
       });
     }
-  }
-
-  bool _isLocalImagePath(String path) {
-    return path.startsWith('file://') ||
-        path.startsWith('/') ||
-        (path.length > 2 && path[1] == ':');
   }
 
   String _formatDuration(int seconds) {
@@ -300,41 +293,16 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
               borderRadius: BorderRadius.circular(12),
               child: isLikedPlaylist
                   ? const LikedSongsArt()
-                  : (widget.imageUrl.isNotEmpty
-                        ? (_isLocalImagePath(widget.imageUrl)
-                              ? Image.file(
-                                  File(
-                                    widget.imageUrl.replaceFirst('file://', ''),
-                                  ),
-                                  fit: BoxFit.cover,
-                                  cacheWidth: 280,
-                                  cacheHeight: 280,
-                                  errorBuilder: (_, _, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                )
-                              : CachedNetworkImage(
-                                  imageUrl: widget.imageUrl,
-                                  fit: BoxFit.cover,
-                                  memCacheWidth: 280,
-                                  memCacheHeight: 280,
-                                  placeholder: (_, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                  errorWidget: (_, _, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                ))
-                        : Container(
-                            color: colors.artworkPlaceholder,
-                            child: Icon(
-                              widget.type == SharedListType.playlist
-                                  ? Icons.playlist_play
-                                  : Icons.album,
-                              color: colors.textMuted,
-                              size: 64,
-                            ),
-                          )),
+                  : ArtworkThumbnail(
+                      source: ArtworkSource.fromUrl(widget.imageUrl),
+                      size: ArtworkSize.full,
+                      sizeOverride: artWidth,
+                      borderRadius: BorderRadius.circular(12),
+                      fallbackIcon: widget.type == SharedListType.playlist
+                          ? Icons.playlist_play
+                          : Icons.album,
+                      placeholderColor: colors.artworkPlaceholder,
+                    ),
             ),
           ),
         ),

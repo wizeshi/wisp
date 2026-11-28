@@ -35,7 +35,7 @@ class ProviderDisabledState extends StatelessWidget {
               onPressed: () {
                 AppNavigation.instance.openSettings();
               },
-              icon: const Icon(Icons.settings),
+              icon: Icon(context.tokens.settingsIcon),
               label: const Text('Go to Settings'),
             ),
           ],

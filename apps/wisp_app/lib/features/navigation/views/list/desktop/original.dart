@@ -1,7 +1,5 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show File;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -176,12 +174,6 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     }
   }
 
-  bool _isLocalImagePath(String path) {
-    return path.startsWith('file://') ||
-        path.startsWith('/') ||
-        (path.length > 2 && path[1] == ':');
-  }
-
   String _formatDuration(int seconds) {
     final hours = seconds ~/ 3600;
     final minutes = (seconds % 3600) ~/ 60;
@@ -304,39 +296,16 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
         height: 200,
         child: isLikedPlaylist
             ? const LikedSongsArt()
-            : (widget.imageUrl.isNotEmpty
-                  ? (_isLocalImagePath(widget.imageUrl)
-                        ? Image.file(
-                            File(widget.imageUrl.replaceFirst('file://', '')),
-                            fit: BoxFit.cover,
-                            cacheWidth: 260,
-                            cacheHeight: 260,
-                            errorBuilder: (_, _, _) => Container(
-                              color: colors.artworkPlaceholder,
-                            ),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: widget.imageUrl,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 260,
-                            memCacheHeight: 260,
-                            placeholder: (_, _) => Container(
-                              color: colors.artworkPlaceholder,
-                            ),
-                            errorWidget: (_, _, _) => Container(
-                              color: colors.artworkPlaceholder,
-                            ),
-                          ))
-                  : Container(
-                      color: colors.artworkPlaceholder,
-                      child: Icon(
-                        widget.type == SharedListType.playlist
-                            ? Icons.playlist_play
-                            : Icons.album,
-                        color: colors.textMuted,
-                        size: 56,
-                      ),
-                    )),
+            : ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(widget.imageUrl),
+                size: ArtworkSize.large,
+                sizeOverride: 200,
+                borderRadius: BorderRadius.circular(12),
+                fallbackIcon: widget.type == SharedListType.playlist
+                    ? Icons.playlist_play
+                    : Icons.album,
+                placeholderColor: colors.artworkPlaceholder,
+              ),
       ),
     );
   }
@@ -600,35 +569,49 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             Selector<WispAudioHandler, RepeatMode>(
               selector: (context, player) => player.repeatMode,
               builder: (context, repeatMode, _) {
-                return GenericFilledButton(
-                  onPressed: widget.onToggleLoop,
-                  backgroundColor: repeatMode != RepeatMode.off
-                      ? colorScheme.primary
-                      : Colors.transparent,
-                  foregroundColor: colorScheme.onPrimary,
-                  padding: EdgeInsets.all(16),
-                  shape: const CircleBorder(),
-                  child: Icon(
-                    repeatMode == RepeatMode.one
-                        ? Icons.repeat_one
-                        : Icons.repeat,
-                    size: 24,
+                final repeatActive = repeatMode != RepeatMode.off;
+                return SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: GenericFilledButton(
+                    onPressed: widget.onToggleLoop,
+                    backgroundColor: repeatActive
+                        ? colorScheme.primary
+                        : Colors.transparent,
+                    foregroundColor: repeatActive
+                        ? colorScheme.onPrimary
+                        : colors.textSecondary,
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: Icon(
+                      repeatMode == RepeatMode.one
+                          ? Icons.repeat_one
+                          : Icons.repeat,
+                      size: 22,
+                    ),
                   ),
                 );
               },
             ),
+            const SizedBox(width: 4),
             Selector<WispAudioHandler, bool>(
               selector: (context, player) => player.shuffleEnabled,
               builder: (context, shuffleActive, _) {
-                return GenericFilledButton(
-                  onPressed: widget.onShuffle,
-                  backgroundColor: shuffleActive
-                      ? colorScheme.primary
-                      : Colors.transparent,
-                  foregroundColor: colorScheme.onPrimary,
-                  padding: EdgeInsets.all(16),
-                  shape: const CircleBorder(),
-                  child: Icon(Icons.shuffle, size: 24),
+                return SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: GenericFilledButton(
+                    onPressed: widget.onShuffle,
+                    backgroundColor: shuffleActive
+                        ? colorScheme.primary
+                        : Colors.transparent,
+                    foregroundColor: shuffleActive
+                        ? colorScheme.onPrimary
+                        : colors.textSecondary,
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: const Icon(Icons.shuffle, size: 22),
+                  ),
                 );
               },
             ),

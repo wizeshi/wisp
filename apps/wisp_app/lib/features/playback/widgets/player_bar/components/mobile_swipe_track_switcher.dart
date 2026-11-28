@@ -1,10 +1,9 @@
 // Copyright © 2026 wizeshi
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 /// Snapshot of the current horizontal swipe gesture across mobile player bars.
 class MobileSwipeState {
@@ -307,7 +306,6 @@ class MobileSwipeArtworkOverlay extends StatelessWidget {
     final previewTrack = swipe.previewTrack;
     final showPreview = previewTrack != null && swipe.dragProgress > 0.05;
     final scale = showPreview ? (1.0 - swipe.dragProgress * 0.05) : 1.0;
-    final colors = context.colors;
 
     return Transform.scale(
       scale: scale,
@@ -319,27 +317,12 @@ class MobileSwipeArtworkOverlay extends StatelessWidget {
               child: IgnorePointer(
                 child: Opacity(
                   opacity: swipe.dragProgress.clamp(0.0, 0.96),
-                  child: ClipRRect(
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(previewTrack.thumbnailUrl),
+                    size: ArtworkSize.small,
+                    sizeOverride: size,
                     borderRadius: borderRadius,
-                    child: Container(
-                      width: size,
-                      height: size,
-                      color: colors.artworkPlaceholder,
-                      child: previewTrack.thumbnailUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: previewTrack.thumbnailUrl,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 138,
-                              memCacheHeight: 138,
-                              placeholder: (_, _) =>
-                                  Container(color: colors.artworkPlaceholder),
-                              errorWidget: (_, _, _) => Icon(
-                                Icons.music_note,
-                                color: colors.textMuted,
-                              ),
-                            )
-                          : Icon(Icons.music_note, color: colors.textMuted),
-                    ),
+                    fallbackIcon: Icons.music_note,
                   ),
                 ),
               ),

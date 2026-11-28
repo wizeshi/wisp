@@ -1,9 +1,8 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -125,8 +124,7 @@ class _CardRailState<T> extends State<CardRail<T>> {
     );
   }
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   @override
   Widget build(BuildContext context) {
@@ -163,28 +161,22 @@ class _CardRailState<T> extends State<CardRail<T>> {
                     : null,
                 child: Stack(
                   children: [
-                    WispSmoothScroll(
+                    WispListView.separated(
                       controller: _controller,
                       scrollDirection: Axis.horizontal,
-                      builder: (context, controller, physics) =>
-                          ListView.separated(
-                        controller: controller,
-                        physics: physics,
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(bottom: 4),
-                        itemCount: widget.items.length,
-                        separatorBuilder: (context, index) =>
-                            SizedBox(width: widget.itemSpacing),
-                        itemBuilder: (context, index) {
-                          final card = widget.itemBuilder(
-                            context,
-                            widget.items[index],
-                          );
-                          return widget.expandItemsToRailWidth
-                              ? SizedBox(width: constraints.maxWidth, child: card)
-                              : SizedBox(width: widget.itemWidth, child: card);
-                        },
-                      ),
+                      padding: const EdgeInsets.only(bottom: 4),
+                      itemCount: widget.items.length,
+                      separatorBuilder: (context, index) =>
+                          SizedBox(width: widget.itemSpacing),
+                      itemBuilder: (context, index) {
+                        final card = widget.itemBuilder(
+                          context,
+                          widget.items[index],
+                        );
+                        return widget.expandItemsToRailWidth
+                            ? SizedBox(width: constraints.maxWidth, child: card)
+                            : SizedBox(width: widget.itemWidth, child: card);
+                      },
                     ),
                     if (_canScrollRight)
                       Positioned(

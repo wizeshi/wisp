@@ -1,10 +1,21 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/shared/widgets/cards/artist_card.dart';
+import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/user_card.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/rails/card_rail.dart';
+import '../view.dart';
 
-Widget _buildMobileAppleMusicUserContent(_UserDetailViewState view, GenericUser user) {
+Widget buildMobileAppleMusicUserContent(
+  UserDetailViewState view,
+  GenericUser user,
+) {
   final children = <Widget>[];
-  children.add(view._buildHeroCard(user, useAppleChrome: true));
+  children.add(view.buildHeroCard(user, useAppleChrome: true));
 
   if (user.publicPlaylists.isNotEmpty) {
     children.add(
@@ -14,7 +25,7 @@ Widget _buildMobileAppleMusicUserContent(_UserDetailViewState view, GenericUser 
         itemWidth: 180,
         itemBuilder: (context, playlist) => PlaylistCard(
           playlist: playlist.toPlaylist(),
-          subtitle: view._playlistSubtitle(playlist),
+          subtitle: view.playlistSubtitle(playlist),
         ),
       ),
     );
@@ -41,7 +52,7 @@ Widget _buildMobileAppleMusicUserContent(_UserDetailViewState view, GenericUser 
         itemWidth: 180,
         itemBuilder: (context, follower) => UserCard(
           user: follower,
-          style: view.widget.style,
+          style: view.effectiveStyle,
         ),
       ),
     );
@@ -55,7 +66,7 @@ Widget _buildMobileAppleMusicUserContent(_UserDetailViewState view, GenericUser 
         itemWidth: 180,
         itemBuilder: (context, follower) => UserCard(
           user: follower,
-          style: view.widget.style,
+          style: view.effectiveStyle,
         ),
       ),
     );
@@ -63,7 +74,7 @@ Widget _buildMobileAppleMusicUserContent(_UserDetailViewState view, GenericUser 
 
   return WispListView(
     key: PageStorageKey('user_apple_${view.widget.userId}'),
-    controller: view._scrollController,
+    controller: view.scrollController,
     padding: EdgeInsets.fromLTRB(
       24,
       24,

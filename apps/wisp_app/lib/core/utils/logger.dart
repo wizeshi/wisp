@@ -138,7 +138,7 @@ class Logger {
     DateTime? time,
     Object? error,
     StackTrace? stackTrace,
-  }) {
+  }) { 
     if (kReleaseMode) return;
     _logger.d(message, error: error, stackTrace: stackTrace, time: time);
     _writeToLogFile(

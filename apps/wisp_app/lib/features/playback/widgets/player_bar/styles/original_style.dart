@@ -866,6 +866,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                                   size: 18,
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               SizedBox(
                                 width: 88,
                                 child: _HoverVolumeSlider(
@@ -1123,28 +1124,14 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
 
   Widget _buildMobileArt(BuildContext context, dynamic currentTrack) {
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
-    final colors = context.colors;
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(10),
-      child: ClipRRect(
+      child: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(imageUrl),
+        size: ArtworkSize.small,
+        sizeOverride: 46,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          width: 46,
-          height: 46,
-          color: colors.artworkPlaceholder,
-          child: imageUrl.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 138,
-                  memCacheHeight: 138,
-                  placeholder: (context, url) =>
-                      Container(color: colors.artworkPlaceholder),
-                  errorWidget: (context, url, error) =>
-                      Icon(Icons.music_note, color: colors.textMuted),
-                )
-              : Icon(Icons.music_note, color: colors.textMuted),
-        ),
+        fallbackIcon: Icons.music_note,
       ),
     );
   }

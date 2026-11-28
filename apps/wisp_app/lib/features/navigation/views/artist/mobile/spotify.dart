@@ -1,9 +1,13 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import '../view.dart';
 
-extension _MobileSpotifyStyle on _ArtistDetailViewState {
-  Widget _buildMobileArtistContentSpotify({
+extension MobileSpotifyArtistStyle on ArtistDetailViewState {
+  Widget buildMobileArtistContentSpotify({
     required String imageUrl,
     required String name,
     required int followers,
@@ -14,39 +18,39 @@ extension _MobileSpotifyStyle on _ArtistDetailViewState {
         Expanded(
           child: WispCustomScrollView(
             key: PageStorageKey('artist_mobile_spotify_${widget.artistId}'),
-            controller: _scrollController,
+            controller: scrollController,
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(padding, padding, padding, 0),
-                  child: _buildMobileHeader(
+                  child: buildMobileHeader(
                     name,
                     imageUrl,
                     followers,
-                    _artist?.monthlyListeners,
+                    artist?.monthlyListeners,
                   ),
                 ),
               ),
               SliverPersistentHeader(
                 pinned: true,
-                delegate: _StickyActionBarDelegate(
+                delegate: StickyActionBarDelegate(
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: padding,
                       vertical: padding / 2,
                     ),
                     color: context.colors.canvas,
-                    child: _buildMobileActionsRow(useAppleIcons: false),
+                    child: buildMobileActionsRow(useAppleIcons: false),
                   ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: Column(
                   children: [
-                    _buildTopTracksSection(),
+                    buildTopTracksSection(),
                     const SizedBox(height: 24),
-                    if ((_artist?.albums ?? []).isNotEmpty) ...[
-                      _buildSpotifyAlbumsSection(isDesktop: false),
+                    if ((artist?.albums ?? []).isNotEmpty) ...[
+                      buildSpotifyAlbumsSection(isDesktop: false),
                       const SizedBox(height: 24),
                     ],
                   ],
@@ -55,7 +59,7 @@ extension _MobileSpotifyStyle on _ArtistDetailViewState {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: padding),
-                  child: _buildAboutSection(isMobile: true),
+                  child: buildAboutSection(isMobile: true),
                 ),
               ),
               const MobileBottomPaddingSliver(extra: 0),

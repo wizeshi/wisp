@@ -1,9 +1,11 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import '../view.dart';
+import 'spotify.dart';
 
-extension _MobileAppleMusicLibraryStyle on LibraryTabViewState {
-  Widget _buildMobileAppleMusicLibraryContent(double padding) {
-    return _buildMobileSpotifyLibraryContent(padding);
+extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
+  Widget buildMobileAppleMusicLibraryContent(double padding) {
+    return buildMobileSpotifyLibraryContent(padding);
   }
 }

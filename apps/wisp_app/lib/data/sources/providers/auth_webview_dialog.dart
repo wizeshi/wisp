@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:zikzak_inappwebview/zikzak_inappwebview.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
@@ -161,9 +162,13 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
                 initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
                 initialSettings: InAppWebViewSettings(
                   userAgent:
-                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+                      isDesktopPlatform 
+                      ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+                      : "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36",
                   thirdPartyCookiesEnabled: true,
                   javaScriptEnabled: true,
+                  domStorageEnabled: true,
+                  safeBrowsingEnabled: true,
                 ),
                 onWebViewCreated: (controller) {
                   _controller = controller;

@@ -1,8 +1,16 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/shared/widgets/cards/artist_card.dart';
+import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/user_card.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/rails/card_rail.dart';
+import '../view.dart';
 
-Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser user) {
+Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user) {
   final children = <Widget>[];
 
   if (user.publicPlaylists.isNotEmpty) {
@@ -13,7 +21,7 @@ Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser use
         itemWidth: 180,
         itemBuilder: (context, playlist) => PlaylistCard(
           playlist: playlist.toPlaylist(),
-          subtitle: view._playlistSubtitle(playlist),
+          subtitle: view.playlistSubtitle(playlist),
         ),
       ),
     );
@@ -40,7 +48,7 @@ Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser use
         itemWidth: 180,
         itemBuilder: (context, follower) => UserCard(
           user: follower,
-          style: view.widget.style,
+          style: view.effectiveStyle,
         ),
       ),
     );
@@ -54,7 +62,7 @@ Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser use
         itemWidth: 180,
         itemBuilder: (context, following) => UserCard(
           user: following,
-          style: view.widget.style,
+          style: view.effectiveStyle,
         ),
       ),
     );
@@ -62,7 +70,7 @@ Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser use
 
   return WispListView(
     key: PageStorageKey('user_spotify_${view.widget.userId}'),
-    controller: view._scrollController,
+    controller: view.scrollController,
     padding: EdgeInsets.fromLTRB(
       0,
       0,
@@ -70,7 +78,7 @@ Widget _buildMobileSpotifyUserContent(_UserDetailViewState view, GenericUser use
       mobileBottomBarPadding(view.context, extra: 0),
     ),
     children: [
-      view._buildHeroCard(user, useAppleChrome: false),
+      view.buildHeroCard(user, useAppleChrome: false),
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
         child: Column(

@@ -1,9 +1,8 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io';
-
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
 enum AppStyle {
   // ignore: constant_identifier_names
@@ -28,9 +27,7 @@ enum AppStyle {
 
   /// Original on Windows/Linux/Android, Apple Music on iOS/macOS.
   static AppStyle get platformDefault =>
-      (Platform.isIOS || Platform.isMacOS)
-      ? AppStyle.AppleMusic
-      : AppStyle.Original;
+      isApplePlatform ? AppStyle.AppleMusic : AppStyle.Original;
 
   String toStorageString() => name;
 
@@ -137,7 +134,7 @@ class WispStyleTokens extends ThemeExtension<WispStyleTokens> {
           moreIcon: CupertinoIcons.ellipsis,
           settingsIcon: CupertinoIcons.settings,
           searchIcon: CupertinoIcons.search,
-          libraryIcon: CupertinoIcons.square_stack_3d_up,
+          libraryIcon: CupertinoIcons.music_albums_fill,
           homeIcon: CupertinoIcons.house,
           cardRadius: BorderRadius.all(Radius.circular(10)),
           artworkRadius: BorderRadius.all(Radius.circular(8)),
@@ -160,31 +157,31 @@ class WispStyleTokens extends ThemeExtension<WispStyleTokens> {
         return const WispStyleTokens(
           style: AppStyle.Original,
           isAppleMode: false,
-          playIcon: Icons.play_arrow,
-          pauseIcon: Icons.pause,
-          playNextIcon: Icons.skip_next,
-          playPrevIcon: Icons.skip_previous,
-          shuffleIcon: Icons.shuffle,
-          repeatIcon: Icons.repeat,
+          playIcon: Icons.play_arrow_rounded,
+          pauseIcon: Icons.pause_rounded,
+          playNextIcon: Icons.skip_next_rounded,
+          playPrevIcon: Icons.skip_previous_rounded,
+          shuffleIcon: Icons.shuffle_rounded,
+          repeatIcon: Icons.repeat_rounded,
           connectIcon: Icons.cast_connected,
-          moreIcon: Icons.more_horiz,
-          settingsIcon: Icons.settings_outlined,
-          searchIcon: Icons.search,
-          libraryIcon: Icons.library_music,
-          homeIcon: Icons.home,
-          cardRadius: BorderRadius.all(Radius.circular(8)),
-          artworkRadius: BorderRadius.all(Radius.circular(4)),
+          moreIcon: Icons.more_horiz_rounded,
+          settingsIcon: Icons.settings_rounded,
+          searchIcon: Icons.search_rounded,
+          libraryIcon: Icons.library_music_rounded,
+          homeIcon: Icons.home_rounded,
+          cardRadius: BorderRadius.all(Radius.circular(16)),
+          artworkRadius: BorderRadius.all(Radius.circular(12)),
           buttonRadius: BorderRadius.all(Radius.circular(500)),
-          repeatOneIcon: Icons.repeat_one,
-          volumeOffIcon: Icons.volume_off,
-          volumeDownIcon: Icons.volume_down,
-          volumeUpIcon: Icons.volume_up,
-          lyricsIcon: Icons.music_note,
-          queueIcon: Icons.queue_music,
+          repeatOneIcon: Icons.repeat_one_rounded,
+          volumeOffIcon: Icons.volume_off_rounded,
+          volumeDownIcon: Icons.volume_down_rounded,
+          volumeUpIcon: Icons.volume_up_rounded,
+          lyricsIcon: Icons.music_note_rounded,
+          queueIcon: Icons.queue_music_rounded,
           sidebarIcon: Icons.space_dashboard_outlined,
-          fullscreenIcon: Icons.fullscreen,
-          personIcon: Icons.person,
-          personAddIcon: Icons.person_add_alt_1,
+          fullscreenIcon: Icons.fullscreen_rounded,
+          personIcon: Icons.person_rounded,
+          personAddIcon: Icons.person_add_alt_1_rounded,
           playerControlSpacing: 8.0,
           playerVolumeSpacing: 4.0,
           trackRowDurationWidth: 80.0,
@@ -697,8 +694,7 @@ class AppTheme {
       fontFamily: fontFamily,
       package: 'wisp_assets',
       textTheme:
-          appStyle == AppStyle.AppleMusic &&
-              (Platform.isMacOS || Platform.isIOS)
+          appStyle == AppStyle.AppleMusic && isApplePlatform
           ? const TextTheme(
               bodyLarge: withAppleLetterSpacing,
               bodyMedium: withAppleLetterSpacing,

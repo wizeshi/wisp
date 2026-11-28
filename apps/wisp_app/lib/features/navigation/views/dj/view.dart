@@ -1,16 +1,16 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'package:wisp/features/dj/data/dj_constants.dart';
@@ -727,8 +727,7 @@ class _DJViewState extends State<DJView> {
       context.read<MetadataManager>(),
     );
 
-    final isDesktop =
-        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    final isDesktop = isDesktopPlatform;
 
     final viewInsetsBottom =
         isDesktop ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
@@ -769,7 +768,7 @@ class _DJViewState extends State<DJView> {
                   if (messages.isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  return ListView.builder(
+                  return WispListView.builder(
                     controller: _scrollController,
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
@@ -803,7 +802,7 @@ class _DJViewState extends State<DJView> {
                     if (!isDesktop) {
                       return SizedBox(
                         height: buttonHeight,
-                        child: ListView.separated(
+                        child: WispListView.separated(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
                           itemCount: _randomSuggestions.length,

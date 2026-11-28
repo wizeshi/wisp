@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
 /// Global scroll behavior for wisp desktop & mobile.
 ///
@@ -17,7 +18,9 @@ class DesktopSmoothScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
-    return const ClampingScrollPhysics();
+    return isApplePlatform
+        ? const BouncingScrollPhysics()
+        : const ClampingScrollPhysics();
   }
 
   @override
@@ -270,11 +273,15 @@ class WispSmoothScroll extends StatefulWidget {
 class _WispSmoothScrollState extends State<WispSmoothScroll> {
   late SmoothScrollController _smoothController;
 
+  bool _isCustomController(ScrollController? controller) =>
+      controller != null && controller.runtimeType != ScrollController;
+
   @override
   void initState() {
     super.initState();
     _smoothController = SmoothScrollController(
-      clientController: widget.controller,
+      clientController:
+          _isCustomController(widget.controller) ? null : widget.controller,
       scrollSpeed: widget.scrollSpeed,
       smoothingRate: widget.smoothingRate,
     );
@@ -295,15 +302,18 @@ class _WispSmoothScrollState extends State<WispSmoothScroll> {
     }
 
     if (oldWidget.controller != widget.controller) {
-      if (oldWidget.controller != null) {
+      if (oldWidget.controller != null &&
+          !_isCustomController(oldWidget.controller)) {
         for (final pos in _smoothController.positions) {
           if (oldWidget.controller!.positions.contains(pos)) {
             oldWidget.controller!.detach(pos);
           }
         }
       }
-      _smoothController.clientController = widget.controller;
-      if (widget.controller != null) {
+      _smoothController.clientController =
+          _isCustomController(widget.controller) ? null : widget.controller;
+      if (widget.controller != null &&
+          !_isCustomController(widget.controller)) {
         for (final pos in _smoothController.positions) {
           if (!widget.controller!.positions.contains(pos)) {
             widget.controller!.attach(pos);
@@ -321,8 +331,13 @@ class _WispSmoothScrollState extends State<WispSmoothScroll> {
 
   @override
   Widget build(BuildContext context) {
-    const physics = ClampingScrollPhysics();
-    return widget.builder(context, _smoothController, physics);
+    final physics = isApplePlatform
+        ? const BouncingScrollPhysics()
+        : const ClampingScrollPhysics();
+    final effectiveController = _isCustomController(widget.controller)
+        ? widget.controller!
+        : _smoothController;
+    return widget.builder(context, effectiveController, physics);
   }
 }
 
@@ -369,12 +384,11 @@ class WispSingleChildScrollView extends StatelessWidget {
       scrollSpeed: scrollSpeed,
       smoothingRate: smoothingRate,
       builder: (context, ctrl, phys) => SingleChildScrollView(
-        key: key,
         controller: ctrl,
         scrollDirection: scrollDirection,
         reverse: reverse,
         padding: padding,
-        primary: primary,
+        primary: false,
         physics: physics ?? phys,
         dragStartBehavior: dragStartBehavior,
         clipBehavior: clipBehavior,
@@ -426,11 +440,10 @@ class WispListView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => ListView(
-              key: key,
               controller: ctrl,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -466,6 +479,7 @@ class WispListView extends StatelessWidget {
     bool addRepaintBoundaries = true,
     bool addSemanticIndexes = true,
     double? cacheExtent,
+    ScrollCacheExtent? scrollCacheExtent,
     int? semanticChildCount,
     DragStartBehavior dragStartBehavior = DragStartBehavior.start,
     ScrollViewKeyboardDismissBehavior keyboardDismissBehavior =
@@ -475,11 +489,10 @@ class WispListView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => ListView.builder(
-              key: key,
               controller: ctrl,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -492,6 +505,7 @@ class WispListView extends StatelessWidget {
               addRepaintBoundaries: addRepaintBoundaries,
               addSemanticIndexes: addSemanticIndexes,
               cacheExtent: cacheExtent,
+              scrollCacheExtent: scrollCacheExtent,
               semanticChildCount: semanticChildCount,
               dragStartBehavior: dragStartBehavior,
               keyboardDismissBehavior: keyboardDismissBehavior,
@@ -524,11 +538,10 @@ class WispListView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => ListView.separated(
-              key: key,
               controller: ctrl,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -568,11 +581,10 @@ class WispListView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => ListView.custom(
-              key: key,
               controller: ctrl,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -644,7 +656,6 @@ class WispCustomScrollView extends StatelessWidget {
       scrollSpeed: scrollSpeed,
       smoothingRate: smoothingRate,
       builder: (context, ctrl, phys) => CustomScrollView(
-        key: key,
         controller: ctrl,
         scrollDirection: scrollDirection,
         reverse: reverse,
@@ -701,12 +712,11 @@ class WispGridView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => GridView(
-              key: key,
               controller: ctrl,
               gridDelegate: gridDelegate,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -748,14 +758,13 @@ class WispGridView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => GridView.builder(
-              key: key,
               controller: ctrl,
               gridDelegate: gridDelegate,
               itemBuilder: itemBuilder,
               itemCount: itemCount,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -798,7 +807,6 @@ class WispGridView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => GridView.count(
-              key: key,
               controller: ctrl,
               crossAxisCount: crossAxisCount,
               mainAxisSpacing: mainAxisSpacing,
@@ -806,7 +814,7 @@ class WispGridView extends StatelessWidget {
               childAspectRatio: childAspectRatio,
               scrollDirection: scrollDirection,
               reverse: reverse,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               shrinkWrap: shrinkWrap,
               padding: padding,
@@ -866,7 +874,6 @@ class WispReorderableListView extends StatelessWidget {
     this.scrollSpeed = 1.0,
     this.smoothingRate = 22.0,
   }) : _builder = ((context, ctrl, phys) => ReorderableListView.builder(
-              key: key,
               scrollController: ctrl,
               itemBuilder: itemBuilder,
               itemCount: itemCount,
@@ -880,7 +887,7 @@ class WispReorderableListView extends StatelessWidget {
               padding: padding,
               header: header,
               footer: footer,
-              primary: primary,
+              primary: false,
               physics: physics ?? phys,
               scrollDirection: scrollDirection,
               reverse: reverse,

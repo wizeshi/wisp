@@ -1,18 +1,20 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wisp/features/navigation/shell/navigation_state.dart';
+import '../view.dart';
 
-extension _MobileSpotifyLibraryStyle on LibraryTabViewState {
-  Widget _buildMobileSpotifyLibraryContent(double padding) {
-    switch (_selectedTab) {
+extension MobileSpotifyLibraryStyle on LibraryTabViewState {
+  Widget buildMobileSpotifyLibraryContent(double padding) {
+    switch (selectedTab) {
       case LibraryView.playlists:
-        return _buildPlaylistsContent(padding);
+        return buildPlaylistsContent(padding);
       case LibraryView.all:
-        return _buildPlaylistsContent(padding);
+        return buildPlaylistsContent(padding);
       case LibraryView.albums:
-        return _buildAlbumsContent(padding);
+        return buildAlbumsContent(padding);
       case LibraryView.artists:
-        return _buildArtistsContent(padding);
+        return buildArtistsContent(padding);
     }
   }
 }

@@ -3,10 +3,10 @@
 /// Queue view for managing the playback queue
 library;
 
-import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -38,8 +38,7 @@ class QueueView extends StatefulWidget {
 }
 
 class _QueueViewState extends State<QueueView> {
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   List<int> _buildWrappedQueueIndices(int queueLength, int currentIndex) {
     if (queueLength <= 0) return const <int>[];
@@ -55,8 +54,7 @@ class _QueueViewState extends State<QueueView> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     if (widget.contentOnly) {
       return _buildQueueContent();
     }

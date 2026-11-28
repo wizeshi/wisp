@@ -20,6 +20,7 @@ class LyricsLineItem extends StatefulWidget {
   final WispAudioHandler player;
   final ValueListenable<LyricsFrame> frameListenable;
   final Future<void> Function(Duration) onSeek;
+  final bool pauseWhenUnfocused;
 
   const LyricsLineItem({
     super.key,
@@ -31,6 +32,7 @@ class LyricsLineItem extends StatefulWidget {
     required this.player,
     required this.frameListenable,
     required this.onSeek,
+    this.pauseWhenUnfocused = true,
   });
 
   @override
@@ -163,6 +165,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
             inactiveColor: inactiveWordColor,
             textAlign: textAlign,
             enableTicker: false,
+            pauseWhenUnfocused: widget.pauseWhenUnfocused,
           );
         } else {
           textContent = Text(
@@ -239,6 +242,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
                 inactiveColor: inactiveWordColor,
                 textAlign: textAlign,
                 enableTicker: false,
+                pauseWhenUnfocused: widget.pauseWhenUnfocused,
               );
             } else {
               phraseWidget = Text(

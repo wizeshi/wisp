@@ -12,6 +12,7 @@ import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
@@ -349,7 +350,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
 
     final providerId = _selectedProviderId ?? 'youtube';
 
-    return ListView.separated(
+    return WispListView.separated(
       padding: EdgeInsets.only(
         bottom: mobileBottomBarPadding(context, extra: 16),
       ),

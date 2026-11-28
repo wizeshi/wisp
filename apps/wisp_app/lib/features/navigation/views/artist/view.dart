@@ -4,17 +4,16 @@
 library;
 
 import 'dart:math';
-import 'dart:ui';
-import 'dart:io' show Platform;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
@@ -34,20 +33,18 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
-import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
-import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import '../list/view.dart';
 
-part 'desktop/spotify.dart';
-part 'desktop/apple_music.dart';
-part 'desktop/original.dart';
-part 'mobile/spotify.dart';
-part 'mobile/apple_music.dart';
-part 'mobile/original.dart';
+import 'desktop/spotify.dart';
+import 'desktop/apple_music.dart';
+import 'desktop/original.dart';
+import 'mobile/spotify.dart';
+import 'mobile/apple_music.dart';
+import 'mobile/original.dart';
 
 class ArtistDetailView extends StatefulWidget {
   final String artistId;
@@ -62,16 +59,55 @@ class ArtistDetailView extends StatefulWidget {
   });
 
   @override
-  State<ArtistDetailView> createState() => _ArtistDetailViewState();
+  State<ArtistDetailView> createState() => ArtistDetailViewState();
 }
 
-class _ArtistDetailViewState extends State<ArtistDetailView> {
+class ArtistDetailViewState extends State<ArtistDetailView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
   final MetadataRevalidatorToken _revalidationToken =
       MetadataRevalidatorToken();
   GenericArtist? _artist;
   final ScrollController _scrollController = ScrollController();
+
+  GenericArtist? get artist => _artist;
+  ScrollController get scrollController => _scrollController;
+  String formatNumber(int value) => _formatNumber(value);
+  Widget buildDesktopTopSongsSection() => _buildDesktopTopSongsSection();
+  Widget buildMobileHeader(
+    String name,
+    String imageUrl,
+    int followers,
+    int? monthlyListeners,
+  ) =>
+      _buildMobileHeader(name, imageUrl, followers, monthlyListeners);
+  Widget buildMobileActionsRow({required bool useAppleIcons}) =>
+      _buildMobileActionsRow(useAppleIcons: useAppleIcons);
+  Widget buildMobileAboutSection() => _buildMobileAboutSection();
+  Widget buildMobileAppleTopSongsGrid() => _buildMobileAppleTopSongsGrid();
+  Widget buildMobileAppleAlbumsRow() => _buildMobileAppleAlbumsRow();
+  Widget buildActionsRow({
+    required bool useAppleIcons,
+    Gradient? backgroundGradient,
+    bool onDarkMedia = false,
+  }) =>
+      _buildActionsRow(
+        useAppleIcons: useAppleIcons,
+        backgroundGradient: backgroundGradient,
+        onDarkMedia: onDarkMedia,
+      );
+  Widget buildTopTracksSection({
+    String title = 'Top Songs',
+    bool spotifyStyle = false,
+  }) =>
+      _buildTopTracksSection(title: title, spotifyStyle: spotifyStyle);
+  Widget buildSpotifyAlbumsSection({bool isDesktop = true}) =>
+      _buildSpotifyAlbumsSection(isDesktop: isDesktop);
+  Widget buildAlbumsGrid(bool isDesktop) => _buildAlbumsGrid(isDesktop);
+  Widget buildAboutSection({bool isMobile = false}) =>
+      _buildAboutSection(isMobile: isMobile);
+  Widget buildAboutStat(String label, String value) =>
+      _buildAboutStat(label, value);
   bool _restoredScrollOffset = false;
   final PageController _appleTopSongsPageController = PageController(
     viewportFraction: 0.9,
@@ -253,8 +289,7 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
     final colors = context.colors;
     final brightness = Theme.of(context).brightness;
 
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     final imageUrl =
         _artist?.thumbnailUrl ?? widget.initialArtist?.thumbnailUrl ?? '';
     final name = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
@@ -362,19 +397,19 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
     if (isMobile) {
       switch (style) {
         case AppStyle.AppleMusic:
-          return _buildMobileArtistContentApple(
+          return buildMobileArtistContentApple(
             imageUrl: imageUrl,
             name: name,
             followers: followers,
           );
         case AppStyle.Original:
-          return _buildMobileArtistContentOriginal(
+          return buildMobileArtistContentOriginal(
             imageUrl: imageUrl,
             name: name,
             followers: followers,
           );
         case AppStyle.Spotify:
-          return _buildMobileArtistContentSpotify(
+          return buildMobileArtistContentSpotify(
             imageUrl: imageUrl,
             name: name,
             followers: followers,
@@ -384,13 +419,13 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
 
     switch (style) {
       case AppStyle.AppleMusic:
-        return _buildDesktopArtistContentApple(
+        return buildDesktopArtistContentApple(
           imageUrl: imageUrl,
           name: name,
           followers: followers,
         );
       case AppStyle.Original:
-        return _buildDesktopArtistContentOriginal(
+        return buildDesktopArtistContentOriginal(
           imageUrl: imageUrl,
           name: name,
           followers: followers,
@@ -399,7 +434,7 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
           actionsRowColor: actionsRowColor,
         );
       case AppStyle.Spotify:
-        return _buildDesktopArtistContentSpotify(
+        return buildDesktopArtistContentSpotify(
           imageUrl: imageUrl,
           name: name,
           followers: followers,
@@ -559,27 +594,23 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
             width: MediaQuery.of(context).size.width * 0.8,
             child: AspectRatio(
               aspectRatio: 1,
-              child: ClipRRect(
+              child: ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(imageUrl),
+                size: ArtworkSize.full,
+                width: double.infinity,
+                height: double.infinity,
                 borderRadius: BorderRadius.circular(8),
-                child: Container(
+                fallbackIcon: Icons.person,
+                placeholder: Container(
                   color: colors.artworkPlaceholder,
-                  child: imageUrl.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          placeholder: (context, url) => Container(
-                            color: colors.artworkPlaceholder,
-                            child: const Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                          errorWidget: (context, url, error) => Icon(
-                            Icons.person,
-                            color: colors.textMuted,
-                            size: 64,
-                          ),
-                        )
-                      : Icon(Icons.person, color: colors.textMuted, size: 64),
+                  child: const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+                errorWidget: Icon(
+                  Icons.person,
+                  color: colors.textMuted,
+                  size: 64,
                 ),
               ),
             ),
@@ -903,7 +934,7 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
       alignment: Alignment.bottomLeft,
       decoration: BoxDecoration(gradient: backgroundGradient),
       padding: useAppleIcons ? EdgeInsets.all(0) : EdgeInsets.all(24),
-      child: SingleChildScrollView(
+      child: WispSingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
@@ -1171,8 +1202,7 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
     bool spotifyStyle = false,
   }) {
     final tracks = _artist?.topSongs ?? [];
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
 
     if (tracks.isEmpty) {
       return const SizedBox.shrink();
@@ -1203,7 +1233,7 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
               ),
             )
           else
-            ListView.builder(
+            WispListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: tracks.length,
@@ -1502,10 +1532,10 @@ class _ArtistDetailViewState extends State<ArtistDetailView> {
   }
 }
 
-class _StickyActionBarDelegate extends SliverPersistentHeaderDelegate {
+class StickyActionBarDelegate extends SliverPersistentHeaderDelegate {
   final Widget child;
 
-  _StickyActionBarDelegate({required this.child});
+  StickyActionBarDelegate({required this.child});
 
   @override
   double get minExtent => 72.0;
@@ -1523,7 +1553,7 @@ class _StickyActionBarDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_StickyActionBarDelegate oldDelegate) {
+  bool shouldRebuild(StickyActionBarDelegate oldDelegate) {
     return child != oldDelegate.child;
   }
 }

@@ -5,11 +5,13 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/providers/provider_package_model.dart';
 import 'package:wisp/data/sources/providers/providers_repository_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/data/sources/providers/provider_dependency_validator.dart';
 import 'package:wisp/shared/widgets/display/provider_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -22,9 +24,7 @@ class ProvidersMarketplaceView extends StatefulWidget {
   const ProvidersMarketplaceView({super.key, this.initialPackages});
 
   static Future<void> push(BuildContext context) {
-    return Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const ProvidersMarketplaceView()));
+    return AppNavigation.instance.openProvidersMarketplace();
   }
 
   @override
@@ -186,7 +186,7 @@ class _ProvidersMarketplaceViewState extends State<ProvidersMarketplaceView> {
     final colors = context.colors;
     final primaryColor = theme.colorScheme.primary;
     final amberAccent = colors.isDark ? Colors.amber : Colors.amber[800]!;
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final isMobile = context.isCompactWidth;
     final horizontalPadding = isMobile ? 16.0 : 20.0;
 
     final updateCount = _packages.where((pkg) => pkg.hasUpdate).length;
@@ -254,7 +254,7 @@ class _ProvidersMarketplaceViewState extends State<ProvidersMarketplaceView> {
                 hintStyle: TextStyle(color: colors.textMuted),
                 prefixIcon: Icon(Icons.search, color: colors.textSecondary),
                 suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
+                    ? GenericIconButton(
                         tooltip: 'Clear search',
                         icon: Icon(Icons.close, color: colors.textMuted, size: 18),
                         onPressed: () {
@@ -276,7 +276,7 @@ class _ProvidersMarketplaceViewState extends State<ProvidersMarketplaceView> {
           ),
           SizedBox(
             height: 44,
-            child: SingleChildScrollView(
+            child: WispSingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
@@ -1030,7 +1030,7 @@ class _ProviderPriorityDialogState extends State<_ProviderPriorityDialog>
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final isMobile = context.isCompactWidth;
     return Dialog(
       backgroundColor: colors.surfaceElevated,
       insetPadding: isMobile

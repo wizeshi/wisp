@@ -6,6 +6,7 @@ library;
 import 'dart:io' show Platform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'desktop_notification_center.dart';
 
 /// Service for showing download progress notifications on mobile
@@ -117,14 +118,13 @@ class NotificationService {
     required int progress,
     required int maxProgress,
   }) async {
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        !_mobileNotificationsEnabled) {
+    if (isMobilePlatform && !_mobileNotificationsEnabled) {
       return;
     }
     if (Platform.isAndroid) {
       return; // Android uses foreground service notification only
     }
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!isMobilePlatform) {
       DesktopNotificationCenter.instance.showProgress(
         id: id,
         title: title,
@@ -201,14 +201,13 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        !_mobileNotificationsEnabled) {
+    if (isMobilePlatform && !_mobileNotificationsEnabled) {
       return;
     }
     if (Platform.isAndroid) {
       return; // Android uses foreground service notification only
     }
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!isMobilePlatform) {
       DesktopNotificationCenter.instance.showComplete(
         id: id,
         title: title,
@@ -216,7 +215,7 @@ class NotificationService {
       );
       return;
     }
-    if (!_initialized || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!_initialized || !isMobilePlatform) return;
 
     logger.d('[Services/Notification] Showing completion: $title');
     try {
@@ -273,14 +272,13 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        !_mobileNotificationsEnabled) {
+    if (isMobilePlatform && !_mobileNotificationsEnabled) {
       return;
     }
     if (Platform.isAndroid) {
       return; // Android uses foreground service notification only
     }
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!isMobilePlatform) {
       DesktopNotificationCenter.instance.showComplete(
         id: id,
         title: title,
@@ -288,7 +286,7 @@ class NotificationService {
       );
       return;
     }
-    if (!_initialized || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!_initialized || !isMobilePlatform) return;
 
     try {
       final androidDetails = AndroidNotificationDetails(
@@ -334,15 +332,14 @@ class NotificationService {
 
   /// Cancel a specific notification
   Future<void> cancelNotification(int id) async {
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        !_mobileNotificationsEnabled) {
+    if (isMobilePlatform && !_mobileNotificationsEnabled) {
       return;
     }
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!isMobilePlatform) {
       DesktopNotificationCenter.instance.dismiss(id);
       return;
     }
-    if (!_initialized || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!_initialized || !isMobilePlatform) return;
 
     try {
       await _notifications.cancel(id: id);
@@ -361,8 +358,8 @@ class NotificationService {
     required bool ongoing,
   }) async {
     if (!_mobileNotificationsEnabled) return;
-    if (!Platform.isAndroid && !Platform.isIOS) return;
-    if (!_initialized || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!isMobilePlatform) return;
+    if (!_initialized || !isMobilePlatform) return;
 
     if (!Platform.isAndroid) return;
 
@@ -404,15 +401,14 @@ class NotificationService {
 
   /// Cancel all notifications
   Future<void> cancelAllNotifications() async {
-    if ((Platform.isAndroid || Platform.isIOS) &&
-        !_mobileNotificationsEnabled) {
+    if (isMobilePlatform && !_mobileNotificationsEnabled) {
       return;
     }
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (!isMobilePlatform) {
       DesktopNotificationCenter.instance.clearAll();
       return;
     }
-    if (!_initialized || (!Platform.isAndroid && !Platform.isIOS)) return;
+    if (!_initialized || !isMobilePlatform) return;
 
     try {
       await _notifications.cancelAll();

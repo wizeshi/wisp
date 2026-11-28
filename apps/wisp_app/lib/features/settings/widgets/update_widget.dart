@@ -1,11 +1,11 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 
 String removeAlphabetFromString(String input) {
@@ -22,8 +22,7 @@ class UpdateWidget extends StatefulWidget {
 class _UpdateWidgetState extends State<UpdateWidget> {
   // Store the future instance here
   late Future<bool> _isUpdated;
-  final bool _isDesktop =
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  final bool _isDesktop = isDesktopPlatform;
 
   @override
   void initState() {

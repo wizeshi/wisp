@@ -16,9 +16,11 @@ enum PausedBackgroundWidget {
   lyricsPreview,
   lyricsFullscreen,
   animatedCanvasSidebar,
+  animatedCanvasFullscreen,
   rotatingAlbumArtFullScreen,
   animatedWaveform,
   playerProgressBar,
+  marqueeText,
 }
 
 extension PausedBackgroundWidgetNames on PausedBackgroundWidget {
@@ -36,8 +38,12 @@ extension PausedBackgroundWidgetNames on PausedBackgroundWidget {
         return 'Animated Waveform';
       case PausedBackgroundWidget.animatedCanvasSidebar:
         return 'Animated Canvas - Sidebar';
+      case PausedBackgroundWidget.animatedCanvasFullscreen:
+        return 'Animated Canvas - Fullscreen';
       case PausedBackgroundWidget.rotatingAlbumArtFullScreen:
         return 'Rotating Album Art - Fullscreen';
+      case PausedBackgroundWidget.marqueeText:
+        return 'Scrolling Marquee Text';
     }
   }
 }

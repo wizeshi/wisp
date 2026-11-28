@@ -1,7 +1,7 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'package:go_router/go_router.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'app_routes.dart';
 
@@ -113,13 +113,31 @@ class NavigationService {
       path: AppRoutes.settings,
       queryParameters: params.isNotEmpty ? params : null,
     );
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     if (isMobile) {
       return router.push<T>(uri.toString());
     } else {
       router.go(uri.toString());
       return Future.value(null);
     }
+  }
+
+  Future<T?> pushSettingsDownloads<T>() {
+    return router.push<T>(AppRoutes.settingsDownloads);
+  }
+
+  Future<T?> pushSettingsMarketplace<T>() {
+    return router.push<T>(AppRoutes.settingsMarketplace);
+  }
+
+  Future<T?> pushOnboarding<T>({bool fromSettings = false}) {
+    final uri = Uri(
+      path: AppRoutes.onboarding,
+      queryParameters: fromSettings
+          ? const {AppRoutes.paramFromSettings: 'true'}
+          : null,
+    );
+    return router.push<T>(uri.toString());
   }
 
   void pushDJ() {

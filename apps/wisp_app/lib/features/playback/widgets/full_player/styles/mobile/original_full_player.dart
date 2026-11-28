@@ -3,8 +3,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/svg.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +18,7 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
@@ -29,8 +29,10 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart'
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 
 import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
@@ -95,9 +97,12 @@ class _OriginalMobileFullScreenPlayerState
 
   Future<void> _openAlbumFromPlayer(GenericSimpleAlbum album) async {
     await AppNavigation.instance.closeFullPlayer();
-    NavigationService.instance.pushList(
+    if (!mounted) return;
+    AppNavigation.instance.openSharedList(
+      context,
       id: album.id,
-      type: 'album',
+      type: SharedListType.album,
+      initialTitle: album.title,
       source: album.source,
     );
   }
@@ -297,24 +302,22 @@ class _OriginalMobileFullScreenPlayerState
           ),
         ],
       ),
-      child: ClipRRect(
+      child: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(imageUrl),
+        size: ArtworkSize.full,
+        width: double.infinity,
+        height: double.infinity,
         borderRadius: BorderRadius.circular(radius),
-        child: SizedBox.expand(
-          child: imageUrl.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  placeholder: (context, url) => Container(
-                    color: const Color(0xFF1F1F1F),
-                    child: const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                  errorWidget: (context, url, error) =>
-                      _buildPlaceholderArtwork(isLarge: isLarge),
-                )
-              : _buildPlaceholderArtwork(isLarge: isLarge),
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        useOldImageOnUrlChange: true,
+        placeholder: Container(
+          color: const Color(0xFF1F1F1F),
+          child: const Center(
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         ),
+        errorWidget: _buildPlaceholderArtwork(isLarge: isLarge),
       ),
     );
   }
@@ -525,6 +528,11 @@ class _OriginalMobileFullScreenPlayerState
     }
     final delayMs =
         (lyricsProvider.getDelaySecondsCached(currentTrack.id) * 1000).round();
+    final pauseLyricsWhenUnfocused = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.lyricsFullscreen,
+      ),
+    );
 
     return ValueListenableBuilder<Duration>(
       valueListenable:
@@ -567,6 +575,7 @@ class _OriginalMobileFullScreenPlayerState
               activeColor: Colors.white,
               inactiveColor: Colors.white.withValues(alpha: 0.45),
               enableTicker: true,
+              pauseWhenUnfocused: pauseLyricsWhenUnfocused,
             ),
           ),
         );
@@ -729,34 +738,30 @@ class _OriginalMobileFullScreenPlayerState
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: SliderTheme(
-                data: SliderThemeData(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 6,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 12,
-                  ),
-                  activeTrackColor: primaryColor,
-                  secondaryActiveTrackColor: Colors.white.withValues(
-                    alpha: 0.32,
-                  ),
-                  inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
-                  thumbColor: Colors.white,
-                  overlayColor: primaryColor.withValues(alpha: 0.2),
+              child: GenericSlider(
+                padding: EdgeInsets.zero,
+                value: progress,
+                secondaryTrackValue: bufferedProgress,
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 6,
                 ),
-                child: Slider(
-                  padding: EdgeInsets.zero,
-                  value: progress,
-                  secondaryTrackValue: bufferedProgress,
-                  onChanged: (value) {
-                    final newPosition = Duration(
-                      milliseconds: (value * duration.inMilliseconds).toInt(),
-                    );
-                    context.read<PlaybackCoordinator>().seek(newPosition);
-                  },
+                overlayShape: const RoundSliderOverlayShape(
+                  overlayRadius: 12,
                 ),
+                activeTrackColor: primaryColor,
+                secondaryActiveTrackColor: Colors.white.withValues(
+                  alpha: 0.32,
+                ),
+                inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
+                thumbColor: Colors.white,
+                overlayColor: primaryColor.withValues(alpha: 0.2),
+                onChanged: (value) {
+                  final newPosition = Duration(
+                    milliseconds: (value * duration.inMilliseconds).toInt(),
+                  );
+                  context.read<PlaybackCoordinator>().seek(newPosition);
+                },
               ),
             ),
             _buildDurationRow(
@@ -1121,7 +1126,7 @@ class _OriginalMobileFullScreenPlayerState
                     color: Colors.black.withValues(alpha: 0.48),
                   ),
                 ),
-                SingleChildScrollView(
+                WispSingleChildScrollView(
                   controller: widget.scrollController,
                   physics: const ClampingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),

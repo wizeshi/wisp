@@ -17,6 +17,7 @@ class AnimatedLyricsPreviewList extends StatefulWidget {
   final Color? activeWordColor;
   final Color? inactiveWordColor;
   final bool enableWordFill;
+  final bool pauseWhenUnfocused;
 
   const AnimatedLyricsPreviewList({
     super.key,
@@ -32,6 +33,7 @@ class AnimatedLyricsPreviewList extends StatefulWidget {
     this.activeWordColor,
     this.inactiveWordColor,
     this.enableWordFill = true,
+    this.pauseWhenUnfocused = true,
   });
 
   @override
@@ -190,6 +192,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
         maxLines: widget.maxLines,
         overflow: widget.overflow,
         enableTicker: true,
+        pauseWhenUnfocused: widget.pauseWhenUnfocused,
       );
     } else {
       final inactiveStyle = isFirst

@@ -9,6 +9,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/local_playlist.dart';
 
 import 'package:wisp/data/models/library_folder.dart';
@@ -17,6 +18,7 @@ import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -230,7 +232,7 @@ class PlaylistFolderModals {
   }
 
   static Future<void> showCreateFolderDialog(BuildContext context) async {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     final controller = TextEditingController();
     File? selectedFile;
 
@@ -414,7 +416,7 @@ class PlaylistFolderModals {
   }
 
   static Future<LocalPlaylist?> showCreatePlaylistDialog(BuildContext context) async {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     final controller = TextEditingController();
     File? selectedFile;
 
@@ -666,7 +668,7 @@ class PlaylistFolderModals {
     PlaylistFolder folder,
   ) async {
     final controller = TextEditingController(text: folder.title);
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
 
     Future<void> submit(BuildContext modalContext) async {
       final title = controller.text.trim();
@@ -828,7 +830,7 @@ class PlaylistFolderModals {
     required GenericPlaylist playlist,
     Offset? position,
   }) async {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     final folderState = context.read<LibraryFolderState>();
     final folders = folderState.folders;
     final currentFolderId = folderState.folderIdForPlaylist(playlist.id);
@@ -844,7 +846,7 @@ class PlaylistFolderModals {
         builder: (modalContext) {
           final colors = modalContext.colors;
           return SafeArea(
-            child: ListView(
+            child: WispListView(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [

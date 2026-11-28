@@ -2,6 +2,7 @@
 
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
 
 class WispMobileOriginalNavBar extends StatelessWidget {
   final int selectedIndex;
@@ -16,20 +17,21 @@ class WispMobileOriginalNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     final destinations = [
       M3ENavigationBarDestination(
         icon: const Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.homeIcon, color: colorScheme.primary),
         label: 'Home',
       ),
       M3ENavigationBarDestination(
         icon: const Icon(Icons.search_outlined),
-        selectedIcon: Icon(Icons.search, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.searchIcon, color: colorScheme.primary),
         label: 'Search',
       ),
       M3ENavigationBarDestination(
         icon: const Icon(Icons.library_music_outlined),
-        selectedIcon: Icon(Icons.library_music, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.libraryIcon, color: colorScheme.primary),
         label: 'Library',
       ),
     ];

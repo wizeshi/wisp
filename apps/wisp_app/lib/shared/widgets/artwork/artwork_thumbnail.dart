@@ -6,28 +6,38 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
+/// Matches Windows drive-letter paths (e.g. `C:\...` or `D:/...`) and UNC paths (`\\server\share`).
+final RegExp _windowsPathRegex = RegExp(r'^[a-zA-Z]:[\\/]|^\\\\');
+
 /// Where an artwork image should be loaded from.
 ///
 /// Centralizes the network-vs-local-file-vs-nothing branching that used to
 /// be re-implemented at every call site (see `_isLocalImagePath` /
 /// `Image.file` ternaries scattered across the views). Build one of these
 /// with [ArtworkSource.fromUrl] in almost all cases — it auto-detects local
-/// paths using the same convention the app already uses (`/...` or
-/// `file://...`).
+/// paths including Unix paths (`/..`), `file://` URIs, and Windows drive/UNC
+/// paths (`C:\...`, `D:/...`, `\\...`).
 sealed class ArtworkSource {
   const ArtworkSource();
 
   /// Picks [ArtworkSource.network] or [ArtworkSource.file] based on
   /// [urlOrPath], and falls back to [ArtworkSource.none] for an empty
-  /// string. This is the constructor most call sites should use, since
-  /// `thumbnailUrl` fields across the app's models may contain either a
-  /// remote URL or a local file path.
+  /// string.
   factory ArtworkSource.fromUrl(String? urlOrPath) {
     if (urlOrPath == null || urlOrPath.isEmpty) {
       return const ArtworkSource.none();
     }
-    if (urlOrPath.startsWith('/') || urlOrPath.startsWith('file://')) {
+    if (urlOrPath.startsWith('file://')) {
+      final parsed = Uri.tryParse(urlOrPath);
+      if (parsed != null && parsed.scheme == 'file') {
+        try {
+          return ArtworkSource.file(File(parsed.toFilePath()));
+        } catch (_) {}
+      }
       return ArtworkSource.file(File(urlOrPath.replaceFirst('file://', '')));
+    }
+    if (urlOrPath.startsWith('/') || _windowsPathRegex.hasMatch(urlOrPath)) {
+      return ArtworkSource.file(File(urlOrPath));
     }
     return ArtworkSource.network(urlOrPath);
   }
@@ -63,15 +73,6 @@ enum ArtworkShape {
 }
 
 /// Standard artwork sizes used across the app.
-///
-/// Pick the token that matches where the artwork appears rather than an
-/// arbitrary double — this keeps every screen's "list row" or "card" art
-/// visually identical, and means resizing a whole category later is a
-/// one-line change instead of a grep-and-replace.
-///
-/// If a screen genuinely needs a one-off size (e.g. a responsive full-bleed
-/// player), use [ArtworkThumbnail.sizeOverride] rather than adding a token
-/// here for a single caller.
 enum ArtworkSize {
   /// Dense rows — queue list, mini rail items.
   tiny(32),
@@ -94,43 +95,55 @@ enum ArtworkSize {
 }
 
 /// A single, consistent way to render artwork anywhere in the app.
-///
-/// Handles, in one place:
-/// - network vs. local-file vs. missing artwork ([ArtworkSource])
-/// - correct memory-cache sizing for [CachedNetworkImage], computed from the
-///   actual rendered size and the device's pixel ratio (so artwork is never
-///   blurry on high-DPI displays, and never decoded larger than it needs to
-///   be — see the previous flat `memCacheWidth: 88` used in list_detail.dart,
-///   which ignored device pixel ratio entirely)
-/// - a single placeholder/error/fallback treatment
-/// - shape (rounded square vs. circle) and corner radius, proportional to
-///   size rather than a hand-picked magic number per screen
-///
-/// This widget is intentionally non-interactive — it does not know about
-/// hover, tap, or "now playing" state. Wrap it with something like
-/// `HoverPlayOverlay` for interactive contexts; keeping this widget dumb
-/// means it never causes a rebuild it doesn't need to.
 class ArtworkThumbnail extends StatelessWidget {
   /// Where to load the image from. Build this with [ArtworkSource.fromUrl]
   /// in almost all cases.
   final ArtworkSource source;
 
-  /// The size token to render at. See [ArtworkSize] for guidance on which
-  /// to pick.
+  /// The size token to render at. Used as fallback logical dimensions and icon scale.
   final ArtworkSize size;
 
-  /// Escape hatch for the rare case a screen needs a size that doesn't fit
-  /// any [ArtworkSize] token (e.g. a responsive, fluid-width surface). When
-  /// set, this overrides [size]'s logical size, but [size] is still used to
-  /// pick a sensible default icon/placeholder scale.
+  /// Escape hatch for square custom logical dimensions overriding [size].
   final double? sizeOverride;
+
+  /// Optional explicit width (useful for rectangular banners or `double.infinity`).
+  final double? width;
+
+  /// Optional explicit height (useful for rectangular banners or `double.infinity`).
+  final double? height;
+
+  /// How the image should be inscribed into the box. Defaults to [BoxFit.cover].
+  final BoxFit fit;
+
+  /// Image alignment inside the box.
+  final Alignment alignment;
 
   /// Rounded square (default) or circular (artists).
   final ArtworkShape shape;
 
+  /// Explicit corner radius override. Defaults to [WispStyleTokens.artworkRadius]
+  /// for [ArtworkShape.rounded], or circular for [ArtworkShape.circle].
+  final BorderRadius? borderRadius;
+
+  /// Background color for placeholder/fallback boxes. Defaults to [WispColors.artworkPlaceholder].
+  final Color? placeholderColor;
+
+  /// Optional custom placeholder widget while loading.
+  final Widget? placeholder;
+
+  /// Optional custom error/empty fallback widget.
+  final Widget? errorWidget;
+
+  /// Optional fade-in duration override.
+  final Duration? fadeInDuration;
+
+  /// Optional fade-out duration override.
+  final Duration? fadeOutDuration;
+
+  /// Keep previous image visible while loading a new URL.
+  final bool useOldImageOnUrlChange;
+
   /// Icon shown when there is no artwork, or the image fails to load.
-  /// Defaults to a generic music note; pass `Icons.person` for artists,
-  /// `Icons.album` for albums, `Icons.playlist_play` for playlists, etc.
   final IconData fallbackIcon;
 
   /// Optional semantic label for accessibility (e.g. "Artwork for {title}").
@@ -141,7 +154,18 @@ class ArtworkThumbnail extends StatelessWidget {
     required this.source,
     required this.size,
     this.sizeOverride,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.shape = ArtworkShape.rounded,
+    this.borderRadius,
+    this.placeholderColor,
+    this.placeholder,
+    this.errorWidget,
+    this.fadeInDuration,
+    this.fadeOutDuration,
+    this.useOldImageOnUrlChange = false,
     this.fallbackIcon = Icons.music_note,
     this.semanticLabel,
   });
@@ -150,90 +174,163 @@ class ArtworkThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (sizeOverride != null) {
-      return _buildContent(context, sizeOverride!);
+    final explicitW = width ?? sizeOverride;
+    final explicitH = height ?? sizeOverride;
+    final cacheLogicalW =
+        (explicitW != null && explicitW.isFinite) ? explicitW : size.logicalSize;
+    final cacheLogicalH =
+        (explicitH != null && explicitH.isFinite) ? explicitH : size.logicalSize;
+
+    if (explicitW != null &&
+        explicitH != null &&
+        explicitW.isFinite &&
+        explicitH.isFinite) {
+      return _buildContent(
+        context,
+        explicitW,
+        explicitH,
+        cacheLogicalW,
+        cacheLogicalH,
+      );
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final hasBoundedWidth = constraints.hasBoundedWidth &&
+        final hasBoundedWidth =
+            constraints.hasBoundedWidth &&
             constraints.maxWidth.isFinite &&
             constraints.maxWidth > 0;
-        final hasBoundedHeight = constraints.hasBoundedHeight &&
+        final hasBoundedHeight =
+            constraints.hasBoundedHeight &&
             constraints.maxHeight.isFinite &&
             constraints.maxHeight > 0;
 
-        final double renderSize;
-        if (hasBoundedWidth && hasBoundedHeight) {
-          renderSize = constraints.maxWidth < constraints.maxHeight
+        final double resolvedW;
+        if (explicitW != null) {
+          resolvedW = explicitW.isFinite
+              ? explicitW
+              : (hasBoundedWidth ? constraints.maxWidth : size.logicalSize);
+        } else if (hasBoundedWidth && hasBoundedHeight) {
+          resolvedW = constraints.maxWidth < constraints.maxHeight
               ? constraints.maxWidth
               : constraints.maxHeight;
         } else if (hasBoundedWidth) {
-          renderSize = constraints.maxWidth;
+          resolvedW = constraints.maxWidth;
         } else if (hasBoundedHeight) {
-          renderSize = constraints.maxHeight;
+          resolvedW = constraints.maxHeight;
         } else {
-          renderSize = size.logicalSize;
+          resolvedW = size.logicalSize;
         }
 
-        return _buildContent(context, renderSize);
+        final double resolvedH;
+        if (explicitH != null) {
+          resolvedH = explicitH.isFinite
+              ? explicitH
+              : (hasBoundedHeight ? constraints.maxHeight : size.logicalSize);
+        } else if (width != null) {
+          resolvedH = hasBoundedHeight ? constraints.maxHeight : size.logicalSize;
+        } else if (hasBoundedWidth && hasBoundedHeight) {
+          resolvedH = constraints.maxWidth < constraints.maxHeight
+              ? constraints.maxWidth
+              : constraints.maxHeight;
+        } else if (hasBoundedHeight) {
+          resolvedH = constraints.maxHeight;
+        } else if (hasBoundedWidth) {
+          resolvedH = constraints.maxWidth;
+        } else {
+          resolvedH = size.logicalSize;
+        }
+
+        return _buildContent(
+          context,
+          resolvedW,
+          resolvedH,
+          cacheLogicalW,
+          cacheLogicalH,
+        );
       },
     );
   }
 
-  Widget _buildContent(BuildContext context, double renderSize) {
+  Widget _buildContent(
+    BuildContext context,
+    double renderWidth,
+    double renderHeight,
+    double cacheLogicalWidth,
+    double cacheLogicalHeight,
+  ) {
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final cacheDimension =
-        (renderSize * devicePixelRatio).round().clamp(1, 4096);
+    final cacheWidth =
+        (cacheLogicalWidth * devicePixelRatio).round().clamp(1, 4096);
+    final cacheHeight =
+        (cacheLogicalHeight * devicePixelRatio).round().clamp(1, 4096);
 
-    final borderRadius = shape == ArtworkShape.circle
-        ? BorderRadius.circular(renderSize / 2)
-        : BorderRadius.circular(renderSize * 0.045);
+    final minDim = renderWidth < renderHeight ? renderWidth : renderHeight;
+    final resolvedBorderRadius =
+        borderRadius ??
+        (shape == ArtworkShape.circle
+            ? BorderRadius.circular(minDim / 2)
+            : context.tokens.artworkRadius);
 
     final Widget image = switch (source) {
       _NetworkArtwork(:final url) => CachedNetworkImage(
-          imageUrl: url,
-          fit: BoxFit.cover,
-          memCacheWidth: cacheDimension,
-          memCacheHeight: cacheDimension,
-          placeholder: (context, url) => _placeholder(context),
-          errorWidget: (context, url, error) => _fallback(context, renderSize),
-        ),
+        imageUrl: url,
+        fit: fit,
+        alignment: alignment,
+        memCacheWidth: cacheWidth,
+        memCacheHeight: cacheHeight,
+        fadeInDuration: fadeInDuration ?? const Duration(milliseconds: 500),
+        fadeOutDuration: fadeOutDuration ?? const Duration(milliseconds: 1000),
+        useOldImageOnUrlChange: useOldImageOnUrlChange,
+        placeholder: (context, url) => _placeholder(context),
+        errorWidget: (context, url, error) => _fallback(context, minDim),
+      ),
       _FileArtwork(:final file) => Image.file(
-          file,
-          fit: BoxFit.cover,
-          cacheWidth: cacheDimension,
-          cacheHeight: cacheDimension,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (context, error, stackTrace) =>
-              _fallback(context, renderSize),
-        ),
-      _NoArtwork() => _fallback(context, renderSize),
+        file,
+        fit: fit,
+        alignment: alignment,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
+        filterQuality: FilterQuality.medium,
+        gaplessPlayback: useOldImageOnUrlChange,
+        errorBuilder: (context, error, stackTrace) => _fallback(context, minDim),
+      ),
+      _NoArtwork() => _fallback(context, minDim),
     };
+
+    Widget sizedChild = SizedBox(
+      width: renderWidth,
+      height: renderHeight,
+      child: image,
+    );
+
+    if (resolvedBorderRadius != BorderRadius.zero) {
+      sizedChild = ClipRRect(
+        borderRadius: resolvedBorderRadius,
+        child: sizedChild,
+      );
+    }
 
     return Semantics(
       image: true,
       label: semanticLabel,
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: SizedBox(
-          width: renderSize,
-          height: renderSize,
-          child: image,
-        ),
-      ),
+      child: sizedChild,
     );
   }
 
   Widget _placeholder(BuildContext context) {
-    return Container(color: context.colors.artworkPlaceholder);
+    return placeholder ??
+        Container(color: placeholderColor ?? context.colors.artworkPlaceholder);
   }
 
   Widget _fallback(BuildContext context, [double? size]) {
+    if (errorWidget != null) {
+      return errorWidget!;
+    }
     final iconScale = size ?? _renderSize;
     final colors = context.colors;
     return Container(
-      color: colors.artworkPlaceholder,
+      color: placeholderColor ?? colors.artworkPlaceholder,
       alignment: Alignment.center,
       child: Icon(
         fallbackIcon,

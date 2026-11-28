@@ -1,9 +1,11 @@
 // Copyright © 2026 wizeshi
 
-part of '../view.dart';
+import 'package:material_ui/material_ui.dart';
+import '../view.dart';
+import 'spotify.dart';
 
-extension _DesktopOriginalStyle on _ArtistDetailViewState {
-  Widget _buildDesktopArtistContentOriginal({
+extension DesktopOriginalArtistStyle on ArtistDetailViewState {
+  Widget buildDesktopArtistContentOriginal({
     required String imageUrl,
     required String name,
     required int followers,
@@ -13,7 +15,7 @@ extension _DesktopOriginalStyle on _ArtistDetailViewState {
   }) {
     // Currently redirects to Spotify style.
     // Planned for future Material 3 Expressive / Liquid Glass implementation.
-    return _buildDesktopArtistContentSpotify(
+    return buildDesktopArtistContentSpotify(
       imageUrl: imageUrl,
       name: name,
       followers: followers,

@@ -3,38 +3,31 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/cache/metadata_diff.dart';
 import 'package:wisp/data/cache/metadata_revalidator.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
-import 'package:wisp/shared/widgets/cards/artist_card.dart';
-import 'package:wisp/shared/widgets/cards/playlist_card.dart';
-import 'package:wisp/shared/widgets/cards/user_card.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
-import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
-import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
-import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 
-part 'mobile/spotify.dart';
-part 'mobile/apple_music.dart';
-part 'mobile/original.dart';
-part 'desktop/spotify.dart';
-part 'desktop/apple_music.dart';
-part 'desktop/original.dart';
+import 'mobile/spotify.dart';
+import 'mobile/apple_music.dart';
+import 'mobile/original.dart';
+import 'desktop/spotify.dart';
+import 'desktop/apple_music.dart';
+import 'desktop/original.dart';
 
 class UserView extends StatelessWidget {
   final String id;
@@ -48,27 +41,29 @@ class UserView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return UserDetailView(userId: id);
+    return UserDetailView(userId: id, source: source);
   }
 }
 
 class UserDetailView extends StatefulWidget {
   final String userId;
+  final String? source;
   final GenericUser? initialUser;
-  final AppStyle style;
+  final AppStyle? style;
 
   const UserDetailView({
     super.key,
     required this.userId,
+    this.source,
     this.initialUser,
-    this.style = AppStyle.Spotify,
+    this.style,
   });
 
   @override
-  State<UserDetailView> createState() => _UserDetailViewState();
+  State<UserDetailView> createState() => UserDetailViewState();
 }
 
-class _UserDetailViewState extends State<UserDetailView> {
+class UserDetailViewState extends State<UserDetailView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
   final MetadataRevalidatorToken _revalidationToken =
@@ -78,11 +73,26 @@ class _UserDetailViewState extends State<UserDetailView> {
   String? _errorMessage;
   final ScrollController _scrollController = ScrollController();
 
+  ScrollController get scrollController => _scrollController;
+  AppStyle get effectiveStyle => widget.style ?? context.appStyle;
+
   @override
   void initState() {
     super.initState();
     _user = widget.initialUser;
     _loadUser();
+  }
+
+  @override
+  void didUpdateWidget(covariant UserDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.userId != oldWidget.userId ||
+        widget.source != oldWidget.source) {
+      _user = widget.initialUser;
+      _isLoading = true;
+      _errorMessage = null;
+      _loadUser();
+    }
   }
 
   @override
@@ -102,16 +112,20 @@ class _UserDetailViewState extends State<UserDetailView> {
     }
     if (metadataManager.userId == null || metadataManager.userId!.isEmpty) {
       try {
-        await metadataManager.fetchUserProfile();
+        await metadataManager.fetchUserProfile(source: widget.source);
       } catch (_) {}
     }
 
     await MetadataRevalidator.revalidate<GenericUser>(
       token: _revalidationToken,
-      loadCache: () => metadataManager.getCachedUserProfile(widget.userId),
+      loadCache: () => metadataManager.getCachedUserProfile(
+        widget.userId,
+        source: widget.source,
+      ),
       fetchRemote: () async {
         final profile = await metadataManager.getUserProfile(
           widget.userId,
+          source: widget.source,
           policy: MetadataFetchPolicy.refreshAlways,
         );
 
@@ -122,12 +136,14 @@ class _UserDetailViewState extends State<UserDetailView> {
         try {
           followers = await metadataManager.getUserFollowers(
             widget.userId,
+            source: widget.source,
             policy: MetadataFetchPolicy.refreshAlways,
           );
         } catch (_) {}
         try {
           following = await metadataManager.getUserFollowing(
             widget.userId,
+            source: widget.source,
             policy: MetadataFetchPolicy.refreshAlways,
           );
         } catch (_) {}
@@ -171,8 +187,7 @@ class _UserDetailViewState extends State<UserDetailView> {
     );
   }
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   bool get _isFollowedByCurrentUser {
     final currentUserId = _currentUserId;
@@ -321,25 +336,25 @@ class _UserDetailViewState extends State<UserDetailView> {
       return const SizedBox.shrink();
     }
 
-    switch (widget.style) {
+    switch (effectiveStyle) {
       case AppStyle.AppleMusic:
         return _isDesktop
-            ? _buildDesktopAppleMusicUserContent(this, effectiveUser)
-            : _buildMobileAppleMusicUserContent(this, effectiveUser);
+            ? buildDesktopAppleMusicUserContent(this, effectiveUser)
+            : buildMobileAppleMusicUserContent(this, effectiveUser);
       case AppStyle.Original:
         return _isDesktop
-            ? _buildDesktopOriginalUserContent(this, effectiveUser)
-            : _buildMobileOriginalUserContent(this, effectiveUser);
+            ? buildDesktopOriginalUserContent(this, effectiveUser)
+            : buildMobileOriginalUserContent(this, effectiveUser);
       case AppStyle.Spotify:
         return _isDesktop
-            ? _buildDesktopSpotifyUserContent(this, effectiveUser)
-            : _buildMobileSpotifyUserContent(this, effectiveUser);
+            ? buildDesktopSpotifyUserContent(this, effectiveUser)
+            : buildMobileSpotifyUserContent(this, effectiveUser);
     }
   }
 
 
 
-  Widget _buildHeroCard(GenericUser user, {required bool useAppleChrome}) {
+  Widget buildHeroCard(GenericUser user, {required bool useAppleChrome}) {
     final followerLabel = '${_formatNumber(user.followerCount)} followers';
     final followingLabel = '${_formatNumber(user.followingCount)} following';
 
@@ -511,7 +526,7 @@ class _UserDetailViewState extends State<UserDetailView> {
     required Color foregroundColor,
     required Color borderColor,
   }) {
-    final tokens = WispStyleTokens.fromStyle(widget.style);
+    final tokens = WispStyleTokens.fromStyle(effectiveStyle);
     final isFollowing = _isFollowedByCurrentUser;
     final label = isFollowing ? 'Following' : 'Follow';
     final icon = isFollowing ? tokens.personIcon : tokens.personAddIcon;
@@ -527,7 +542,7 @@ class _UserDetailViewState extends State<UserDetailView> {
     );
   }
 
-  String _playlistSubtitle(GenericSimplePlaylist playlist) {
+  String playlistSubtitle(GenericSimplePlaylist playlist) {
     final followerCount = playlist.followerCount ?? 0;
     if (followerCount > 0) {
       return '$followerCount ${followerCount == 1 ? 'Follower' : 'Followers'}';
@@ -562,14 +577,17 @@ class _UserDetailViewState extends State<UserDetailView> {
       return placeholder;
     }
 
-    return CachedNetworkImage(
-      imageUrl: imageUrl,
-      fit: BoxFit.cover,
-      placeholder: (context, url) => Container(
+    return ArtworkThumbnail(
+      source: ArtworkSource.fromUrl(imageUrl),
+      size: ArtworkSize.large,
+      width: double.infinity,
+      height: double.infinity,
+      borderRadius: BorderRadius.zero,
+      placeholder: Container(
         color: colors.artworkPlaceholder,
         child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
       ),
-      errorWidget: (context, url, error) => placeholder,
+      errorWidget: placeholder,
     );
   }
 }

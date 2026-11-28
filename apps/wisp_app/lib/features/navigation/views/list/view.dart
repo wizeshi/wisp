@@ -4,7 +4,6 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +12,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
@@ -84,8 +84,7 @@ class SharedListDetailView extends StatefulWidget {
 }
 
 class _SharedListDetailViewState extends State<SharedListDetailView> {
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
   bool _isLoading = true;
   bool _isRefreshing = false;
   final MetadataRevalidatorToken _revalidationToken =
@@ -1278,8 +1277,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     final preferences = context.watch<PreferencesProvider>();
     final style = preferences.style;
 
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     final title =
         widget.initialTitle ?? _playlist?.title ?? _album?.title ?? '';
     final imageUrl =

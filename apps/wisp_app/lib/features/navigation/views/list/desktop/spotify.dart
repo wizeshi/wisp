@@ -1,7 +1,5 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show File;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -153,12 +151,6 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
         _showStickyBar = shouldShow;
       });
     }
-  }
-
-  bool _isLocalImagePath(String path) {
-    return path.startsWith('file://') ||
-        path.startsWith('/') ||
-        (path.length > 2 && path[1] == ':');
   }
 
   String _formatDuration(int seconds) {
@@ -314,38 +306,16 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
               aspectRatio: 1,
               child: isLikedPlaylist
                   ? const LikedSongsArt()
-                  : (widget.imageUrl.isNotEmpty
-                        ? (_isLocalImagePath(widget.imageUrl)
-                              ? Image.file(
-                                  File(
-                                    widget.imageUrl.replaceFirst('file://', ''),
-                                  ),
-                                  fit: BoxFit.cover,
-                                  cacheWidth: 260,
-                                  cacheHeight: 260,
-                                  errorBuilder: (_, _, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                )
-                              : CachedNetworkImage(
-                                  imageUrl: widget.imageUrl,
-                                  fit: BoxFit.cover,
-                                  memCacheWidth: 260,
-                                  memCacheHeight: 260,
-                                  placeholder: (_, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                  errorWidget: (_, _, _) => Container(
-                                    color: colors.artworkPlaceholder,
-                                  ),
-                                ))
-                        : Icon(
-                            widget.type == SharedListType.playlist
-                                ? Icons.playlist_play
-                                : Icons.album,
-                            color: colors.textMuted,
-                            size: 48,
-                          )),
+                  : ArtworkThumbnail(
+                      source: ArtworkSource.fromUrl(widget.imageUrl),
+                      size: ArtworkSize.large,
+                      sizeOverride: 220,
+                      borderRadius: BorderRadius.circular(12),
+                      fallbackIcon: widget.type == SharedListType.playlist
+                          ? Icons.playlist_play
+                          : Icons.album,
+                      placeholderColor: colors.artworkPlaceholder,
+                    ),
             ),
           ),
           const SizedBox(width: 16),

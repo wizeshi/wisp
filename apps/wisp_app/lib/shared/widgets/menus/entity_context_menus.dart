@@ -2,12 +2,10 @@
 
 library;
 
-import 'dart:io' show File;
-
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 
 import 'package:wisp/data/models/library_folder.dart';
@@ -69,12 +67,6 @@ class EntityContextMenus {
     required String id,
   }) => copyShareUrl(context, source: source, type: type, id: id);
 
-  static bool _isLocalImagePath(String path) {
-    return path.startsWith('file://') ||
-        path.startsWith('/') ||
-        (path.length > 2 && path[1] == ':');
-  }
-
   /// Builds a unified mobile context menu header with entity artwork,
   /// title/subtitle metadata, and the source provider icon.
   static Widget _buildMobilePreviewHeader(
@@ -89,45 +81,19 @@ class EntityContextMenus {
   }) {
     final colors = context.colors;
 
-    Widget artwork;
-    if (isLikedPlaylist) {
-      artwork = const LikedSongsArt();
-    } else if (thumbnailUrl.isEmpty) {
-      artwork = Container(
-        color: colors.artworkPlaceholder,
-        child: Icon(fallbackIcon, color: colors.textMuted),
-      );
-    } else if (_isLocalImagePath(thumbnailUrl)) {
-      artwork = Image.file(
-        File(thumbnailUrl.replaceFirst('file://', '')),
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          color: colors.artworkPlaceholder,
-          child: Icon(fallbackIcon, color: colors.textMuted),
-        ),
-      );
-    } else {
-      artwork = CachedNetworkImage(
-        imageUrl: thumbnailUrl,
-        fit: BoxFit.cover,
-        errorWidget: (_, _, _) => Container(
-          color: colors.artworkPlaceholder,
-          child: Icon(fallbackIcon, color: colors.textMuted),
-        ),
-        placeholder: (_, _) => Container(color: colors.artworkPlaceholder),
-      );
-    }
-
-    final framedArtwork = SizedBox(
-      width: 52,
-      height: 52,
-      child: circularArtwork
-          ? ClipOval(child: artwork)
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: artwork,
-            ),
-    );
+    final Widget framedArtwork = isLikedPlaylist
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: const SizedBox(width: 52, height: 52, child: LikedSongsArt()),
+          )
+        : ArtworkThumbnail(
+            source: ArtworkSource.fromUrl(thumbnailUrl),
+            size: ArtworkSize.small,
+            sizeOverride: 52,
+            shape: circularArtwork ? ArtworkShape.circle : ArtworkShape.rounded,
+            borderRadius: circularArtwork ? null : BorderRadius.circular(8),
+            fallbackIcon: fallbackIcon,
+          );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -423,26 +389,16 @@ class EntityContextMenus {
       id: 'add-to-${playlist.id}',
       label: playlist.title,
       keepOpenOnSelect: true,
-      customLeading: ClipRRect(
+      customLeading: ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(playlist.thumbnailUrl),
+        size: ArtworkSize.tiny,
+        sizeOverride: 24,
         borderRadius: BorderRadius.circular(4),
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: playlist.thumbnailUrl.isNotEmpty
-              ? CachedNetworkImage(
-                  imageUrl: playlist.thumbnailUrl,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => Icon(
-                    Icons.playlist_play,
-                    size: 18,
-                    color: colors.textSecondary,
-                  ),
-                )
-              : Icon(
-                  Icons.playlist_play,
-                  size: 18,
-                  color: colors.textSecondary,
-                ),
+        fallbackIcon: Icons.playlist_play,
+        errorWidget: Icon(
+          Icons.playlist_play,
+          size: 18,
+          color: colors.textSecondary,
         ),
       ),
       customTrailingBuilder: (tileCtx) {

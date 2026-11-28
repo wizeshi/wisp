@@ -10,7 +10,10 @@
 /// rendered using Material Design equivalents ([IconButton], [FilledButton], etc.).
 library;
 
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
@@ -169,16 +172,27 @@ class GenericIconButton extends StatelessWidget {
     this.visualDensity,
   }) : _isFilled = true;
 
-  bool _isApple(BuildContext context) {
+  WispStyleTokens _tokens(BuildContext context) {
     if (style != null) {
-      return WispStyleTokens.fromStyle(style!).isApple;
+      return WispStyleTokens.fromStyle(style!);
     }
-    return context.tokens.isApple;
+    return context.tokens;
+  }
+
+  Widget _wrapM3EIcon(Widget target) {
+    if (iconSize == null) return target;
+    return Builder(
+      builder: (context) => IconTheme(
+        data: IconTheme.of(context).copyWith(size: iconSize),
+        child: target,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isApple = _isApple(context);
+    final tokens = _tokens(context);
+    final isApple = tokens.isApple;
     final isEnabled = onPressed != null || onLongPress != null;
     final theme = Theme.of(context);
 
@@ -258,7 +272,143 @@ class GenericIconButton extends StatelessWidget {
       return button;
     }
 
-    // Material mode (Spotify / Original)
+    if (tokens.isOriginal) {
+      final double? effectiveIconSize =
+          iconSize ?? (icon is Icon ? (icon as Icon).size : null);
+
+      final hasCompactBounds =
+          padding == EdgeInsets.zero ||
+          (constraints != null &&
+              (constraints!.maxWidth < 48 ||
+                  constraints!.maxHeight < 48 ||
+                  constraints!.minWidth < 40)) ||
+          (minimumSize != null &&
+              (minimumSize!.width < 48 || minimumSize!.height < 48));
+
+      final Size? resolvedVisualSize;
+      if (constraints != null &&
+          constraints!.hasBoundedWidth &&
+          constraints!.hasBoundedHeight) {
+        resolvedVisualSize = Size(
+          constraints!.maxWidth,
+          constraints!.maxHeight,
+        );
+      } else if (minimumSize != null) {
+        resolvedVisualSize = minimumSize;
+      } else if (padding == EdgeInsets.zero &&
+          constraints != null &&
+          constraints!.minWidth > 0 &&
+          constraints!.minHeight > 0) {
+        resolvedVisualSize = Size(
+          constraints!.minWidth,
+          constraints!.minHeight,
+        );
+      } else if (padding == EdgeInsets.zero &&
+          constraints != null &&
+          constraints!.minWidth == 0 &&
+          constraints!.minHeight == 0 &&
+          backgroundColor == null) {
+        resolvedVisualSize = Size.square(effectiveIconSize ?? 24.0);
+      } else {
+        resolvedVisualSize = null;
+      }
+
+      final m3eSize =
+          ((effectiveIconSize ?? 24) <= 20 ||
+              (resolvedVisualSize != null &&
+                  resolvedVisualSize.shortestSide <= 36))
+          ? M3EIconButtonSize.xs
+          : M3EIconButtonSize.sm;
+
+      final m3eShape = borderRadius == BorderRadius.zero
+          ? M3EIconButtonShapeVariant.square
+          : M3EIconButtonShapeVariant.round;
+
+      final fgProperty = (color != null || disabledColor != null)
+          ? WidgetStateProperty.resolveWith<Color?>((states) {
+              if (states.contains(WidgetState.disabled)) {
+                return disabledColor ?? color?.withValues(alpha: 0.38);
+              }
+              return color;
+            })
+          : null;
+
+      final bgProperty = backgroundColor != null
+          ? WidgetStatePropertyAll<Color?>(backgroundColor)
+          : null;
+
+      final overlayProperty = hoverColor != null
+          ? WidgetStateProperty.resolveWith<Color?>((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return hoverColor;
+              }
+              return null;
+            })
+          : null;
+
+      final decoration =
+          (bgProperty != null || fgProperty != null || overlayProperty != null)
+          ? M3EIconButtonDecoration(
+              backgroundColor: bgProperty,
+              foregroundColor: fgProperty,
+              overlayColor: overlayProperty,
+            )
+          : null;
+
+      Widget m3eButton = M3EIconButton(
+        icon: _wrapM3EIcon(icon),
+        selectedIcon: selectedIcon != null ? _wrapM3EIcon(selectedIcon!) : null,
+        isSelected: isSelected,
+        onPressed: onPressed,
+        variant: _isFilled
+            ? M3EIconButtonVariant.filled
+            : M3EIconButtonVariant.standard,
+        size: m3eSize,
+        shape: m3eShape,
+        visualSize: resolvedVisualSize,
+        inflateHitTarget: !hasCompactBounds,
+        tooltip: null,
+        focusNode: focusNode,
+        autofocus: autofocus,
+        decoration: decoration,
+      );
+
+      if (onLongPress != null) {
+        m3eButton = GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPress: onLongPress,
+          child: m3eButton,
+        );
+      }
+
+      if (constraints != null) {
+        m3eButton = ConstrainedBox(constraints: constraints!, child: m3eButton);
+      }
+
+      m3eButton = Semantics(
+        container: true,
+        button: true,
+        enabled: isEnabled,
+        selected: isSelected,
+        label: tooltip,
+        excludeSemantics: true,
+        onTap: onPressed,
+        onLongPress: onLongPress,
+        child: m3eButton,
+      );
+
+      if (tooltip != null && tooltip!.isNotEmpty) {
+        m3eButton = Tooltip(
+          message: tooltip!,
+          excludeFromSemantics: true,
+          child: m3eButton,
+        );
+      }
+
+      return m3eButton;
+    }
+
+    // Material mode (Spotify)
     ButtonStyle? effectiveMaterialStyle = materialStyle;
     if (backgroundColor != null ||
         borderRadius != null ||
@@ -665,7 +815,157 @@ class GenericFilledButton extends StatelessWidget {
       return button;
     }
 
-    // Material mode
+    if (tokens.isOriginal) {
+      if (shape is CircleBorder && icon == null && label == null) {
+        Widget circularButton = LayoutBuilder(
+          builder: (context, boxConstraints) {
+            final double diameter;
+            if (boxConstraints.hasTightWidth &&
+                boxConstraints.hasTightHeight) {
+              diameter = boxConstraints.smallest.shortestSide;
+            } else if (minimumSize != null) {
+              diameter = math.max(minimumSize!.width, minimumSize!.height);
+            } else {
+              final resolvedPadding = padding?.resolve(
+                Directionality.of(context),
+              );
+              final childIconSize =
+                  buttonContent is Icon ? (buttonContent.size ?? 24.0) : 24.0;
+              if (resolvedPadding != null) {
+                diameter = math.max(
+                  childIconSize + resolvedPadding.horizontal,
+                  childIconSize + resolvedPadding.vertical,
+                );
+              } else {
+                diameter = 40.0;
+              }
+            }
+
+            final M3EIconButtonSize m3eCircleSize;
+            if (diameter <= 32) {
+              m3eCircleSize = M3EIconButtonSize.xs;
+            } else if (diameter <= 40) {
+              m3eCircleSize = M3EIconButtonSize.sm;
+            } else if (diameter <= 56) {
+              m3eCircleSize = M3EIconButtonSize.md;
+            } else if (diameter <= 96) {
+              m3eCircleSize = M3EIconButtonSize.lg;
+            } else {
+              m3eCircleSize = M3EIconButtonSize.xl;
+            }
+
+            final decoration = M3EIconButtonDecoration(
+              backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return disabledBackgroundColor ?? effectiveBgColor;
+                }
+                return effectiveBgColor;
+              }),
+              foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return disabledForegroundColor ?? effectiveFgColor;
+                }
+                return effectiveFgColor;
+              }),
+              side: side != null
+                  ? WidgetStatePropertyAll<BorderSide?>(side)
+                  : null,
+            );
+
+            return M3EIconButton(
+              icon: buttonContent,
+              onPressed: onPressed,
+              variant: M3EIconButtonVariant.filled,
+              size: m3eCircleSize,
+              shape: M3EIconButtonShapeVariant.round,
+              visualSize: Size.square(diameter),
+              inflateHitTarget: false,
+              matchParentConstraints: false,
+              tooltip: null,
+              focusNode: focusNode,
+              autofocus: autofocus,
+              decoration: decoration,
+            );
+          },
+        );
+
+        if (onLongPress != null) {
+          circularButton = GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: onLongPress,
+            child: circularButton,
+          );
+        }
+
+        circularButton = Semantics(
+          container: true,
+          button: true,
+          enabled: isEnabled,
+          label: tooltip,
+          excludeSemantics: true,
+          onTap: onPressed,
+          onLongPress: onLongPress,
+          child: circularButton,
+        );
+
+        if (tooltip != null && tooltip!.isNotEmpty) {
+          circularButton = Tooltip(
+            message: tooltip!,
+            excludeFromSemantics: true,
+            child: circularButton,
+          );
+        }
+
+        return circularButton;
+      }
+
+      final m3eDecoration = M3EButtonDecoration.styleFrom(
+        backgroundColor: effectiveBgColor,
+        foregroundColor: effectiveFgColor,
+        disabledBackgroundColor: disabledBackgroundColor,
+        disabledForegroundColor: disabledForegroundColor,
+        padding: padding,
+        side: side,
+        elevation: elevation,
+        minimumSize: minimumSize,
+        enabledMouseCursor: mouseCursor ?? SystemMouseCursors.click,
+        disabledMouseCursor: mouseCursor ?? SystemMouseCursors.basic,
+        textStyle: textStyle,
+        visualDensity: visualDensity,
+        borderRadius: borderRadius?.topLeft.x,
+      );
+
+      final m3eSize = visualDensity == VisualDensity.compact
+          ? M3EButtonSize.xs
+          : M3EButtonSize.sm;
+
+      Widget button = M3EButton.filled(
+        onPressed: onPressed,
+        onLongPress: onLongPress,
+        icon: icon,
+        label: label,
+        size: m3eSize,
+        decoration: m3eDecoration,
+        tooltip: null,
+        semanticLabel: tooltip,
+        focusNode: focusNode,
+        autofocus: autofocus,
+        mouseCursor: mouseCursor ??
+            (isEnabled ? SystemMouseCursors.click : SystemMouseCursors.basic),
+        child: (icon != null && label != null) ? null : buttonContent,
+      );
+
+      if (tooltip != null && tooltip!.isNotEmpty) {
+        button = Tooltip(
+          message: tooltip!,
+          child: button,
+        );
+      }
+
+      return button;
+    }
+
+    // Material mode (Spotify)
     final baseStyle = FilledButton.styleFrom(
       backgroundColor: effectiveBgColor,
       foregroundColor: effectiveFgColor,
@@ -1354,6 +1654,8 @@ class GenericButton extends StatelessWidget {
           textStyle: textStyle,
           visualDensity: visualDensity,
           side: side,
+          shape: shape,
+          elevation: elevation,
         );
       }
       return GenericFilledButton(
@@ -1376,6 +1678,8 @@ class GenericButton extends StatelessWidget {
         textStyle: textStyle,
         visualDensity: visualDensity,
         side: side,
+        shape: shape,
+        elevation: elevation,
         child: child!,
       );
     }
@@ -1497,7 +1801,63 @@ class GenericButton extends StatelessWidget {
       return button;
     }
 
-    // Material mode
+    if (tokens.isOriginal) {
+      final m3eStyle = switch (variant) {
+        GenericButtonVariant.filled => M3EButtonStyle.filled,
+        GenericButtonVariant.elevated => M3EButtonStyle.elevated,
+        GenericButtonVariant.tonal => M3EButtonStyle.tonal,
+        GenericButtonVariant.outlined => M3EButtonStyle.outlined,
+        GenericButtonVariant.text => M3EButtonStyle.text,
+      };
+
+      final m3eDecoration = M3EButtonDecoration.styleFrom(
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        disabledBackgroundColor: disabledBackgroundColor,
+        disabledForegroundColor: disabledForegroundColor,
+        padding: padding,
+        side: side,
+        elevation: elevation,
+        minimumSize: minimumSize,
+        enabledMouseCursor: mouseCursor ?? SystemMouseCursors.click,
+        disabledMouseCursor: mouseCursor ?? SystemMouseCursors.basic,
+        textStyle: textStyle,
+        visualDensity: visualDensity,
+        borderRadius: borderRadius?.topLeft.x,
+      );
+
+      final m3eSize = visualDensity == VisualDensity.compact
+          ? M3EButtonSize.xs
+          : M3EButtonSize.sm;
+
+      Widget button = M3EButton(
+        onPressed: onPressed,
+        onLongPress: onLongPress,
+        style: m3eStyle,
+        size: m3eSize,
+        icon: icon,
+        label: label,
+        decoration: m3eDecoration,
+        tooltip: null,
+        semanticLabel: tooltip,
+        focusNode: focusNode,
+        autofocus: autofocus,
+        mouseCursor: mouseCursor ??
+            (isEnabled ? SystemMouseCursors.click : SystemMouseCursors.basic),
+        child: (icon != null && label != null) ? null : buttonContent,
+      );
+
+      if (tooltip != null && tooltip!.isNotEmpty) {
+        button = Tooltip(
+          message: tooltip!,
+          child: button,
+        );
+      }
+
+      return button;
+    }
+
+    // Material mode (Spotify)
     Widget button;
     switch (variant) {
       case GenericButtonVariant.elevated:

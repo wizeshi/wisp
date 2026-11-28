@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class TrustedDevicesDialog extends StatelessWidget {
@@ -64,7 +65,7 @@ class TrustedDevicesDialog extends StatelessWidget {
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.of(context).size.height * 0.6,
               ),
-              child: ListView.separated(
+              child: WispListView.separated(
                 shrinkWrap: true,
                 itemCount: devices.length,
                 separatorBuilder: (context, index) => const SizedBox(height: 10),

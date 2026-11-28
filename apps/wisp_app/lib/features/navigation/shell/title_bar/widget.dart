@@ -5,10 +5,12 @@ import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
@@ -41,7 +43,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   bool _isDesktop() {
-    return Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    return isDesktopPlatform;
   }
 
   @override
@@ -103,7 +105,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
             children: [
               _buildNavButton(
                 context,
-                isHome ? Icons.home : Icons.home_outlined,
+                isHome ? context.tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
               ),
@@ -130,7 +132,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
               const SizedBox(width: 8),
               _buildNavButton(
                 context,
-                isHome ? Icons.home : Icons.home_outlined,
+                isHome ? context.tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
               ),
@@ -233,7 +235,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                     const SizedBox(width: 8),
 
                     // Settings button
-                    _buildActionButton(context, Icons.settings_outlined, () {
+                    _buildActionButton(context, context.tokens.settingsIcon, () {
                       if (onSettingsTap != null) {
                         onSettingsTap!();
                       }
@@ -959,7 +961,7 @@ class _NotificationDropdown extends StatelessWidget {
                               .copyWith(color: colors.textMuted),
                         ),
                       )
-                    : ListView.separated(
+                    : WispListView.separated(
                         padding: const EdgeInsets.all(12),
                         shrinkWrap: true,
                         itemCount: items.length,

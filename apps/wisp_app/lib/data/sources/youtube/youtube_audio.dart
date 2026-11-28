@@ -13,6 +13,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/cache/youtube/youtube_mapping_store.dart';
 
 enum YouTubeEngine {
@@ -421,20 +422,14 @@ class YouTubeProvider {
 
   /// Get audio stream details (URL, format, bitrate) for a video ID
   Future<YouTubeStreamResult> getStreamResult(String videoId) async {
-    final isDesktop =
-        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    final isDesktop = isDesktopPlatform;
 
-    final isNewPipeDesktopAvaliable =
-        (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    final isNewPipeDesktopAvaliable = isDesktopPlatform;
 
-    final isYouTubeKitAvailable = Platform.isIOS || Platform.isMacOS;
+    final isYouTubeKitAvailable = isApplePlatform;
     final isNewPipeAvailable = Platform.isAndroid || isNewPipeDesktopAvaliable;
 
-    final isYTDLPAvailable =
-        Platform.isLinux ||
-        Platform.isWindows ||
-        Platform.isMacOS ||
-        Platform.isAndroid;
+    final isYTDLPAvailable = isDesktopPlatform || Platform.isAndroid;
     final isInnerTubeXAvailable = !Platform.isIOS;
 
     for (YouTubeEngine engine in preferredEngineOrder) {

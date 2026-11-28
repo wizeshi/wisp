@@ -16,20 +16,21 @@ class WispMobileSpotifyNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     final destinations = [
       NavigationDestination(
         icon: const Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.homeIcon, color: colorScheme.primary),
         label: 'Home',
       ),
       NavigationDestination(
         icon: const Icon(Icons.search_outlined),
-        selectedIcon: Icon(Icons.search, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.searchIcon, color: colorScheme.primary),
         label: 'Search',
       ),
       NavigationDestination(
         icon: const Icon(Icons.library_music_outlined),
-        selectedIcon: Icon(Icons.library_music, color: colorScheme.primary),
+        selectedIcon: Icon(tokens.libraryIcon, color: colorScheme.primary),
         label: 'Library',
       ),
     ];

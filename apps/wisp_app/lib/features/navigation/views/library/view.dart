@@ -3,11 +3,11 @@
 /// Library view with paginated tabs for playlists, albums, and artists
 library;
 
-import 'dart:io' show Platform;
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/library_folder.dart';
@@ -29,12 +29,12 @@ import 'package:wisp/shared/widgets/rows/folder_row.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
 
-part 'mobile/spotify.dart';
-part 'mobile/apple_music.dart';
-part 'mobile/original.dart';
-part 'desktop/spotify.dart';
-part 'desktop/apple_music.dart';
-part 'desktop/original.dart';
+import 'mobile/spotify.dart';
+import 'mobile/apple_music.dart';
+import 'mobile/original.dart';
+import 'desktop/spotify.dart';
+import 'desktop/apple_music.dart';
+import 'desktop/original.dart';
 
 class LibraryPageView extends StatelessWidget {
   final String? filter;
@@ -53,6 +53,8 @@ class LibraryPageView extends StatelessWidget {
       initialPlaylists: library.playlists,
       initialAlbums: library.albums,
       initialArtists: library.artists,
+      initialFilter: filter,
+      initialFolderId: folderId,
     );
   }
 }
@@ -61,6 +63,8 @@ class LibraryTabView extends StatefulWidget {
   final List<GenericPlaylist> initialPlaylists;
   final List<GenericAlbum> initialAlbums;
   final List<GenericSimpleArtist> initialArtists;
+  final String? initialFilter;
+  final String? initialFolderId;
   final ValueListenable<int>? refreshSignal;
 
   const LibraryTabView({
@@ -68,6 +72,8 @@ class LibraryTabView extends StatefulWidget {
     required this.initialPlaylists,
     required this.initialAlbums,
     required this.initialArtists,
+    this.initialFilter,
+    this.initialFolderId,
     this.refreshSignal,
   });
 
@@ -77,6 +83,7 @@ class LibraryTabView extends StatefulWidget {
 
 class LibraryTabViewState extends State<LibraryTabView> {
   LibraryView _selectedTab = LibraryView.playlists;
+  LibraryView get selectedTab => _selectedTab;
 
   final _playlistScrollController = ScrollController();
   final _albumScrollController = ScrollController();
@@ -101,6 +108,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
   String? _artistError;
 
   bool _dragModeEnabled = false;
+  LocalPlaylistState? _localPlaylistState;
   VoidCallback? _localPlaylistListener;
   VoidCallback? _refreshListener;
   int _lastRefreshTick = 0;
@@ -130,7 +138,9 @@ class LibraryTabViewState extends State<LibraryTabView> {
   @override
   void initState() {
     super.initState();
+    _applyInitialRouteSelection();
     final localState = context.read<LocalPlaylistState>();
+    _localPlaylistState = localState;
     _localPlaylists = List.from(localState.genericPlaylists);
     _hiddenProviderIds = Set.from(localState.hiddenProviderPlaylistIds);
     _remotePlaylists = widget.initialPlaylists
@@ -153,9 +163,11 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<LibraryFolderState>().syncPlaylists(
+      final folderState = context.read<LibraryFolderState>();
+      folderState.syncPlaylists(
         context.read<LibraryState>().playlists,
       );
+      _expandRequestedFolder(folderState);
 
       final metadata = context.read<MetadataManager>();
       if (metadata.hasEnabledProviders && metadata.isAuthenticated) {
@@ -181,14 +193,64 @@ class LibraryTabViewState extends State<LibraryTabView> {
   }
 
   @override
+  void didUpdateWidget(covariant LibraryTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialFilter != oldWidget.initialFilter ||
+        widget.initialFolderId != oldWidget.initialFolderId) {
+      setState(_applyInitialRouteSelection);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _expandRequestedFolder(context.read<LibraryFolderState>());
+      });
+    }
+  }
+
+  void _applyInitialRouteSelection() {
+    final parsed = _parseFilter(widget.initialFilter);
+    if (parsed != null) {
+      _selectedTab = parsed;
+      if (_selectedTab != LibraryView.playlists) {
+        _dragModeEnabled = false;
+      }
+      return;
+    }
+
+    final folderId = widget.initialFolderId?.trim();
+    if (folderId != null && folderId.isNotEmpty) {
+      _selectedTab = LibraryView.playlists;
+    }
+  }
+
+  LibraryView? _parseFilter(String? rawFilter) {
+    switch (rawFilter?.trim().toLowerCase()) {
+      case 'all':
+        return LibraryView.all;
+      case 'playlists':
+        return LibraryView.playlists;
+      case 'albums':
+        return LibraryView.albums;
+      case 'artists':
+        return LibraryView.artists;
+      default:
+        return null;
+    }
+  }
+
+  void _expandRequestedFolder(LibraryFolderState folderState) {
+    final folderId = widget.initialFolderId?.trim();
+    if (folderId == null || folderId.isEmpty) return;
+    if (folderState.isFolderCollapsed(folderId)) {
+      unawaited(folderState.setFolderCollapsed(folderId, false));
+    }
+  }
+
+  @override
   void dispose() {
     if (_refreshListener != null) {
       widget.refreshSignal?.removeListener(_refreshListener!);
     }
     if (_localPlaylistListener != null) {
-      context.read<LocalPlaylistState>().removeListener(
-        _localPlaylistListener!,
-      );
+      _localPlaylistState?.removeListener(_localPlaylistListener!);
     }
     _playlistScrollController.dispose();
     _albumScrollController.dispose();
@@ -420,7 +482,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
       return const ProviderDisabledState(message: 'No metadata provider is enabled.');
     }
 
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     final padding = 16.0;
     final folderState = context.watch<LibraryFolderState>();
 
@@ -473,7 +535,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
   }
 
   Widget _buildTabChips() {
-    return SingleChildScrollView(
+    return WispSingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
@@ -644,24 +706,24 @@ class LibraryTabViewState extends State<LibraryTabView> {
     final style = context.select<PreferencesProvider, AppStyle>(
       (p) => p.style,
     );
-    final isDesktop = Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
 
     return switch (style) {
       AppStyle.AppleMusic => isDesktop
-          ? _buildDesktopAppleMusicLibraryContent(padding)
-          : _buildMobileAppleMusicLibraryContent(padding),
+          ? buildDesktopAppleMusicLibraryContent(padding)
+          : buildMobileAppleMusicLibraryContent(padding),
       AppStyle.Original => isDesktop
-          ? _buildDesktopOriginalLibraryContent(padding)
-          : _buildMobileOriginalLibraryContent(padding),
+          ? buildDesktopOriginalLibraryContent(padding)
+          : buildMobileOriginalLibraryContent(padding),
       AppStyle.Spotify => isDesktop
-          ? _buildDesktopSpotifyLibraryContent(padding)
-          : _buildMobileSpotifyLibraryContent(padding),
+          ? buildDesktopSpotifyLibraryContent(padding)
+          : buildMobileSpotifyLibraryContent(padding),
     };
   }
 
-  Widget _buildPlaylistsContent(double padding) {
+  Widget buildPlaylistsContent(double padding) {
     final folderState = context.watch<LibraryFolderState>();
-    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final isMobile = isMobilePlatform;
     final allowDrag = !isMobile || _dragModeEnabled;
 
     if (_playlistError != null && _displayPlaylists.isEmpty) {
@@ -920,15 +982,12 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
     return RefreshIndicator(
       onRefresh: _refreshPlaylists,
-      child: WispSmoothScroll(
+      child: WispListView.builder(
+        key: const ValueKey('playlists'),
         controller: _playlistScrollController,
-        builder: (context, controller, physics) => ListView.builder(
-          key: const ValueKey('playlists'),
-          controller: controller,
-          physics: physics,
-          padding: EdgeInsets.only(
-            bottom: mobileBottomBarPadding(context, extra: 16),
-          ),
+        padding: EdgeInsets.only(
+          bottom: mobileBottomBarPadding(context, extra: 16),
+        ),
         itemCount:
             entries.length + (_hasMorePlaylists || _isLoadingPlaylists ? 1 : 0),
         itemBuilder: (context, index) {
@@ -981,11 +1040,10 @@ class LibraryTabViewState extends State<LibraryTabView> {
           );
         },
       ),
-    ),
-  );
+    );
   }
 
-  Widget _buildAlbumsContent(double padding) {
+  Widget buildAlbumsContent(double padding) {
     if (_albumError != null && _albums.isEmpty) {
       return _buildErrorWidget(_albumError!, _refreshAlbums);
     }
@@ -996,38 +1054,34 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
     return RefreshIndicator(
       onRefresh: _refreshAlbums,
-      child: WispSmoothScroll(
+      child: WispListView.builder(
+        key: const ValueKey('albums'),
         controller: _albumScrollController,
-        builder: (context, controller, physics) => ListView.builder(
-          key: const ValueKey('albums'),
-          controller: controller,
-          physics: physics,
-          padding: EdgeInsets.only(
-            bottom: mobileBottomBarPadding(context, extra: 16),
-          ),
-          itemCount:
-              _albums.length + (_hasMoreAlbums || _isLoadingAlbums ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (index >= _albums.length) {
-              return _buildLoadingIndicator(
-                _isLoadingAlbums,
-                horizontalPadding: padding,
-              );
-            }
-
-            final album = _albums[index];
-            return AlbumRow(
-              album: album,
-              padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
-              height: 64,
-            );
-          },
+        padding: EdgeInsets.only(
+          bottom: mobileBottomBarPadding(context, extra: 16),
         ),
+        itemCount:
+            _albums.length + (_hasMoreAlbums || _isLoadingAlbums ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= _albums.length) {
+            return _buildLoadingIndicator(
+              _isLoadingAlbums,
+              horizontalPadding: padding,
+            );
+          }
+
+          final album = _albums[index];
+          return AlbumRow(
+            album: album,
+            padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+            height: 64,
+          );
+        },
       ),
     );
   }
 
-  Widget _buildArtistsContent(double padding) {
+  Widget buildArtistsContent(double padding) {
     if (_artistError != null && _artists.isEmpty) {
       return _buildErrorWidget(_artistError!, _refreshArtists);
     }
@@ -1038,33 +1092,29 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
     return RefreshIndicator(
       onRefresh: _refreshArtists,
-      child: WispSmoothScroll(
+      child: WispListView.builder(
+        key: const ValueKey('artists'),
         controller: _artistScrollController,
-        builder: (context, controller, physics) => ListView.builder(
-          key: const ValueKey('artists'),
-          controller: controller,
-          physics: physics,
-          padding: EdgeInsets.only(
-            bottom: mobileBottomBarPadding(context, extra: 16),
-          ),
-          itemCount:
-              _artists.length + (_hasMoreArtists || _isLoadingArtists ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (index >= _artists.length) {
-              return _buildLoadingIndicator(
-                _isLoadingArtists,
-                horizontalPadding: padding,
-              );
-            }
-
-            final artist = _artists[index];
-            return ArtistRow(
-              artist: artist,
-              padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
-              height: 64,
-            );
-          },
+        padding: EdgeInsets.only(
+          bottom: mobileBottomBarPadding(context, extra: 16),
         ),
+        itemCount:
+            _artists.length + (_hasMoreArtists || _isLoadingArtists ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= _artists.length) {
+            return _buildLoadingIndicator(
+              _isLoadingArtists,
+              horizontalPadding: padding,
+            );
+          }
+
+          final artist = _artists[index];
+          return ArtistRow(
+            artist: artist,
+            padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+            height: 64,
+          );
+        },
       ),
     );
   }
@@ -1200,8 +1250,7 @@ class _FolderListTileState extends State<_FolderListTile> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     final folderState = context.watch<LibraryFolderState>();
     final isCollapsed = folderState.isFolderCollapsed(widget.folder.id);
     final tile = FolderRow(
@@ -1305,8 +1354,7 @@ class _DraggablePlaylistTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     Widget tile = PlaylistRow(
       playlist: playlist,
       height: 64,

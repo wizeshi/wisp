@@ -1,19 +1,18 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
@@ -31,10 +30,12 @@ import 'package:wisp/shared/widgets/menus/adaptive_context_menu.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
@@ -96,8 +97,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     );
   }
 
-  bool get _isDesktop =>
-      desktop || Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => desktop || isDesktopPlatform;
 
   void _setMode(_ApplePlayerViewMode mode) {
     _modeNotifier.value = mode;
@@ -139,35 +139,29 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     String imageUrl,
     double size,
   ) {
-    final Widget imageContent = ClipRRect(
+    final Widget imageContent = ArtworkThumbnail(
+      source: ArtworkSource.fromUrl(imageUrl),
+      size: ArtworkSize.full,
+      width: double.infinity,
+      height: double.infinity,
       borderRadius: BorderRadius.circular(8),
-      child: imageUrl.isNotEmpty
-          ? CachedNetworkImage(
-              imageUrl: imageUrl,
-              fit: BoxFit.cover,
-              placeholder: (context, url) => Container(
-                color: Colors.grey[900],
-                child: const Center(
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-              errorWidget: (context, url, error) => Container(
-                color: Colors.grey[900],
-                child: const Icon(
-                  Icons.music_note,
-                  size: 40,
-                  color: Colors.grey,
-                ),
-              ),
-            )
-          : Container(
-              color: Colors.grey[900],
-              child: const Icon(
-                Icons.music_note,
-                size: 40,
-                color: Colors.grey,
-              ),
-            ),
+      fadeInDuration: Duration.zero,
+      fadeOutDuration: Duration.zero,
+      useOldImageOnUrlChange: true,
+      placeholder: Container(
+        color: Colors.grey[900],
+        child: const Center(
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      errorWidget: Container(
+        color: Colors.grey[900],
+        child: const Icon(
+          Icons.music_note,
+          size: 40,
+          color: Colors.grey,
+        ),
+      ),
     );
 
     if (!size.isFinite) {
@@ -279,6 +273,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                                               compactAlbum.id.isNotEmpty
                                           ? () => unawaited(
                                               _openAlbumFromPlayer(
+                                                context,
                                                 compactAlbum,
                                               ),
                                             )
@@ -342,12 +337,16 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   }
 
   Future<void> _openAlbumFromPlayer(
+    BuildContext context,
     GenericSimpleAlbum album,
   ) async {
     await AppNavigation.instance.closeFullPlayer();
-    NavigationService.instance.pushList(
+    if (!context.mounted) return;
+    AppNavigation.instance.openSharedList(
+      context,
       id: album.id,
-      type: 'album',
+      type: SharedListType.album,
+      initialTitle: album.title,
       source: album.source,
     );
   }
@@ -864,6 +863,11 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     }
     final delayMs =
         (lyricsProvider.getDelaySecondsCached(currentTrack.id) * 1000).round();
+    final pauseLyricsWhenUnfocused = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.lyricsFullscreen,
+      ),
+    );
 
     return ValueListenableBuilder<Duration>(
       valueListenable:
@@ -937,6 +941,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 activeColor: Colors.white,
                 inactiveColor: Colors.grey[400]!,
                 enableTicker: true,
+                pauseWhenUnfocused: pauseLyricsWhenUnfocused,
               ),
             ),
           );
@@ -969,11 +974,10 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                     child: GestureDetector(
                       onTap: hasAlbum
                           ? () => unawaited(
-                              _openAlbumFromPlayer(album),
+                              _openAlbumFromPlayer(context, album),
                             )
                           : null,
                       child: MarqueeText(
-                        pauseWhenUnfocused: true,
                         text: title,
                         style: const TextStyle(
                           color: Colors.white,
@@ -1183,22 +1187,18 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: SliderTheme(
-                data: SliderThemeData(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 3,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
-                  activeTrackColor: Colors.grey[300],
-                  inactiveTrackColor: Colors.grey[400],
-                  thumbColor: Colors.white,
-                  overlayColor: btnColor.withValues(alpha: 0.2),
+              child: GenericSlider(
+                value: player.volume.clamp(0.0, 1.0).toDouble(),
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 3,
                 ),
-                child: Slider(
-                  value: player.volume.clamp(0.0, 1.0).toDouble(),
-                  onChanged: (value) => unawaited(player.setVolume(value)),
-                ),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
+                activeTrackColor: Colors.grey[300],
+                inactiveTrackColor: Colors.grey[400],
+                thumbColor: Colors.white,
+                overlayColor: btnColor.withValues(alpha: 0.2),
+                onChanged: (value) => unawaited(player.setVolume(value)),
               ),
             ),
           ],
@@ -1567,32 +1567,28 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: SliderTheme(
-                data: SliderThemeData(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 3,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
-                  activeTrackColor: Colors.grey[300],
-                  secondaryActiveTrackColor: Colors.white.withValues(
-                    alpha: 0.45,
-                  ),
-                  inactiveTrackColor: Colors.grey[400],
-                  thumbColor: Colors.white,
-                  overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+              child: GenericSlider(
+                padding: EdgeInsets.zero,
+                value: progress,
+                secondaryTrackValue: bufferedProgress,
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 3,
                 ),
-                child: Slider(
-                  padding: EdgeInsets.zero,
-                  value: progress,
-                  secondaryTrackValue: bufferedProgress,
-                  onChanged: (value) {
-                    final newPosition = Duration(
-                      milliseconds: (value * duration.inMilliseconds).toInt(),
-                    );
-                    context.read<PlaybackCoordinator>().seek(newPosition);
-                  },
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
+                activeTrackColor: Colors.grey[300],
+                secondaryActiveTrackColor: Colors.white.withValues(
+                  alpha: 0.45,
                 ),
+                inactiveTrackColor: Colors.grey[400],
+                thumbColor: Colors.white,
+                overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+                onChanged: (value) {
+                  final newPosition = Duration(
+                    milliseconds: (value * duration.inMilliseconds).toInt(),
+                  );
+                  context.read<PlaybackCoordinator>().seek(newPosition);
+                },
               ),
             ),
             Padding(
@@ -1955,7 +1951,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.45),
                       ),
-                      child: SingleChildScrollView(
+                      child: WispSingleChildScrollView(
                         controller: scrollController,
                         physics: const ClampingScrollPhysics(
                           parent: AlwaysScrollableScrollPhysics(),

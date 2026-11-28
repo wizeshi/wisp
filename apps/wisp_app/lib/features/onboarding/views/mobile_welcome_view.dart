@@ -14,8 +14,9 @@ import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/data/sources/providers/provider_package_model.dart';
 import 'package:wisp/data/sources/providers/providers_repository_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -30,14 +31,7 @@ class MobileWelcomeView extends StatefulWidget {
   });
 
   static Future<void> push(BuildContext context, {required AppLinks appLinks}) {
-    return Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => MobileWelcomeView(
-          appLinks: appLinks,
-          isFromSettings: true,
-        ),
-      ),
-    );
+    return AppNavigation.instance.openOnboarding(fromSettings: true);
   }
 
   @override
@@ -248,7 +242,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
     if (widget.isFromSettings) {
       Navigator.of(context).pop();
     } else {
-      NavigationService.instance.goHome();
+      AppNavigation.instance.goHome();
     }
   }
 
@@ -505,7 +499,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               ),
               const SizedBox(height: 6),
               Expanded(
-                child: ListView.separated(
+                child: WispListView.separated(
                   itemCount: _catalog.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
@@ -842,7 +836,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                 ),
                               ),
                             )
-                          : ListView.separated(
+                          : WispListView.separated(
                               itemCount: authSources.length,
                               separatorBuilder: (_, _) =>
                                   const SizedBox(height: 12),

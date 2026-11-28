@@ -1,12 +1,13 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'package:flutter/cupertino.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:app_links/app_links.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/settings/views/providers_marketplace_view.dart';
 
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'app_routes.dart';
@@ -20,6 +21,7 @@ import '../views/list/view.dart';
 import '../views/artist/view.dart';
 import '../views/user/view.dart';
 import '../views/settings/view.dart';
+import '../views/settings/settings_downloads_view.dart';
 import '../views/dj/view.dart';
 import '../views/debug/view.dart';
 import '../views/player/full_player_view.dart';
@@ -47,8 +49,7 @@ class AppRouter {
         child: child,
       ),
     );
-    final isDesktop =
-        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    final isDesktop = isDesktopPlatform;
     final pageKey = ValueKey(state.uri.toString());
     if (isDesktop || isTab) {
       return NoTransitionPage(
@@ -57,7 +58,7 @@ class AppRouter {
         child: wrappedChild,
       );
     }
-    if (Platform.isIOS) {
+    if (isApplePlatform) {
       return CupertinoPage(
         key: pageKey,
         name: state.name ?? state.uri.toString(),
@@ -117,7 +118,7 @@ class AppRouter {
       observers: [NavigationHistory.instance.observer],
       redirect: (context, state) {
         if (preferences == null) return null;
-        final isMobile = Platform.isAndroid || Platform.isIOS;
+        final isMobile = isMobilePlatform;
         if (!isMobile) return null;
 
         // If preferences haven't finished loading from storage yet, do not redirect
@@ -217,13 +218,32 @@ class AppRouter {
                 child: const DebugView(),
               ),
             ),
-            if (!(Platform.isAndroid || Platform.isIOS)) ...[
+            if (!isMobilePlatform) ...[
               GoRoute(
                 path: AppRoutes.settings,
                 pageBuilder: (context, state) => _buildAdaptivePage(
                   state: state,
                   isTab: false,
-                  child: const SettingsView(),
+                  child: SettingsView(
+                    initialSection:
+                        state.uri.queryParameters[AppRoutes.paramSection],
+                  ),
+                ),
+              ),
+              GoRoute(
+                path: AppRoutes.settingsDownloads,
+                pageBuilder: (context, state) => _buildAdaptivePage(
+                  state: state,
+                  isTab: false,
+                  child: const DownloadsSettingsPage(),
+                ),
+              ),
+              GoRoute(
+                path: AppRoutes.settingsMarketplace,
+                pageBuilder: (context, state) => _buildAdaptivePage(
+                  state: state,
+                  isTab: false,
+                  child: const ProvidersMarketplaceView(),
                 ),
               ),
               GoRoute(
@@ -247,14 +267,35 @@ class AppRouter {
         ),
 
         // Routes that cover the entire shell
-        if (Platform.isAndroid || Platform.isIOS) ...[
+        if (isMobilePlatform) ...[
           GoRoute(
             parentNavigatorKey: rootNavigatorKey,
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _buildAdaptivePage(
               state: state,
               isTab: false,
-              child: const SettingsView(),
+              child: SettingsView(
+                initialSection:
+                    state.uri.queryParameters[AppRoutes.paramSection],
+              ),
+            ),
+          ),
+          GoRoute(
+            parentNavigatorKey: rootNavigatorKey,
+            path: AppRoutes.settingsDownloads,
+            pageBuilder: (context, state) => _buildAdaptivePage(
+              state: state,
+              isTab: false,
+              child: const DownloadsSettingsPage(),
+            ),
+          ),
+          GoRoute(
+            parentNavigatorKey: rootNavigatorKey,
+            path: AppRoutes.settingsMarketplace,
+            pageBuilder: (context, state) => _buildAdaptivePage(
+              state: state,
+              isTab: false,
+              child: const ProvidersMarketplaceView(),
             ),
           ),
           GoRoute(
@@ -281,7 +322,7 @@ class AppRouter {
         GoRoute(
           parentNavigatorKey: rootNavigatorKey,
           path: AppRoutes.player,
-          pageBuilder: (context, state) => (Platform.isAndroid || Platform.isIOS)
+          pageBuilder: (context, state) => isMobilePlatform
               ? _buildMobilePlayerPage(state)
               : _buildAdaptivePage(
                   state: state,
@@ -292,7 +333,7 @@ class AppRouter {
         GoRoute(
           parentNavigatorKey: rootNavigatorKey,
           path: '/fullplayer',
-          pageBuilder: (context, state) => (Platform.isAndroid || Platform.isIOS)
+          pageBuilder: (context, state) => isMobilePlatform
               ? _buildMobilePlayerPage(state)
               : _buildAdaptivePage(
                   state: state,
@@ -306,7 +347,12 @@ class AppRouter {
           pageBuilder: (context, state) => _buildAdaptivePage(
             state: state,
             isTab: true,
-            child: MobileWelcomeView(appLinks: appLinks),
+            child: MobileWelcomeView(
+              appLinks: appLinks,
+              isFromSettings:
+                  state.uri.queryParameters[AppRoutes.paramFromSettings] ==
+                  'true',
+            ),
           ),
         ),
       ],

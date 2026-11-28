@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'auth_input_dialog.dart';
@@ -585,7 +586,7 @@ class JsProviderBridge {
             throw ArgumentError('url and cbId are required for wisp_auth_open_login');
           }
 
-          final isMobile = Platform.isAndroid || Platform.isIOS;
+          final isMobile = isMobilePlatform;
           final navigator = isMobile
               ? (NavigationHistory.instance.rootNavigatorKey.currentState ??
                   NavigationHistory.instance.navigatorKey.currentState)

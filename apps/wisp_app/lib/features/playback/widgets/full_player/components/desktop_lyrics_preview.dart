@@ -145,6 +145,7 @@ class _DesktopLyricsPreviewWidgetState
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
+                  pauseWhenUnfocused: freezeWhenUnfocused,
                 );
               }
 

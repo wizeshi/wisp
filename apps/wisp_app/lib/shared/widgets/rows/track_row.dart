@@ -721,12 +721,14 @@ class _IndexOrPlayButton extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         AnimatedOpacity(
+          key: const ValueKey('index_number'),
           opacity: showButton || showWaveform ? 0 : 1,
           duration: const Duration(milliseconds: 120),
           child: number,
         ),
         if (isPlaying)
           AnimatedOpacity(
+            key: const ValueKey('playing_waveform'),
             opacity: showWaveform ? 1 : 0,
             duration: const Duration(milliseconds: 120),
             child: PlayingWaveform(
@@ -736,6 +738,7 @@ class _IndexOrPlayButton extends StatelessWidget {
             ),
           ),
         AnimatedOpacity(
+          key: const ValueKey('index_play_button'),
           opacity: showButton ? 1 : 0,
           duration: const Duration(milliseconds: 120),
           child: IgnorePointer(

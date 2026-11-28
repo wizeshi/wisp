@@ -3,11 +3,13 @@
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 /// Test-only override to force mobile bottom-sheet or desktop menu rendering.
 @visibleForTesting
@@ -110,8 +112,7 @@ Future<void> showAdaptiveContextMenu({
   );
 }
 
-bool get _isDesktop =>
-    Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+bool get _isDesktop => isDesktopPlatform;
 
 Future<void> _showMobileContextMenu(
   BuildContext context, {
@@ -262,7 +263,7 @@ class _MobileContextMenuSheetState extends State<_MobileContextMenuSheet> {
                 padding: const EdgeInsets.fromLTRB(4, 0, 12, 4),
                 child: Row(
                   children: [
-                    IconButton(
+                    GenericIconButton(
                       icon: Icon(Icons.arrow_back, color: colors.textPrimary),
                       onPressed: _popSubmenu,
                       tooltip: 'Back',
@@ -290,7 +291,7 @@ class _MobileContextMenuSheetState extends State<_MobileContextMenuSheet> {
               Divider(height: 1, color: colors.borderSubtle),
             ],
             Flexible(
-              child: ListView.builder(
+              child: WispListView.builder(
                 controller: _scrollController,
                 shrinkWrap: true,
                 primary: false,
@@ -670,7 +671,7 @@ class _DesktopContextMenuDialogState extends State<_DesktopContextMenuDialog> {
                     constraints: BoxConstraints(
                       maxHeight: levelState.maxHeight ?? double.infinity,
                     ),
-                    child: SingleChildScrollView(
+                    child: WispSingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
                         vertical: _menuVerticalPadding,
                       ),

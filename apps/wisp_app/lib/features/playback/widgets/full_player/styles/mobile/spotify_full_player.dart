@@ -7,8 +7,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/views/list/view.dart';
@@ -18,6 +18,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
@@ -32,6 +33,7 @@ import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import '../../components/canvas_video.dart';
@@ -270,35 +272,29 @@ class _SpotifyMobileFullScreenPlayerState
             height: size,
             child: PlayerArtworkHero(
               borderRadius: BorderRadius.circular(8),
-              child: ClipRRect(
+              child: ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(imageUrl),
+                size: ArtworkSize.full,
+                width: double.infinity,
+                height: double.infinity,
                 borderRadius: BorderRadius.circular(8),
-                child: imageUrl.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Container(
-                          color: Colors.grey[900],
-                          child: const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                        errorWidget: (context, url, error) => Container(
-                          color: Colors.grey[900],
-                          child: const Icon(
-                            Icons.music_note,
-                            size: 80,
-                            color: Colors.grey,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: Colors.grey[900],
-                        child: const Icon(
-                          Icons.music_note,
-                          size: 80,
-                          color: Colors.grey,
-                        ),
-                      ),
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                useOldImageOnUrlChange: true,
+                placeholder: Container(
+                  color: Colors.grey[900],
+                  child: const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+                errorWidget: Container(
+                  color: Colors.grey[900],
+                  child: const Icon(
+                    Icons.music_note,
+                    size: 80,
+                    color: Colors.grey,
+                  ),
+                ),
               ),
             ),
           ),
@@ -378,6 +374,12 @@ class _SpotifyMobileFullScreenPlayerState
     if (lyrics == null || lyrics.lines.isEmpty || !lyrics.isSynced) {
       return const SizedBox.shrink();
     }
+
+    final pauseLyricsWhenUnfocused = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.lyricsFullscreen,
+      ),
+    );
 
     return ValueListenableBuilder<Duration>(
       valueListenable: context.read<PlaybackCoordinator>().effectivePositionListenable,
@@ -462,6 +464,7 @@ class _SpotifyMobileFullScreenPlayerState
                     activeColor: Colors.white,
                     inactiveColor: Colors.grey[400]!,
                     enableTicker: true,
+                    pauseWhenUnfocused: pauseLyricsWhenUnfocused,
                   ),
           ),
         );
@@ -489,15 +492,18 @@ class _SpotifyMobileFullScreenPlayerState
         if (useCoverArt && currentTrack != null) ...[
           PlayerArtworkHero(
             borderRadius: BorderRadius.circular(6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                height: 56,
-                width: 56,
-                child: CachedNetworkImage(
-                  imageUrl: currentTrack.thumbnailUrl as String? ?? '',
-                  fit: BoxFit.cover,
-                ),
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl as String?),
+                size: ArtworkSize.full,
+                width: double.infinity,
+                height: double.infinity,
+                borderRadius: BorderRadius.circular(6),
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                useOldImageOnUrlChange: true,
               ),
             ),
           ),
@@ -962,33 +968,29 @@ class _SpotifyMobileFullScreenPlayerState
         return Column(
           children: [
             Padding(
-              padding: EdgeInsets.symmetric(vertical: 6),
-              child: SliderTheme(
-                data: SliderThemeData(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 5,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
-                  activeTrackColor: bgColor,
-                  secondaryActiveTrackColor: Colors.white.withValues(
-                    alpha: 0.28,
-                  ),
-                  inactiveTrackColor: Colors.grey[800],
-                  thumbColor: Colors.white,
-                  overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: GenericSlider(
+                padding: EdgeInsets.zero,
+                value: progress,
+                secondaryTrackValue: bufferedProgress,
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 5,
                 ),
-                child: Slider(
-                  padding: EdgeInsets.zero,
-                  value: progress,
-                  secondaryTrackValue: bufferedProgress,
-                  onChanged: (value) {
-                    final newPosition = Duration(
-                      milliseconds: (value * duration.inMilliseconds).toInt(),
-                    );
-                    context.read<PlaybackCoordinator>().seek(newPosition);
-                  },
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
+                activeTrackColor: bgColor,
+                secondaryActiveTrackColor: Colors.white.withValues(
+                  alpha: 0.28,
                 ),
+                inactiveTrackColor: Colors.grey[800],
+                thumbColor: Colors.white,
+                overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+                onChanged: (value) {
+                  final newPosition = Duration(
+                    milliseconds: (value * duration.inMilliseconds).toInt(),
+                  );
+                  context.read<PlaybackCoordinator>().seek(newPosition);
+                },
               ),
             ),
             Padding(
@@ -1287,7 +1289,7 @@ class _SpotifyMobileFullScreenPlayerState
                   child: Column(
                     children: [
                       Expanded(
-                        child: SingleChildScrollView(
+                        child: WispSingleChildScrollView(
                           controller: scrollController,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(

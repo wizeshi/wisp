@@ -1,14 +1,14 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
 import 'dart:ui' show ImageFilter;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 class RotatingBlurredCoverBackground extends StatefulWidget {
   final String imageUrl;
@@ -40,8 +40,7 @@ class _RotatingBlurredCoverBackgroundState
   // widget, per the user's preference. Kept in sync from build().
   bool _freezeWhenUnfocused = false;
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+  bool get _isDesktop => isDesktopPlatform;
 
   /// Whether the rotation should be running: actively playing, not minimized,
   /// and either the freeze-when-unfocused preference is off or the app/window
@@ -171,12 +170,11 @@ class _RotatingBlurredCoverBackgroundState
                       sigmaY: scaledSigma,
                       tileMode: TileMode.clamp,
                     ),
-                    child: CachedNetworkImage(
-                      imageUrl: widget.imageUrl,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.low,
-                      memCacheWidth: 150,
-                      memCacheHeight: 150,
+                    child: ArtworkThumbnail(
+                      source: ArtworkSource.fromUrl(widget.imageUrl),
+                      size: ArtworkSize.large,
+                      sizeOverride: preBlurTextureSize,
+                      borderRadius: BorderRadius.zero,
                     ),
                   ),
                 ),

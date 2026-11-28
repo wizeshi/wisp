@@ -1,9 +1,8 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:io' show Platform;
-
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
 class AppFocusService with WindowListener, WidgetsBindingObserver {
   AppFocusService._() {
@@ -18,8 +17,7 @@ class AppFocusService with WindowListener, WidgetsBindingObserver {
   final ValueNotifier<bool> isFocused = ValueNotifier(true);
   bool _disposed = false;
 
-  bool get _isDesktop =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  bool get _isDesktop => isDesktopPlatform;
 
   @override
   void onWindowFocus() => _setFocused(true);

@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -28,7 +30,7 @@ class InspectDialog extends StatelessWidget {
     required Map<String, dynamic> data,
     String title = 'Inspect Element',
   }) {
-    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final isNarrow = context.isCompactWidth;
     if (isNarrow) {
       return showModalBottomSheet<void>(
         context: context,
@@ -116,7 +118,7 @@ class InspectDialog extends StatelessWidget {
                         ),
                       ),
                     )
-                  : ListView(
+                  : WispListView(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       children: _buildNodes(data, primaryColor),
                     ),

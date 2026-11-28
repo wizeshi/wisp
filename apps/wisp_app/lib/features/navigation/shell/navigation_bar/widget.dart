@@ -1,7 +1,6 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
-import 'dart:io' show Platform;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
@@ -22,6 +21,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'mobile/spotify.dart';
 import 'mobile/original.dart';
@@ -128,7 +128,7 @@ class _WispNavigationState extends State<WispNavigation> {
   }
 
   bool _isDesktop() {
-    return Platform.isLinux || Platform.isMacOS || Platform.isWindows;
+    return isDesktopPlatform;
   }
 
   String _itemTitle(dynamic item) {
