@@ -1,10 +1,10 @@
 part of '../mobile/apple_music_full_player.dart';
 
 class AppleMusicDesktopFullScreenPlayer extends StatelessWidget {
-  final ScrollController scrollController;
+  final ScrollController? scrollController;
 
   const AppleMusicDesktopFullScreenPlayer({
-    required this.scrollController,
+    this.scrollController,
     super.key,
   });
 
@@ -23,7 +23,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
       selector: (context, player) => player.currentTrack,
       builder: (context, currentTrack, child) {
         final player = context.read<global_audio_player.WispAudioHandler>();
-        final lyricsProvider = context.watch<LyricsProvider>();
+        final lyricsProvider = context.read<LyricsProvider>();
         final useCanvas = context.select<PreferencesProvider, bool>(
           (prefs) => prefs.animatedCanvasEnabled,
         );
@@ -40,7 +40,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
           currentTrack,
           canUseCanvas,
         );
-        final viewPadding = MediaQuery.of(context).viewPadding;
+        final viewPadding = MediaQuery.viewPaddingOf(context);
         final windowPadding = MediaQueryData.fromView(
           WidgetsBinding.instance.platformDispatcher.views.first,
         ).padding;
@@ -113,7 +113,9 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                     ),
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
+                        color: Colors.black.withValues(
+                          alpha: useNowPlayingCanvas ? 0.50 : 0.45,
+                        ),
                       ),
                       child: Padding(
                         padding: EdgeInsets.only(bottom: bottomInset),
@@ -160,41 +162,37 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
     String fallbackUrl,
     double topInset,
   ) {
-    return SizedBox.expand(
-      child: ColoredBox(
-        color: Colors.black,
-        child: ClipRect(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              final height = constraints.maxHeight;
-              final downscale = math.max(
-                1.0,
-                math.max(width / 480.0, height / 320.0),
-              );
-              final targetW = math.max(64.0, width / downscale);
-              final targetH = math.max(64.0, height / downscale);
-              final sigma = (90.0 / downscale).clamp(6.0, 90.0);
+    return RepaintBoundary(
+      child: SizedBox.expand(
+        child: ColoredBox(
+          color: Colors.black,
+          child: ClipRect(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final height = constraints.maxHeight;
+                final downscale = math.max(
+                  1.0,
+                  math.max(width / 240.0, height / 160.0),
+                );
+                final targetW = math.max(64.0, width / downscale);
+                final targetH = math.max(64.0, height / downscale);
+                final sigma = (90.0 / downscale).clamp(6.0, 24.0);
 
-              return Transform.scale(
-                scale: 1.08,
-                child: SizedBox.expand(
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    clipBehavior: Clip.hardEdge,
-                    child: SizedBox(
-                      width: targetW,
-                      height: targetH,
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: sigma,
-                          sigmaY: sigma,
-                          tileMode: TileMode.clamp,
-                        ),
-                        child: ColorFiltered(
-                          colorFilter: ColorFilter.mode(
-                            Colors.black.withValues(alpha: 0.1),
-                            BlendMode.srcATop,
+                return Transform.scale(
+                  scale: 1.08,
+                  child: SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: targetW,
+                        height: targetH,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: sigma,
+                            sigmaY: sigma,
+                            tileMode: TileMode.clamp,
                           ),
                           child: CanvasVideo(
                             url: url,
@@ -204,9 +202,9 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

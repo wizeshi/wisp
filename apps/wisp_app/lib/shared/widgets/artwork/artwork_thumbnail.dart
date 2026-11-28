@@ -47,6 +47,23 @@ sealed class ArtworkSource {
   const factory ArtworkSource.file(File file) = _FileArtwork;
 
   const factory ArtworkSource.none() = _NoArtwork;
+
+  /// Returns an [ImageProvider] for this artwork source, optionally constrained
+  /// to [maxWidth] / [maxHeight] for memory-bounded decoding.
+  ImageProvider? toImageProvider({int? maxWidth, int? maxHeight}) {
+    return switch (this) {
+      _NetworkArtwork(:final url) => CachedNetworkImageProvider(
+        url,
+        maxWidth: maxWidth,
+        maxHeight: maxHeight,
+      ),
+      _FileArtwork(:final file) =>
+        (maxWidth != null || maxHeight != null)
+            ? ResizeImage(FileImage(file), width: maxWidth, height: maxHeight)
+            : FileImage(file),
+      _NoArtwork() => null,
+    };
+  }
 }
 
 class _NetworkArtwork extends ArtworkSource {

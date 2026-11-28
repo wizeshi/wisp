@@ -2,6 +2,7 @@
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -56,7 +57,8 @@ class _OriginalDesktopFullScreenPlayerState
   late final Animation<double> _tonearmAnimation;
   final FocusNode _focusNode = FocusNode();
   Timer? _inactivityTimer;
-  bool _controlsVisible = true;
+  final ValueNotifier<bool> _controlsVisibleNotifier = ValueNotifier<bool>(true);
+  DateTime? _lastHoverResetAt;
 
   @override
   void initState() {
@@ -104,6 +106,7 @@ class _OriginalDesktopFullScreenPlayerState
     );
     _vinylRotationController.dispose();
     _tonearmController.dispose();
+    _controlsVisibleNotifier.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -111,23 +114,29 @@ class _OriginalDesktopFullScreenPlayerState
   void _startInactivityTimer() {
     _inactivityTimer?.cancel();
     _inactivityTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && _controlsVisible) {
+      if (mounted && _controlsVisibleNotifier.value) {
         if (_currentMode == OriginalDesktopMode.queue) {
           return;
         }
-        setState(() {
-          _controlsVisible = false;
-        });
+        _controlsVisibleNotifier.value = false;
       }
     });
   }
 
-  void _resetInactivityTimer() {
-    if (!_controlsVisible) {
-      setState(() {
-        _controlsVisible = true;
-      });
+  void _resetInactivityTimer({bool fromHover = false}) {
+    final now = DateTime.now();
+    if (!_controlsVisibleNotifier.value) {
+      _controlsVisibleNotifier.value = true;
+      _lastHoverResetAt = now;
+      _startInactivityTimer();
+      return;
     }
+    if (fromHover &&
+        _lastHoverResetAt != null &&
+        now.difference(_lastHoverResetAt!) < const Duration(milliseconds: 250)) {
+      return;
+    }
+    _lastHoverResetAt = now;
     _startInactivityTimer();
   }
 
@@ -164,6 +173,15 @@ class _OriginalDesktopFullScreenPlayerState
     AppNavigation.instance.setFullPlayerDesktopMode(targetNavMode);
   }
 
+  bool _shouldRotateVinyl({
+    required bool isPlaying,
+    required bool freezeWhenUnfocused,
+  }) {
+    return _currentMode == OriginalDesktopMode.disc &&
+        isPlaying &&
+        (!freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
+  }
+
   void _syncRotationWithPlayback() {
     if (!mounted) return;
     final coordinator = context.read<PlaybackCoordinator>();
@@ -172,9 +190,11 @@ class _OriginalDesktopFullScreenPlayerState
         .read<PreferencesProvider>()
         .pausedBackgroundWidgetsEnabled
         .contains(PausedBackgroundWidget.rotatingAlbumArtFullScreen);
-    final isFocused = AppFocusService.instance.isFocused.value;
 
-    final shouldRotate = isPlaying && (!freezeWhenUnfocused || isFocused);
+    final shouldRotate = _shouldRotateVinyl(
+      isPlaying: isPlaying,
+      freezeWhenUnfocused: freezeWhenUnfocused,
+    );
 
     if (shouldRotate) {
       if (!_vinylRotationController.isAnimating) {
@@ -220,8 +240,10 @@ class _OriginalDesktopFullScreenPlayerState
         PausedBackgroundWidget.rotatingAlbumArtFullScreen,
       ),
     );
-    final isFocused = AppFocusService.instance.isFocused.value;
-    final shouldRotate = isPlaying && (!freezeWhenUnfocused || isFocused);
+    final shouldRotate = _shouldRotateVinyl(
+      isPlaying: isPlaying,
+      freezeWhenUnfocused: freezeWhenUnfocused,
+    );
 
     // Reactively start or pause vinyl rotation
     if (shouldRotate) {
@@ -255,7 +277,7 @@ class _OriginalDesktopFullScreenPlayerState
       onKeyEvent: _handleKeyEvent,
       child: MouseRegion(
         onEnter: (_) => _resetInactivityTimer(),
-        onHover: (_) => _resetInactivityTimer(),
+        onHover: (_) => _resetInactivityTimer(fromHover: true),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -321,53 +343,51 @@ class _OriginalDesktopFullScreenPlayerState
   }
 
   Widget _buildTopBar(BuildContext context) {
-    return IgnorePointer(
-      ignoring: !_controlsVisible,
-      child: AnimatedSlide(
-        offset: _controlsVisible ? Offset.zero : const Offset(0, -1),
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        child: AnimatedOpacity(
-          opacity: _controlsVisible ? 1 : 0,
-          duration: const Duration(milliseconds: 220),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                M3EIconButton(
-                  variant: M3EIconButtonVariant.tonal,
-                  size: M3EIconButtonSize.sm,
-                  shape: M3EIconButtonShapeVariant.round,
-                  icon: const Icon(
-                    Symbols.keyboard_arrow_down,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                  onPressed: () => AppNavigation.instance.closeFullPlayer(),
-                  tooltip: 'Collapse',
-                ),
-              ],
+    final topBarContent = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 12.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          M3EIconButton(
+            variant: M3EIconButtonVariant.tonal,
+            size: M3EIconButtonSize.sm,
+            shape: M3EIconButtonShapeVariant.round,
+            icon: const Icon(
+              Symbols.keyboard_arrow_down,
+              color: Colors.white,
+              size: 24,
+            ),
+            onPressed: () => AppNavigation.instance.closeFullPlayer(),
+            tooltip: 'Collapse',
+          ),
+        ],
+      ),
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: _controlsVisibleNotifier,
+      child: topBarContent,
+      builder: (context, visible, child) {
+        return IgnorePointer(
+          ignoring: !visible,
+          child: AnimatedSlide(
+            offset: visible ? Offset.zero : const Offset(0, -1),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: visible ? 1 : 0,
+              duration: const Duration(milliseconds: 220),
+              child: child,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   Widget _buildAnimatedBottomPlayerBar() {
-    return IgnorePointer(
-      ignoring: !_controlsVisible,
-      child: AnimatedSlide(
-        offset: _controlsVisible ? Offset.zero : const Offset(0, 1),
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        child: AnimatedOpacity(
-          opacity: _controlsVisible ? 1 : 0,
-          duration: const Duration(milliseconds: 220),
-          child: const RepaintBoundary(child: WispPlayerBar()),
-        ),
-      ),
+    return _AutoHideOriginalPlayerBar(
+      visibleListenable: _controlsVisibleNotifier,
     );
   }
 
@@ -407,27 +427,29 @@ class _OriginalDesktopFullScreenPlayerState
           Center(
             child: AspectRatio(
               aspectRatio: 1,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      blurRadius: 32,
-                      offset: const Offset(0, 16),
-                    ),
-                  ],
-                ),
-                child: ArtworkThumbnail(
-                  source: ArtworkSource.fromUrl(imageUrl),
-                  size: ArtworkSize.full,
-                  width: double.infinity,
-                  height: double.infinity,
-                  borderRadius: BorderRadius.circular(16),
-                  fadeInDuration: Duration.zero,
-                  fadeOutDuration: Duration.zero,
-                  useOldImageOnUrlChange: true,
-                  errorWidget: _buildPlaceholderCover(),
+              child: RepaintBoundary(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 32,
+                        offset: const Offset(0, 16),
+                      ),
+                    ],
+                  ),
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(imageUrl),
+                    size: ArtworkSize.full,
+                    width: double.infinity,
+                    height: double.infinity,
+                    borderRadius: BorderRadius.circular(16),
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
+                    useOldImageOnUrlChange: true,
+                    errorWidget: _buildPlaceholderCover(),
+                  ),
                 ),
               ),
             ),
@@ -697,7 +719,7 @@ class _OriginalDesktopFullScreenPlayerState
         );
 
       case OriginalDesktopMode.lyrics:
-        final lyricsProvider = context.watch<LyricsProvider>();
+        final lyricsProvider = context.read<LyricsProvider>();
         return _OriginalLyricsContainer(
           trackId: track?.id,
           lyricsProvider: lyricsProvider,
@@ -817,17 +839,19 @@ class _VinylDiscWidget extends StatelessWidget {
                 top: discCenterY - (discDiameter * 0.47),
                 width: discDiameter * 0.94,
                 height: discDiameter * 0.94,
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        blurRadius: 36,
-                        spreadRadius: 6,
-                        offset: const Offset(0, 16),
-                      ),
-                    ],
+                child: RepaintBoundary(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          blurRadius: 36,
+                          spreadRadius: 6,
+                          offset: const Offset(0, 16),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -840,72 +864,74 @@ class _VinylDiscWidget extends StatelessWidget {
                 height: discDiameter,
                 child: RotationTransition(
                   turns: rotationController,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Base vinyl black disc
-                      Container(
-                        width: discDiameter,
-                        height: discDiameter,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const RadialGradient(
-                            colors: [
-                              Color(0xFF161616),
-                              Color(0xFF0F0F0F),
-                              Color(0xFF070707),
-                            ],
-                            stops: [0.4, 0.85, 1.0],
-                          ),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            width: 1.5,
+                  child: RepaintBoundary(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Base vinyl black disc
+                        Container(
+                          width: discDiameter,
+                          height: discDiameter,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const RadialGradient(
+                              colors: [
+                                Color(0xFF161616),
+                                Color(0xFF0F0F0F),
+                                Color(0xFF070707),
+                              ],
+                              stops: [0.4, 0.85, 1.0],
+                            ),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              width: 1.5,
+                            ),
                           ),
                         ),
-                      ),
 
-                      // Grooves and specular sheen lines
-                      RepaintBoundary(
-                        child: CustomPaint(
+                        // Grooves and specular sheen lines
+                        CustomPaint(
                           size: Size(discDiameter, discDiameter),
                           painter: _VinylGroovesPainter(diameter: discDiameter),
                         ),
-                      ),
 
-                      // Center Label (Track Thumbnail)
-                      _buildCenterLabel(discDiameter),
+                        // Center Label (Track Thumbnail)
+                        _buildCenterLabel(discDiameter),
 
-                      // Spindle hole
-                      Container(
-                        width: discDiameter * 0.05,
-                        height: discDiameter * 0.05,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFF0A0A0A),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.35),
-                            width: 1.5,
+                        // Spindle hole
+                        Container(
+                          width: discDiameter * 0.05,
+                          height: discDiameter * 0.05,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF0A0A0A),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                              width: 1.5,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
 
               // 3. Tonearm overlay with mechanical pivot and cueing animation
               Positioned.fill(
-                child: AnimatedBuilder(
-                  animation: tonearmAnimation,
-                  builder: (context, _) {
-                    return CustomPaint(
-                      painter: _TonearmPainter(
-                        pivot: pivotOffset,
-                        armLength: tonearmLength,
-                        progress: tonearmAnimation.value,
-                      ),
-                    );
-                  },
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: tonearmAnimation,
+                    builder: (context, _) {
+                      return CustomPaint(
+                        painter: _TonearmPainter(
+                          pivot: pivotOffset,
+                          armLength: tonearmLength,
+                          progress: tonearmAnimation.value,
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ],
@@ -1199,5 +1225,87 @@ class _TonearmPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.pivot != pivot ||
         oldDelegate.armLength != armLength;
+  }
+}
+
+class _AutoHideOriginalPlayerBar extends StatefulWidget {
+  final ValueListenable<bool> visibleListenable;
+
+  const _AutoHideOriginalPlayerBar({required this.visibleListenable});
+
+  @override
+  State<_AutoHideOriginalPlayerBar> createState() =>
+      _AutoHideOriginalPlayerBarState();
+}
+
+class _AutoHideOriginalPlayerBarState
+    extends State<_AutoHideOriginalPlayerBar> {
+  late bool _visible = widget.visibleListenable.value;
+  bool _isSettledHidden = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.visibleListenable.addListener(_handleVisibilityChanged);
+    _isSettledHidden = !_visible;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoHideOriginalPlayerBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visibleListenable != widget.visibleListenable) {
+      oldWidget.visibleListenable.removeListener(_handleVisibilityChanged);
+      widget.visibleListenable.addListener(_handleVisibilityChanged);
+      _visible = widget.visibleListenable.value;
+      _isSettledHidden = !_visible;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.visibleListenable.removeListener(_handleVisibilityChanged);
+    super.dispose();
+  }
+
+  void _handleVisibilityChanged() {
+    final next = widget.visibleListenable.value;
+    if (next == _visible) return;
+    setState(() {
+      _visible = next;
+      if (next) {
+        _isSettledHidden = false;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isSettledHidden && !_visible) {
+      return const SizedBox(height: 88);
+    }
+
+    return IgnorePointer(
+      ignoring: !_visible,
+      child: AnimatedSlide(
+        offset: _visible ? Offset.zero : const Offset(0, 1),
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        onEnd: () {
+          if (!_visible && mounted && !_isSettledHidden) {
+            setState(() {
+              _isSettledHidden = true;
+            });
+          }
+        },
+        child: AnimatedOpacity(
+          opacity: _visible ? 1 : 0,
+          duration: const Duration(milliseconds: 220),
+          child: TickerMode(
+            enabled: _visible,
+            child: const RepaintBoundary(child: WispPlayerBar()),
+          ),
+        ),
+      ),
+    );
   }
 }

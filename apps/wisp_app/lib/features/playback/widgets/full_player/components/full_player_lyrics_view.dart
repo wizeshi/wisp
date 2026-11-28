@@ -212,6 +212,9 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   Set<int> _currentActiveIndices = {};
   int? _previousWaitingDotsIndex;
   int _lastFocusIndex = -1;
+  int? _lastNotifiedDelayMs;
+  double _lastNotifiedFadeOut = -1.0;
+  double _lastNotifiedWaitingProgress = -1.0;
   bool _userInteracting = false;
   Timer? _resumeAutoScrollTimer;
   double _avgLineHeight = 56.0;
@@ -327,6 +330,9 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
       _currentActiveIndices = {};
       _previousWaitingDotsIndex = null;
       _lastFocusIndex = -1;
+      _lastNotifiedDelayMs = null;
+      _lastNotifiedFadeOut = -1.0;
+      _lastNotifiedWaitingProgress = -1.0;
       _initLines();
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -408,7 +414,41 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
         ? timing.nextIndex
         : null;
     final previousWaitingDotsIndex = _previousWaitingDotsIndex;
+
+    final hasActiveWordTiming = widget.lyricsRenderMode == LyricsSyncMode.word &&
+        (timing.activeIndices.any((i) =>
+              i >= 0 &&
+              i < widget.lyrics.lines.length &&
+              (widget.lyrics.lines[i].hasWordTiming ||
+                  widget.lyrics.lines[i].hasBackground)) ||
+            (timing.activeIndex >= 0 &&
+                timing.activeIndex < widget.lyrics.lines.length &&
+                (widget.lyrics.lines[timing.activeIndex].hasWordTiming ||
+                    widget.lyrics.lines[timing.activeIndex].hasBackground)));
+    final fadeOutChanged = timing.shouldFadePreviousLine &&
+        (timing.fadeOutProgress - _lastNotifiedFadeOut).abs() > 0.002;
+    final waitingDotsChanged = timing.showWaitingDots &&
+        (timing.progressToNext - _lastNotifiedWaitingProgress).abs() > 0.002;
+    final indicesChanged = timing.activeIndex != _currentLineIndex ||
+        !setEquals(timing.activeIndices, _currentActiveIndices) ||
+        waitingDotsIndex != previousWaitingDotsIndex ||
+        delayMs != _lastNotifiedDelayMs;
+
+    if (!hasActiveWordTiming &&
+        !fadeOutChanged &&
+        !waitingDotsChanged &&
+        !indicesChanged) {
+      return;
+    }
+
     _previousWaitingDotsIndex = waitingDotsIndex;
+    _lastNotifiedDelayMs = delayMs;
+    _lastNotifiedFadeOut = timing.shouldFadePreviousLine
+        ? timing.fadeOutProgress
+        : -1.0;
+    _lastNotifiedWaitingProgress = timing.showWaitingDots
+        ? timing.progressToNext
+        : -1.0;
 
     final previousIndex = _currentLineIndex;
     final previousActiveIndices = _currentActiveIndices;
@@ -1054,8 +1094,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
 
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+        child: Container(
           width: dotSize,
           height: dotSize,
           decoration: BoxDecoration(

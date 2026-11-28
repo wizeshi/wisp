@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
-import 'dart:ui' show ImageFilter;
+import 'dart:async' show unawaited;
+import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -28,6 +29,10 @@ class RotatingBlurredCoverBackground extends StatefulWidget {
 class _RotatingBlurredCoverBackgroundState
     extends State<RotatingBlurredCoverBackground>
     with SingleTickerProviderStateMixin, WindowListener {
+  static const int _bakedTextureSize = 160;
+  static const int _maxCacheEntries = 12;
+  static final Map<(String, int), ui.Image> _bakedCache = {};
+
   late final AnimationController _rotationController = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 50),
@@ -39,6 +44,11 @@ class _RotatingBlurredCoverBackgroundState
   // Whether the "freeze while unfocused" behavior is turned on for this
   // widget, per the user's preference. Kept in sync from build().
   bool _freezeWhenUnfocused = false;
+
+  ui.Image? _bakedImage;
+  ImageStream? _imageStream;
+  ImageStreamListener? _imageStreamListener;
+  int _loadGeneration = 0;
 
   bool get _isDesktop => isDesktopPlatform;
 
@@ -57,6 +67,143 @@ class _RotatingBlurredCoverBackgroundState
     if (_isDesktop) {
       windowManager.addListener(this);
       _syncMinimizedState();
+    }
+    _resolveBakedImage(fromInitState: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant RotatingBlurredCoverBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl ||
+        _sigmaBucket(oldWidget.blurSigma) != _sigmaBucket(widget.blurSigma)) {
+      _resolveBakedImage(fromInitState: false);
+    }
+  }
+
+  int _sigmaBucket(double blurSigma) => blurSigma.round();
+
+  ui.Image? _getCachedClone((String, int) key) {
+    final existing = _bakedCache.remove(key);
+    if (existing == null) return null;
+    _bakedCache[key] = existing;
+    return existing.clone();
+  }
+
+  void _putCache((String, int) key, ui.Image image) {
+    _bakedCache.remove(key)?.dispose();
+    while (_bakedCache.length >= _maxCacheEntries) {
+      final oldestKey = _bakedCache.keys.first;
+      _bakedCache.remove(oldestKey)?.dispose();
+    }
+    _bakedCache[key] = image;
+  }
+
+  void _detachImageListener() {
+    if (_imageStream != null && _imageStreamListener != null) {
+      _imageStream!.removeListener(_imageStreamListener!);
+    }
+    _imageStream = null;
+    _imageStreamListener = null;
+  }
+
+  void _resolveBakedImage({required bool fromInitState}) {
+    _loadGeneration++;
+    final generation = _loadGeneration;
+    _detachImageListener();
+
+    if (widget.imageUrl.isEmpty) {
+      _bakedImage?.dispose();
+      _bakedImage = null;
+      return;
+    }
+
+    final key = (widget.imageUrl, _sigmaBucket(widget.blurSigma));
+    final cached = _getCachedClone(key);
+    if (cached != null) {
+      _bakedImage?.dispose();
+      _bakedImage = cached;
+      if (!fromInitState && mounted) {
+        setState(() {});
+      }
+      return;
+    }
+
+    final provider = ArtworkSource.fromUrl(widget.imageUrl).toImageProvider(
+      maxWidth: _bakedTextureSize,
+      maxHeight: _bakedTextureSize,
+    );
+    if (provider == null) {
+      _bakedImage?.dispose();
+      _bakedImage = null;
+      return;
+    }
+
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener(
+      (ImageInfo info, bool synchronousCall) {
+        unawaited(_bakeImage(info, key, generation));
+      },
+      onError: (Object error, StackTrace? stackTrace) {
+        // Keep fallback or previous image cleanly on failure.
+      },
+    );
+    _imageStream = stream;
+    _imageStreamListener = listener;
+    stream.addListener(listener);
+  }
+
+  Future<void> _bakeImage(
+    ImageInfo info,
+    (String, int) cacheKey,
+    int generation,
+  ) async {
+    try {
+      final srcW = info.image.width.toDouble();
+      final srcH = info.image.height.toDouble();
+      if (srcW <= 0 || srcH <= 0) return;
+
+      final minSide = srcW < srcH ? srcW : srcH;
+      final srcRect = Rect.fromLTWH(
+        (srcW - minSide) / 2,
+        (srcH - minSide) / 2,
+        minSide,
+        minSide,
+      );
+      final dstSize = _bakedTextureSize.toDouble();
+      final dstRect = Rect.fromLTWH(0, 0, dstSize, dstSize);
+      final bakedSigma = (widget.blurSigma * 0.14).clamp(6.0, 14.0);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder, dstRect);
+      final paint = Paint()
+        ..filterQuality = FilterQuality.low
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: bakedSigma,
+          sigmaY: bakedSigma,
+          tileMode: ui.TileMode.clamp,
+        );
+      canvas.drawImageRect(info.image, srcRect, dstRect, paint);
+      final picture = recorder.endRecording();
+      final ui.Image baked;
+      try {
+        baked = await picture.toImage(_bakedTextureSize, _bakedTextureSize);
+      } finally {
+        picture.dispose();
+      }
+
+      if (!mounted || generation != _loadGeneration) {
+        baked.dispose();
+        return;
+      }
+
+      _putCache(cacheKey, baked.clone());
+      _bakedImage?.dispose();
+      _bakedImage = baked;
+      setState(() {});
+    } catch (_) {
+      // Ignore transient decoding/rasterization errors cleanly.
+    } finally {
+      info.dispose();
     }
   }
 
@@ -94,6 +241,9 @@ class _RotatingBlurredCoverBackgroundState
 
   @override
   void dispose() {
+    _detachImageListener();
+    _bakedImage?.dispose();
+    _bakedImage = null;
     AppFocusService.instance.isFocused.removeListener(_syncAnimationState);
     if (_isDesktop) {
       windowManager.removeListener(this);
@@ -118,8 +268,9 @@ class _RotatingBlurredCoverBackgroundState
       _syncAnimationState();
     }
 
-    if (widget.imageUrl.isEmpty) {
-      return Container(color: const Color(0xFF101010));
+    final bakedImage = _bakedImage;
+    if (widget.imageUrl.isEmpty || bakedImage == null) {
+      return const ColoredBox(color: Color(0xFF101010));
     }
 
     return ClipRect(
@@ -129,57 +280,27 @@ class _RotatingBlurredCoverBackgroundState
           final height = constraints.maxHeight;
           final maxSide = width > height ? width : height;
           final imageSize = maxSide * 2.4;
-          const double preBlurTextureSize = 240.0;
-          final double scaledSigma = maxSide > 0
-              ? (widget.blurSigma * (preBlurTextureSize / imageSize))
-                    .clamp(6.0, widget.blurSigma)
-              : widget.blurSigma;
 
-          return AnimatedBuilder(
-            animation: _rotationController,
-            builder: (context, child) {
-              final angle = _rotationController.value * 6.283185307179586;
-              final centerX = width;
-              final centerY = 0.0;
-
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: centerX - (imageSize / 2),
-                    top: centerY - (imageSize / 2),
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: width - (imageSize / 2),
+                top: -(imageSize / 2),
+                width: imageSize,
+                height: imageSize,
+                child: RotationTransition(
+                  turns: _rotationController,
+                  child: RawImage(
+                    image: bakedImage,
                     width: imageSize,
                     height: imageSize,
-                    child: Transform.rotate(
-                      angle: angle,
-                      child: child!,
-                    ),
-                  ),
-                ],
-              );
-            },
-            child: RepaintBoundary(
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: preBlurTextureSize,
-                  height: preBlurTextureSize,
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: scaledSigma,
-                      sigmaY: scaledSigma,
-                      tileMode: TileMode.clamp,
-                    ),
-                    child: ArtworkThumbnail(
-                      source: ArtworkSource.fromUrl(widget.imageUrl),
-                      size: ArtworkSize.large,
-                      sizeOverride: preBlurTextureSize,
-                      borderRadius: BorderRadius.zero,
-                    ),
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
                   ),
                 ),
               ),
-            ),
+            ],
           );
         },
       ),

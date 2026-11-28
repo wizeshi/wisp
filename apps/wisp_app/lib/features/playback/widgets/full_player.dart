@@ -146,6 +146,17 @@ class FullScreenPlayer extends StatelessWidget {
           child: const OriginalDesktopFullScreenPlayer(),
         ),
       );
+    } else if (_isDesktop && style == AppStyle.AppleMusic) {
+      body = Material(
+        type: MaterialType.transparency,
+        child: PopScope(
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) return;
+            unawaited(AppNavigation.instance.disableFullPlayerDesktopMode());
+          },
+          child: const AppleMusicDesktopFullScreenPlayer(),
+        ),
+      );
     } else if (_isDesktop) {
       final sheet = DraggableScrollableSheet(
         initialChildSize: 1.0,
@@ -196,9 +207,7 @@ class FullScreenPlayer extends StatelessWidget {
     switch (style) {
       case AppStyle.AppleMusic:
         return _isDesktop
-            ? AppleMusicDesktopFullScreenPlayer(
-                scrollController: scrollController,
-              )
+            ? const AppleMusicDesktopFullScreenPlayer()
             : AppleMusicFullScreenPlayer(scrollController: scrollController);
       case AppStyle.Original:
         return _isDesktop

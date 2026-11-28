@@ -47,7 +47,7 @@ import '../../components/inline_delay_editor.dart';
 part '../desktop/apple_music_full_player.dart';
 
 class AppleMusicFullScreenPlayer extends StatelessWidget {
-  final ScrollController scrollController;
+  final ScrollController? scrollController;
   final bool desktop;
   static final ValueNotifier<_ApplePlayerViewMode> _modeNotifier =
       ValueNotifier<_ApplePlayerViewMode>(_ApplePlayerViewMode.nowPlaying);
@@ -55,7 +55,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       <String, Future<String?>>{};
 
   const AppleMusicFullScreenPlayer({
-    required this.scrollController,
+    this.scrollController,
     this.desktop = false,
     super.key,
   });
@@ -609,6 +609,51 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   }
 
   Widget _buildHeader(BuildContext context) {
+    if (_isDesktop) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox(
+          width: 84,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              GenericIconButton(
+                style: AppStyle.AppleMusic,
+                tooltip: 'Exit fullscreen',
+                icon: const Icon(Icons.fullscreen_exit, size: 18),
+                color: Colors.white,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                splashRadius: 16,
+                onPressed: () {
+                  unawaited(AppNavigation.instance.closeFullPlayer());
+                },
+              ),
+              const SizedBox(width: 4),
+              GenericIconButton(
+                style: AppStyle.AppleMusic,
+                tooltip: 'Close window',
+                icon: const Icon(Icons.close, size: 18),
+                color: Colors.white,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                splashRadius: 16,
+                onPressed: () {
+                  unawaited(windowManager.close());
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Consumer<global_audio_player.WispAudioHandler>(
       builder: (context, player, child) {
         final connect = context.watch<ConnectSessionProvider>();
@@ -658,34 +703,6 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           }
         }
 
-        final centerInfo = secondLine.isNotEmpty
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    firstLine,
-                    style: TextStyle(
-                      color: Colors.grey[400],
-                      fontSize: 11,
-                      fontWeight: FontWeight.w300,
-                      height: 1.3,
-                    ),
-                  ),
-                  Text(
-                    secondLine,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      height: 1.3,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              )
-            : const SizedBox.shrink();
-
         final mobileInfo = secondLine.isNotEmpty
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -722,51 +739,6 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
               )
             : const SizedBox.shrink();
 
-        if (_isDesktop) {
-          return Align(
-            alignment: Alignment.centerRight,
-            child: SizedBox(
-              width: 84,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  GenericIconButton(
-                    style: AppStyle.AppleMusic,
-                    tooltip: 'Exit fullscreen',
-                    icon: const Icon(Icons.fullscreen_exit, size: 18),
-                    color: Colors.white,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                    splashRadius: 16,
-                    onPressed: () {
-                      unawaited(AppNavigation.instance.closeFullPlayer());
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                  GenericIconButton(
-                    style: AppStyle.AppleMusic,
-                    tooltip: 'Close window',
-                    icon: const Icon(Icons.close, size: 18),
-                    color: Colors.white,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
-                    ),
-                    splashRadius: 16,
-                    onPressed: () {
-                      unawaited(windowManager.close());
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -781,7 +753,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ),
-            Expanded(child: _isDesktop ? centerInfo : mobileInfo),
+            Expanded(child: mobileInfo),
             SizedBox(
               width: 40,
               child: GenericIconButton(
@@ -1086,14 +1058,11 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     Color btnColor,
     _ApplePlayerViewMode mode,
   ) {
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, livePlayer, child) =>
-          _buildDesktopPlayerControlsContent(
-            context,
-            livePlayer,
-            btnColor,
-            mode,
-          ),
+    return _buildDesktopPlayerControlsContent(
+      context,
+      player,
+      btnColor,
+      mode,
     );
   }
 
@@ -1105,7 +1074,28 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   ) {
     return Column(
       children: [
-        _buildProgressBar(context, player),
+        Selector<
+          global_audio_player.WispAudioHandler,
+          ({
+            Duration duration,
+            bool isLoading,
+            bool isBuffering,
+            bool hasTrack,
+            bool isPlaying,
+          })
+        >(
+          selector: (context, p) => (
+            duration: p.duration,
+            isLoading: p.isLoading,
+            isBuffering: p.isBuffering,
+            hasTrack: p.currentTrack != null,
+            isPlaying: p.isPlaying,
+          ),
+          builder: (context, _, _) => _buildProgressBar(
+            context,
+            context.read<global_audio_player.WispAudioHandler>(),
+          ),
+        ),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -1125,37 +1115,57 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 spacing: 24,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _buildModeActionButton(
-                    tooltip: player.isDJMode
-                        ? 'Unavailable in DJ mode'
-                        : 'Shuffle',
-                    icon: CupertinoIcons.shuffle,
-                    selected: !player.isDJMode && player.shuffleEnabled,
-                    onTap: player.isDJMode
-                        ? null
-                        : () => context
-                              .read<PlaybackCoordinator>()
-                              .toggleShuffle(),
-                    activeColor: btnColor,
+                  Selector<
+                    global_audio_player.WispAudioHandler,
+                    ({bool isDJMode, bool shuffleEnabled})
+                  >(
+                    selector: (context, p) => (
+                      isDJMode: p.isDJMode,
+                      shuffleEnabled: p.shuffleEnabled,
+                    ),
+                    builder: (context, state, _) => _buildModeActionButton(
+                      tooltip: state.isDJMode
+                          ? 'Unavailable in DJ mode'
+                          : 'Shuffle',
+                      icon: CupertinoIcons.shuffle,
+                      selected: !state.isDJMode && state.shuffleEnabled,
+                      onTap: state.isDJMode
+                          ? null
+                          : () => context
+                                .read<PlaybackCoordinator>()
+                                .toggleShuffle(),
+                      activeColor: btnColor,
+                    ),
                   ),
                   _buildDesktopTransportControls(context, player),
-                  _buildModeActionButton(
-                    tooltip: player.isDJMode
-                        ? 'Unavailable in DJ mode'
-                        : 'Repeat',
-                    icon:
-                        player.repeatMode == global_audio_player.RepeatMode.one
-                        ? CupertinoIcons.repeat_1
-                        : CupertinoIcons.repeat,
-                    selected:
-                        !player.isDJMode &&
-                        player.repeatMode != global_audio_player.RepeatMode.off,
-                    onTap: player.isDJMode
-                        ? null
-                        : () => context
-                              .read<PlaybackCoordinator>()
-                              .toggleRepeat(),
-                    activeColor: btnColor,
+                  Selector<
+                    global_audio_player.WispAudioHandler,
+                    ({
+                      bool isDJMode,
+                      global_audio_player.RepeatMode repeatMode,
+                    })
+                  >(
+                    selector: (context, p) => (
+                      isDJMode: p.isDJMode,
+                      repeatMode: p.repeatMode,
+                    ),
+                    builder: (context, state, _) => _buildModeActionButton(
+                      tooltip: state.isDJMode
+                          ? 'Unavailable in DJ mode'
+                          : 'Repeat',
+                      icon: state.repeatMode == global_audio_player.RepeatMode.one
+                          ? CupertinoIcons.repeat_1
+                          : CupertinoIcons.repeat,
+                      selected:
+                          !state.isDJMode &&
+                          state.repeatMode != global_audio_player.RepeatMode.off,
+                      onTap: state.isDJMode
+                          ? null
+                          : () => context
+                                .read<PlaybackCoordinator>()
+                                .toggleRepeat(),
+                      activeColor: btnColor,
+                    ),
                   ),
                 ],
               ),
@@ -1174,34 +1184,43 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        Row(
-          children: [
-            _buildDesktopCupertinoButton(
-              tooltip: player.volume <= 0.001 ? 'Unmute' : 'Mute',
-              minimumSize: 28,
-              onPressed: () => unawaited(player.toggleMute()),
-              child: Icon(
-                player.volume <= 0.001 ? Icons.volume_off : Icons.volume_up,
-                size: 18,
-                color: Colors.grey[300],
-              ),
-            ),
-            Expanded(
-              child: GenericSlider(
-                value: player.volume.clamp(0.0, 1.0).toDouble(),
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 3,
+        Selector<global_audio_player.WispAudioHandler, double>(
+          selector: (context, p) => p.volume,
+          builder: (context, volume, _) => Row(
+            children: [
+              _buildDesktopCupertinoButton(
+                tooltip: volume <= 0.001 ? 'Unmute' : 'Mute',
+                minimumSize: 28,
+                onPressed: () => unawaited(
+                  context.read<global_audio_player.WispAudioHandler>().toggleMute(),
                 ),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
-                activeTrackColor: Colors.grey[300],
-                inactiveTrackColor: Colors.grey[400],
-                thumbColor: Colors.white,
-                overlayColor: btnColor.withValues(alpha: 0.2),
-                onChanged: (value) => unawaited(player.setVolume(value)),
+                child: Icon(
+                  volume <= 0.001 ? Icons.volume_off : Icons.volume_up,
+                  size: 18,
+                  color: Colors.grey[300],
+                ),
               ),
-            ),
-          ],
+              Expanded(
+                child: GenericSlider(
+                  value: volume.clamp(0.0, 1.0).toDouble(),
+                  trackHeight: 4,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 3,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
+                  activeTrackColor: Colors.grey[300],
+                  inactiveTrackColor: Colors.grey[400],
+                  thumbColor: Colors.white,
+                  overlayColor: btnColor.withValues(alpha: 0.2),
+                  onChanged: (value) => unawaited(
+                    context
+                        .read<global_audio_player.WispAudioHandler>()
+                        .setVolume(value),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -1214,80 +1233,104 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.useLinkedPlaybackState,
     );
-    final isLoading = _isUiLoading(player, useHandoffState);
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.effectiveIsPlaying,
     );
 
     const mainIconSize = 44.0;
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 16,
-      children: [
-        _buildDesktopCupertinoButton(
-          tooltip: 'Previous',
-          minimumSize: 44,
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipPrevious();
-                },
-          child: const Icon(
-            CupertinoIcons.backward_fill,
-            size: mainIconSize,
-            color: Colors.white,
-          ),
-        ),
-        _buildDesktopCupertinoButton(
-          tooltip: isPlaying ? 'Pause' : 'Play',
-          minimumSize: 44,
-          onPressed: isLoading
-              ? null
-              : () {
-                  if (isPlaying) {
-                    context.read<PlaybackCoordinator>().pause();
-                  } else {
-                    final audio = context
-                        .read<global_audio_player.WispAudioHandler>();
-                    if (!useHandoffState &&
-                        (audio.isLoading ||
-                            audio.isBuffering ||
-                            audio.isTrackTransitioning)) {
-                      return;
-                    }
-                    context.read<PlaybackCoordinator>().play();
-                  }
-                },
-          child: isLoading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(
-                  isPlaying
-                      ? CupertinoIcons.pause_fill
-                      : CupertinoIcons.play_fill,
-                  size: mainIconSize,
-                  color: Colors.white,
-                ),
-        ),
-        _buildDesktopCupertinoButton(
-          tooltip: 'Next',
-          minimumSize: 44,
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipNext();
-                },
-          child: const Icon(
-            CupertinoIcons.forward_fill,
-            size: mainIconSize,
-            color: Colors.white,
-          ),
-        ),
-      ],
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool hasQueue,
+        bool isLoading,
+        bool isBuffering,
+        bool hasTrack,
+        bool isPlaying,
+        Duration duration,
+      })
+    >(
+      selector: (context, p) => (
+        hasQueue: p.queueTracks.isNotEmpty,
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+        duration: p.duration,
+      ),
+      builder: (context, state, _) {
+        final livePlayer = context.read<global_audio_player.WispAudioHandler>();
+        final isLoading = _isUiLoading(livePlayer, useHandoffState);
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 16,
+          children: [
+            _buildDesktopCupertinoButton(
+              tooltip: 'Previous',
+              minimumSize: 44,
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipPrevious();
+                    },
+              child: const Icon(
+                CupertinoIcons.backward_fill,
+                size: mainIconSize,
+                color: Colors.white,
+              ),
+            ),
+            _buildDesktopCupertinoButton(
+              tooltip: isPlaying ? 'Pause' : 'Play',
+              minimumSize: 44,
+              onPressed: isLoading
+                  ? null
+                  : () {
+                      if (isPlaying) {
+                        context.read<PlaybackCoordinator>().pause();
+                      } else {
+                        final audio = context
+                            .read<global_audio_player.WispAudioHandler>();
+                        if (!useHandoffState &&
+                            (audio.isLoading ||
+                                audio.isBuffering ||
+                                audio.isTrackTransitioning)) {
+                          return;
+                        }
+                        context.read<PlaybackCoordinator>().play();
+                      }
+                    },
+              child: isLoading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      isPlaying
+                          ? CupertinoIcons.pause_fill
+                          : CupertinoIcons.play_fill,
+                      size: mainIconSize,
+                      color: Colors.white,
+                    ),
+            ),
+            _buildDesktopCupertinoButton(
+              tooltip: 'Next',
+              minimumSize: 44,
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipNext();
+                    },
+              child: const Icon(
+                CupertinoIcons.forward_fill,
+                size: mainIconSize,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1503,10 +1546,91 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     );
     final colorScheme = Theme.of(context).colorScheme;
     final duration = player.duration;
+    final qualityBadge = AudioQualityBadge(
+      preferredColor: Colors.white,
+      child:
+          Selector<
+            global_audio_player.WispAudioHandler,
+            ActiveTrackQualityInfo?
+          >(
+            selector: (context, player) => player.activeTrackQuality,
+            builder: (context, quality, child) {
+              if (quality == null) {
+                return const SizedBox.shrink();
+              }
+
+              String label = 'Standard';
+
+              if (quality.isHiRes) {
+                label = 'Hi-Res Lossless';
+              } else if (quality.isLossless) {
+                label = 'Lossless';
+              } else if (quality.bitrate != null) {
+                if (quality.bitrate! >= 320) {
+                  label = 'High Quality';
+                } else if (quality.bitrate! < 320) {
+                  label = 'Standard';
+                }
+              }
+
+              Widget? icon;
+
+              if (quality.isHiRes || quality.isLossless) {
+                icon = SvgPicture.network(
+                  "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
+                  fit: BoxFit.fill,
+                  colorFilter: ColorFilter.mode(
+                    Colors.white,
+                    BlendMode.srcIn,
+                  ),
+                );
+              } else if (quality.bitrate != null && quality.bitrate! >= 320) {
+                icon = Icon(
+                  CupertinoIcons.checkmark_seal_fill,
+                  color: Colors.white,
+                  size: 12,
+                );
+              }
+
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (icon != null) ...[
+                      icon,
+                      const SizedBox(width: 4),
+                    ],
+
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+    );
 
     return ValueListenableBuilder<Duration>(
       valueListenable: coordinator.effectivePositionListenable,
-      builder: (context, position, _) {
+      child: qualityBadge,
+      builder: (context, position, qualityChild) {
         final isLoading = _isUiLoading(player, useHandoffState, position);
         final bufferedPosition = coordinator.effectiveBufferedPosition;
         final clampedPosition = position > duration ? duration : position;
@@ -1604,88 +1728,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                     ),
                   ),
 
-                  AudioQualityBadge(
-                    preferredColor: Colors.white,
-                    child:
-                        Selector<
-                          global_audio_player.WispAudioHandler,
-                          ActiveTrackQualityInfo?
-                        >(
-                          selector: (context, player) =>
-                              player.activeTrackQuality,
-                          builder: (context, quality, child) {
-                            if (quality == null) {
-                              return const SizedBox.shrink();
-                            }
-
-                            String label = 'Standard';
-
-                            if (quality.isHiRes) {
-                              label = 'Hi-Res Lossless';
-                            } else if (quality.isLossless) {
-                              label = 'Lossless';
-                            } else if (quality.bitrate != null) {
-                              if (quality.bitrate! >= 320) {
-                                label = 'High Quality';
-                              } else if (quality.bitrate! < 320) {
-                                label = 'Standard';
-                              }
-                            }
-
-                            Widget? icon;
-
-                            if (quality.isHiRes || quality.isLossless) {
-                              icon = SvgPicture.network(
-                                "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                                fit: BoxFit.fill,
-                                colorFilter: ColorFilter.mode(
-                                  Colors.white,
-                                  BlendMode.srcIn,
-                                ),
-                              );
-                            } else if (quality.bitrate != null &&
-                                quality.bitrate! >= 320) {
-                              icon = Icon(
-                                CupertinoIcons.checkmark_seal_fill,
-                                color: Colors.white,
-                                size: 12,
-                              );
-                            }
-
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.35),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  if (icon != null) ...[
-                                    icon,
-                                    const SizedBox(width: 4),
-                                  ],
-
-                                  Text(
-                                    label,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                  ),
+                  ?qualityChild,
 
                   Text(
                     _formatDuration(duration),

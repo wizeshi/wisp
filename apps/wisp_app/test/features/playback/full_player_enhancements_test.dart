@@ -2,11 +2,13 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
@@ -16,9 +18,11 @@ import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/navigation/router/app_routes.dart';
 import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/full_player.dart';
+import 'package:wisp/features/playback/widgets/full_player/styles/desktop/original_full_player.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
@@ -93,16 +97,100 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
 
   @override
   bool isTrackCached(String trackId) => false;
+
+  @override
+  bool get isOnline => true;
+
+  @override
+  double get userVolume => 1.0;
+
+  @override
+  int get trackChangeToken => 0;
 }
 
-class _FakeLibraryState extends Fake implements LibraryState {}
-
-class _FakeLyricsProvider extends Fake implements LyricsProvider {
+class _FakeNavigationState extends Fake implements NavigationState {
   @override
   void addListener(VoidCallback listener) {}
 
   @override
   void removeListener(VoidCallback listener) {}
+
+  @override
+  bool get rightSidebarVisible => false;
+
+  @override
+  void dispose() {}
+}
+
+class _FakeLibraryState extends Fake implements LibraryState {
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+}
+
+class _FakeCoverArtPaletteProvider extends Fake
+    implements CoverArtPaletteProvider {
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  ColorScheme? paletteForBrightness(Brightness brightness) => null;
+
+  @override
+  void dispose() {}
+}
+
+class _FakeLyricsProvider extends Fake implements LyricsProvider {
+  final Set<VoidCallback> _listeners = <VoidCallback>{};
+  int getStateCalls = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    _listeners.remove(listener);
+  }
+
+  void notifyTestListeners() {
+    for (final listener in List<VoidCallback>.from(_listeners)) {
+      listener();
+    }
+  }
+
+  @override
+  bool get isInitialized => true;
+
+  @override
+  bool get hasSources => false;
+
+  @override
+  LyricsFetchState getState(GenericSong track, LyricsSyncMode mode) {
+    getStateCalls++;
+    return const LyricsFetchState.idle();
+  }
+
+  @override
+  Future<void> ensureLyrics(GenericSong track, LyricsSyncMode mode) async {}
+
+  @override
+  Future<void> ensureDelayLoaded(String trackId) async {}
+
+  @override
+  double getDelaySecondsCached(String trackId) => 0.0;
+
+  @override
+  Future<double> getDelaySeconds(String trackId) async => 0.0;
 
   @override
   void dispose() {}
@@ -729,8 +817,226 @@ void main() {
             .first;
         expect(tester.getSize(outerClipRect), const Size(1280, 720));
 
-        // 1280x720 scaled uniformly to maxWidth=480 -> 480x270 (16:9).
-        expect(tester.getSize(canvasFinder), const Size(480, 270));
+        // 1280x720 scaled uniformly to maxWidth=240 -> 240x135 (16:9).
+        expect(tester.getSize(canvasFinder), const Size(240, 135));
+      },
+    );
+
+    testWidgets(
+      'RotatingBlurredCoverBackground renders fallback cleanly for empty URL and disposes safely',
+      (tester) async {
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+        final prefs = PreferencesProvider();
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: RotatingBlurredCoverBackground(imageUrl: ''),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(find.byType(RotatingBlurredCoverBackground), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'AppleMusicDesktopFullScreenPlayer does not rebuild root canvas when LyricsProvider notifies',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final track = GenericSong(
+          id: 'lyrics-scope-1',
+          source: 'spotify',
+          title: 'Scoped Lyrics Track',
+          artists: [
+            GenericSimpleArtist(
+              id: 'artist-1',
+              source: 'spotify',
+              name: 'Artist',
+              thumbnailUrl: '',
+            ),
+          ],
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        final prefs = PreferencesProvider();
+        await prefs.setAnimatedCanvasEnabled(true);
+        final lyricsProvider = _FakeLyricsProvider();
+        final audioHandler = _FakeQueueAudioHandler([track]);
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<WispAudioHandler>.value(
+                value: audioHandler,
+              ),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+              ChangeNotifierProvider<MetadataManager>(
+                create: (_) => _FakeMetadataManager(
+                  canvasSupported: true,
+                  canvasUrl: 'https://example.com/canvas.mp4',
+                ),
+              ),
+              ChangeNotifierProvider<LyricsProvider>.value(
+                value: lyricsProvider,
+              ),
+              ChangeNotifierProvider<ConnectSessionProvider>(
+                create: (_) => _FakeConnectSessionProvider(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(),
+              home: const Scaffold(
+                body: AppleMusicDesktopFullScreenPlayer(),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        final initialCanvasWidget = tester.widget<CanvasVideo>(
+          find.byType(CanvasVideo),
+        );
+
+        lyricsProvider.notifyTestListeners();
+        await tester.pump();
+
+        final afterCanvasWidget = tester.widget<CanvasVideo>(
+          find.byType(CanvasVideo),
+        );
+        expect(identical(initialCanvasWidget, afterCanvasWidget), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'OriginalDesktopFullScreenPlayer switches cleanly between Disc, Queue, and Lyrics modes',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final track = GenericSong(
+          id: 'orig-mode-1',
+          source: 'spotify',
+          title: 'Original Desktop Track',
+          artists: [
+            GenericSimpleArtist(
+              id: 'artist-1',
+              source: 'spotify',
+              name: 'Artist',
+              thumbnailUrl: '',
+            ),
+          ],
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        final prefs = PreferencesProvider();
+        final lyricsProvider = _FakeLyricsProvider();
+        final audioHandler = _FakeQueueAudioHandler([track]);
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<WispAudioHandler>.value(
+                value: audioHandler,
+              ),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+              ChangeNotifierProvider<MetadataManager>(
+                create: (_) => _FakeMetadataManager(),
+              ),
+              ChangeNotifierProvider<LyricsProvider>.value(
+                value: lyricsProvider,
+              ),
+              ChangeNotifierProvider<ConnectSessionProvider>(
+                create: (_) => _FakeConnectSessionProvider(),
+              ),
+              ChangeNotifierProvider<LibraryState>(
+                create: (_) => _FakeLibraryState(),
+              ),
+              ChangeNotifierProvider<CoverArtPaletteProvider>(
+                create: (_) => _FakeCoverArtPaletteProvider(),
+              ),
+              ChangeNotifierProvider<NavigationState>(
+                create: (_) => _FakeNavigationState(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.Original),
+              home: Builder(
+                builder: (context) => M3EInheritedTheme(
+                  data: M3EThemeData.fromMaterial(Theme.of(context)),
+                  child: const Scaffold(
+                    body: OriginalDesktopFullScreenPlayer(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(find.text('Disc'), findsOneWidget);
+        expect(find.byType(QueueView), findsNothing);
+
+        await tester.tap(find.text('Queue'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(QueueView), findsOneWidget);
+
+        await tester.tap(find.text('Lyrics'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(QueueView), findsNothing);
+
+        await tester.tap(find.text('Disc'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.takeException(), isNull);
       },
     );
   });
