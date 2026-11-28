@@ -3170,8 +3170,3 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = SpotifyMetadataProvider;
 }
 
-// Register on globalThis for runtime execution
-for (const [key, fn] of Object.entries(SpotifyMetadataProvider)) {
-  globalThis[key] = fn;
-}
-

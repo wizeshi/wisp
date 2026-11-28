@@ -216,8 +216,8 @@ class SharedJsRuntime {
       globalThis.__wisp_invoke_metadata = function(reqId, id, method, argsJson) {
         try {
           var args = typeof argsJson === 'string' ? JSON.parse(argsJson) : (argsJson || []);
-          var provider = globalThis.__wisp_providers['metadata/' + id] || globalThis.__wisp_providers[id] || globalThis['__wisp_provider_metadata_' + id] || globalThis['__wisp_provider_' + id] || globalThis.__wisp_metadata_provider;
-          var fn = (provider && provider[method]) || (provider && provider.default && provider.default[method]) || globalThis[method];
+          var provider = globalThis.__wisp_providers['metadata/' + id] || globalThis.__wisp_providers[id] || globalThis['__wisp_provider_metadata_' + id] || globalThis['__wisp_provider_' + id];
+          var fn = (provider && provider[method]) || (provider && provider.default && provider.default[method]);
           if (typeof fn !== 'function') {
             sendMessage('wisp_metadata_result', JSON.stringify({
               reqId: reqId,
@@ -248,7 +248,7 @@ class SharedJsRuntime {
         try {
           var args = typeof argsJson === 'string' ? JSON.parse(argsJson) : (argsJson || []);
           var provider = globalThis.__wisp_providers['auth/' + id] || globalThis.__wisp_providers[id] || globalThis['__wisp_provider_auth_' + id] || globalThis['__wisp_provider_' + id];
-          var fn = (provider && provider[method]) || (provider && provider.default && provider.default[method]) || globalThis[method];
+          var fn = (provider && provider[method]) || (provider && provider.default && provider.default[method]);
           if (typeof fn !== 'function') {
             sendMessage('wisp_auth_result', JSON.stringify({
               reqId: reqId,
@@ -333,7 +333,7 @@ class SharedJsRuntime {
       final encodedServiceId = jsonEncode(serviceId ?? id);
 
       final wrappedScript = '''
-        (function(wisp) {
+        (function(wisp, console) {
           var exports = {};
           var module = { exports: exports };
           globalThis.__wisp_current_provider = $encodedKey;
@@ -362,12 +362,10 @@ class SharedJsRuntime {
           if (!globalThis.__wisp_providers[$encodedId]) {
             globalThis.__wisp_providers[$encodedId] = finalExports;
           }
-
-          // For metadata provider backward compatibility
-          if (!globalThis.__wisp_metadata_provider && finalExports.search) {
-            globalThis.__wisp_metadata_provider = finalExports;
-          }
-        })(globalThis.wisp.createScope($encodedKey, $encodedName, $encodedServiceId));
+        })(
+          globalThis.wisp.createScope($encodedKey, $encodedName, $encodedServiceId),
+          globalThis.wisp.createConsole($encodedKey, $encodedName)
+        );
       ''';
 
       final res = rt.evaluate('$wrappedScript; undefined;');
@@ -414,11 +412,6 @@ class SharedJsRuntime {
           delete globalThis['__wisp_provider_' + sanitizedKey];
           if (!target || globalThis['__wisp_provider_' + $encodedId] === target) {
             delete globalThis['__wisp_provider_' + $encodedId];
-          }
-          if (globalThis.__wisp_metadata_provider &&
-              (globalThis.__wisp_metadata_provider === target ||
-               $encodedKey.indexOf('metadata/') === 0)) {
-            delete globalThis.__wisp_metadata_provider;
           }
           if (globalThis.__wisp_current_provider === $encodedKey ||
               globalThis.__wisp_current_provider === $encodedId) {

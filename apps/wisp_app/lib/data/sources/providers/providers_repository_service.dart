@@ -275,8 +275,11 @@ class ProvidersRepositoryService {
       }
 
       bool isEnabled = preferences != null
-          ? preferences.isProviderEnabled(pkg.id)
-          : await PreferencesProvider.isProviderEnabledStatic(pkg.id);
+          ? preferences.isProviderEnabled(pkg.id, type: pkg.type)
+          : await PreferencesProvider.isProviderEnabledStatic(
+              pkg.id,
+              type: pkg.type,
+            );
 
       results.add(
         pkg.copyWith(

@@ -27,7 +27,7 @@ class JumoClient {
     if (this.sessionId && this.keyPair) return;
     this.sessionId = getRandomHex(32);
     // Use host bridge for ECDH key generation (PointyCastle in Dart)
-    this.keyPair = await globalThis.wisp.crypto.generateP256KeyPair();
+    this.keyPair = await wisp.crypto.generateP256KeyPair();
   }
 
   async getActiveRegion() {
@@ -113,7 +113,7 @@ class JumoClient {
       headers['x-jumo-public-key'] = this.keyPair.publicKey;
     }
 
-    const res = await globalThis.wisp.fetch(urlObj.href, { headers });
+    const res = await wisp.fetch(urlObj.href, { headers });
     if (res.status !== 200) {
       throw new Error('Jumo request failed with status ' + res.status);
     }
@@ -138,12 +138,15 @@ class JumoClient {
       const bodyB64 = await res.base64();
 
       // Native Dart ECDH + HKDF + AES-GCM decryption
-      const decryptedJson = await globalThis.wisp.crypto.decryptJumoPayload({
+      const decryptedJson = await wisp.crypto.decryptEcdhAesGcm({
         clientPrivHex: this.keyPair.privateKeyHex,
         serverPubKey: serverPubKey,
         bodyB64: bodyB64,
-        url: urlObj.href,
-        nonce: nonce
+        salt: 'jumo-response-v1',
+        info: 'fetch-json',
+        aad: urlObj.href + '\n' + nonce,
+        gunzip: true,
+        parseJson: true
       });
       return decryptedJson;
     } else {
@@ -333,7 +336,9 @@ async function getStreamUrl(mediaId, options = {}) {
           cipher: {
             algorithm: 'aes-ctr',
             keyHex: payload.qb.content_key,
-            ivMode: 'mp4-uuid'
+            ivMode: 'mp4-uuid',
+            initUuidHex: 'c7c75df0fdd951e98fc22971e4acf8d2',
+            segmentUuidHex: '3b42129256f35f75923663b69a1f52b2'
           }
         }
       };
@@ -354,5 +359,3 @@ async function getStreamUrl(mediaId, options = {}) {
 
 const QobuzAudioProvider = { searchAudio, getStreamUrl };
 if (typeof module !== 'undefined' && module.exports) module.exports = QobuzAudioProvider;
-globalThis.searchAudio = searchAudio;
-globalThis.getStreamUrl = getStreamUrl;

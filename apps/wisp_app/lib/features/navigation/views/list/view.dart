@@ -498,14 +498,16 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       0,
       (sum, item) => sum + item.durationSecs,
     );
+    final activeSource =
+        _metadataManager.activeCatalogProvider?.providerId ?? '';
     return GenericPlaylist(
       id: likedSongsPlaylistId,
-      source: 'spotify',
+      source: activeSource,
       title: likedSongsTitle,
       thumbnailUrl: '',
       author: GenericSimpleUser(
         id: 'liked_songs_user',
-        source: 'spotify',
+        source: activeSource,
         displayName: displayName ?? 'You',
       ),
       songs: items,

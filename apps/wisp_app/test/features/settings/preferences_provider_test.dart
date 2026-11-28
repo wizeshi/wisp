@@ -74,4 +74,64 @@ void main() {
       expect(reloaded.lanConnectEnabled, isTrue);
     });
   });
+
+  group('PreferencesProvider provider order & unified enablement', () {
+    test('persists and restores audio provider priority order across restarts', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+
+      await provider.setProviderOrder('audio', ['qobuz', 'spotify', 'youtube']);
+      expect(provider.getProviderOrder('audio'), ['qobuz', 'spotify', 'youtube']);
+
+      final reloaded = PreferencesProvider();
+      await _waitUntilLoaded(reloaded);
+      expect(reloaded.getProviderOrder('audio'), ['qobuz', 'spotify', 'youtube']);
+      expect(
+        await PreferencesProvider.getProviderOrderStatic('audio'),
+        ['qobuz', 'spotify', 'youtube'],
+      );
+    });
+
+    test('migrates legacy bool enablement keys and persists uniformly', () async {
+      SharedPreferences.setMockInitialValues({
+        'audio_youtube_enabled': false,
+        'lyrics_lrclib_enabled': false,
+        'lyrics_spotify_enabled': true,
+      });
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+
+      expect(provider.audioYouTubeEnabled, isFalse);
+      expect(provider.isProviderEnabled('youtube', type: 'audio'), isFalse);
+      expect(provider.lyricsLrclibEnabled, isFalse);
+      expect(provider.isProviderEnabled('lrclib', type: 'lyrics'), isFalse);
+      expect(provider.lyricsSpotifyEnabled, isTrue);
+      expect(provider.isProviderEnabled('spotify', type: 'lyrics'), isTrue);
+
+      await provider.setLyricsSpotifyEnabled(false);
+      await provider.setLyricsLrclibEnabled(true);
+      await provider.setAudioYouTubeEnabled(true);
+
+      final reloaded = PreferencesProvider();
+      await _waitUntilLoaded(reloaded);
+      expect(reloaded.audioYouTubeEnabled, isTrue);
+      expect(reloaded.lyricsLrclibEnabled, isTrue);
+      expect(reloaded.lyricsSpotifyEnabled, isFalse);
+      expect(
+        await PreferencesProvider.isLyricsSpotifyEnabled(),
+        isFalse,
+      );
+      expect(
+        await PreferencesProvider.isLyricsLrclibEnabled(),
+        isTrue,
+      );
+      expect(
+        await PreferencesProvider.isAudioYouTubeEnabled(),
+        isTrue,
+      );
+    });
+  });
 }

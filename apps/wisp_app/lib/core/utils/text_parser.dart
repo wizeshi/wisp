@@ -21,11 +21,22 @@ class TextParser {
     r'&(#x?[0-9A-Fa-f]+|[A-Za-z]+);',
   );
 
-  static const Set<PlaybackContextType> _supportedSpotifyTypes = {
+  static const Set<PlaybackContextType> _supportedContextTypes = {
     PlaybackContextType.artist,
     PlaybackContextType.album,
     PlaybackContextType.playlist,
   };
+  static const Set<String> _ignoredUriSchemes = {
+    'http',
+    'https',
+    'mailto',
+    'tel',
+    'javascript',
+    'data',
+  };
+  static final RegExp _providerSchemeRegex = RegExp(
+    r'^[a-zA-Z][a-zA-Z0-9_-]*$',
+  );
 
   const TextParser._();
 
@@ -55,10 +66,10 @@ class TextParser {
       final attributes = _parseAttributes(match.group(1) ?? '');
       final href = attributes['href'];
       final innerText = decodeHtmlEntities(match.group(2) ?? '');
-      final spotifyLink = _parseSpotifyLink(href);
+      final providerLink = _parseProviderLink(href);
 
-      if (spotifyLink != null &&
-          _supportedSpotifyTypes.contains(spotifyLink.type)) {
+      if (providerLink != null &&
+          _supportedContextTypes.contains(providerLink.type)) {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
@@ -66,9 +77,10 @@ class TextParser {
             child: HoverUnderline(
               onTap: () => AppNavigation.instance.openPlaybackContext(
                 context,
-                contextType: spotifyLink.type,
-                contextId: spotifyLink.id,
+                contextType: providerLink.type,
+                contextId: providerLink.id,
                 contextName: innerText,
+                source: providerLink.source,
               ),
               builder: (isHovering) {
                 final baseStyle = style ?? DefaultTextStyle.of(context).style;
@@ -155,13 +167,19 @@ class TextParser {
     return attributes;
   }
 
-  static _SpotifyLink? _parseSpotifyLink(String? href) {
+  static _ProviderContextLink? _parseProviderLink(String? href) {
     if (href == null || href.isEmpty) {
       return null;
     }
 
     final parts = href.split(':');
-    if (parts.length < 3 || parts.first.toLowerCase() != 'spotify') {
+    if (parts.length < 3) {
+      return null;
+    }
+
+    final source = parts.first.trim().toLowerCase();
+    if (!_providerSchemeRegex.hasMatch(source) ||
+        _ignoredUriSchemes.contains(source)) {
       return null;
     }
 
@@ -174,7 +192,7 @@ class TextParser {
       return null;
     }
 
-    return _SpotifyLink(type: type, id: id);
+    return _ProviderContextLink(type: type, id: id, source: source);
   }
 
   static String decodeHtmlEntities(String input) {
@@ -231,11 +249,16 @@ class TextParser {
   }
 }
 
-class _SpotifyLink {
+class _ProviderContextLink {
   final PlaybackContextType type;
   final String id;
+  final String source;
 
-  const _SpotifyLink({required this.type, required this.id});
+  const _ProviderContextLink({
+    required this.type,
+    required this.id,
+    required this.source,
+  });
 }
 
 List<InlineSpan> parseText(

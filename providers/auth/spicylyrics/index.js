@@ -89,7 +89,3 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = AuthExport;
 }
 
-for (const [key, fn] of Object.entries(AuthExport)) {
-  globalThis[key] = fn;
-}
-

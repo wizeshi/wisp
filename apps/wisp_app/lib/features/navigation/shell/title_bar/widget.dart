@@ -38,7 +38,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     this.onSearchSubmitted,
     this.onSearchCleared,
     this.availableSources = const <String>[],
-    this.selectedSource = 'spotify',
+    this.selectedSource = '',
     this.onSourceChanged,
   });
 
@@ -477,7 +477,7 @@ class _TitleBarSearchHistory extends StatefulWidget {
     this.onSearchSubmitted,
     this.onSearchCleared,
     this.availableSources = const <String>[],
-    this.selectedSource = 'spotify',
+    this.selectedSource = '',
     this.onSourceChanged,
   });
 

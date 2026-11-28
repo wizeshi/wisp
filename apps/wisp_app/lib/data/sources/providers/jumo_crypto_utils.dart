@@ -63,8 +63,12 @@ class JumoCryptoUtils {
     return _hexToBytes(xHex);
   }
 
-  /// Derives AES-GCM key using HKDF-SHA256 (salt: 'jumo-response-v1', info: 'fetch-json').
-  static Uint8List deriveAesGcmKey(Uint8List sharedSecretX, {String saltStr = 'jumo-response-v1', String infoStr = 'fetch-json'}) {
+  /// Derives AES-GCM key using HKDF-SHA256.
+  static Uint8List deriveAesGcmKey(
+    Uint8List sharedSecretX, {
+    String saltStr = '',
+    String infoStr = '',
+  }) {
     final hkdf = HKDFKeyDerivator(SHA256Digest());
     final salt = Uint8List.fromList(utf8.encode(saltStr));
     final info = Uint8List.fromList(utf8.encode(infoStr));
@@ -98,10 +102,16 @@ class JumoCryptoUtils {
     return out;
   }
 
-  /// Parses Qobuz Segment 0 initialization MP4/UUID atom to extract the FLAC header
+  /// Parses Segment 0 initialization MP4/UUID atom to extract the FLAC header
   /// and the table of audio segment byte lengths and sample counts.
-  static QobuzSegment0Info parseSegment0(Uint8List seg0Bytes) {
-    final xeMagic = _hexToBytes('c7c75df0fdd951e98fc22971e4acf8d2');
+  static QobuzSegment0Info parseSegment0(
+    Uint8List seg0Bytes, {
+    String? initUuidHex,
+  }) {
+    final normalizedUuid = (initUuidHex != null && initUuidHex.trim().isNotEmpty)
+        ? initUuidHex.trim()
+        : 'c7c75df0fdd951e98fc22971e4acf8d2';
+    final xeMagic = _hexToBytes(normalizedUuid);
     final view = ByteData.sublistView(seg0Bytes);
 
     for (final atom in _parseAtoms(seg0Bytes)) {
@@ -149,12 +159,17 @@ class JumoCryptoUtils {
     throw Exception('No valid Qobuz initialization atom found in segment 0');
   }
 
-  /// Parses and decrypts a Qobuz audio segment (s >= 1).
+  /// Parses and decrypts a segmented audio chunk (s >= 1).
   static Uint8List decryptSegmentAudio({
     required Uint8List segmentBytes,
     required Uint8List contentKey,
+    String? segmentUuidHex,
   }) {
-    final yeMagic = _hexToBytes('3b42129256f35f75923663b69a1f52b2');
+    final normalizedUuid =
+        (segmentUuidHex != null && segmentUuidHex.trim().isNotEmpty)
+            ? segmentUuidHex.trim()
+            : '3b42129256f35f75923663b69a1f52b2';
+    final yeMagic = _hexToBytes(normalizedUuid);
     final view = ByteData.sublistView(segmentBytes);
 
     int uuidStart = -1;

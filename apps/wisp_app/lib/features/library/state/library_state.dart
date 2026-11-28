@@ -199,6 +199,7 @@ class LibraryState extends ChangeNotifier {
             final initialLikedPlaylist = buildLikedSongsPlaylist(
               userDisplayName: manager.userDisplayName,
               total: manager.likedTracksTotalCount,
+              source: manager.activeCatalogProvider?.providerId ?? '',
             );
             final intPlaylists = cachedLib.saved_playlists;
             final plWithLiked = [
@@ -266,6 +267,7 @@ class LibraryState extends ChangeNotifier {
       final likedPlaylist = buildLikedSongsPlaylist(
         userDisplayName: manager.userDisplayName,
         total: manager.likedTracksTotalCount ?? cachedLiked.length,
+        source: manager.activeCatalogProvider?.providerId ?? '',
       );
 
       final userLibrary = await manager.getUserLibrary(

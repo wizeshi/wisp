@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
@@ -82,6 +83,9 @@ class ProviderDependencyValidator {
       case 'metadata':
         isAvailable = MetadataSourceManager.instance.sources.containsKey(id);
         break;
+      case 'audio':
+        isAvailable = AudioSourceManager.instance.sources.containsKey(id);
+        break;
       case 'lyrics':
         isAvailable = LyricsSourceManager.instance.sources.containsKey(id);
         break;
@@ -138,6 +142,9 @@ class ProviderDependencyValidator {
         break;
       case 'metadata':
         isAvailable = MetadataSourceManager.instance.sources.containsKey(id);
+        break;
+      case 'audio':
+        isAvailable = AudioSourceManager.instance.sources.containsKey(id);
         break;
       case 'lyrics':
         isAvailable = LyricsSourceManager.instance.sources.containsKey(id);

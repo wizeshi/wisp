@@ -170,5 +170,27 @@ void main() {
       final satisfied = ProviderDependencyValidator.areDependenciesSatisfied([]);
       expect(satisfied, isTrue);
     });
+
+    test('checkDependency and checkDependencyAsync handle audio dependencies', () async {
+      final missingSync = ProviderDependencyValidator.checkDependency('audio/qobuz');
+      expect(missingSync.type, equals('audio'));
+      expect(missingSync.isSatisfied, isFalse);
+      expect(missingSync.status, equals(DependencyStatus.missing));
+
+      final missingAsync = await ProviderDependencyValidator.checkDependencyAsync('audio/qobuz');
+      expect(missingAsync.type, equals('audio'));
+      expect(missingAsync.isSatisfied, isFalse);
+      expect(missingAsync.status, equals(DependencyStatus.missing));
+    });
+  });
+
+  group('normalizeSource', () {
+    test('returns empty fallback by default and normalizes spotifyinternal', () {
+      expect(normalizeSource(null), equals(''));
+      expect(normalizeSource('   '), equals(''));
+      expect(normalizeSource(null, fallback: 'qobuz'), equals('qobuz'));
+      expect(normalizeSource('spotifyInternal'), equals('spotify'));
+      expect(normalizeSource('qobuz'), equals('qobuz'));
+    });
   });
 }

@@ -84,12 +84,16 @@ class SegmentCipherConfig {
   final String algorithm; // e.g. 'aes-ctr'
   final String keyHex;
   final String ivMode; // e.g. 'mp4-uuid'
+  final String? initUuidHex;
+  final String? segmentUuidHex;
   final Map<String, dynamic>? extra;
 
   SegmentCipherConfig({
     required this.algorithm,
     required this.keyHex,
     this.ivMode = 'mp4-uuid',
+    this.initUuidHex,
+    this.segmentUuidHex,
     this.extra,
   });
 
@@ -98,6 +102,8 @@ class SegmentCipherConfig {
       algorithm: map['algorithm']?.toString() ?? 'aes-ctr',
       keyHex: map['keyHex']?.toString() ?? map['key']?.toString() ?? '',
       ivMode: map['ivMode']?.toString() ?? 'mp4-uuid',
+      initUuidHex: map['initUuidHex']?.toString(),
+      segmentUuidHex: map['segmentUuidHex']?.toString(),
       extra: (map['extra'] as Map?)?.cast<String, dynamic>(),
     );
   }
@@ -106,6 +112,8 @@ class SegmentCipherConfig {
         'algorithm': algorithm,
         'keyHex': keyHex,
         'ivMode': ivMode,
+        if (initUuidHex != null) 'initUuidHex': initUuidHex,
+        if (segmentUuidHex != null) 'segmentUuidHex': segmentUuidHex,
         if (extra != null) 'extra': extra,
       };
 }

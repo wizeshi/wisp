@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 
 class SearchState extends ChangeNotifier {
   final TextEditingController controller = TextEditingController();
@@ -88,7 +89,10 @@ class SearchState extends ChangeNotifier {
 
   int get submitSignal => _submitSignal;
   String? get explicitSelectedSource => _selectedSource;
-  String get selectedSource => _selectedSource ?? 'spotify';
+  String get selectedSource =>
+      _selectedSource ??
+      MetadataSourceManager.instance.sources.keys.firstOrNull ??
+      '';
 
   void setSelectedSource(String source) {
     final clean = source.trim().toLowerCase();

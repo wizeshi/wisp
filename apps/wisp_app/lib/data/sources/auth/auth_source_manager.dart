@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular authentication sources.
 class AuthSourceManager extends ChangeNotifier {
@@ -25,19 +26,34 @@ class AuthSourceManager extends ChangeNotifier {
   Map<String, JsAuthSource> get sources => Map.unmodifiable(_sources);
 
   void unregisterSource(String id) {
-    _explicitlyUninstalled.add(id);
-    final source = _sources.remove(id);
+    final key = id.trim().toLowerCase();
+    _explicitlyUninstalled.add(key);
+    final source = _sources.remove(key);
     source?.dispose();
-    logger.i('[AuthSourceManager] Unregistered auth provider: $id');
+    logger.i('[AuthSourceManager] Unregistered auth provider: $key');
     notifyListeners();
   }
 
   void clearUninstalled(String id) {
-    _explicitlyUninstalled.remove(id);
+    _explicitlyUninstalled.remove(id.trim().toLowerCase());
+  }
+
+  @visibleForTesting
+  Future<void> loadDirectoryForTesting(Directory dir) => _loadDirectory(dir);
+
+  @visibleForTesting
+  void resetForTesting() {
+    for (final s in _sources.values) {
+      s.dispose();
+    }
+    _sources.clear();
+    _explicitlyUninstalled.clear();
+    _initialized = false;
+    _initFuture = null;
   }
 
   JsAuthSource? getAuthSource(String serviceOrId) {
-    final key = serviceOrId.toLowerCase();
+    final key = serviceOrId.trim().toLowerCase();
     if (_sources.containsKey(key)) return _sources[key];
     for (final s in _sources.values) {
       if (s.serviceId.toLowerCase() == key || s.id.toLowerCase() == key) {
@@ -115,16 +131,20 @@ class AuthSourceManager extends ChangeNotifier {
       final userDir = await getProvidersDirectory();
       await _loadDirectory(userDir);
 
-      final devPaths = [
-        p.join(Directory.current.path, 'providers', 'auth'),
-        p.join(Directory.current.path, '..', '..', 'providers', 'auth'),
-        p.join(Directory.current.path, '..', 'providers', 'auth'),
-      ];
-      for (final dp in devPaths) {
-        final d = Directory(dp);
-        if (d.existsSync()) {
-          await _loadDirectory(d);
-          break;
+      final autoRegisterDev =
+          await PreferencesProvider.isAutoRegisterLocalProvidersEnabledStatic();
+      if (autoRegisterDev) {
+        final devPaths = [
+          p.join(Directory.current.path, 'providers', 'auth'),
+          p.join(Directory.current.path, '..', '..', 'providers', 'auth'),
+          p.join(Directory.current.path, '..', 'providers', 'auth'),
+        ];
+        for (final dp in devPaths) {
+          final d = Directory(dp);
+          if (d.existsSync() && !p.equals(d.path, userDir.path)) {
+            await _loadDirectory(d);
+            break;
+          }
         }
       }
     } catch (e, stack) {
@@ -144,32 +164,44 @@ class AuthSourceManager extends ChangeNotifier {
     for (final entity in dir.listSync()) {
       if (entity is Directory) {
         final manifestFile = File(p.join(entity.path, 'manifest.json'));
-        final scriptFile = File(p.join(entity.path, 'index.js'));
-        if (manifestFile.existsSync() && scriptFile.existsSync()) {
-          try {
-            final manifest =
-                jsonDecode(await manifestFile.readAsString())
-                    as Map<String, dynamic>;
-            final id = manifest['id'] as String? ?? p.basename(entity.path);
-            if (_explicitlyUninstalled.contains(id)) continue;
-
-            final name = manifest['name'] as String? ?? id;
-            final serviceId = manifest['service'] as String? ?? id;
-            final script = await scriptFile.readAsString();
-
-            final source = JsAuthSource(
-              id: id,
-              name: name,
-              serviceId: serviceId,
-              script: script,
+        if (!manifestFile.existsSync()) continue;
+        try {
+          final manifest =
+              jsonDecode(await manifestFile.readAsString())
+                  as Map<String, dynamic>;
+          final id = manifest['id'] as String? ?? p.basename(entity.path);
+          final key = id.trim().toLowerCase();
+          if (_explicitlyUninstalled.contains(key)) continue;
+          if (_sources.containsKey(key)) {
+            logger.d(
+              '[AuthSourceManager] Provider $key already registered from higher-priority directory, skipping',
             );
-            await source.initialize();
-            _sources[id.toLowerCase()] = source;
-          } catch (e) {
-            logger.e(
-              '[AuthSourceManager] Failed loading auth provider at ${entity.path}: $e',
-            );
+            continue;
           }
+
+          final manifestEntry = (manifest['entry'] as String?)?.trim();
+          final entryFile = (manifestEntry != null && manifestEntry.isNotEmpty)
+              ? manifestEntry
+              : 'index.js';
+          final scriptFile = File(p.join(entity.path, entryFile));
+          if (!scriptFile.existsSync()) continue;
+
+          final name = manifest['name'] as String? ?? id;
+          final serviceId = manifest['service'] as String? ?? id;
+          final script = await scriptFile.readAsString();
+
+          final source = JsAuthSource(
+            id: id,
+            name: name,
+            serviceId: serviceId,
+            script: script,
+          );
+          await source.initialize();
+          _sources[key] = source;
+        } catch (e) {
+          logger.e(
+            '[AuthSourceManager] Failed loading auth provider at ${entity.path}: $e',
+          );
         }
       }
     }

@@ -7,10 +7,10 @@ library;
 
 export 'package:wisp/data/models/metadata_capability.dart';
 
-String normalizeSource(dynamic source) {
-  if (source == null) return 'spotify';
+String normalizeSource(dynamic source, {String fallback = ''}) {
+  if (source == null) return fallback;
   final str = source.toString().trim();
-  if (str.isEmpty) return 'spotify';
+  if (str.isEmpty) return fallback;
   if (str.toLowerCase() == 'spotifyinternal') return 'spotify';
   return str;
 }

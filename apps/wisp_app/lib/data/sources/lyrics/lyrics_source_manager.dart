@@ -15,7 +15,7 @@ import 'package:wisp/data/sources/providers/provider_dependency_validator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular lyrics sources.
-class LyricsSourceManager {
+class LyricsSourceManager extends ChangeNotifier {
   static final LyricsSourceManager instance = LyricsSourceManager._();
 
   LyricsSourceManager._();
@@ -23,7 +23,6 @@ class LyricsSourceManager {
   final Map<String, LyricsSource> _sources = {};
   bool _disposed = false;
   final Set<String> _explicitlyUninstalled = {};
-  final List<VoidCallback> _listeners = [];
 
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -42,7 +41,7 @@ class LyricsSourceManager {
     final removed = _sources.remove(id);
     removed?.dispose();
     logger.i('[LyricsSourceManager] Unregistered lyrics provider: $id');
-    _notifyListeners();
+    notifyListeners();
   }
 
   /// Clear the uninstalled flag (e.g. when reinstalling)
@@ -50,22 +49,24 @@ class LyricsSourceManager {
     _explicitlyUninstalled.remove(id);
   }
 
-  void addListener(VoidCallback listener) {
-    _listeners.add(listener);
+  /// Register an in-memory [LyricsSource] for unit testing.
+  @visibleForTesting
+  void registerSourceForTesting(LyricsSource source) {
+    _sources[source.id] = source;
+    _initialized = true;
+    notifyListeners();
   }
 
-  void removeListener(VoidCallback listener) {
-    _listeners.remove(listener);
-  }
-
-  void _notifyListeners() {
-    for (final listener in List.of(_listeners)) {
-      try {
-        listener();
-      } catch (e) {
-        logger.e('[LyricsSourceManager] Listener error: $e');
-      }
+  /// Reset in-memory state between unit tests without disposing the singleton.
+  @visibleForTesting
+  void resetForTesting() {
+    for (final source in _sources.values) {
+      source.dispose();
     }
+    _sources.clear();
+    _explicitlyUninstalled.clear();
+    _initialized = false;
+    _initFuture = null;
   }
 
   /// Initialize sources and scan local provider directory.
@@ -89,25 +90,33 @@ class LyricsSourceManager {
     logger.i(
       '[LyricsSourceManager] Initialized with ${_sources.length} sources: ${_sources.keys.isEmpty ? "(none)" : _sources.keys.join(", ")}',
     );
+    notifyListeners();
   }
 
-  /// Returns all registered sources that support [mode], sorted strictly by priority descending.
+  /// Returns all registered sources that support [mode], ordered by capability and priority.
   List<LyricsSource> getSourcesForMode(LyricsSyncMode mode) {
-    final matching = _sources.values
-        .where((s) => s.supportedSyncModes.contains(mode))
-        .toList();
-    matching.sort((a, b) => b.priority.compareTo(a.priority));
-    return matching;
+    return getOrderedSourcesForMode(mode);
   }
 
-  /// Get all available sources ordered by user priority override (if set),
+  /// Get all available sources supporting [requestedMode], ordered by user priority override (if set),
   /// otherwise by capability rank (word > line > unsynced), tie-broken by manifest priority.
   List<LyricsSource> getOrderedSourcesForMode(
     LyricsSyncMode requestedMode, [
     PreferencesProvider? prefs,
+    List<String>? customOrderOverride,
   ]) {
-    final list = _sources.values.toList();
-    final customOrder = prefs?.getProviderOrder('lyrics') ?? const [];
+    final list = _sources.values.where((s) {
+      if (!s.supportedSyncModes.contains(requestedMode)) return false;
+      if (prefs != null && !prefs.isProviderEnabled(s.id, type: 'lyrics')) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final rawOrder =
+        customOrderOverride ?? prefs?.getProviderOrder('lyrics') ?? const <String>[];
+    final customOrder = rawOrder.map((e) => e.toLowerCase()).toList();
+
     list.sort((a, b) {
       if (customOrder.isNotEmpty) {
         final aIdx = customOrder.indexOf(a.id.toLowerCase());
@@ -240,6 +249,13 @@ class LyricsSourceManager {
             continue;
           }
 
+          if (_sources.containsKey(id)) {
+            logger.d(
+              '[LyricsSourceManager] Provider $id already registered from higher-priority directory, skipping',
+            );
+            continue;
+          }
+
           final script = await scriptFile.readAsString();
           final source = JsLyricsSource(
             id: id,
@@ -251,8 +267,7 @@ class LyricsSourceManager {
             serviceId: service,
             script: script,
           );
-
-          _sources[id]?.dispose();
+          await source.initialize();
           _sources[id] = source;
           logger.i(
             '[LyricsSourceManager] Registered provider: $name ($id) [priority: $priority, modes: ${supportedModes.map((m) => m.name).join(",")}]',
@@ -309,9 +324,10 @@ class LyricsSourceManager {
     _initialized = false;
     _initFuture = null;
     await initialize();
-    _notifyListeners();
+    notifyListeners();
   }
 
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -319,6 +335,7 @@ class LyricsSourceManager {
       source.dispose();
     }
     _sources.clear();
-    _listeners.clear();
+    _initialized = false;
+    super.dispose();
   }
 }

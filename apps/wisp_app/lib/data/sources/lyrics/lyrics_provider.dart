@@ -375,6 +375,8 @@ class LyricsProvider extends ChangeNotifier {
       '[LyricsProvider] Cascade started for "${track.title}" (mode: ${mode.name}). Registered sources (${_sourceManager.allSources.length}): ${_sourceManager.allSources.map((s) => "${s.name}[${s.id},prio=${s.priority}]").join(", ")}',
     );
 
+    final customOrder = await PreferencesProvider.getProviderOrderStatic('lyrics');
+
     // Map to stash results returned by providers across tiers to avoid redundant network calls.
     // E.g., if a provider asked for word mode returns line-synced lyrics, we stash it here.
     final Map<String, LyricsResult> sessionResults = {};
@@ -390,8 +392,10 @@ class LyricsProvider extends ChangeNotifier {
       }
 
       // Check if provider is enabled in preferences
-      final isEnabled =
-          await PreferencesProvider.isProviderEnabledStatic(source.id);
+      final isEnabled = await PreferencesProvider.isProviderEnabledStatic(
+        source.id,
+        type: 'lyrics',
+      );
       if (!isEnabled) {
         logger.i('[LyricsProvider] Source ${source.name} (${source.id}) is DISABLED in preferences');
         return null;
@@ -434,7 +438,11 @@ class LyricsProvider extends ChangeNotifier {
     // ------------------------------------------------------------------------
     // TIER 1: Word-synced cascade (all sources supporting word sync by priority)
     // ------------------------------------------------------------------------
-    final wordSources = _sourceManager.getSourcesForMode(LyricsSyncMode.word);
+    final wordSources = _sourceManager.getOrderedSourcesForMode(
+      LyricsSyncMode.word,
+      null,
+      customOrder,
+    );
     logger.i(
       '[LyricsProvider] Tier 1 (Word sync) sources: ${wordSources.map((s) => "${s.name}(${s.priority})").join(", ")}',
     );
@@ -453,7 +461,11 @@ class LyricsProvider extends ChangeNotifier {
     // ------------------------------------------------------------------------
     // TIER 2: Line-synced cascade (all sources supporting line sync by priority)
     // ------------------------------------------------------------------------
-    final lineSources = _sourceManager.getSourcesForMode(LyricsSyncMode.line);
+    final lineSources = _sourceManager.getOrderedSourcesForMode(
+      LyricsSyncMode.line,
+      null,
+      customOrder,
+    );
     logger.i(
       '[LyricsProvider] Tier 2 (Line sync) sources: ${lineSources.map((s) => "${s.name}(${s.priority})").join(", ")}',
     );
@@ -474,8 +486,11 @@ class LyricsProvider extends ChangeNotifier {
     // ------------------------------------------------------------------------
     // TIER 3: Unsynced cascade (all sources supporting unsynced by priority)
     // ------------------------------------------------------------------------
-    final unsyncedSources =
-        _sourceManager.getSourcesForMode(LyricsSyncMode.unsynced);
+    final unsyncedSources = _sourceManager.getOrderedSourcesForMode(
+      LyricsSyncMode.unsynced,
+      null,
+      customOrder,
+    );
     logger.i(
       '[LyricsProvider] Tier 3 (Unsynced) sources: ${unsyncedSources.map((s) => "${s.name}(${s.priority})").join(", ")}',
     );

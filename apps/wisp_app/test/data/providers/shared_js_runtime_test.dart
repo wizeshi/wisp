@@ -152,6 +152,67 @@ void main() {
       // If unauthenticated, it returns null or throws/logs not authenticated, but NOT "is not a function"
       expect(res, anyOf(isNull, isA<Map>()));
     });
+
+    test('Does not fall back to globalThis[method] on invokeMetadata or invokeAuth', () async {
+      const strictMetaScript = '''
+        globalThis.secretGlobalFn = function() { return 'leaked'; };
+        module.exports = {
+          search: function(q) { return { ok: true, q: q }; }
+        };
+      ''';
+      const strictAuthScript = '''
+        globalThis.leakedAuthFn = function() { return 'leaked_auth'; };
+        module.exports = {
+          isAuthenticated: function() { return false; }
+        };
+      ''';
+
+      await runtime.loadProvider(
+        id: 'strict_meta',
+        name: 'Strict Meta',
+        script: strictMetaScript,
+        type: 'metadata',
+      );
+      await runtime.loadProvider(
+        id: 'strict_auth',
+        name: 'Strict Auth',
+        script: strictAuthScript,
+        type: 'auth',
+      );
+
+      await expectLater(
+        runtime.invokeMetadata('strict_meta', 'secretGlobalFn', []),
+        throwsException,
+      );
+      await expectLater(
+        runtime.invokeAuth('strict_auth', 'leakedAuthFn', []),
+        throwsException,
+      );
+    });
+
+    test('Scoped wisp.fetch attaches provider metadata and scoped console emits provider logs', () async {
+      const scopedScript = '''
+        console.info('hello from scoped console', { ok: true });
+        module.exports = {
+          search: function() {
+            return {
+              hasScopedFetch: typeof wisp.fetch === 'function',
+              hasConsoleLog: typeof console.log === 'function'
+            };
+          }
+        };
+      ''';
+
+      await runtime.loadProvider(
+        id: 'scoped_meta',
+        name: 'Scoped Meta Provider',
+        script: scopedScript,
+        type: 'metadata',
+      );
+
+      final res = await runtime.invokeMetadata('scoped_meta', 'search', []);
+      expect(res, equals({'hasScopedFetch': true, 'hasConsoleLog': true}));
+    });
   });
 }
 

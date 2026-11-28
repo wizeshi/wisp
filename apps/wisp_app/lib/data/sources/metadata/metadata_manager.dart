@@ -20,10 +20,16 @@ class MetadataManager extends ChangeNotifier {
   PreferencesProvider? _preferences;
 
   MetadataManager({
+    List<MetadataProvider>? initialProviders,
     MetadataProvider? spotifyProvider,
     MetadataProvider? youtubeProvider,
     PreferencesProvider? preferences,
   }) {
+    if (initialProviders != null) {
+      for (final provider in initialProviders) {
+        registerProvider(provider);
+      }
+    }
     if (spotifyProvider != null) {
       registerProvider(spotifyProvider);
     }
@@ -220,11 +226,11 @@ class MetadataManager extends ChangeNotifier {
 
   /// Internal helper to resolve the targeted or default provider.
   MetadataProvider _resolveProvider({String? providerId, String? source}) {
-    if (providerId != null) {
+    if (providerId != null && providerId.trim().isNotEmpty) {
       final p = getProvider(providerId);
       if (p != null) return p;
     }
-    if (source != null) {
+    if (source != null && source.trim().isNotEmpty) {
       final p = getProviderForSource(source);
       if (p != null) return p;
     }
@@ -322,9 +328,10 @@ class MetadataManager extends ChangeNotifier {
   }) async {
     if (items.isEmpty) return const [];
 
+    final defaultSource = activeCatalogProvider?.providerId ?? '';
     final groupedIndices = <String, List<int>>{};
     for (var i = 0; i < items.length; i++) {
-      final src = items[i].source.isNotEmpty ? items[i].source : 'spotify';
+      final src = items[i].source.isNotEmpty ? items[i].source : defaultSource;
       groupedIndices.putIfAbsent(src, () => []).add(i);
     }
 
@@ -387,16 +394,19 @@ class MetadataManager extends ChangeNotifier {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     if (isLikedSongsPlaylistId(playlistId)) {
+      final effectiveSource = (source != null && source.isNotEmpty)
+          ? source
+          : (providerId ?? activeCatalogProvider?.providerId ?? '');
       final cached = await getCachedLikedSongs(providerId: providerId, source: source);
       if (cached != null && cached.isNotEmpty && offset == 0 && policy != MetadataFetchPolicy.refreshAlways) {
         return GenericPlaylist(
           id: playlistId,
-          source: source ?? 'spotify',
+          source: effectiveSource,
           title: 'Liked Songs',
           thumbnailUrl: '',
           author: GenericSimpleUser(
             id: 'liked_songs_user',
-            source: source ?? 'spotify',
+            source: effectiveSource,
             displayName: userDisplayName ?? 'You',
           ),
           songs: cached.take(limit).toList(),
@@ -414,12 +424,12 @@ class MetadataManager extends ChangeNotifier {
       );
       return GenericPlaylist(
         id: playlistId,
-        source: source ?? 'spotify',
+        source: effectiveSource,
         title: 'Liked Songs',
         thumbnailUrl: '',
         author: GenericSimpleUser(
           id: 'liked_songs_user',
-          source: source ?? 'spotify',
+          source: effectiveSource,
           displayName: userDisplayName ?? 'You',
         ),
         songs: savedSongs,
@@ -476,15 +486,18 @@ class MetadataManager extends ChangeNotifier {
     String? source,
   }) async {
     if (isLikedSongsPlaylistId(playlistId)) {
+      final effectiveSource = (source != null && source.isNotEmpty)
+          ? source
+          : (providerId ?? activeCatalogProvider?.providerId ?? '');
       final savedSongs = await fetchLikedSongs(providerId: providerId, source: source);
       return GenericPlaylist(
         id: playlistId,
-        source: source ?? 'spotify',
+        source: effectiveSource,
         title: 'Liked Songs',
         thumbnailUrl: '',
         author: GenericSimpleUser(
           id: 'liked_songs_user',
-          source: source ?? 'spotify',
+          source: effectiveSource,
           displayName: userDisplayName ?? 'You',
         ),
         songs: savedSongs,

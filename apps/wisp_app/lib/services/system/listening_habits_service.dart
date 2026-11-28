@@ -16,6 +16,7 @@ import 'package:wisp/services/notifications/desktop_notification_center.dart';
 /// Represents a single recorded track playback completion event.
 class TrackListeningRecord {
   final String trackId;
+  final String source;
   final String title;
   final List<String> artistNames;
   final List<String> artistIds;
@@ -31,6 +32,7 @@ class TrackListeningRecord {
 
   TrackListeningRecord({
     required this.trackId,
+    this.source = '',
     required this.title,
     required this.artistNames,
     required this.artistIds,
@@ -47,6 +49,7 @@ class TrackListeningRecord {
 
   Map<String, dynamic> toJson() => {
         'trackId': trackId,
+        'source': source,
         'title': title,
         'artistNames': artistNames,
         'artistIds': artistIds,
@@ -64,6 +67,7 @@ class TrackListeningRecord {
   factory TrackListeningRecord.fromJson(Map<String, dynamic> json) {
     return TrackListeningRecord(
       trackId: json['trackId'] as String? ?? '',
+      source: normalizeSource(json['source']),
       title: json['title'] as String? ?? '',
       artistNames: (json['artistNames'] as List?)
               ?.map((e) => e.toString())
@@ -274,10 +278,13 @@ class ListeningHabitsService extends ChangeNotifier {
       if (!matchesKeywords) continue;
 
       seen.add(record.trackId);
+      final effectiveSource = record.source.isNotEmpty
+          ? record.source
+          : (_metadataManager?.activeCatalogProvider?.providerId ?? '');
       result.add(
         GenericSong(
           id: record.trackId,
-          source: 'spotify',
+          source: effectiveSource,
           title: record.title,
           artists: record.artistNames
               .asMap()
@@ -287,7 +294,7 @@ class ListeningHabitsService extends ChangeNotifier {
                   id: record.artistIds.length > e.key
                       ? record.artistIds[e.key]
                       : '',
-                  source: 'spotify',
+                  source: effectiveSource,
                   name: e.value,
                   thumbnailUrl: '',
                 ),
@@ -297,7 +304,7 @@ class ListeningHabitsService extends ChangeNotifier {
           album: record.albumName != null
               ? GenericSimpleAlbum(
                   id: record.albumId ?? '',
-                  source: 'spotify',
+                  source: effectiveSource,
                   title: record.albumName!,
                   thumbnailUrl: record.thumbnailUrl ?? '',
                   artists: const [],
@@ -324,15 +331,11 @@ class ListeningHabitsService extends ChangeNotifier {
       return;
     }
     bool changed = false;
-    final cleanId = trackId.startsWith('spotify:track:')
-        ? trackId.split(':').last
-        : trackId;
+    final cleanId = _cleanTrackId(trackId);
 
     for (int i = 0; i < _history.length; i++) {
       final r = _history[i];
-      final rCleanId = r.trackId.startsWith('spotify:track:')
-          ? r.trackId.split(':').last
-          : r.trackId;
+      final rCleanId = _cleanTrackId(r.trackId);
 
       if (rCleanId == cleanId) {
         final needsThumb =
@@ -343,6 +346,7 @@ class ListeningHabitsService extends ChangeNotifier {
         if (needsThumb || needsDuration) {
           _history[i] = TrackListeningRecord(
             trackId: r.trackId,
+            source: r.source,
             title: r.title,
             artistNames: r.artistNames,
             artistIds: r.artistIds,
@@ -366,9 +370,11 @@ class ListeningHabitsService extends ChangeNotifier {
   }
 
   String _cleanTrackId(String trackId) {
-    return trackId.startsWith('spotify:track:')
-        ? trackId.split(':').last
-        : trackId;
+    final parts = trackId.split(':');
+    if (parts.length >= 3 && parts[1].toLowerCase() == 'track') {
+      return parts.sublist(2).join(':');
+    }
+    return trackId;
   }
 
   void _trimHistoryIfNeeded() {
@@ -431,9 +437,20 @@ class ListeningHabitsService extends ChangeNotifier {
         _backfillAttemptedIds.add(cleanId);
         attemptedChanged = true;
         try {
+          String? recordSource;
+          for (final existing in _history) {
+            if (_cleanTrackId(existing.trackId) == cleanId &&
+                existing.source.isNotEmpty) {
+              recordSource = existing.source;
+              break;
+            }
+          }
           final info = fetcher != null
               ? await fetcher(cleanId)
-              : await metadataManager!.getTrackInfo(cleanId);
+              : await metadataManager!.getTrackInfo(
+                  cleanId,
+                  source: recordSource,
+                );
 
           for (int i = 0; i < _history.length; i++) {
             final r = _history[i];
@@ -449,6 +466,7 @@ class ListeningHabitsService extends ChangeNotifier {
                 info.durationSecs > 0 ? info.durationSecs : r.durationSecs;
             _history[i] = TrackListeningRecord(
               trackId: r.trackId,
+              source: r.source.isNotEmpty ? r.source : info.source,
               title: r.title,
               artistNames: r.artistNames,
               artistIds: r.artistIds,
@@ -549,9 +567,8 @@ class ListeningHabitsService extends ChangeNotifier {
     try {
       await initialize();
 
-      final trackId = track.id.startsWith('spotify:track:')
-          ? track.id.split(':').last
-          : track.id;
+      final trackId = _cleanTrackId(track.id);
+      final trackSource = track.source.isNotEmpty ? track.source : null;
 
       List<String> genres = const [];
       List<String> languages = track.languages ?? const [];
@@ -559,9 +576,12 @@ class ListeningHabitsService extends ChangeNotifier {
 
       final metadataManager = _metadataManager;
       if (metadataManager != null) {
-        // 1. Fetch track genres via extended-metadata protobuf
+        // 1. Fetch track genres via metadata provider
         try {
-          genres = await metadataManager.getTrackGenres(trackId);
+          genres = await metadataManager.getTrackGenres(
+            trackId,
+            source: trackSource,
+          );
         } catch (e) {
           logger.w('[ListeningHabits] Failed to get genres for $trackId: $e');
         }
@@ -569,7 +589,10 @@ class ListeningHabitsService extends ChangeNotifier {
         // 2. If language is missing or release date is default/unset, fetch full track info
         if (languages.isEmpty || releaseDate == null || releaseDate.year == 0) {
           try {
-            final info = await metadataManager.getTrackInfo(trackId);
+            final info = await metadataManager.getTrackInfo(
+              trackId,
+              source: trackSource,
+            );
             if (info.languages != null && info.languages!.isNotEmpty) {
               languages = info.languages!;
             }
@@ -591,6 +614,7 @@ class ListeningHabitsService extends ChangeNotifier {
 
       final record = TrackListeningRecord(
         trackId: track.id,
+        source: track.source,
         title: track.title,
         artistNames: track.artists.map((a) => a.name).toList(),
         artistIds: track.artists.map((a) => a.id).toList(),
@@ -677,9 +701,7 @@ class ListeningHabitsService extends ChangeNotifier {
     final seen = <String>{};
     final uniqueTracks = <GenericSong>[];
     for (final t in tracks) {
-      final clean = t.id.startsWith('spotify:track:')
-          ? t.id.split(':').last
-          : t.id;
+      final clean = _cleanTrackId(t.id);
       if (clean.isNotEmpty && seen.add(clean)) {
         uniqueTracks.add(t);
       }
@@ -732,16 +754,12 @@ class ListeningHabitsService extends ChangeNotifier {
     final metadataManager = _metadataManager;
 
     for (final track in batch.tracks) {
-      final cleanTrackId = track.id.startsWith('spotify:track:')
-          ? track.id.split(':').last
-          : track.id;
+      final cleanTrackId = _cleanTrackId(track.id);
+      final trackSource = track.source.isNotEmpty ? track.source : null;
 
       // Check if already in history with genres
       final existingIndex = _history.indexWhere((r) {
-        final rClean = r.trackId.startsWith('spotify:track:')
-            ? r.trackId.split(':').last
-            : r.trackId;
-        return rClean == cleanTrackId;
+        return _cleanTrackId(r.trackId) == cleanTrackId;
       });
 
       if (existingIndex >= 0 && _history[existingIndex].genres.isNotEmpty) {
@@ -762,14 +780,20 @@ class ListeningHabitsService extends ChangeNotifier {
       if (metadataManager != null) {
         // 1. Fetch full track info
         try {
-          info = await metadataManager.getTrackInfo(cleanTrackId);
+          info = await metadataManager.getTrackInfo(
+            cleanTrackId,
+            source: trackSource,
+          );
         } catch (e) {
           logger.w('[ListeningHabits] Ingestion getTrackInfo failed for $cleanTrackId: $e');
         }
 
         // 2. Fetch track genres
         try {
-          genres = await metadataManager.getTrackGenres(cleanTrackId);
+          genres = await metadataManager.getTrackGenres(
+            cleanTrackId,
+            source: trackSource,
+          );
         } catch (e) {
           logger.w('[ListeningHabits] Ingestion getTrackGenres failed for $cleanTrackId: $e');
         }
@@ -791,6 +815,7 @@ class ListeningHabitsService extends ChangeNotifier {
 
       final record = TrackListeningRecord(
         trackId: track.id,
+        source: track.source.isNotEmpty ? track.source : (info?.source ?? ''),
         title: resolvedTitle,
         artistNames: resolvedArtists.map((a) => a.name).toList(),
         artistIds: resolvedArtists.map((a) => a.id).toList(),

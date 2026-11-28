@@ -535,7 +535,10 @@ class AudioStreamingProxy {
       final initData = initRes.data!;
       final initBytes =
           initData is Uint8List ? initData : Uint8List.fromList(initData);
-      final seg0Info = JumoCryptoUtils.parseSegment0(initBytes);
+      final seg0Info = JumoCryptoUtils.parseSegment0(
+        initBytes,
+        initUuidHex: cipherConfig?.initUuidHex,
+      );
       final numSegments = seg0Info.table.isNotEmpty ? seg0Info.table.length : descriptor.segmentCount;
 
       // Spooling setup to cache track as it plays
@@ -636,6 +639,7 @@ class AudioStreamingProxy {
                 ? JumoCryptoUtils.decryptSegmentAudio(
                     segmentBytes: rawSegmentBytes,
                     contentKey: contentKey,
+                    segmentUuidHex: cipherConfig?.segmentUuidHex,
                   )
                 : rawSegmentBytes;
 
@@ -733,8 +737,13 @@ class AudioStreamingProxy {
       final storage = AudioStorageService.instance;
       final cacheDir = storage.cacheDirectory;
       final format = cipherMap['format']?.toString() ?? 'ogg';
-      final keyHex = cipherMap['keyHex']?.toString() ?? '';
-      final ivHex = cipherMap['ivHex']?.toString() ?? '72e067fbddcbcf77ebe8bc643f630d93';
+      final keyHex = cipherMap['keyHex']?.toString().trim() ?? '';
+      final ivHex = cipherMap['ivHex']?.toString().trim() ?? '';
+      if (keyHex.isEmpty || ivHex.isEmpty) {
+        return shelf.Response.badRequest(
+          body: 'Missing AES-CTR keyHex or ivHex',
+        );
+      }
       final skipBytes = (cipherMap['skipBytes'] as num?)?.toInt() ?? 0;
 
       final normalizedTrackId = storage.normalizeTrackId(trackId);

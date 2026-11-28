@@ -10,15 +10,20 @@ const String likedSongsTitle = 'Liked Songs';
 
 bool isLikedSongsPlaylistId(String? id) => id == likedSongsPlaylistId;
 
-GenericPlaylist buildLikedSongsPlaylist({String? userDisplayName, int? total}) {
+GenericPlaylist buildLikedSongsPlaylist({
+  String? userDisplayName,
+  int? total,
+  String? source,
+}) {
+  final resolvedSource = source ?? '';
   return GenericPlaylist(
     id: likedSongsPlaylistId,
-    source: 'spotify',
+    source: resolvedSource,
     title: likedSongsTitle,
     thumbnailUrl: '',
     author: GenericSimpleUser(
       id: 'liked_songs_user',
-      source: 'spotify',
+      source: resolvedSource,
       displayName: userDisplayName ?? 'You',
     ),
     songs: null,

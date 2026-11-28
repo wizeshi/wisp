@@ -121,7 +121,7 @@ class AudioResolver {
     Future<String?> resolveIsrcIfNeeded() async {
       if (isrcLookupAttempted) return trackIsrc;
       isrcLookupAttempted = true;
-      if (track.source.toLowerCase() != 'spotify' || track.id.isEmpty) {
+      if (track.id.isEmpty) {
         return null;
       }
       try {
@@ -129,7 +129,11 @@ class AudioResolver {
         if (overrideLookup != null) {
           trackIsrc = await overrideLookup(track.id);
         } else {
-          final metaSource = MetadataSourceManager.instance.sources['spotify'];
+          final sourceKey = track.source.trim().toLowerCase();
+          final sources = MetadataSourceManager.instance.sources;
+          final metaSource = sourceKey.isNotEmpty
+              ? sources[sourceKey]
+              : sources.values.firstOrNull;
           if (metaSource != null) {
             trackIsrc = await metaSource.getTrackIsrc(track.id);
           }

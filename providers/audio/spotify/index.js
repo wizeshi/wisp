@@ -545,6 +545,4 @@ async function getStreamUrl(mediaId, options = {}) {
 
 const SpotifyAudioProvider = { searchAudio, getStreamUrl };
 if (typeof module !== 'undefined' && module.exports) module.exports = SpotifyAudioProvider;
-globalThis.searchAudio = searchAudio;
-globalThis.getStreamUrl = getStreamUrl;
 

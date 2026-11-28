@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
+import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
+import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 
 enum PausedBackgroundWidget {
@@ -76,15 +78,12 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
 
   static const bool _defaultAllowWriting = true;
-  static const bool _defaultAudioYouTubeEnabled = true;
   static const bool _defaultLanConnectEnabled = true;
   static const AudioQuality _defaultPreferredAudioQuality = AudioQuality.auto;
   static const bool _defaultGaplessPlaybackEnabled = true;
   static const bool _defaultCrossfadeEnabled = false;
   static const double _defaultCrossfadeDurationSeconds = 3.0;
   static const bool _defaultKeepPositionBetweenRestarts = false;
-  static const bool _defaultLyricsLrclibEnabled = true;
-  static const bool _defaultLyricsSpotifyEnabled = true;
   static const HandoffSecurityLevel _defaultHandoffSecurityLevel =
       HandoffSecurityLevel.keyExchange;
   static const List<PausedBackgroundWidget>
@@ -105,8 +104,7 @@ class PreferencesProvider extends ChangeNotifier {
   bool _allowWriting = _defaultAllowWriting;
   bool get allowWriting => _allowWriting;
 
-  bool _audioYouTubeEnabled = _defaultAudioYouTubeEnabled;
-  bool get audioYouTubeEnabled => _audioYouTubeEnabled;
+  bool get audioYouTubeEnabled => isProviderEnabled('youtube', type: 'audio');
 
   AudioQuality _preferredAudioQuality = _defaultPreferredAudioQuality;
   AudioQuality get preferredAudioQuality => _preferredAudioQuality;
@@ -123,11 +121,9 @@ class PreferencesProvider extends ChangeNotifier {
   bool _keepPositionBetweenRestarts = _defaultKeepPositionBetweenRestarts;
   bool get keepPositionBetweenRestarts => _keepPositionBetweenRestarts;
 
-  bool _lyricsLrclibEnabled = _defaultLyricsLrclibEnabled;
-  bool get lyricsLrclibEnabled => _lyricsLrclibEnabled;
+  bool get lyricsLrclibEnabled => isProviderEnabled('lrclib', type: 'lyrics');
 
-  bool _lyricsSpotifyEnabled = _defaultLyricsSpotifyEnabled;
-  bool get lyricsSpotifyEnabled => _lyricsSpotifyEnabled;
+  bool get lyricsSpotifyEnabled => isProviderEnabled('spotify', type: 'lyrics');
 
   HandoffSecurityLevel _handoffSecurityLevel = _defaultHandoffSecurityLevel;
   HandoffSecurityLevel get handoffSecurityLevel => _handoffSecurityLevel;
@@ -167,14 +163,26 @@ class PreferencesProvider extends ChangeNotifier {
     return !_disabledProviderIds.contains(lower);
   }
 
-  bool get hasMetadataProviderEnabled =>
-      isProviderEnabled('spotify', type: 'metadata') ||
-      isProviderEnabled('youtube', type: 'metadata');
-  bool get hasLyricsProviderEnabled =>
-      _lyricsLrclibEnabled || _lyricsSpotifyEnabled || isProviderEnabled('betterlyrics', type: 'lyrics');
-  bool get hasAudioProviderEnabled =>
-      isProviderEnabled('youtube', type: 'audio') ||
-      AudioSourceManager.instance.getOrderedSources(this).isNotEmpty;
+  bool get hasMetadataProviderEnabled {
+    final ids = <String>{
+      ...MetadataSourceManager.instance.sources.keys,
+      'youtube',
+    };
+    return ids.any((id) => isProviderEnabled(id, type: 'metadata'));
+  }
+
+  bool get hasLyricsProviderEnabled {
+    final ids = LyricsSourceManager.instance.sources.keys;
+    return ids.any((id) => isProviderEnabled(id, type: 'lyrics'));
+  }
+
+  bool get hasAudioProviderEnabled {
+    final ids = <String>{
+      ...AudioSourceManager.instance.sources.keys,
+      'youtube',
+    };
+    return ids.any((id) => isProviderEnabled(id, type: 'audio'));
+  }
 
   PreferencesProvider() {
     _load();
@@ -188,8 +196,6 @@ class PreferencesProvider extends ChangeNotifier {
       _animatedCanvasEnabled =
           prefs.getBool(_keyAnimatedCanvas) ?? _animatedCanvasEnabled;
       _allowWriting = prefs.getBool(_keyAllowWriting) ?? _defaultAllowWriting;
-      _audioYouTubeEnabled =
-          prefs.getBool(_keyAudioYouTubeEnabled) ?? _defaultAudioYouTubeEnabled;
       _preferredAudioQuality = AudioQuality.fromString(
         prefs.getString(_keyPreferredAudioQuality),
       );
@@ -204,11 +210,6 @@ class PreferencesProvider extends ChangeNotifier {
       _keepPositionBetweenRestarts =
           prefs.getBool(_keyKeepPositionBetweenRestarts) ??
           _defaultKeepPositionBetweenRestarts;
-      _lyricsLrclibEnabled =
-          prefs.getBool(_keyLyricsLrclibEnabled) ?? _defaultLyricsLrclibEnabled;
-      _lyricsSpotifyEnabled =
-          prefs.getBool(_keyLyricsSpotifyEnabled) ??
-          _defaultLyricsSpotifyEnabled;
       _handoffSecurityLevel = HandoffSecurityLevelJson.fromJson(
         prefs.getString(_keyHandoffSecurityLevel),
       );
@@ -238,33 +239,38 @@ class PreferencesProvider extends ChangeNotifier {
             .toList(growable: false);
       }
       _firstBootCompleted = prefs.getBool(_keyFirstBootCompleted) ?? false;
-      _disabledProviderIds =
-          List<String>.from(prefs.getStringList(_keyDisabledProviderIds) ?? <String>[]);
+      _disabledProviderIds = List<String>.from(
+        prefs.getStringList(_keyDisabledProviderIds) ?? <String>[],
+      );
 
       bool needsSave = false;
-      if (prefs.containsKey('metadata_spotify_enabled')) {
-        if (prefs.getBool('metadata_spotify_enabled') == false) {
-          if (!_disabledProviderIds.contains('metadata:spotify')) {
-            _disabledProviderIds.add('metadata:spotify');
+      const legacyEnableKeys = <String, String>{
+        'metadata_spotify_enabled': 'metadata:spotify',
+        'metadata_youtube_enabled': 'metadata:youtube',
+        _keyAudioYouTubeEnabled: 'audio:youtube',
+        _keyLyricsLrclibEnabled: 'lyrics:lrclib',
+        _keyLyricsSpotifyEnabled: 'lyrics:spotify',
+      };
+      for (final entry in legacyEnableKeys.entries) {
+        if (prefs.containsKey(entry.key)) {
+          if (prefs.getBool(entry.key) == false &&
+              !_disabledProviderIds.contains(entry.value)) {
+            _disabledProviderIds.add(entry.value);
           }
+          await prefs.remove(entry.key);
+          needsSave = true;
         }
-        await prefs.remove('metadata_spotify_enabled');
-        needsSave = true;
-      }
-      if (prefs.containsKey('metadata_youtube_enabled')) {
-        if (prefs.getBool('metadata_youtube_enabled') == false) {
-          if (!_disabledProviderIds.contains('metadata:youtube')) {
-            _disabledProviderIds.add('metadata:youtube');
-          }
-        }
-        await prefs.remove('metadata_youtube_enabled');
-        needsSave = true;
       }
       if (needsSave) {
-        await prefs.setStringList(_keyDisabledProviderIds, _disabledProviderIds);
+        await prefs.setStringList(
+          _keyDisabledProviderIds,
+          _disabledProviderIds,
+        );
       }
-      for (final type in ['metadata', 'lyrics', 'auth']) {
-        final list = prefs.getStringList('$_keyProviderPriorityOrderPrefix$type');
+      for (final type in ['metadata', 'audio', 'lyrics', 'auth']) {
+        final list = prefs.getStringList(
+          '$_keyProviderPriorityOrderPrefix$type',
+        );
         if (list != null) {
           _providerOrders[type] = List.unmodifiable(list);
         }
@@ -306,6 +312,14 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  static Future<List<String>> getProviderOrderStatic(String type) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(
+          '$_keyProviderPriorityOrderPrefix${type.toLowerCase()}',
+        ) ??
+        const [];
+  }
+
   static Future<bool> isProviderEnabledStatic(String id, {String? type}) async {
     final prefs = await SharedPreferences.getInstance();
     final disabled = prefs.getStringList(_keyDisabledProviderIds) ?? <String>[];
@@ -329,8 +343,11 @@ class PreferencesProvider extends ChangeNotifier {
 
   static Future<bool> isAudioYouTubeEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyAudioYouTubeEnabled) ??
-        _defaultAudioYouTubeEnabled;
+    if (prefs.containsKey(_keyAudioYouTubeEnabled) &&
+        prefs.getBool(_keyAudioYouTubeEnabled) == false) {
+      return false;
+    }
+    return isProviderEnabledStatic('youtube', type: 'audio');
   }
 
   static Future<bool> isGaplessPlaybackEnabled() async {
@@ -367,14 +384,20 @@ class PreferencesProvider extends ChangeNotifier {
 
   static Future<bool> isLyricsLrclibEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyLyricsLrclibEnabled) ??
-        _defaultLyricsLrclibEnabled;
+    if (prefs.containsKey(_keyLyricsLrclibEnabled) &&
+        prefs.getBool(_keyLyricsLrclibEnabled) == false) {
+      return false;
+    }
+    return isProviderEnabledStatic('lrclib', type: 'lyrics');
   }
 
   static Future<bool> isLyricsSpotifyEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyLyricsSpotifyEnabled) ??
-        _defaultLyricsSpotifyEnabled;
+    if (prefs.containsKey(_keyLyricsSpotifyEnabled) &&
+        prefs.getBool(_keyLyricsSpotifyEnabled) == false) {
+      return false;
+    }
+    return isProviderEnabledStatic('spotify', type: 'lyrics');
   }
 
   static Future<bool> isDebugModeEnabled() async {
@@ -412,7 +435,12 @@ class PreferencesProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyAutoRegisterLocalProviders, enabled);
-      await LyricsSourceManager.instance.reload();
+      await Future.wait([
+        AuthSourceManager.instance.reload(),
+        AudioSourceManager.instance.reload(),
+        MetadataSourceManager.instance.reload(),
+        LyricsSourceManager.instance.reload(),
+      ]);
       return true;
     } catch (_) {
       return false;
@@ -510,13 +538,6 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   Future<void> setAudioYouTubeEnabled(bool enabled) async {
-    if (enabled == _audioYouTubeEnabled) return;
-    _audioYouTubeEnabled = enabled;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keyAudioYouTubeEnabled, enabled);
-    } catch (_) {}
     await setProviderEnabled('youtube', enabled, type: 'audio');
   }
 
@@ -605,18 +626,11 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   Future<void> setLyricsLrclibEnabled(bool enabled) async {
-    await setProviderEnabled('lrclib', enabled);
-    _lyricsLrclibEnabled = enabled;
+    await setProviderEnabled('lrclib', enabled, type: 'lyrics');
   }
 
   Future<void> setLyricsSpotifyEnabled(bool enabled) async {
-    if (enabled == _lyricsSpotifyEnabled) return;
-    _lyricsSpotifyEnabled = enabled;
-    notifyListeners();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keyLyricsSpotifyEnabled, enabled);
-    } catch (_) {}
+    await setProviderEnabled('spotify', enabled, type: 'lyrics');
   }
 
   Future<void> setHandoffSecurityLevel(HandoffSecurityLevel level) async {

@@ -24,17 +24,24 @@ import 'crypto_bridge_utils.dart';
 import 'jumo_crypto_utils.dart';
 import 'service_session_manager.dart';
 
-/// Runs ECDH + AES-GCM + optional gzip decode + JSON decode off the UI isolate.
-dynamic _decryptJumoPayloadWorker(Map<String, String> params) {
-  final clientPrivHex = params['clientPrivHex']!;
-  final serverPubKey = params['serverPubKey']!;
-  final bodyB64 = params['bodyB64']!;
-  final url = params['url']!;
-  final nonce = params['nonce']!;
+/// Runs generic ECDH + HKDF-SHA256 + AES-GCM + optional gzip decode + optional JSON decode off the UI isolate.
+dynamic _decryptEcdhAesGcmWorker(Map<String, dynamic> params) {
+  final clientPrivHex = params['clientPrivHex'] as String;
+  final serverPubKey = params['serverPubKey'] as String;
+  final bodyB64 = params['bodyB64'] as String;
+  final saltStr = params['salt'] as String? ?? '';
+  final infoStr = params['info'] as String? ?? '';
+  final aadStr = params['aad'] as String? ?? '';
+  final gunzip = params['gunzip'] as bool? ?? true;
+  final parseJson = params['parseJson'] as bool? ?? true;
 
   final sharedX =
       JumoCryptoUtils.deriveSharedSecretX(clientPrivHex, serverPubKey);
-  final aesKey = JumoCryptoUtils.deriveAesGcmKey(sharedX);
+  final aesKey = JumoCryptoUtils.deriveAesGcmKey(
+    sharedX,
+    saltStr: saltStr,
+    infoStr: infoStr,
+  );
 
   var cleanB64 = bodyB64.replaceAll('-', '+').replaceAll('_', '/');
   while (cleanB64.length % 4 != 0) {
@@ -43,7 +50,7 @@ dynamic _decryptJumoPayloadWorker(Map<String, String> params) {
   final bodyBytes = base64Decode(cleanB64);
   final iv = bodyBytes.sublist(0, 12);
   final ciphertext = bodyBytes.sublist(12);
-  final aad = Uint8List.fromList(utf8.encode('$url\n$nonce'));
+  final aad = Uint8List.fromList(utf8.encode(aadStr));
 
   final decrypted = JumoCryptoUtils.decryptAesGcm(
     key: aesKey,
@@ -52,13 +59,14 @@ dynamic _decryptJumoPayloadWorker(Map<String, String> params) {
     aad: aad,
   );
   Uint8List finalBytes = decrypted;
-  if (finalBytes.length >= 2 &&
+  if (gunzip &&
+      finalBytes.length >= 2 &&
       finalBytes[0] == 0x1f &&
       finalBytes[1] == 0x8b) {
     finalBytes = Uint8List.fromList(gzip.decode(finalBytes));
   }
   final decryptedText = utf8.decode(finalBytes);
-  return jsonDecode(decryptedText);
+  return parseJson ? jsonDecode(decryptedText) : decryptedText;
 }
 
 /// Configures and installs the standardized `wisp.*` host bridges into a JavaScript runtime.
@@ -534,6 +542,41 @@ class JsProviderBridge {
       return '';
     });
 
+    runtime.onMessage('wisp_crypto_decrypt_ecdh_aes_gcm', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final params = <String, dynamic>{
+            'clientPrivHex': map['clientPrivHex'] as String,
+            'serverPubKey': map['serverPubKey'] as String,
+            'bodyB64': map['bodyB64'] as String,
+            'salt': map['salt'] as String? ?? '',
+            'info': map['info'] as String? ?? '',
+            'aad': map['aad'] as String? ?? '',
+            'gunzip': map['gunzip'] as bool? ?? true,
+            'parseJson': map['parseJson'] as bool? ?? true,
+          };
+
+          final result = await Isolate.run(
+            () => _decryptEcdhAesGcmWorker(params),
+          );
+
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'result': result});
+          }
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
     runtime.onMessage('wisp_crypto_decrypt_jumo', (dynamic args) {
       unawaited(() async {
         int? cbId;
@@ -542,16 +585,21 @@ class JsProviderBridge {
               ? jsonDecode(args) as Map<String, dynamic>
               : (args as Map).cast<String, dynamic>();
           cbId = map['cbId'] as int?;
-          final params = <String, String>{
+          final url = map['url'] as String? ?? '';
+          final nonce = map['nonce'] as String? ?? '';
+          final params = <String, dynamic>{
             'clientPrivHex': map['clientPrivHex'] as String,
             'serverPubKey': map['serverPubKey'] as String,
             'bodyB64': map['bodyB64'] as String,
-            'url': map['url'] as String,
-            'nonce': map['nonce'] as String,
+            'salt': 'jumo-response-v1',
+            'info': 'fetch-json',
+            'aad': '$url\n$nonce',
+            'gunzip': true,
+            'parseJson': true,
           };
 
           final jsonResult = await Isolate.run(
-            () => _decryptJumoPayloadWorker(params),
+            () => _decryptEcdhAesGcmWorker(params),
           );
 
           if (cbId != null) {
@@ -1112,7 +1160,9 @@ class JsProviderBridge {
               body: body,
               bodyBase64: bodyBase64,
               responseType: (options && options.responseType) || null,
-              label: (options && options.label) || null
+              label: (options && options.label) || null,
+              providerId: (options && options.__providerId) || null,
+              providerName: (options && options.__providerName) || null
             };
             sendMessage('wisp_fetch', JSON.stringify(payload));
           });
@@ -1241,21 +1291,36 @@ class JsProviderBridge {
               sendMessage('wisp_crypto_generate_p256_keypair', JSON.stringify({ cbId: cbId }));
             });
           },
-          decryptJumoPayload: function(options) {
+          decryptEcdhAesGcm: function(options) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
               globalThis.__wisp_pending_callbacks[cbId] = function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.result : null);
               };
-              sendMessage('wisp_crypto_decrypt_jumo', JSON.stringify({
+              sendMessage('wisp_crypto_decrypt_ecdh_aes_gcm', JSON.stringify({
                 cbId: cbId,
                 clientPrivHex: options.clientPrivHex,
                 serverPubKey: options.serverPubKey,
                 bodyB64: options.bodyB64,
-                url: options.url,
-                nonce: options.nonce
+                salt: options.salt || '',
+                info: options.info || '',
+                aad: options.aad || '',
+                gunzip: options.gunzip !== undefined ? Boolean(options.gunzip) : true,
+                parseJson: options.parseJson !== undefined ? Boolean(options.parseJson) : true
               }));
+            });
+          },
+          decryptJumoPayload: function(options) {
+            return globalThis.wisp.crypto.decryptEcdhAesGcm({
+              clientPrivHex: options.clientPrivHex,
+              serverPubKey: options.serverPubKey,
+              bodyB64: options.bodyB64,
+              salt: 'jumo-response-v1',
+              info: 'fetch-json',
+              aad: (options.url || '') + '\\n' + (options.nonce || ''),
+              gunzip: true,
+              parseJson: true
             });
           }
         },
@@ -1279,8 +1344,45 @@ class JsProviderBridge {
           }
         },
 
+        createConsole: function(providerId, providerName) {
+          var formatArgs = function(args) {
+            var parts = [];
+            for (var i = 0; i < args.length; i++) {
+              var v = args[i];
+              if (typeof v === 'object' && v !== null) {
+                try { parts.push(JSON.stringify(v)); } catch (_) { parts.push(String(v)); }
+              } else {
+                parts.push(String(v));
+              }
+            }
+            return parts.join(' ');
+          };
+          var emit = function(level, args) {
+            sendMessage('wisp_log', JSON.stringify({
+              level: level,
+              msg: formatArgs(args),
+              providerId: providerId,
+              providerName: providerName
+            }));
+          };
+          return {
+            log: function() { emit('info', arguments); },
+            info: function() { emit('info', arguments); },
+            warn: function() { emit('warn', arguments); },
+            error: function() { emit('error', arguments); },
+            debug: function() { emit('debug', arguments); }
+          };
+        },
+
         createScope: function(providerId, providerName, serviceId) {
           var scope = Object.create(globalThis.wisp);
+          scope.fetch = function(url, options) {
+            var merged = Object.assign({}, options || {}, {
+              __providerId: providerId,
+              __providerName: providerName
+            });
+            return globalThis.wisp.fetch(url, merged);
+          };
           scope.storage = {
             get: function(key) {
               return globalThis.wisp.storage.get(key, providerId);

@@ -298,8 +298,10 @@ class LibraryTabViewState extends State<LibraryTabView> {
       return existingLocal.first;
     }
 
+    final metadata = context.read<MetadataManager>();
     return buildLikedSongsPlaylist(
-      userDisplayName: context.read<MetadataManager>().userDisplayName,
+      userDisplayName: metadata.userDisplayName,
+      source: metadata.activeCatalogProvider?.providerId ?? '',
     );
   }
 
