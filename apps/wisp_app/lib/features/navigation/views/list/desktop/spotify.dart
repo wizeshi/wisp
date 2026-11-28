@@ -40,6 +40,8 @@ class DesktopSpotifyListView extends StatefulWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
+  final RepeatMode pendingRepeatMode;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -87,6 +89,8 @@ class DesktopSpotifyListView extends StatefulWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
+    this.pendingRepeatMode = RepeatMode.off,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -462,7 +466,12 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           ),
           const SizedBox(width: 16),
           Selector<WispAudioHandler, bool>(
-            selector: (context, player) => player.shuffleEnabled,
+            selector: (context, player) {
+              final isActive =
+                  player.currentTrack != null &&
+                  player.playbackContext?.matches(widget.viewContext) == true;
+              return isActive ? player.shuffleEnabled : widget.pendingShuffle;
+            },
             builder: (context, shuffleActive, _) {
               return GenericIconButton(
                 onPressed: widget.onShuffle,
@@ -478,7 +487,12 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           ),
           const SizedBox(width: 8),
           Selector<WispAudioHandler, RepeatMode>(
-            selector: (context, player) => player.repeatMode,
+            selector: (context, player) {
+              final isActive =
+                  player.currentTrack != null &&
+                  player.playbackContext?.matches(widget.viewContext) == true;
+              return isActive ? player.repeatMode : widget.pendingRepeatMode;
+            },
             builder: (context, repeatMode, _) {
               return GenericIconButton(
                 onPressed: widget.onToggleLoop,
@@ -797,44 +811,42 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
             ? widget.datesAdded![originalIndex]
             : null;
 
-        return RepaintBoundary(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: TrackRow(
-              track: song,
-              style: AppStyle.Spotify,
-              viewContext: widget.viewContext,
-              index: rowIndex,
-              playIconLocation: PlayIconLocation.number,
-              showAlbumName: isPlaylist && availableWidth > 600,
-              showDateAdded: isPlaylist && availableWidth > 800,
-              dateAdded: dateAdded,
-              showDuration: true,
-              trailing: SizedBox(
-                width: 36,
-                child: Center(
-                  child: LikeButton(
-                    track: song,
-                    hoverOnlyWhenUnliked: true,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: TrackRow(
+            track: song,
+            style: AppStyle.Spotify,
+            viewContext: widget.viewContext,
+            index: rowIndex,
+            playIconLocation: PlayIconLocation.number,
+            showAlbumName: isPlaylist && availableWidth > 600,
+            showDateAdded: isPlaylist && availableWidth > 800,
+            dateAdded: dateAdded,
+            showDuration: true,
+            trailing: SizedBox(
+              width: 36,
+              child: Center(
+                child: LikeButton(
+                  track: song,
+                  hoverOnlyWhenUnliked: true,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
-              onTap: () => widget.onPlayTrack(rowIndex),
-              onPlayPause: () => widget.onPlayTrack(rowIndex),
-              onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-              onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-              onMoreTap: (buttonContext) =>
-                  widget.onTrackContextMenu(buttonContext, song, null),
-              onSecondaryTapDown: (details) => widget.onTrackContextMenu(
-                context,
-                song,
-                details.globalPosition,
-              ),
+            ),
+            onTap: () => widget.onPlayTrack(rowIndex),
+            onPlayPause: () => widget.onPlayTrack(rowIndex),
+            onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+            onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
+            onMoreTap: (buttonContext) =>
+                widget.onTrackContextMenu(buttonContext, song, null),
+            onSecondaryTapDown: (details) => widget.onTrackContextMenu(
+              context,
+              song,
+              details.globalPosition,
             ),
           ),
         );
-      }, childCount: widget.sortedIndices.length),
+      }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
     );
   }
 

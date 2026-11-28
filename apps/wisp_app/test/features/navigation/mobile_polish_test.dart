@@ -69,6 +69,9 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
 
   @override
   List<MetadataProvider> get allProviders => const [];
+
+  @override
+  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
 }
 
 GenericSong _makeSong(String id, String title, String artist) {

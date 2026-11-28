@@ -575,41 +575,39 @@ class DesktopAppleMusicListView extends StatelessWidget {
         if (originalIndex >= songs.length) return null;
         final song = songs[originalIndex];
 
-        return RepaintBoundary(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: TrackRow(
-              track: song,
-              style: AppStyle.AppleMusic,
-              viewContext: viewContext,
-              index: null,
-              playIconLocation: PlayIconLocation.art,
-              showAlbumName: isPlaylist && availableWidth > 600,
-              showDuration: true,
-              showArtistColumn: true,
-              showArtistInline: false,
-              trailing: SizedBox(
-                width: 36,
-                child: Center(
-                  child: LikeButton(
-                    track: song,
-                    hoverOnlyWhenUnliked: true,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: TrackRow(
+            track: song,
+            style: AppStyle.AppleMusic,
+            viewContext: viewContext,
+            index: null,
+            playIconLocation: PlayIconLocation.art,
+            showAlbumName: isPlaylist && availableWidth > 600,
+            showDuration: true,
+            showArtistColumn: true,
+            showArtistInline: false,
+            trailing: SizedBox(
+              width: 36,
+              child: Center(
+                child: LikeButton(
+                  track: song,
+                  hoverOnlyWhenUnliked: true,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
-              onTap: () => onPlayTrack(rowIndex),
-              onPlayPause: () => onPlayTrack(rowIndex),
-              onAlbumTap: () => onOpenAlbum?.call(song.album),
-              onArtistTap: (artist) => onOpenArtist?.call(artist),
-              onMoreTap: (buttonContext) =>
-                  onTrackContextMenu(buttonContext, song, null),
-              onSecondaryTapDown: (details) =>
-                  onTrackContextMenu(context, song, details.globalPosition),
             ),
+            onTap: () => onPlayTrack(rowIndex),
+            onPlayPause: () => onPlayTrack(rowIndex),
+            onAlbumTap: () => onOpenAlbum?.call(song.album),
+            onArtistTap: (artist) => onOpenArtist?.call(artist),
+            onMoreTap: (buttonContext) =>
+                onTrackContextMenu(buttonContext, song, null),
+            onSecondaryTapDown: (details) =>
+                onTrackContextMenu(context, song, details.globalPosition),
           ),
         );
-      }, childCount: sortedIndices.length),
+      }, childCount: sortedIndices.length, addAutomaticKeepAlives: false),
     );
   }
 

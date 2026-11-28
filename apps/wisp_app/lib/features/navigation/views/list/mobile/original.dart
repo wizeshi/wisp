@@ -38,6 +38,7 @@ class MobileOriginalListView extends StatefulWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -80,6 +81,7 @@ class MobileOriginalListView extends StatefulWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -106,7 +108,7 @@ class MobileOriginalListView extends StatefulWidget {
 }
 
 class _MobileOriginalListViewState extends State<MobileOriginalListView> {
-  bool _showStickyBar = false;
+  final ValueNotifier<bool> _showStickyBarNotifier = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -126,16 +128,15 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _showStickyBarNotifier.dispose();
     super.dispose();
   }
 
   void _onScroll() {
     if (!widget.scrollController.hasClients) return;
     final shouldShow = widget.scrollController.offset > 260;
-    if (shouldShow != _showStickyBar) {
-      setState(() {
-        _showStickyBar = shouldShow;
-      });
+    if (shouldShow != _showStickyBarNotifier.value) {
+      _showStickyBarNotifier.value = shouldShow;
     }
   }
 
@@ -161,28 +162,36 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
         Scaffold(
           backgroundColor: colors.canvas,
           extendBodyBehindAppBar: true,
-          appBar: AppBar(
-            backgroundColor: _showStickyBar
-                ? colors.chrome
-                : Colors.transparent,
-            elevation: _showStickyBar ? 2 : 0,
-            leading: GenericIconButton(
-              icon: Icon(Icons.arrow_back, color: colors.textPrimary),
-              onPressed: () => NavigationHistory.instance.goBack(),
-            ),
-            title: AnimatedOpacity(
-              opacity: _showStickyBar ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 200),
-              child: Text(
-                widget.title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(kToolbarHeight),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showStickyBarNotifier,
+              builder: (context, showStickyBar, _) {
+                return AppBar(
+                  backgroundColor: showStickyBar
+                      ? colors.chrome
+                      : Colors.transparent,
+                  elevation: showStickyBar ? 2 : 0,
+                  leading: GenericIconButton(
+                    icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+                    onPressed: () => NavigationHistory.instance.goBack(),
+                  ),
+                  title: AnimatedOpacity(
+                    opacity: showStickyBar ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Text(
+                      widget.title,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
           body: CustomScrollView(
@@ -228,45 +237,43 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
                   if (originalIndex >= widget.songs.length) return null;
                   final song = widget.songs[originalIndex];
 
-                  return RepaintBoundary(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: TrackRow(
-                        track: song,
-                        style: AppStyle.Original,
-                        viewContext: widget.viewContext,
-                        index: null,
-                        showAlbumName: false,
-                        showDuration: false,
-                        trailing: SizedBox(
-                          width: 36,
-                          child: Center(
-                            child: LikeButton(
-                              track: song,
-                              hoverOnlyWhenUnliked: false,
-                            ),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: TrackRow(
+                      track: song,
+                      style: AppStyle.Original,
+                      viewContext: widget.viewContext,
+                      index: null,
+                      showAlbumName: false,
+                      showDuration: false,
+                      trailing: SizedBox(
+                        width: 36,
+                        child: Center(
+                          child: LikeButton(
+                            track: song,
+                            hoverOnlyWhenUnliked: false,
                           ),
                         ),
-                        onTap: () => widget.onPlayTrack(rowIndex),
-                        onPlayPause: () => widget.onPlayTrack(rowIndex),
-                        onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-                        onArtistTap: (artist) =>
-                            widget.onOpenArtist?.call(artist),
-                        onMoreTap: (buttonContext) => widget.onTrackContextMenu(
-                          buttonContext,
-                          song,
-                          null,
-                        ),
-                        onLongPress: () =>
-                            widget.onTrackContextMenu(
-                              context,
-                              song,
-                              null,
-                            ),
                       ),
+                      onTap: () => widget.onPlayTrack(rowIndex),
+                      onPlayPause: () => widget.onPlayTrack(rowIndex),
+                      onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                      onArtistTap: (artist) =>
+                          widget.onOpenArtist?.call(artist),
+                      onMoreTap: (buttonContext) => widget.onTrackContextMenu(
+                        buttonContext,
+                        song,
+                        null,
+                      ),
+                      onLongPress: () =>
+                          widget.onTrackContextMenu(
+                            context,
+                            song,
+                            null,
+                          ),
                     ),
                   );
-                }, childCount: widget.sortedIndices.length),
+                }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
               ),
               if (widget.showRecommendations)
                 SliverToBoxAdapter(
@@ -282,51 +289,59 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
         Positioned(
           top: MediaQuery.paddingOf(context).top + kToolbarHeight - 25,
           right: 16,
-          child: IgnorePointer(
-            ignoring: !_showStickyBar,
-            child: AnimatedScale(
-              scale: _showStickyBar ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutBack,
-              child: AnimatedOpacity(
-                opacity: _showStickyBar ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.shadow.withValues(
-                          alpha: colors.isDark ? 0.45 : 0.18,
-                        ),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: SizedBox(
-                    width: 50,
-                    height: 50,
-                    child: Selector<WispAudioHandler, bool>(
-                      selector: (context, player) =>
-                          player.isPlaying &&
-                          player.currentTrack != null &&
-                          player.playbackContext?.matches(widget.viewContext) ==
-                              true,
-                      builder: (context, isPlayingList, _) {
-                        return GenericFilledButton(
-                          onPressed: widget.isLoading ? null : widget.onPlayAll,
-                          backgroundColor: colorScheme.primary,
-                          foregroundColor: colorScheme.onPrimary,
-                          shape: const CircleBorder(),
-                          padding: EdgeInsets.zero,
-                          child: Icon(
-                            isPlayingList ? Icons.pause : Icons.play_arrow,
-                            size: 28,
-                          ),
-                        );
-                      },
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showStickyBarNotifier,
+              builder: (context, showStickyBar, child) {
+                return IgnorePointer(
+                  ignoring: !showStickyBar,
+                  child: AnimatedScale(
+                    scale: showStickyBar ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutBack,
+                    child: AnimatedOpacity(
+                      opacity: showStickyBar ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: child,
                     ),
+                  ),
+                );
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.shadow.withValues(
+                        alpha: colors.isDark ? 0.45 : 0.18,
+                      ),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: Selector<WispAudioHandler, bool>(
+                    selector: (context, player) =>
+                        player.isPlaying &&
+                        player.currentTrack != null &&
+                        player.playbackContext?.matches(widget.viewContext) ==
+                            true,
+                    builder: (context, isPlayingList, _) {
+                      return GenericFilledButton(
+                        onPressed: widget.isLoading ? null : widget.onPlayAll,
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        child: Icon(
+                          isPlayingList ? Icons.pause : Icons.play_arrow,
+                          size: 28,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -440,7 +455,12 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
     return Row(
       children: [
         Selector<WispAudioHandler, bool>(
-          selector: (context, player) => player.shuffleEnabled,
+          selector: (context, player) {
+            final isActive =
+                player.currentTrack != null &&
+                player.playbackContext?.matches(widget.viewContext) == true;
+            return isActive ? player.shuffleEnabled : widget.pendingShuffle;
+          },
           builder: (context, shuffleActive, _) {
             return GenericIconButton(
               onPressed: widget.onShuffle,

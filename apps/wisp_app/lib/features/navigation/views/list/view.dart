@@ -64,6 +64,8 @@ class SharedListDetailView extends StatefulWidget {
   final List<GenericSimpleArtist> artists;
   final LibraryView initialLibraryView;
   final int initialNavIndex;
+  @visibleForTesting
+  final bool? isDesktopOverride;
 
   const SharedListDetailView({
     super.key,
@@ -77,6 +79,7 @@ class SharedListDetailView extends StatefulWidget {
     required this.artists,
     required this.initialLibraryView,
     required this.initialNavIndex,
+    this.isDesktopOverride,
   });
 
   @override
@@ -84,7 +87,7 @@ class SharedListDetailView extends StatefulWidget {
 }
 
 class _SharedListDetailViewState extends State<SharedListDetailView> {
-  bool get _isDesktop => isDesktopPlatform;
+  bool get _isDesktop => widget.isDesktopOverride ?? isDesktopPlatform;
   bool _isLoading = true;
   bool _isRefreshing = false;
   final MetadataRevalidatorToken _revalidationToken =
@@ -102,8 +105,9 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
   late final MetadataManager _metadataManager;
   late final LocalPlaylistState _localPlaylists;
   late final LibraryState _libraryState;
-  bool _preShuffleEnabled = false;
-  List<GenericSong> _preShuffledQueue = [];
+  bool _pendingShuffle = false;
+  global_audio_player.RepeatMode _pendingRepeatMode =
+      global_audio_player.RepeatMode.off;
   String _searchQuery = '';
   List<PlaylistItem> _recommendedSongs = [];
   List<GenericSong> _cachedRecSongs = const [];
@@ -117,12 +121,19 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
   bool _isLoadingRecommendations = false;
   bool _restoredScrollOffset = false;
 
+  void _syncPendingPlaybackModes() {
+    final player = context.read<global_audio_player.WispAudioHandler>();
+    _pendingShuffle = player.shuffleEnabled;
+    _pendingRepeatMode = player.repeatMode;
+  }
+
   @override
   void initState() {
     super.initState();
     _metadataManager = context.read<MetadataManager>();
     _localPlaylists = context.read<LocalPlaylistState>();
     _libraryState = context.read<LibraryState>();
+    _syncPendingPlaybackModes();
     unawaited(_metadataManager.ensureLikedTracksLoaded());
     if (widget.type == SharedListType.playlist) {
       if (isLikedSongsPlaylistId(widget.id)) {
@@ -254,6 +265,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         _cachedTotalDurationSecs = 0;
         _searchQuery = '';
         _restoredScrollOffset = false;
+        _syncPendingPlaybackModes();
       });
       _loadListDetails();
     }
@@ -729,25 +741,87 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         .toList();
   }
 
+  int? _findTrackIndexInQueue(
+    List<GenericSong> queue,
+    GenericSong song, {
+    required int preferredIndex,
+    required int currentIndex,
+  }) {
+    if (queue.isEmpty) return null;
+    if (preferredIndex >= 0 &&
+        preferredIndex < queue.length &&
+        queue[preferredIndex].id == song.id) {
+      return preferredIndex;
+    }
+    final searchStart = (currentIndex + 1).clamp(0, queue.length);
+    for (var i = searchStart; i < queue.length; i++) {
+      if (queue[i].id == song.id) {
+        return i;
+      }
+    }
+    final wrapEnd = currentIndex.clamp(0, queue.length - 1);
+    for (var i = 0; i <= wrapEnd; i++) {
+      if (queue[i].id == song.id) {
+        return i;
+      }
+    }
+    return null;
+  }
+
   Future<void> _playQueueAt(int index) async {
+    if (index < 0 || index >= _sortedIndices.length) return;
+    final originalIndex = _sortedIndices[index];
+    if (originalIndex < 0 || originalIndex >= _cachedSongsList.length) return;
+    final selectedSong = _cachedSongsList[originalIndex];
+
     final player = context.read<global_audio_player.WispAudioHandler>();
+    final coordinator = context.read<PlaybackCoordinator>();
+
+    if (_isCurrentListActive(player)) {
+      final currentId = player.currentTrack?.id;
+      final isCurrentSong =
+          currentId != null &&
+          currentId.isNotEmpty &&
+          currentId == selectedSong.id;
+
+      if (isCurrentSong) {
+        if (_isDesktop) {
+          _toggleCurrentTrackPlayback(player);
+        } else {
+          await coordinator.seek(Duration.zero);
+          if (!player.isPlaying && !player.isLoading && !player.isBuffering) {
+            await coordinator.play();
+          }
+        }
+        return;
+      }
+
+      final queueIndex = _findTrackIndexInQueue(
+        player.queueTracks,
+        selectedSong,
+        preferredIndex: index,
+        currentIndex: player.currentIndex,
+      );
+      if (queueIndex != null) {
+        await coordinator.playQueueIndex(queueIndex);
+        return;
+      }
+    }
+
     if (widget.type == SharedListType.playlist) {
       context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
     }
     final originalQueue = _buildQueueSongs();
     final queue = List<GenericSong>.from(originalQueue);
-    if (queue.isEmpty || index < 0 || index >= queue.length) return;
+    if (queue.isEmpty || index >= queue.length) return;
 
-    final contextName = widget.type == SharedListType.playlist
-        ? (_playlist?.title ?? '')
-        : (_album?.title ?? '');
-    final contextID = widget.id;
-    final contextSource = widget.type == SharedListType.playlist
-        ? _playlist?.source
-        : _album?.source;
+    final isActive = _isCurrentListActive(player);
+    final shouldShuffle = isActive ? player.shuffleEnabled : _pendingShuffle;
+    final targetRepeatMode =
+        isActive ? player.repeatMode : _pendingRepeatMode;
 
     var startIndex = index;
-    if (player.shuffleEnabled && queue.length > 1) {
+    if (shouldShuffle && queue.length > 1) {
       final current = queue[index];
       queue.removeAt(index);
       queue.shuffle(Random());
@@ -755,85 +829,44 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       startIndex = 0;
     }
 
-    await context.read<PlaybackCoordinator>().setQueue(
+    await coordinator.setQueue(
       queue,
       startIndex: startIndex,
       play: true,
-      playbackContext: PlaybackContext(
-        type: widget.type == SharedListType.playlist
-            ? PlaybackContextType.playlist
-            : PlaybackContextType.album,
-        id: contextID,
-        name: contextName,
-        source: contextSource ?? 'spotify',
-      ),
-      shuffleEnabled: player.shuffleEnabled,
-      originalQueue: player.shuffleEnabled ? originalQueue : null,
+      playbackContext: _viewContext,
+      shuffleEnabled: shouldShuffle,
+      originalQueue: shouldShuffle ? originalQueue : null,
+      repeatMode: targetRepeatMode,
     );
-    if (widget.type == SharedListType.playlist) {
-      if (mounted) {
-        context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
-      }
-    }
-    if (_preShuffleEnabled) {
-      setState(() {
-        _preShuffleEnabled = false;
-        _preShuffledQueue = [];
-      });
+    if (widget.type == SharedListType.playlist && mounted) {
+      context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
     }
   }
 
-  Future<void> _playFromStart({bool shuffle = false}) async {
-    final player = context.read<global_audio_player.WispAudioHandler>();
+  Future<void> _playFromStart({bool? shuffleOverride}) async {
     if (widget.type == SharedListType.playlist) {
       context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
     }
     final originalQueue = _buildQueueSongs();
-    final queue = _preShuffleEnabled
-        ? List<GenericSong>.from(_preShuffledQueue)
-        : List<GenericSong>.from(originalQueue);
+    final queue = List<GenericSong>.from(originalQueue);
     if (queue.isEmpty) return;
 
-    final shouldShuffle = shuffle || player.shuffleEnabled;
-    if (!_preShuffleEnabled && shouldShuffle) {
+    final shouldShuffle = shuffleOverride ?? _pendingShuffle;
+    if (shouldShuffle && queue.length > 1) {
       queue.shuffle(Random());
     }
-
-    final contextName = widget.type == SharedListType.playlist
-        ? (_playlist?.title ?? '')
-        : (_album?.title ?? '');
-    final contextID = widget.id;
-    final contextSource = widget.type == SharedListType.playlist
-        ? _playlist?.source
-        : _album?.source;
 
     await context.read<PlaybackCoordinator>().setQueue(
       queue,
       startIndex: 0,
       play: true,
-      playbackContext: PlaybackContext(
-        type: widget.type == SharedListType.playlist
-            ? PlaybackContextType.playlist
-            : PlaybackContextType.album,
-        id: contextID,
-        name: contextName,
-        source: contextSource ?? 'spotify',
-      ),
-      shuffleEnabled: _preShuffleEnabled || shouldShuffle,
-      originalQueue: (_preShuffleEnabled || shouldShuffle)
-          ? originalQueue
-          : null,
+      playbackContext: _viewContext,
+      shuffleEnabled: shouldShuffle,
+      originalQueue: shouldShuffle ? originalQueue : null,
+      repeatMode: _pendingRepeatMode,
     );
-    if (widget.type == SharedListType.playlist) {
-      if (mounted) {
-        context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
-      }
-    }
-    if (_preShuffleEnabled) {
-      setState(() {
-        _preShuffleEnabled = false;
-        _preShuffledQueue = [];
-      });
+    if (widget.type == SharedListType.playlist && mounted) {
+      context.read<LibraryFolderState>().markPlaylistPlayed(widget.id);
     }
   }
 
@@ -865,23 +898,6 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     if (player.currentTrack == null) return false;
     final playerContext = player.playbackContext;
     return playerContext != null && playerContext.matches(_viewContext);
-  }
-
-  void _toggleListShuffle(global_audio_player.WispAudioHandler player) {
-    if (_isCurrentListActive(player)) {
-      context.read<PlaybackCoordinator>().toggleShuffle();
-      return;
-    }
-
-    setState(() {
-      _preShuffleEnabled = !_preShuffleEnabled;
-      if (_preShuffleEnabled) {
-        final queue = _buildQueueSongs();
-        _preShuffledQueue = List<GenericSong>.from(queue)..shuffle(Random());
-      } else {
-        _preShuffledQueue = [];
-      }
-    });
   }
 
   /// Download all tracks in the list
@@ -1259,27 +1275,54 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     if (_items.isEmpty) return;
     final player = context.read<global_audio_player.WispAudioHandler>();
     if (_isCurrentListActive(player)) {
-      _toggleListShuffle(player);
+      unawaited(context.read<PlaybackCoordinator>().toggleShuffle());
     } else {
-      _playFromStart(shuffle: true);
+      setState(() => _pendingShuffle = !_pendingShuffle);
+    }
+  }
+
+  void _handleAppleMusicDesktopShuffle() {
+    if (_items.isEmpty) return;
+    final player = context.read<global_audio_player.WispAudioHandler>();
+    if (_isCurrentListActive(player)) {
+      unawaited(context.read<PlaybackCoordinator>().toggleShuffle());
+    } else {
+      unawaited(_playFromStart(shuffleOverride: true));
+    }
+  }
+
+  void _handleToggleLoop() {
+    final player = context.read<global_audio_player.WispAudioHandler>();
+    if (_isCurrentListActive(player)) {
+      unawaited(context.read<PlaybackCoordinator>().toggleRepeat());
+    } else {
+      setState(() {
+        _pendingRepeatMode = global_audio_player.RepeatMode.values[
+            (_pendingRepeatMode.index + 1) %
+                global_audio_player.RepeatMode.values.length];
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final localPlaylists = context.watch<LocalPlaylistState>();
     final isLocal = widget.type == SharedListType.playlist &&
         !isLikedSongsPlaylistId(widget.id) &&
-        localPlaylists.isLocalPlaylistId(widget.id);
+        context.select<LocalPlaylistState, bool>(
+          (l) => l.isLocalPlaylistId(widget.id),
+        );
 
-    final metadataManager = context.watch<MetadataManager>();
-    if (!isLocal && !metadataManager.hasEnabledProviders) {
+    final hasEnabledProviders = context.select<MetadataManager, bool>(
+      (m) => m.hasEnabledProviders,
+    );
+    if (!isLocal && !hasEnabledProviders) {
       return const ProviderDisabledState(message: 'No metadata provider is enabled.');
     }
-    final preferences = context.watch<PreferencesProvider>();
-    final style = preferences.style;
+    final style = context.select<PreferencesProvider, AppStyle>(
+      (p) => p.style,
+    );
 
-    final isDesktop = isDesktopPlatform;
+    final isDesktop = _isDesktop;
     final title =
         widget.initialTitle ?? _playlist?.title ?? _album?.title ?? '';
     final imageUrl =
@@ -1406,6 +1449,8 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
+                pendingRepeatMode: _pendingRepeatMode,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,
@@ -1413,7 +1458,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 addedRecommendationTrackIDs: _addedRecommendationTrackIDs,
                 onPlayAll: _handlePlayAll,
                 onShuffle: _handleShuffle,
-                onToggleLoop: () => context.read<global_audio_player.WispAudioHandler>().toggleRepeat(),
+                onToggleLoop: _handleToggleLoop,
                 onDownloadAll: _downloadAll,
                 onToggleLike: _toggleLikeList,
                 onContextMenu: (ctx, pos) => _showListContextMenu(anchorContext: ctx, globalPosition: pos),
@@ -1447,6 +1492,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,
@@ -1495,8 +1541,8 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 addingRecommendationTrackIDs: _addingRecommendationTrackIDs,
                 addedRecommendationTrackIDs: _addedRecommendationTrackIDs,
                 onPlayAll: _handlePlayAll,
-                onShuffle: _handleShuffle,
-                onToggleLoop: () => context.read<global_audio_player.WispAudioHandler>().toggleRepeat(),
+                onShuffle: _handleAppleMusicDesktopShuffle,
+                onToggleLoop: _handleToggleLoop,
                 onDownloadAll: _downloadAll,
                 onToggleLike: _toggleLikeList,
                 onContextMenu: (ctx, pos) => _showListContextMenu(anchorContext: ctx, globalPosition: pos),
@@ -1531,6 +1577,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,
@@ -1538,7 +1585,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 addedRecommendationTrackIDs: _addedRecommendationTrackIDs,
                 onPlayAll: _handlePlayAll,
                 onShuffle: _handleShuffle,
-                onToggleLoop: () => context.read<global_audio_player.WispAudioHandler>().toggleRepeat(),
+                onToggleLoop: _handleToggleLoop,
                 onDownloadAll: _downloadAll,
                 onToggleLike: _toggleLikeList,
                 onContextMenu: (ctx, pos) => _showListContextMenu(anchorContext: ctx, globalPosition: pos),
@@ -1576,6 +1623,8 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
+                pendingRepeatMode: _pendingRepeatMode,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,
@@ -1583,7 +1632,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 addedRecommendationTrackIDs: _addedRecommendationTrackIDs,
                 onPlayAll: _handlePlayAll,
                 onShuffle: _handleShuffle,
-                onToggleLoop: () => context.read<global_audio_player.WispAudioHandler>().toggleRepeat(),
+                onToggleLoop: _handleToggleLoop,
                 onDownloadAll: _downloadAll,
                 onToggleLike: _toggleLikeList,
                 onContextMenu: (ctx, pos) => _showListContextMenu(anchorContext: ctx, globalPosition: pos),
@@ -1617,6 +1666,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,
@@ -2066,8 +2116,8 @@ class ListDetailView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryState>();
-    final navState = context.watch<NavigationState>();
+    final library = context.read<LibraryState>();
+    final navState = context.read<NavigationState>();
     final listType = type.toLowerCase() == 'album'
         ? SharedListType.album
         : SharedListType.playlist;

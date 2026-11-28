@@ -40,6 +40,8 @@ class DesktopOriginalListView extends StatefulWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
+  final RepeatMode pendingRepeatMode;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -87,6 +89,8 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
+    this.pendingRepeatMode = RepeatMode.off,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -117,11 +121,12 @@ class DesktopOriginalListView extends StatefulWidget {
 }
 
 class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
-  bool _showStickyBar = false;
-  Color? _stickyBarColor;
+  final ValueNotifier<bool> _showStickyBarNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<ColorScheme?> _paletteNotifier =
+      ValueNotifier<ColorScheme?>(null);
+  int _paletteRequestId = 0;
   bool _searchExpanded = false;
   final TextEditingController _searchController = TextEditingController();
-  Future<ColorScheme?>? _paletteFuture;
   Brightness? _lastBrightness;
 
   @override
@@ -130,15 +135,33 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     widget.scrollController.addListener(_onScroll);
   }
 
+  void _refreshPalette(Brightness brightness) {
+    final provider = context.read<CoverArtPaletteProvider>();
+    final cached = provider.cachedPaletteForImageUrl(
+      widget.imageUrl,
+      brightness: brightness,
+    );
+    _paletteNotifier.value = cached;
+    if (cached != null || widget.imageUrl.isEmpty) {
+      _paletteRequestId++;
+      return;
+    }
+    final requestId = ++_paletteRequestId;
+    provider
+        .paletteForImageUrl(widget.imageUrl, brightness: brightness)
+        .then((scheme) {
+      if (!mounted || requestId != _paletteRequestId) return;
+      _paletteNotifier.value = scheme;
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final brightness = Theme.of(context).brightness;
-    if (_paletteFuture == null || _lastBrightness != brightness) {
+    if (_lastBrightness != brightness) {
       _lastBrightness = brightness;
-      _paletteFuture = context
-          .read<CoverArtPaletteProvider>()
-          .paletteForImageUrl(widget.imageUrl, brightness: brightness);
+      _refreshPalette(brightness);
     }
   }
 
@@ -151,15 +174,15 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     }
     if (oldWidget.imageUrl != widget.imageUrl) {
       final brightness = _lastBrightness ?? Theme.of(context).brightness;
-      _paletteFuture = context
-          .read<CoverArtPaletteProvider>()
-          .paletteForImageUrl(widget.imageUrl, brightness: brightness);
+      _refreshPalette(brightness);
     }
   }
 
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _showStickyBarNotifier.dispose();
+    _paletteNotifier.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -167,10 +190,8 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
   void _onScroll() {
     if (!widget.scrollController.hasClients) return;
     final shouldShow = widget.scrollController.offset > 240;
-    if (shouldShow != _showStickyBar) {
-      setState(() {
-        _showStickyBar = shouldShow;
-      });
+    if (shouldShow != _showStickyBarNotifier.value) {
+      _showStickyBarNotifier.value = shouldShow;
     }
   }
 
@@ -191,99 +212,108 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
         isLikedSongsPlaylistId(widget.id);
     final contentSurfaceColor = colors.canvas;
 
-    return FutureBuilder<ColorScheme?>(
-      future: _paletteFuture,
-      builder: (context, snapshot) {
-        final rawPrimary = snapshot.data?.primary;
-        final headerColor = rawPrimary != null
-            ? colors.tintedHeader(rawPrimary)
-            : (colors.isDark ? const Color(0xFF222222) : colors.surfaceElevated);
-        _stickyBarColor = headerColor;
-
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: const [0, 0.35, 1],
-                    colors: [
-                      headerColor.withValues(alpha: colors.isDark ? 0.35 : 0.65),
-                      contentSurfaceColor.withValues(alpha: 0.85),
-                      contentSurfaceColor,
-                    ],
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<ColorScheme?>(
+              valueListenable: _paletteNotifier,
+              builder: (context, palette, _) {
+                final rawPrimary = palette?.primary;
+                final headerColor = rawPrimary != null
+                    ? colors.tintedHeader(rawPrimary)
+                    : (colors.isDark
+                        ? const Color(0xFF222222)
+                        : colors.surfaceElevated);
+                final topColor = Color.alphaBlend(
+                  headerColor.withValues(alpha: colors.isDark ? 0.35 : 0.65),
+                  contentSurfaceColor,
+                );
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0, 0.35, 1],
+                      colors: [
+                        topColor,
+                        contentSurfaceColor,
+                        contentSurfaceColor,
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          child: WispSmoothScroll(
+            controller: widget.scrollController,
+            builder: (context, controller, physics) => CustomScrollView(
+              key: PageStorageKey(
+                'orig_desktop_${widget.type}_${widget.id}',
+              ),
+              controller: controller,
+              physics: physics,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+                    child: _buildHeader(context, isLikedPlaylist),
                   ),
                 ),
-              ),
-            ),
-            SafeArea(
-              bottom: false,
-              child: WispSmoothScroll(
-                controller: widget.scrollController,
-                builder: (context, controller, physics) => CustomScrollView(
-                  key: PageStorageKey(
-                    'orig_desktop_${widget.type}_${widget.id}',
-                  ),
-                  controller: controller,
-                  physics: physics,
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
-                        child: _buildHeader(context, isLikedPlaylist),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      sliver: SliverToBoxAdapter(
-                        child: LayoutBuilder(
-                          builder: (layoutContext, constraints) {
-                            return Column(
-                              children: [
-                                _buildTableHeader(
-                                  layoutContext,
-                                  constraints.maxWidth,
-                                ),
-                                const SizedBox(height: 4),
-                                const Divider(),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    SliverLayoutBuilder(
-                      builder: (sliverContext, sliverConstraints) {
-                        return SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
-                          sliver: _buildSongList(
-                            sliverConstraints.crossAxisExtent - 56,
-                          ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  sliver: SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (layoutContext, constraints) {
+                        return Column(
+                          children: [
+                            _buildTableHeader(
+                              layoutContext,
+                              constraints.maxWidth,
+                            ),
+                            const SizedBox(height: 4),
+                            const Divider(),
+                          ],
                         );
                       },
                     ),
-                    if (widget.showRecommendations)
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
-                        sliver: SliverToBoxAdapter(
-                          child: _buildRecommendations(context),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
+                SliverLayoutBuilder(
+                  builder: (sliverContext, sliverConstraints) {
+                    return SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      sliver: _buildSongList(
+                        sliverConstraints.crossAxisExtent - 56,
+                      ),
+                    );
+                  },
+                ),
+                if (widget.showRecommendations)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildRecommendations(context),
+                    ),
+                  ),
+              ],
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: SafeArea(bottom: false, child: _buildStickyBar(context)),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: SafeArea(
+            bottom: false,
+            child: RepaintBoundary(child: _buildStickyBar(context)),
+          ),
+        ),
+      ],
     );
   }
 
@@ -567,7 +597,12 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
               ),
             ),
             Selector<WispAudioHandler, RepeatMode>(
-              selector: (context, player) => player.repeatMode,
+              selector: (context, player) {
+                final isActive =
+                    player.currentTrack != null &&
+                    player.playbackContext?.matches(widget.viewContext) == true;
+                return isActive ? player.repeatMode : widget.pendingRepeatMode;
+              },
               builder: (context, repeatMode, _) {
                 final repeatActive = repeatMode != RepeatMode.off;
                 return SizedBox(
@@ -593,9 +628,14 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 );
               },
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
             Selector<WispAudioHandler, bool>(
-              selector: (context, player) => player.shuffleEnabled,
+              selector: (context, player) {
+                final isActive =
+                    player.currentTrack != null &&
+                    player.playbackContext?.matches(widget.viewContext) == true;
+                return isActive ? player.shuffleEnabled : widget.pendingShuffle;
+              },
               builder: (context, shuffleActive, _) {
                 return SizedBox(
                   width: 40,
@@ -615,7 +655,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 );
               },
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Selector<WispAudioHandler, bool>(
               selector: (context, player) =>
                   player.isPlaying &&
@@ -774,12 +814,18 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           children: [
             ?icon,
             if (label.isNotEmpty)
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? colors.textPrimary : colors.textSecondary,
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isSelected
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                  ),
                 ),
               ),
             if (isSelected) ...[
@@ -816,40 +862,38 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             ? widget.datesAdded![originalIndex]
             : null;
 
-        return RepaintBoundary(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: TrackRow(
-              track: song,
-              style: AppStyle.Original,
-              viewContext: widget.viewContext,
-              index: rowIndex,
-              showAlbumName: isPlaylist && availableWidth > 600,
-              showDateAdded: showDate,
-              dateAdded: dateAdded,
-              showDuration: true,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              trailing: SizedBox(
-                width: 36,
-                child: Center(
-                  child: LikeButton(track: song, hoverOnlyWhenUnliked: true),
-                ),
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: TrackRow(
+            track: song,
+            style: AppStyle.Original,
+            viewContext: widget.viewContext,
+            index: rowIndex,
+            showAlbumName: isPlaylist && availableWidth > 600,
+            showDateAdded: showDate,
+            dateAdded: dateAdded,
+            showDuration: true,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            trailing: SizedBox(
+              width: 36,
+              child: Center(
+                child: LikeButton(track: song, hoverOnlyWhenUnliked: true),
               ),
-              onTap: () => widget.onPlayTrack(rowIndex),
-              onPlayPause: () => widget.onPlayTrack(rowIndex),
-              onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-              onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-              onMoreTap: (buttonContext) =>
-                  widget.onTrackContextMenu(buttonContext, song, null),
-              onSecondaryTapDown: (details) => widget.onTrackContextMenu(
-                context,
-                song,
-                details.globalPosition,
-              ),
+            ),
+            onTap: () => widget.onPlayTrack(rowIndex),
+            onPlayPause: () => widget.onPlayTrack(rowIndex),
+            onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+            onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
+            onMoreTap: (buttonContext) =>
+                widget.onTrackContextMenu(buttonContext, song, null),
+            onSecondaryTapDown: (details) => widget.onTrackContextMenu(
+              context,
+              song,
+              details.globalPosition,
             ),
           ),
         );
-      }, childCount: widget.sortedIndices.length),
+      }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
     );
   }
 
@@ -953,63 +997,81 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
   Widget _buildStickyBar(BuildContext context) {
     final colors = context.colors;
     final colorScheme = Theme.of(context).colorScheme;
-    final stickyBg = _stickyBarColor ?? colors.chrome;
-    final stickyInk = colors.onColor(stickyBg);
 
-    return AnimatedSlide(
-      offset: _showStickyBar ? Offset.zero : const Offset(0, -1),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      child: AnimatedOpacity(
-        opacity: _showStickyBar ? 1 : 0,
-        duration: const Duration(milliseconds: 140),
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: stickyBg.withValues(alpha: 0.95),
+    return ValueListenableBuilder<bool>(
+      valueListenable: _showStickyBarNotifier,
+      builder: (context, showStickyBar, child) {
+        return AnimatedSlide(
+          offset: showStickyBar ? Offset.zero : const Offset(0, -1),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: showStickyBar ? 1 : 0,
+            duration: const Duration(milliseconds: 140),
+            child: child,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              Selector<WispAudioHandler, bool>(
-                selector: (context, player) =>
-                    player.isPlaying &&
-                    player.currentTrack != null &&
-                    player.playbackContext?.matches(widget.viewContext) == true,
-                builder: (context, isPlayingList, _) {
-                  return SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: GenericFilledButton(
-                      onPressed: widget.isLoading ? null : widget.onPlayAll,
-                      backgroundColor: colorScheme.primary,
-                      foregroundColor: colorScheme.onPrimary,
-                      shape: const CircleBorder(),
-                      padding: EdgeInsets.zero,
-                      child: Icon(
-                        isPlayingList ? Icons.pause : Icons.play_arrow,
-                        size: 20,
+        );
+      },
+      child: ValueListenableBuilder<ColorScheme?>(
+        valueListenable: _paletteNotifier,
+        builder: (context, palette, _) {
+          final rawPrimary = palette?.primary;
+          final stickyBg = rawPrimary != null
+              ? colors.tintedHeader(rawPrimary)
+              : (colors.isDark
+                  ? const Color(0xFF222222)
+                  : colors.surfaceElevated);
+          final stickyInk = colors.onColor(stickyBg);
+
+          return Container(
+            height: 56,
+            decoration: BoxDecoration(
+              color: stickyBg.withValues(alpha: 0.95),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Selector<WispAudioHandler, bool>(
+                  selector: (context, player) =>
+                      player.isPlaying &&
+                      player.currentTrack != null &&
+                      player.playbackContext?.matches(widget.viewContext) ==
+                          true,
+                  builder: (context, isPlayingList, _) {
+                    return SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: GenericFilledButton(
+                        onPressed: widget.isLoading ? null : widget.onPlayAll,
+                        backgroundColor: colorScheme.primary,
+                        foregroundColor: colorScheme.onPrimary,
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.zero,
+                        child: Icon(
+                          isPlayingList ? Icons.pause : Icons.play_arrow,
+                          size: 20,
+                        ),
                       ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  widget.title,
-                  style: TextStyle(
-                    color: stickyInk,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                    );
+                  },
                 ),
-              ),
-            ],
-          ),
-        ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: TextStyle(
+                      color: stickyInk,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

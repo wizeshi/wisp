@@ -199,7 +199,24 @@ class MetadataManager extends ChangeNotifier {
   String? get userDisplayName => activeCatalogProvider?.userDisplayName;
   String? get userId => activeCatalogProvider?.userId;
   int? get likedTracksTotalCount => (activeCatalogProvider as dynamic)?.likedTracksTotalCount as int?;
-  bool get hasLoadedLikedTracks => (activeCatalogProvider as dynamic)?.hasLoadedLikedTracks as bool? ?? false;
+  bool get hasLoadedLikedTracks => activeCatalogProvider?.hasLoadedLikedTracks ?? false;
+
+  /// Non-throwing synchronous check for whether liked tracks are already loaded
+  /// for the target provider/source.
+  bool hasLoadedLikedTracksFor({String? providerId, String? source}) {
+    MetadataProvider? provider;
+    if (providerId != null && providerId.trim().isNotEmpty) {
+      provider = getProvider(providerId);
+    }
+    if (provider == null && source != null && source.trim().isNotEmpty) {
+      provider = getProviderForSource(source);
+    }
+    provider ??=
+        activeCatalogProvider ??
+        (availableProviders.isNotEmpty ? availableProviders.first : null) ??
+        (_providers.isNotEmpty ? _providers.values.first : null);
+    return provider?.hasLoadedLikedTracks ?? true;
+  }
 
   void setLikedTracksFromItems(List<PlaylistItem> items) {
     activeCatalogProvider?.setLikedTracksFromItems(items);

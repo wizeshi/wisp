@@ -114,6 +114,11 @@ class GenericIconButton extends StatelessWidget {
   /// Material visual density.
   final VisualDensity? visualDensity;
 
+  /// When true in [AppStyle.Original], renders a lightweight Material
+  /// [IconButton] instead of [M3EIconButton] to avoid per-button spring/theme
+  /// allocation overhead inside dense scrolling lists.
+  final bool lightweight;
+
   final bool _isFilled;
 
   const GenericIconButton({
@@ -142,6 +147,7 @@ class GenericIconButton extends StatelessWidget {
     this.isSelected,
     this.selectedIcon,
     this.visualDensity,
+    this.lightweight = false,
   }) : _isFilled = false;
 
   const GenericIconButton.filled({
@@ -170,6 +176,7 @@ class GenericIconButton extends StatelessWidget {
     this.isSelected,
     this.selectedIcon,
     this.visualDensity,
+    this.lightweight = false,
   }) : _isFilled = true;
 
   WispStyleTokens _tokens(BuildContext context) {
@@ -272,7 +279,7 @@ class GenericIconButton extends StatelessWidget {
       return button;
     }
 
-    if (tokens.isOriginal) {
+    if (tokens.isOriginal && !lightweight) {
       final double? effectiveIconSize =
           iconSize ?? (icon is Icon ? (icon as Icon).size : null);
 

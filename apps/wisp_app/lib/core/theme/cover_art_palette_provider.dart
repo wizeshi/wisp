@@ -18,6 +18,7 @@ class CoverArtPaletteProvider extends ChangeNotifier {
 
   final Map<String, CoverArtPaletteColors> _colorCache = {};
   final Map<String, Future<CoverArtPaletteColors?>> _colorFutureCache = {};
+  final Map<(String, Brightness), ColorScheme> _schemeCache = {};
   static const int _maxCacheSize = 64;
 
   ColorScheme? get palette => _darkPalette;
@@ -53,13 +54,42 @@ class CoverArtPaletteProvider extends ChangeNotifier {
     _extractPalette(nextImageUrl);
   }
 
+  /// Synchronously returns a cached [ColorScheme] for [imageUrl] and [brightness]
+  /// if palette colors are already in memory, or `null` otherwise.
+  ColorScheme? cachedPaletteForImageUrl(
+    String imageUrl, {
+    Brightness brightness = Brightness.dark,
+  }) {
+    if (imageUrl.isEmpty) return null;
+    final key = (imageUrl, brightness);
+    final cachedScheme = _schemeCache[key];
+    if (cachedScheme != null) return cachedScheme;
+    final cachedColors = _colorCache[imageUrl];
+    if (cachedColors == null) return null;
+    final scheme = CoverArtKMeans.buildColorScheme(
+      cachedColors,
+      brightness: brightness,
+    );
+    _schemeCache[key] = scheme;
+    _pruneCache(_schemeCache);
+    return scheme;
+  }
+
   Future<ColorScheme?> paletteForImageUrl(
     String imageUrl, {
     Brightness brightness = Brightness.dark,
   }) async {
+    final cached = cachedPaletteForImageUrl(imageUrl, brightness: brightness);
+    if (cached != null) return cached;
     final colors = await colorsForImageUrl(imageUrl);
     if (colors == null) return null;
-    return CoverArtKMeans.buildColorScheme(colors, brightness: brightness);
+    final scheme = CoverArtKMeans.buildColorScheme(
+      colors,
+      brightness: brightness,
+    );
+    _schemeCache[(imageUrl, brightness)] = scheme;
+    _pruneCache(_schemeCache);
+    return scheme;
   }
 
   Future<CoverArtPaletteColors?> colorsForImageUrl(String imageUrl) {
@@ -134,7 +164,7 @@ class CoverArtPaletteProvider extends ChangeNotifier {
     return RegExp(r'^[a-zA-Z]:[/\\]').hasMatch(path);
   }
 
-  void _pruneCache<T>(Map<String, T> cache) {
+  void _pruneCache<K, V>(Map<K, V> cache) {
     while (cache.length > _maxCacheSize) {
       cache.remove(cache.keys.first);
     }

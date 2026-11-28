@@ -497,6 +497,31 @@ void main() {
     );
 
     testWidgets(
+      'GenericIconButton with lightweight: true renders IconButton instead of M3EIconButton in Original',
+      (tester) async {
+        var tapped = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: GenericIconButton(
+                style: AppStyle.Original,
+                lightweight: true,
+                icon: const Icon(Icons.favorite_border),
+                onPressed: () => tapped = true,
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byType(IconButton), findsOneWidget);
+        expect(find.byType(M3EIconButton), findsNothing);
+        await tester.tap(find.byType(GenericIconButton));
+        expect(tapped, isTrue);
+      },
+    );
+
+    testWidgets(
       'GenericIconButton and GenericFilledButton use Flutter Tooltip instead of M3ETooltip in Original',
       (tester) async {
         await tester.pumpWidget(

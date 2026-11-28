@@ -42,6 +42,29 @@ extension PlaybackSelectors on BuildContext {
     );
   }
 
+  /// Combined single-select check returning both whether [trackId] is the
+  /// current track in [viewContext] and whether playback is actively playing.
+  ({bool isCurrent, bool isPlaying}) watchTrackPlaybackHere({
+    required String trackId,
+    required PlaybackContext? viewContext,
+  }) {
+    if (trackId.isEmpty || viewContext == null) {
+      return (isCurrent: false, isPlaying: false);
+    }
+    return select<WispAudioHandler, ({bool isCurrent, bool isPlaying})>((player) {
+      final currentId = player.currentTrack?.id;
+      if (currentId == null || currentId.isEmpty || currentId != trackId) {
+        return (isCurrent: false, isPlaying: false);
+      }
+      final playerContext = player.playbackContext;
+      final matches = playerContext != null && playerContext.matches(viewContext);
+      if (!matches) {
+        return (isCurrent: false, isPlaying: false);
+      }
+      return (isCurrent: true, isPlaying: player.isPlaying);
+    });
+  }
+
   /// Whether [trackId] is the current track *and* the current playback
   /// context matches [viewContext] — i.e. the queue actually loaded is the
   /// one this row's own view (this playlist, this album, this artist, this

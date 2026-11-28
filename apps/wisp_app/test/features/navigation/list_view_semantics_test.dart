@@ -62,6 +62,9 @@ class _FakeMetadataManager extends ChangeNotifier implements MetadataManager {
   }) async {}
 
   @override
+  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+
+  @override
   Future<void> toggleTrackLike(
     GenericSong track, {
     String? providerId,
@@ -79,6 +82,12 @@ class _FakeMetadataManager extends ChangeNotifier implements MetadataManager {
 
 class _FakePaletteProvider extends ChangeNotifier
     implements CoverArtPaletteProvider {
+  @override
+  ColorScheme? cachedPaletteForImageUrl(
+    String imageUrl, {
+    Brightness brightness = Brightness.dark,
+  }) => null;
+
   @override
   Future<ColorScheme?> paletteForImageUrl(
     String imageUrl, {
@@ -894,4 +903,117 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets(
+    'DesktopOriginalListView keeps header M3EIconButtons, uses zero M3EIconButtons in TrackRows, and toggles sticky bar on scroll',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      final audioHandler = _FakeAudioHandler();
+      final metadataManager = _FakeMetadataManager();
+      final songs = buildSongs(40);
+      final viewCtx = PlaybackContext(
+        type: PlaybackContextType.album,
+        id: 'playlist_1',
+        name: 'Test Album',
+        source: 'spotify',
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<PreferencesProvider>(
+              create: (_) => PreferencesProvider(),
+            ),
+            ChangeNotifierProvider<CoverArtPaletteProvider>(
+              create: (_) => _FakePaletteProvider(),
+            ),
+            ChangeNotifierProvider<WispAudioHandler>.value(value: audioHandler),
+            ChangeNotifierProvider<MetadataManager>.value(
+              value: metadataManager,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: DesktopOriginalListView(
+                id: 'playlist_1',
+                type: SharedListType.album,
+                title: 'Test Album',
+                subtitle: 'Test User',
+                imageUrl: '',
+                totalTracks: songs.length,
+                totalDurationSecs: 6000,
+                isLiked: false,
+                isLoading: false,
+                viewContext: viewCtx,
+                songs: songs,
+                datesAdded: null,
+                sortedIndices: List<int>.generate(songs.length, (i) => i),
+                sortMethod: ListSortMethod.position,
+                sortAscending: true,
+                showRecommendations: false,
+                recommendedSongs: const [],
+                isLoadingRecommendations: false,
+                addingRecommendationTrackIDs: const {},
+                addedRecommendationTrackIDs: const {},
+                onPlayAll: () {},
+                onShuffle: () {},
+                onToggleLoop: () {},
+                onDownloadAll: () {},
+                onToggleLike: () {},
+                onContextMenu: (_, _) {},
+                onPlayTrack: (_) {},
+                onTrackToggleLike: (_) {},
+                onTrackContextMenu: (_, _, _) {},
+                onSort: (_) {},
+                onSearchQueryChanged: (_) {},
+                onAddRecommendedTrack: (_) {},
+                onRefreshRecommendations: () {},
+                scrollController: scrollController,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Header buttons still use M3EIconButton.
+      expect(find.byType(M3EIconButton), findsWidgets);
+      // TrackRows themselves contain zero M3EIconButtons.
+      expect(
+        find.descendant(
+          of: find.byType(TrackRow),
+          matching: find.byType(M3EIconButton),
+        ),
+        findsNothing,
+      );
+
+      final stickySlideFinder = find.byType(AnimatedSlide);
+      expect(
+        tester.widget<AnimatedSlide>(stickySlideFinder).offset,
+        const Offset(0, -1),
+      );
+
+      // Scroll past the 240px threshold to show the sticky bar.
+      scrollController.jumpTo(400);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AnimatedSlide>(stickySlideFinder).offset,
+        Offset.zero,
+      );
+
+      // Scroll back above threshold to hide the sticky bar.
+      scrollController.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AnimatedSlide>(stickySlideFinder).offset,
+        const Offset(0, -1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

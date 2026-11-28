@@ -265,18 +265,34 @@ class _PlayPauseButton extends StatelessWidget {
 }
 
 class HoverVisible extends StatelessWidget {
-  final Widget child;
+  final Widget? child;
+  final WidgetBuilder? builder;
+  final Widget? placeholder;
   final bool alwaysVisible;
 
   const HoverVisible({
     super.key,
-    required this.child,
+    required Widget this.child,
     this.alwaysVisible = false,
-  });
+  }) : builder = null,
+       placeholder = null;
+
+  const HoverVisible.builder({
+    super.key,
+    required WidgetBuilder this.builder,
+    this.alwaysVisible = false,
+    this.placeholder,
+  }) : child = null;
 
   @override
   Widget build(BuildContext context) {
     final visible = alwaysVisible || (HoverRegion.of(context) ?? false);
+    if (builder != null) {
+      if (!visible) {
+        return placeholder ?? const SizedBox.shrink();
+      }
+      return builder!(context);
+    }
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 120),

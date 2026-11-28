@@ -33,6 +33,9 @@ class LikeButton extends StatefulWidget {
   /// it behaves as if never hovered.
   final bool hoverOnlyWhenUnliked;
 
+  /// Whether to render a lightweight Material [IconButton] in [AppStyle.Original].
+  final bool lightweight;
+
   const LikeButton({
     super.key,
     required this.track,
@@ -46,6 +49,7 @@ class LikeButton extends StatefulWidget {
     this.notLikedIcon,
     this.style,
     this.hoverOnlyWhenUnliked = false,
+    this.lightweight = true,
   });
 
   @override
@@ -58,10 +62,13 @@ class _LikeButtonState extends State<LikeButton> {
     super.initState();
     final track = widget.track;
     if (track != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        context.read<MetadataManager>().ensureLikedTracksLoaded(source: track.source);
-      });
+      final manager = context.read<MetadataManager>();
+      if (!manager.hasLoadedLikedTracksFor(source: track.source)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          context.read<MetadataManager>().ensureLikedTracksLoaded(source: track.source);
+        });
+      }
     }
   }
 
@@ -91,32 +98,42 @@ class _LikeButtonState extends State<LikeButton> {
           return const SizedBox.shrink();
         }
 
-        final icon = isLiked ? likedIcon : notLikedIcon;
-        final color = isLiked
-            ? (widget.color ?? Theme.of(context).colorScheme.primary)
-            : context.colors.textPrimary;
+        Widget buildButton() {
+          final icon = isLiked ? likedIcon : notLikedIcon;
+          final color = isLiked
+              ? (widget.color ?? Theme.of(context).colorScheme.primary)
+              : context.colors.textPrimary;
 
-        Widget button = GenericIconButton(
-          style: effectiveStyle,
-          padding: widget.padding,
-          constraints: widget.constraints,
-          icon: Icon(
-            icon, 
-            size: widget.iconSize, 
-            color: color,
-            fontWeight: FontWeight.bold,
-          ),
-          tooltip: isLiked ? 'Remove from Likes' : 'Add to Likes',
-          onPressed: () async {
-            await context.read<MetadataManager>().toggleTrackLike(track);
-          },
-        );
-
-        if (widget.hoverOnlyWhenUnliked) {
-          button = HoverVisible(alwaysVisible: isLiked, child: button);
+          return GenericIconButton(
+            style: effectiveStyle,
+            lightweight: widget.lightweight,
+            padding: widget.padding,
+            constraints: widget.constraints,
+            icon: Icon(
+              icon,
+              size: widget.iconSize,
+              color: color,
+              fontWeight: FontWeight.bold,
+            ),
+            tooltip: isLiked ? 'Remove from Likes' : 'Add to Likes',
+            onPressed: () async {
+              await context.read<MetadataManager>().toggleTrackLike(track);
+            },
+          );
         }
 
-        return button;
+        if (widget.hoverOnlyWhenUnliked) {
+          return HoverVisible.builder(
+            alwaysVisible: isLiked,
+            placeholder: SizedBox(
+              width: widget.constraints.minWidth,
+              height: widget.constraints.minHeight,
+            ),
+            builder: (_) => buildButton(),
+          );
+        }
+
+        return buildButton();
       },
     );
   }

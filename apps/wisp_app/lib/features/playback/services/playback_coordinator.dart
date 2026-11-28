@@ -196,6 +196,24 @@ class PlaybackCoordinator extends ChangeNotifier {
     audio.toggleRepeat();
   }
 
+  Future<void> setRepeatMode(RepeatMode mode) async {
+    final audio = _audioHandler;
+    if (audio == null || audio.isDJMode) return;
+
+    final transport = _transport;
+    if (transport?.isHost ?? false) {
+      final current = audio.repeatMode;
+      final steps = (mode.index - current.index + RepeatMode.values.length) %
+          RepeatMode.values.length;
+      for (var i = 0; i < steps; i++) {
+        await transport!.sendToggleRepeatCommand();
+      }
+      return;
+    }
+
+    audio.setRepeatModeUi(mode);
+  }
+
   Future<void> playQueueIndex(int index) async {
     final audio = _audioHandler;
     if (audio == null) return;
@@ -207,7 +225,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
 
     if (index < 0 || index >= audio.queueTracks.length) return;
-    await audio.playTrack(audio.queueTracks[index], addToQueue: false);
+    await audio.skipToQueueItem(index);
   }
 
   Future<void> removeFromQueue(int index) async {
@@ -256,6 +274,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     PlaybackContext? playbackContext,
     bool shuffleEnabled = false,
     List<GenericSong>? originalQueue,
+    RepeatMode? repeatMode,
   }) async {
     final audio = _audioHandler;
     if (audio == null) return;
@@ -270,6 +289,9 @@ class PlaybackCoordinator extends ChangeNotifier {
         shuffleEnabled: shuffleEnabled,
         originalQueue: originalQueue,
       );
+      if (repeatMode != null) {
+        await setRepeatMode(repeatMode);
+      }
       return;
     }
 
@@ -280,6 +302,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       playbackContext: playbackContext,
       shuffleEnabled: shuffleEnabled,
       originalQueue: originalQueue,
+      repeatMode: repeatMode,
     );
   }
 

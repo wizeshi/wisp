@@ -1,6 +1,9 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -42,6 +45,9 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
 
   @override
   Future<void> ensureLikedTracksLoaded({String? providerId, String? source}) async {}
+
+  @override
+  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
 
   @override
   Future<void> toggleTrackLike(GenericSong track, {String? providerId, String? source}) async {}
@@ -327,5 +333,83 @@ void main() {
       );
       expect(center.dx, equals(44.0));
     });
+
+    testWidgets(
+      'Original TrackRow uses zero M3EIconButtons and lazily mounts hover-only buttons on hover',
+      (tester) async {
+        var playPauseTapped = false;
+        var moreTapped = false;
+
+        await tester.pumpWidget(
+          buildTestWidget(
+            child: TrackRow(
+              track: testSong,
+              style: AppStyle.Original,
+              index: 0,
+              playIconLocation: PlayIconLocation.number,
+              trailing: SizedBox(
+                width: 36,
+                child: Center(
+                  child: LikeButton(
+                    track: testSong,
+                    hoverOnlyWhenUnliked: true,
+                  ),
+                ),
+              ),
+              onTap: () {},
+              onPlayPause: () => playPauseTapped = true,
+              onMoreTap: (_) => moreTapped = true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // No M3EIconButton anywhere inside TrackRow.
+        expect(
+          find.descendant(
+            of: find.byType(TrackRow),
+            matching: find.byType(M3EIconButton),
+          ),
+          findsNothing,
+        );
+        // Hover-only play and like buttons are not mounted before hover; only the more button is mounted.
+        expect(find.byIcon(Icons.play_arrow), findsNothing);
+        expect(find.byIcon(Icons.favorite_border), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(TrackRow),
+            matching: find.byType(IconButton),
+          ),
+          findsOneWidget,
+        );
+
+        // Hover the row -> play and like buttons mount as lightweight IconButtons.
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+        await gesture.moveTo(tester.getCenter(find.byType(TrackRow)));
+        await tester.pumpAndSettle();
+
+        expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+        expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(TrackRow),
+            matching: find.byType(M3EIconButton),
+          ),
+          findsNothing,
+        );
+
+        await tester.tap(find.byIcon(Icons.play_arrow));
+        await tester.pumpAndSettle();
+        expect(playPauseTapped, isTrue);
+
+        await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+        await tester.pumpAndSettle();
+        expect(moreTapped, isTrue);
+      },
+    );
   });
 }

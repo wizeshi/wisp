@@ -361,7 +361,7 @@ class TrackRow extends StatelessWidget {
     if (onArtistTap == null) {
       return Text(
         _artistNames,
-        style: TextStyle(color: colors.textMuted, fontSize: 12 * _fontScaling),
+        style: TextStyle(color: colors.textSecondary, fontSize: 12 * _fontScaling),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
@@ -380,7 +380,7 @@ class TrackRow extends StatelessWidget {
               builder: (hovering) => Text(
                 track.artists[i].name,
                 style: TextStyle(
-                  color: colors.textMuted,
+                  color: colors.textSecondary,
                   fontSize: 12 * _fontScaling,
                   decoration: hovering
                       ? TextDecoration.underline
@@ -394,7 +394,7 @@ class TrackRow extends StatelessWidget {
               Text(
                 ', ',
                 style: TextStyle(
-                  color: colors.textMuted,
+                  color: colors.textSecondary,
                   fontSize: 12 * _fontScaling,
                 ),
               ),
@@ -455,25 +455,34 @@ class TrackRow extends StatelessWidget {
     final effectiveDurationColumnWidth = durationColumnWidth ??
         (isDesktopPlatform ? tokens.trackRowDurationWidth : null);
 
-    final isCurrentHere = isCurrentOverride ??
-        context.watchIsCurrentTrackHere(
-          trackId: track.id,
-          viewContext: viewContext,
-        );
-    final isPlayingHere = isPlayingOverride ??
-        context.watchIsPlayingTrackHere(
-          trackId: track.id,
-          viewContext: viewContext,
-        );
+    final bool isCurrentHere;
+    final bool isPlayingHere;
+    if (isCurrentOverride == null && isPlayingOverride == null) {
+      final playbackState = context.watchTrackPlaybackHere(
+        trackId: track.id,
+        viewContext: viewContext,
+      );
+      isCurrentHere = playbackState.isCurrent;
+      isPlayingHere = playbackState.isPlaying;
+    } else {
+      isCurrentHere = isCurrentOverride ??
+          context.watchIsCurrentTrackHere(
+            trackId: track.id,
+            viewContext: viewContext,
+          );
+      isPlayingHere = isPlayingOverride ??
+          context.watchIsPlayingTrackHere(
+            trackId: track.id,
+            viewContext: viewContext,
+          );
+    }
 
-    return Material(
-      color: Colors.transparent,
-      child: HoverRegion(
-        onTap: onTap,
-        onLongPress: isDesktopPlatform ? null : onLongPress,
-        onSecondaryTapDown: onSecondaryTapDown,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
+    return HoverRegion(
+      onTap: onTap,
+      onLongPress: isDesktopPlatform ? null : onLongPress,
+      onSecondaryTapDown: onSecondaryTapDown,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
           padding: padding,
           child: SizedBox(
             height: height,
@@ -643,6 +652,7 @@ class TrackRow extends StatelessWidget {
                         child: Center(
                           child: Builder(
                             builder: (buttonContext) => GenericIconButton(
+                              lightweight: true,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
                                 minWidth: 32,
@@ -672,7 +682,6 @@ class TrackRow extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 }
@@ -717,44 +726,31 @@ class _IndexOrPlayButton extends StatelessWidget {
     final showButton = hovering && onPressed != null;
     final showWaveform = isPlaying && !showButton;
 
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        AnimatedOpacity(
-          key: const ValueKey('index_number'),
-          opacity: showButton || showWaveform ? 0 : 1,
-          duration: const Duration(milliseconds: 120),
-          child: number,
+    if (showButton) {
+      return Center(
+        child: GenericIconButton(
+          lightweight: true,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          minimumSize: const Size(32, 32),
+          iconSize: 18,
+          icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+          color: colors.textPrimary,
+          onPressed: onPressed,
         ),
-        if (isPlaying)
-          AnimatedOpacity(
-            key: const ValueKey('playing_waveform'),
-            opacity: showWaveform ? 1 : 0,
-            duration: const Duration(milliseconds: 120),
-            child: PlayingWaveform(
-              active: showWaveform,
-              color: Theme.of(context).colorScheme.primary,
-              size: 14,
-            ),
-          ),
-        AnimatedOpacity(
-          key: const ValueKey('index_play_button'),
-          opacity: showButton ? 1 : 0,
-          duration: const Duration(milliseconds: 120),
-          child: IgnorePointer(
-            ignoring: !showButton,
-            child: GenericIconButton(
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              minimumSize: const Size(32, 32),
-              iconSize: 18,
-              icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
-              color: colors.textPrimary,
-              onPressed: onPressed,
-            ),
-          ),
+      );
+    }
+
+    if (showWaveform) {
+      return Center(
+        child: PlayingWaveform(
+          active: true,
+          color: Theme.of(context).colorScheme.primary,
+          size: 14,
         ),
-      ],
-    );
+      );
+    }
+
+    return number;
   }
 }

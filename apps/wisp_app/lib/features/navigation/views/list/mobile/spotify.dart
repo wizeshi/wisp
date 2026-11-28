@@ -38,6 +38,7 @@ class MobileSpotifyListView extends StatefulWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -80,6 +81,7 @@ class MobileSpotifyListView extends StatefulWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -230,45 +232,43 @@ class _MobileSpotifyListViewState extends State<MobileSpotifyListView> {
                   if (originalIndex >= widget.songs.length) return null;
                   final song = widget.songs[originalIndex];
 
-                  return RepaintBoundary(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: TrackRow(
-                        track: song,
-                        style: AppStyle.Spotify,
-                        viewContext: widget.viewContext,
-                        index: null,
-                        showAlbumName: false,
-                        showDuration: false,
-                        trailing: SizedBox(
-                          width: 36,
-                          child: Center(
-                            child: LikeButton(
-                              track: song,
-                              hoverOnlyWhenUnliked: false,
-                            ),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: TrackRow(
+                      track: song,
+                      style: AppStyle.Spotify,
+                      viewContext: widget.viewContext,
+                      index: null,
+                      showAlbumName: false,
+                      showDuration: false,
+                      trailing: SizedBox(
+                        width: 36,
+                        child: Center(
+                          child: LikeButton(
+                            track: song,
+                            hoverOnlyWhenUnliked: false,
                           ),
                         ),
-                        onTap: () => widget.onPlayTrack(rowIndex),
-                        onPlayPause: () => widget.onPlayTrack(rowIndex),
-                        onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-                        onArtistTap: (artist) =>
-                            widget.onOpenArtist?.call(artist),
-                        onMoreTap: (buttonContext) => widget.onTrackContextMenu(
-                          buttonContext,
-                          song,
-                          null,
-                        ),
-                        onLongPress: () =>
-                            widget.onTrackContextMenu(
-                              context,
-                              song,
-                              null,
-                            ),
                       ),
+                      onTap: () => widget.onPlayTrack(rowIndex),
+                      onPlayPause: () => widget.onPlayTrack(rowIndex),
+                      onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                      onArtistTap: (artist) =>
+                          widget.onOpenArtist?.call(artist),
+                      onMoreTap: (buttonContext) => widget.onTrackContextMenu(
+                        buttonContext,
+                        song,
+                        null,
+                      ),
+                      onLongPress: () =>
+                          widget.onTrackContextMenu(
+                            context,
+                            song,
+                            null,
+                          ),
                     ),
                   );
-                }, childCount: widget.sortedIndices.length),
+                }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
               ),
               if (widget.showRecommendations)
                 SliverToBoxAdapter(
@@ -442,7 +442,12 @@ class _MobileSpotifyListViewState extends State<MobileSpotifyListView> {
     return Row(
       children: [
         Selector<WispAudioHandler, bool>(
-          selector: (context, player) => player.shuffleEnabled,
+          selector: (context, player) {
+            final isActive =
+                player.currentTrack != null &&
+                player.playbackContext?.matches(widget.viewContext) == true;
+            return isActive ? player.shuffleEnabled : widget.pendingShuffle;
+          },
           builder: (context, shuffleActive, _) {
             return GenericIconButton(
               onPressed: widget.onShuffle,

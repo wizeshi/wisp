@@ -40,6 +40,7 @@ class MobileAppleMusicListView extends StatefulWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -86,6 +87,7 @@ class MobileAppleMusicListView extends StatefulWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -225,39 +227,37 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                     vertical: 4,
                     horizontal: 8,
                   ),
-                  child: RepaintBoundary(
-                    child: TrackRow(
-                      track: song,
-                      style: AppStyle.AppleMusic,
-                      viewContext: widget.viewContext,
-                      index: null,
-                      playIconLocation: PlayIconLocation.art,
-                      showAlbumName: false,
-                      showDuration: false,
-                      showArtistInline: true,
-                      trailing: SizedBox(
-                        width: 36,
-                        child: Center(
-                          child: LikeButton(
-                            track: song,
-                            hoverOnlyWhenUnliked: true,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
+                  child: TrackRow(
+                    track: song,
+                    style: AppStyle.AppleMusic,
+                    viewContext: widget.viewContext,
+                    index: null,
+                    playIconLocation: PlayIconLocation.art,
+                    showAlbumName: false,
+                    showDuration: false,
+                    showArtistInline: true,
+                    trailing: SizedBox(
+                      width: 36,
+                      child: Center(
+                        child: LikeButton(
+                          track: song,
+                          hoverOnlyWhenUnliked: true,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
-                      onTap: () => widget.onPlayTrack(rowIndex),
-                      onPlayPause: () => widget.onPlayTrack(rowIndex),
-                      onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-                      onArtistTap: (artist) =>
-                          widget.onOpenArtist?.call(artist),
-                      onMoreTap: (buttonContext) =>
-                          widget.onTrackContextMenu(buttonContext, song, null),
-                      onLongPress: () =>
-                          widget.onTrackContextMenu(context, song, null),
                     ),
+                    onTap: () => widget.onPlayTrack(rowIndex),
+                    onPlayPause: () => widget.onPlayTrack(rowIndex),
+                    onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                    onArtistTap: (artist) =>
+                        widget.onOpenArtist?.call(artist),
+                    onMoreTap: (buttonContext) =>
+                        widget.onTrackContextMenu(buttonContext, song, null),
+                    onLongPress: () =>
+                        widget.onTrackContextMenu(context, song, null),
                   ),
                 );
-              }, childCount: widget.sortedIndices.length),
+              }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
             ),
             if (widget.showRecommendations)
               SliverToBoxAdapter(
@@ -374,7 +374,12 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Selector<WispAudioHandler, bool>(
-              selector: (context, player) => player.shuffleEnabled,
+              selector: (context, player) {
+                final isActive =
+                    player.currentTrack != null &&
+                    player.playbackContext?.matches(widget.viewContext) == true;
+                return isActive ? player.shuffleEnabled : widget.pendingShuffle;
+              },
               builder: (context, shuffleActive, _) {
                 return GenericIconButton.filled(
                   onPressed: widget.onShuffle,

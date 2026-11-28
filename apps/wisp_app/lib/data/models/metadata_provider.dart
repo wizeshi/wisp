@@ -36,6 +36,8 @@ abstract class MetadataProvider extends ChangeNotifier {
   String? get userDisplayName => _userDisplayName;
   String? get userId => _userId;
 
+  bool get hasLoadedLikedTracks => false;
+
   bool isTrackLiked(String trackId) => false;
 
   Future<void> ensureLikedTracksLoaded() async {}

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -446,6 +447,16 @@ class _WispAppState extends State<WispApp> with WindowListener {
                   ? scaleMediaQueryData(rawMediaQuery, effectiveScale)
                   : rawMediaQuery;
 
+              final toastHost = WispToastHost(
+                child: child ?? const SizedBox.shrink(),
+              );
+              final themedChild = themeSlice.style == AppStyle.Original
+                  ? M3EInheritedTheme(
+                      data: M3EThemeData.fromMaterial(Theme.of(context)),
+                      child: toastHost,
+                    )
+                  : toastHost;
+
               return WispUiScaleScope(
                 effectiveScale: effectiveScale,
                 autoScale: autoScale,
@@ -454,9 +465,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
                   data: effectiveMediaQuery,
                   child: AnnotatedRegion<SystemUiOverlayStyle>(
                     value: overlayStyle,
-                    child: WispToastHost(
-                      child: child ?? const SizedBox.shrink(),
-                    ),
+                    child: themedChild,
                   ),
                 ),
               );

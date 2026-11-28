@@ -2459,6 +2459,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     PlaybackContext? playbackContext,
     bool shuffleEnabled = false,
     List<GenericSong>? originalQueue,
+    RepeatMode? repeatMode,
   }) async {
     final token = ++_trackChangeToken;
     try {
@@ -2470,6 +2471,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _queue = List.from(tracks);
     _originalQueue = originalQueue ?? [];
     _shuffleEnabled = shuffleEnabled;
+    if (repeatMode != null) {
+      _repeatMode = repeatMode;
+    }
     if (playbackContext != null) {
       _playbackContext = playbackContext;
     }

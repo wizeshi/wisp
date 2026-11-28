@@ -101,6 +101,7 @@ class JsMetadataSource extends MetadataProvider {
   }
 
   int? get likedTracksTotalCount => _likedTracksTotalCount;
+  @override
   bool get hasLoadedLikedTracks => _likedTracksLoaded;
 
   @override

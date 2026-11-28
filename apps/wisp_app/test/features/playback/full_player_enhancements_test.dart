@@ -167,6 +167,9 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
   }) async {}
 
   @override
+  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+
+  @override
   bool hasCapability(
     MetadataCapability capability, {
     String? providerId,
