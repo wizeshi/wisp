@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
@@ -76,6 +77,7 @@ class PreferencesProvider extends ChangeNotifier {
       'provider_priority_order_';
   static const _keyPreferredAudioQuality = 'preferred_audio_quality';
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
+  static const _keyUiScalePercent = 'ui_scale_percent';
 
   static const bool _defaultAllowWriting = true;
   static const bool _defaultLanConnectEnabled = true;
@@ -144,6 +146,9 @@ class PreferencesProvider extends ChangeNotifier {
 
   bool _lanConnectEnabled = _defaultLanConnectEnabled;
   bool get lanConnectEnabled => _lanConnectEnabled;
+
+  int _uiScalePercent = kDefaultUiScalePercent;
+  int get uiScalePercent => _uiScalePercent;
 
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
@@ -220,6 +225,9 @@ class PreferencesProvider extends ChangeNotifier {
           _defaultAutoRegisterLocalProviders;
       _lanConnectEnabled =
           prefs.getBool(_keyLanConnectEnabled) ?? _defaultLanConnectEnabled;
+      _uiScalePercent = normalizeUiScalePercent(
+        prefs.getInt(_keyUiScalePercent),
+      );
       _trustedDevices = _decodeTrustedDevices(
         prefs.getString(_keyTrustedDevices),
       );
@@ -403,6 +411,15 @@ class PreferencesProvider extends ChangeNotifier {
   static Future<bool> isDebugModeEnabled() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyDebugModeEnabled) ?? _defaultDebugModeEnabled;
+  }
+
+  static Future<int> getUiScalePercentStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return normalizeUiScalePercent(prefs.getInt(_keyUiScalePercent));
+    } catch (_) {
+      return kDefaultUiScalePercent;
+    }
   }
 
   Future<bool> setDebugModeEnabled(bool enabled) async {
@@ -590,6 +607,22 @@ class PreferencesProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyLanConnectEnabled, enabled);
     } catch (_) {}
+  }
+
+  Future<void> setUiScalePercent(int percent) async {
+    final normalized = normalizeUiScalePercent(percent);
+    if (normalized == _uiScalePercent) return;
+    _uiScalePercent = normalized;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_keyUiScalePercent, normalized);
+    } catch (_) {}
+  }
+
+  Future<void> stepUiScalePercent(int deltaSteps) async {
+    final next = stepUiScalePercentValue(_uiScalePercent, deltaSteps);
+    await setUiScalePercent(next);
   }
 
   Future<void> setFirstBootCompleted(bool value) async {

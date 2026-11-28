@@ -22,6 +22,7 @@ class SettingsContent extends StatefulWidget {
   final Widget Function(BuildContext) buildCacheSettingsCard;
   final Widget Function() buildStylePreferenceRow;
   final Widget Function() buildThemePreferenceRow;
+  final Widget Function()? buildUiScalePreferenceRow;
   final Widget Function() buildAudioPreferenceRow;
   final Widget Function() buildHandoffPreferenceRow;
   final Widget Function() buildAnimatedCanvasRow;
@@ -39,6 +40,7 @@ class SettingsContent extends StatefulWidget {
     required this.buildCacheSettingsCard,
     required this.buildStylePreferenceRow,
     required this.buildThemePreferenceRow,
+    this.buildUiScalePreferenceRow,
     required this.buildAudioPreferenceRow,
     required this.buildHandoffPreferenceRow,
     required this.buildAnimatedCanvasRow,
@@ -164,17 +166,34 @@ class _SettingsContentState extends State<SettingsContent> {
                 ),
               ),
               const SizedBox(height: 16),
-              widget.buildStylePreferenceRow(),
-              const SizedBox(height: 16),
-              widget.buildThemePreferenceRow(),
-              const SizedBox(height: 16),
-              widget.buildAnimatedCanvasRow(),
-              const SizedBox(height: 16),
-              widget.buildAllowWritingRow(),
-              if (!isMobilePlatform) ...[
-                const SizedBox(height: 16),
-                widget.buildPausedBackgroundWidgetsRow(context),
-              ],
+              Container(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    widget.buildStylePreferenceRow(),
+                    const SizedBox(height: 12),
+                    widget.buildThemePreferenceRow(),
+                    if (!isMobilePlatform &&
+                        widget.buildUiScalePreferenceRow != null) ...[
+                      const SizedBox(height: 12),
+                      widget.buildUiScalePreferenceRow!(),
+                    ],
+                    const SizedBox(height: 12),
+                    widget.buildAnimatedCanvasRow(),
+                    const SizedBox(height: 12),
+                    widget.buildAllowWritingRow(),
+                    if (!isMobilePlatform) ...[
+                      const SizedBox(height: 12),
+                      widget.buildPausedBackgroundWidgetsRow(context),
+                    ],
+                  ],
+                ),
+              ),
               const SizedBox(height: 16),
               Text(
                 'AUDIO',

@@ -547,7 +547,7 @@ class TrackRow extends StatelessWidget {
                       ),
                     ),
 
-                    const SizedBox(width: 12),
+                    SizedBox(width: (height * 0.25)),
 
                     Expanded(
                       flex: 3,

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 Future<void> _waitUntilLoaded(PreferencesProvider provider) async {
@@ -132,6 +133,49 @@ void main() {
         await PreferencesProvider.isAudioYouTubeEnabled(),
         isTrue,
       );
+    });
+  });
+
+  group('PreferencesProvider UI scale', () {
+    test('defaults to 100%, persists changes, and normalizes invalid stored values', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+      expect(provider.uiScalePercent, kDefaultUiScalePercent);
+      expect(await PreferencesProvider.getUiScalePercentStatic(), 100);
+
+      await provider.setUiScalePercent(120);
+      expect(provider.uiScalePercent, 120);
+      expect(await PreferencesProvider.getUiScalePercentStatic(), 120);
+
+      final reloaded = PreferencesProvider();
+      await _waitUntilLoaded(reloaded);
+      expect(reloaded.uiScalePercent, 120);
+
+      SharedPreferences.setMockInitialValues({'ui_scale_percent': 95});
+      final snapped = PreferencesProvider();
+      await _waitUntilLoaded(snapped);
+      expect(snapped.uiScalePercent, 90);
+      expect(await PreferencesProvider.getUiScalePercentStatic(), 90);
+    });
+
+    test('stepUiScalePercent steps cleanly and clamps at 70% and 130%', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+
+      await provider.stepUiScalePercent(1);
+      expect(provider.uiScalePercent, 110);
+
+      await provider.setUiScalePercent(130);
+      await provider.stepUiScalePercent(1);
+      expect(provider.uiScalePercent, 130);
+
+      await provider.setUiScalePercent(70);
+      await provider.stepUiScalePercent(-1);
+      expect(provider.uiScalePercent, 70);
     });
   });
 }

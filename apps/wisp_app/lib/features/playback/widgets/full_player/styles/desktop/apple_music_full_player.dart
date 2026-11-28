@@ -72,6 +72,15 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                         duration: const Duration(milliseconds: 420),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                          fit: StackFit.expand,
+                          alignment: Alignment.center,
+                          children: <Widget>[
+                            ...previousChildren,
+                            ?currentChild,
+                          ],
+                        ),
                         transitionBuilder: (child, animation) {
                           final moveAnimation = Tween<Offset>(
                             begin: const Offset(0, 0.06),
@@ -151,38 +160,54 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
     String fallbackUrl,
     double topInset,
   ) {
-    return ColoredBox(
-      color: Colors.black,
-      child: ClipRect(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final targetW = (constraints.maxWidth / 4).clamp(64.0, 480.0);
-            final targetH = (constraints.maxHeight / 4).clamp(64.0, 320.0);
-            return Transform.scale(
-              scale: 1.08,
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: targetW,
-                  height: targetH,
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: 22.5,
-                      sigmaY: 22.5,
-                      tileMode: TileMode.clamp,
-                    ),
-                    child: ColorFiltered(
-                      colorFilter: ColorFilter.mode(
-                        Colors.black.withValues(alpha: 0.1),
-                        BlendMode.srcATop,
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: Colors.black,
+        child: ClipRect(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final height = constraints.maxHeight;
+              final downscale = math.max(
+                1.0,
+                math.max(width / 480.0, height / 320.0),
+              );
+              final targetW = math.max(64.0, width / downscale);
+              final targetH = math.max(64.0, height / downscale);
+              final sigma = (90.0 / downscale).clamp(6.0, 90.0);
+
+              return Transform.scale(
+                scale: 1.08,
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: targetW,
+                      height: targetH,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: sigma,
+                          sigmaY: sigma,
+                          tileMode: TileMode.clamp,
+                        ),
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: 0.1),
+                            BlendMode.srcATop,
+                          ),
+                          child: CanvasVideo(
+                            url: url,
+                            fallbackUrl: fallbackUrl,
+                          ),
+                        ),
                       ),
-                      child: CanvasVideo(url: url, fallbackUrl: fallbackUrl),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

@@ -13,6 +13,9 @@ const double kCompactWidthBreakpoint = 600.0;
 bool get isDesktopPlatform =>
     !kIsWeb && (Platform.isLinux || Platform.isMacOS || Platform.isWindows);
 
+/// Whether the app is running on Windows.
+bool get isWindowsPlatform => !kIsWeb && Platform.isWindows;
+
 /// Whether the app is running on a mobile operating system (Android, iOS).
 bool get isMobilePlatform => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 

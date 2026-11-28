@@ -53,8 +53,8 @@ class GenericSwitch extends StatelessWidget {
           value: value,
           onChanged: onChanged,
           activeColor: activeThumbColor ?? appleActive,
-          inactiveColor: inactiveThumbColor ?? colors.textMuted,
-          thumbColor: inactiveTrackColor ?? colors.trackInactive,
+          inactiveColor: inactiveTrackColor ?? colors.trackInactive,
+          thumbColor: inactiveThumbColor ?? colors.textMuted
         );
     }
   }

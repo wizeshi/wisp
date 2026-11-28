@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -8,7 +9,9 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/artwork/liked_songs_art.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
@@ -361,7 +364,24 @@ class DesktopAppleMusicListView extends StatelessWidget {
                         Row(
                           children: [
                             GenericIconButton(
-                              onPressed: () {},
+                              onPressed: () async {
+                                final metadataManager = context.read<MetadataManager>();
+                                final url = await metadataManager.getShareUrl(
+                                  source: viewContext.source,
+                                  type: type == SharedListType.playlist
+                                      ? "playlist"
+                                      : "album",
+                                  id: id,
+                                );
+                                if (!context.mounted) return;
+                                if (url == null || url.isEmpty) {
+                                  context.showWarningAlert('Share URL is not supported by this provider');
+                                  return;
+                                }
+                                await Clipboard.setData(ClipboardData(text: url));
+                                if (!context.mounted) return;
+                                context.showSuccessAlert('Link copied to clipboard');
+                              },
                               icon: Icon(
                                 CupertinoIcons.link,
                                 color: Theme.of(context).colorScheme.primary,

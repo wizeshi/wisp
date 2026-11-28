@@ -10,9 +10,11 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/style/generic_radio.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
 import 'package:wisp_assets/wisp_assets.dart';
@@ -123,7 +125,10 @@ class _SettingsPageState extends State<SettingsPage> {
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.pop(ctx, null),
-              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: colors.textSecondary),
+              ),
             ),
           ],
         );
@@ -177,7 +182,10 @@ class _SettingsPageState extends State<SettingsPage> {
             actions: [
               GenericTextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(color: colors.textSecondary),
+                ),
               ),
               GenericElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
@@ -191,7 +199,9 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
 
       if (ok == true) {
-        final cookies = YouTubeMetadataProvider.parseCookieString(controller.text);
+        final cookies = YouTubeMetadataProvider.parseCookieString(
+          controller.text,
+        );
         if (cookies.isEmpty) {
           context.showWarningAlert('No valid cookies found in text');
           return;
@@ -199,9 +209,13 @@ class _SettingsPageState extends State<SettingsPage> {
         final success = await yt.setCookies(cookies);
         if (mounted) {
           if (success) {
-            context.showSuccessAlert('Successfully connected to YouTube Music!');
+            context.showSuccessAlert(
+              'Successfully connected to YouTube Music!',
+            );
           } else {
-            context.showErrorAlert('Could not authenticate with provided cookies');
+            context.showErrorAlert(
+              'Could not authenticate with provided cookies',
+            );
           }
         }
       }
@@ -301,6 +315,7 @@ class _SettingsPageState extends State<SettingsPage> {
       buildCacheSettingsCard: _buildCacheSettingsCard,
       buildStylePreferenceRow: _buildStylePreferenceRow,
       buildThemePreferenceRow: _buildThemePreferenceRow,
+      buildUiScalePreferenceRow: _buildUiScalePreferenceRow,
       buildAudioPreferenceRow: _buildAudioPreferenceRow,
       buildHandoffPreferenceRow: _buildHandoffPreferenceRow,
       buildAnimatedCanvasRow: _buildAnimatedCanvasPreferenceRow,
@@ -326,6 +341,49 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _buildUiScalePreferenceRow() {
+    final colors = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'UI Scale',
+            style: TextStyle(color: colors.textPrimary, fontSize: 14),
+          ),
+          Text(
+            'Adjust interface size for your monitor',
+            style: TextStyle(color: colors.textSecondary, fontSize: 12),
+          ),
+          const SizedBox(height: 16),
+          Selector<PreferencesProvider, int>(
+            selector: (_, prefs) => prefs.uiScalePercent,
+            builder: (context, selectedPercent, _) {
+              return GenericHorizontalRadioGroup<int>(
+                options: kUiScalePercentOptions
+                    .map(
+                      (percent) => GenericRadioOption<int>(
+                        value: percent,
+                        label: '$percent%',
+                      ),
+                    )
+                    .toList(growable: false),
+                groupValue: selectedPercent,
+                onChanged: (value) {
+                  context.read<PreferencesProvider>().setUiScalePercent(value);
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCacheSettingsCard(BuildContext context) {
     return ListenableBuilder(
       listenable: AudioCacheManager.instance,
@@ -337,8 +395,9 @@ class _SettingsPageState extends State<SettingsPage> {
         final autoMB = cacheManager.autoCacheSizeMB;
         final maxMB = cacheManager.maxCacheSizeMB;
         final freeMB = (maxMB - (userMB + autoMB)).clamp(0, maxMB);
-        final autoCacheLegendColor =
-            colors.isDark ? Colors.purpleAccent[100]! : Colors.purple[400]!;
+        final autoCacheLegendColor = colors.isDark
+            ? Colors.purpleAccent[100]!
+            : Colors.purple[400]!;
 
         Color statusColor;
         String statusLabel;
@@ -348,7 +407,9 @@ class _SettingsPageState extends State<SettingsPage> {
             statusLabel = 'Cache full (Auto-cache paused)';
             break;
           case StorageStatus.warning:
-            statusColor = colors.isDark ? Colors.amberAccent : Colors.amber[800]!;
+            statusColor = colors.isDark
+                ? Colors.amberAccent
+                : Colors.amber[800]!;
             statusLabel = 'Near limit';
             break;
           case StorageStatus.normal:
@@ -514,10 +575,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     color: Colors.amber.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: (colors.isDark
-                              ? Colors.amberAccent
-                              : Colors.amber[800]!)
-                          .withValues(alpha: 0.35),
+                      color:
+                          (colors.isDark
+                                  ? Colors.amberAccent
+                                  : Colors.amber[800]!)
+                              .withValues(alpha: 0.35),
                     ),
                   ),
                   child: Row(
@@ -750,6 +812,7 @@ class _SettingsPageState extends State<SettingsPage> {
           value: value,
           onChanged: onChanged,
           activeThumbColor: Theme.of(context).colorScheme.primary,
+          inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
         ),
       ],
     );
@@ -956,92 +1019,86 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildStylePreferenceRow() {
     final options = [AppStyle.Spotify, AppStyle.AppleMusic, AppStyle.Original];
     final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Style',
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                ),
-                Text(
-                  "Replicates a style you're familiar with",
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-              ],
-            ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Style',
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
+              Text(
+                "Replicates a style you're familiar with",
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ],
           ),
-          Selector<PreferencesProvider, AppStyle>(
-            selector: (context, prefs) => prefs.style,
-            builder: (context, selectedStyle, child) {
-              if (_isMobile) {
-                return InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _showStyleSelectionSheet(selectedStyle, options),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          selectedStyle.toString(),
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          color: colors.textPrimary,
-                          size: 18,
-                        ),
-                      ],
-                    ),
+        ),
+        const SizedBox(width: 8),
+        Selector<PreferencesProvider, AppStyle>(
+          selector: (context, prefs) => prefs.style,
+          builder: (context, selectedStyle, child) {
+            if (_isMobile) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showStyleSelectionSheet(selectedStyle, options),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
                   ),
-                );
-              }
-
-              return MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: DropdownButton<AppStyle>(
-                  value: selectedStyle,
-                  mouseCursor: SystemMouseCursors.click,
-                  items: options
-                      .map(
-                        (style) => DropdownMenuItem(
-                          value: style,
-                          child: Text(
-                            style.toString(),
-                            style: TextStyle(color: colors.textPrimary),
-                          ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        selectedStyle.toString(),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
                         ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    context.read<PreferencesProvider>().setStyle(value);
-                  },
-                  dropdownColor: colors.surfaceElevated,
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.keyboard_arrow_down,
+                        color: colors.textPrimary,
+                        size: 18,
+                      ),
+                    ],
+                  ),
                 ),
               );
-            },
-          ),
-        ],
-      ),
+            }
+
+            return MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: DropdownButton<AppStyle>(
+                value: selectedStyle,
+                mouseCursor: SystemMouseCursors.click,
+                items: options
+                    .map(
+                      (style) => DropdownMenuItem(
+                        value: style,
+                        child: Text(
+                          style.toString(),
+                          style: TextStyle(color: colors.textPrimary),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  context.read<PreferencesProvider>().setStyle(value);
+                },
+                dropdownColor: colors.surfaceElevated,
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -1054,92 +1111,86 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildThemePreferenceRow() {
     const options = [ThemeMode.system, ThemeMode.light, ThemeMode.dark];
     final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Theme',
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                ),
-                Text(
-                  'Choose Light, Dark, or match your system',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-              ],
-            ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Theme',
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
+              Text(
+                'Choose Light, Dark, or match your system',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ],
           ),
-          Selector<PreferencesProvider, ThemeMode>(
-            selector: (context, prefs) => prefs.themeMode,
-            builder: (context, selectedMode, child) {
-              if (_isMobile) {
-                return InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _showThemeSelectionSheet(selectedMode, options),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _themeModeLabel(selectedMode),
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          color: colors.textPrimary,
-                          size: 18,
-                        ),
-                      ],
-                    ),
+        ),
+        const SizedBox(width: 8),
+        Selector<PreferencesProvider, ThemeMode>(
+          selector: (context, prefs) => prefs.themeMode,
+          builder: (context, selectedMode, child) {
+            if (_isMobile) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showThemeSelectionSheet(selectedMode, options),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
                   ),
-                );
-              }
-
-              return MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: DropdownButton<ThemeMode>(
-                  value: selectedMode,
-                  mouseCursor: SystemMouseCursors.click,
-                  items: options
-                      .map(
-                        (mode) => DropdownMenuItem(
-                          value: mode,
-                          child: Text(
-                            _themeModeLabel(mode),
-                            style: TextStyle(color: colors.textPrimary),
-                          ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _themeModeLabel(selectedMode),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
                         ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    context.read<PreferencesProvider>().setThemeMode(value);
-                  },
-                  dropdownColor: colors.surfaceElevated,
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.keyboard_arrow_down,
+                        color: colors.textPrimary,
+                        size: 18,
+                      ),
+                    ],
+                  ),
                 ),
               );
-            },
-          ),
-        ],
-      ),
+            }
+
+            return MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: DropdownButton<ThemeMode>(
+                value: selectedMode,
+                mouseCursor: SystemMouseCursors.click,
+                items: options
+                    .map(
+                      (mode) => DropdownMenuItem(
+                        value: mode,
+                        child: Text(
+                          _themeModeLabel(mode),
+                          style: TextStyle(color: colors.textPrimary),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  context.read<PreferencesProvider>().setThemeMode(value);
+                },
+                dropdownColor: colors.surfaceElevated,
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -1473,6 +1524,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
+                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1513,6 +1565,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
+                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1554,6 +1607,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
+                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1726,6 +1780,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           .setLanConnectEnabled(value);
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
+                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1922,43 +1977,35 @@ class _SettingsPageState extends State<SettingsPage> {
     return Selector<PreferencesProvider, bool>(
       selector: (context, prefs) => prefs.animatedCanvasEnabled,
       builder: (context, enabled, child) {
-        return Container(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Animated Canvas',
-                      style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                    ),
-                    Text(
-                      'Enable animated canvas rendering. This increases CPU usage, but looks better.',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Animated Canvas',
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                  ),
+                  Text(
+                    'Enable animated canvas rendering. This increases CPU usage, but looks better.',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                ],
               ),
-              GenericSwitch(
-                value: enabled,
-                onChanged: (value) {
-                  context.read<PreferencesProvider>().setAnimatedCanvasEnabled(
-                    value,
-                  );
-                },
-                activeThumbColor: Theme.of(context).colorScheme.primary,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            GenericSwitch(
+              value: enabled,
+              onChanged: (value) {
+                context.read<PreferencesProvider>().setAnimatedCanvasEnabled(
+                  value,
+                );
+              },
+              activeThumbColor: Theme.of(context).colorScheme.primary,
+              inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
+            ),
+          ],
         );
       },
     );
@@ -1966,123 +2013,116 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildPausedBackgroundWidgetsRow(BuildContext context) {
     final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Paused Background Widgets',
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                ),
-                Text(
-                  'Widgets paused when app is in the background',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-              ],
-            ),
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Paused Background Widgets',
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
+              Text(
+                'Widgets paused when app is in the background',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ],
           ),
-          GenericFilledButton(
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (dialogContext) {
-                  final dialogColors = dialogContext.colors;
-                  final onPrimary =
-                      Theme.of(dialogContext).colorScheme.onPrimary;
-                  return AlertDialog(
-                    title: const Text('Paused Background Widgets'),
-                    content: ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 420),
-                      child: WispSingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text(
-                              'Some background widgets are paused when the app is not in focus.\n'
-                              'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
-                              'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
-                            ),
-                            const SizedBox(height: 16),
-                            Selector<
-                              PreferencesProvider,
-                              List<PausedBackgroundWidget>
-                            >(
-                              selector: (context, prefs) =>
-                                  prefs.pausedBackgroundWidgetsEnabled,
-                              builder: (context, selectedWidgets, child) {
-                                return Column(
-                                  children: PausedBackgroundWidget.values.map((
+        ),
+        const SizedBox(width: 8),
+        GenericFilledButton(
+          onPressed: () {
+            showDialog(
+              context: context,
+              builder: (dialogContext) {
+                final dialogColors = dialogContext.colors;
+                final onPrimary = Theme.of(dialogContext).colorScheme.onPrimary;
+                return AlertDialog(
+                  title: const Text('Paused Background Widgets'),
+                  content: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    child: WispSingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Some background widgets are paused when the app is not in focus.\n'
+                            'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
+                            'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
+                          ),
+                          const SizedBox(height: 16),
+                          Selector<
+                            PreferencesProvider,
+                            List<PausedBackgroundWidget>
+                          >(
+                            selector: (context, prefs) =>
+                                prefs.pausedBackgroundWidgetsEnabled,
+                            builder: (context, selectedWidgets, child) {
+                              return Column(
+                                children: PausedBackgroundWidget.values.map((
+                                  widget,
+                                ) {
+                                  final isSelected = selectedWidgets.contains(
                                     widget,
-                                  ) {
-                                    final isSelected = selectedWidgets.contains(
-                                      widget,
-                                    );
-                                    return CheckboxListTile(
-                                      title: Text(
-                                        widget.displayName,
-                                        style: TextStyle(
-                                          color: dialogColors.textPrimary,
-                                        ),
+                                  );
+                                  return CheckboxListTile(
+                                    title: Text(
+                                      widget.displayName,
+                                      style: TextStyle(
+                                        color: dialogColors.textPrimary,
                                       ),
-                                      value: isSelected,
-                                      onChanged: (value) {
-                                        final prefs = context
-                                            .read<PreferencesProvider>();
-                                        prefs.setPausedBackgroundWidgetsEnabled(
-                                          isSelected
-                                              ? selectedWidgets
-                                                    .where((w) => w != widget)
-                                                    .toList()
-                                              : [...selectedWidgets, widget],
-                                        );
-                                      },
-                                      activeColor: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                      checkColor: onPrimary,
-                                    );
-                                  }).toList(),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
+                                    ),
+                                    value: isSelected,
+                                    onChanged: (value) {
+                                      final prefs = context
+                                          .read<PreferencesProvider>();
+                                      prefs.setPausedBackgroundWidgetsEnabled(
+                                        isSelected
+                                            ? selectedWidgets
+                                                  .where((w) => w != widget)
+                                                  .toList()
+                                            : [...selectedWidgets, widget],
+                                      );
+                                    },
+                                    activeColor: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    checkColor: onPrimary,
+                                  );
+                                }).toList(),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ),
-                    actions: [
-                      GenericFilledButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      GenericFilledButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(),
-                        child: const Text('Save'),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              'Manage',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onPrimary,
-                fontSize: 14,
-              ),
+                  ),
+                  actions: [
+                    GenericFilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    GenericFilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Save'),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            'Manage',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onPrimary,
+              fontSize: 14,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -2091,41 +2131,33 @@ class _SettingsPageState extends State<SettingsPage> {
     return Selector<PreferencesProvider, bool>(
       selector: (context, prefs) => prefs.allowWriting,
       builder: (context, enabled, child) {
-        return Container(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Allow Writing',
-                      style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                    ),
-                    Text(
-                      'Allow modifications to playlists/library',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Allow Writing',
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                  ),
+                  Text(
+                    'Allow modifications to playlists/library',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                ],
               ),
-              GenericSwitch(
-                value: enabled,
-                onChanged: (value) {
-                  context.read<PreferencesProvider>().setAllowWriting(value);
-                },
-                activeThumbColor: Theme.of(context).colorScheme.primary,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            GenericSwitch(
+              value: enabled,
+              onChanged: (value) {
+                context.read<PreferencesProvider>().setAllowWriting(value);
+              },
+              activeThumbColor: Theme.of(context).colorScheme.primary,
+              inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
+            ),
+          ],
         );
       },
     );

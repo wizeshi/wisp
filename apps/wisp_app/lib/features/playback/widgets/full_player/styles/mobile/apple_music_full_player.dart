@@ -1917,6 +1917,15 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                         duration: const Duration(milliseconds: 420),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                          fit: StackFit.expand,
+                          alignment: Alignment.center,
+                          children: <Widget>[
+                            ...previousChildren,
+                            ?currentChild,
+                          ],
+                        ),
                         transitionBuilder: (child, animation) {
                           final moveAnimation = Tween<Offset>(
                             begin: const Offset(0, 0.06),

@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert.dart';
 
@@ -180,6 +181,10 @@ class _WispToastHostState extends State<WispToastHost>
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final isDesktop = !context.isCompactWidth;
+    final uiScale = WispUiScaleScope.scaleOf(context);
+    final desktopTop = isWindowsPlatform && (uiScale - 1.0).abs() > 1e-6
+        ? (kDesktopTitleBarHeight / uiScale) + 12.0
+        : 44.0;
 
     return _WispToastScope(
       manager: this,
@@ -190,7 +195,7 @@ class _WispToastHostState extends State<WispToastHost>
           if (_toasts.isNotEmpty)
             Positioned(
               top: isDesktop
-                  ? 44
+                  ? desktopTop
                   : mediaQuery.padding.top + 12,
               right: 16,
               left: isDesktop ? null : 16,

@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -86,6 +88,10 @@ class _AppShellState extends State<AppShell> {
     if (event is! KeyDownEvent) return false;
 
     final logicalKey = event.logicalKey;
+    if (_isDesktop && _handleZoomShortcut(logicalKey)) {
+      return true;
+    }
+
     final isEditingText = _isEditingText();
 
     if (logicalKey == LogicalKeyboardKey.space) {
@@ -127,6 +133,43 @@ class _AppShellState extends State<AppShell> {
           _lastKeysPressed.clear();
         }
       }
+    }
+
+    return false;
+  }
+
+  bool _handleZoomShortcut(LogicalKeyboardKey logicalKey) {
+    final keyboard = HardwareKeyboard.instance;
+    final hasPrimaryModifier = Platform.isMacOS
+        ? keyboard.isMetaPressed &&
+              !keyboard.isControlPressed &&
+              !keyboard.isAltPressed
+        : keyboard.isControlPressed &&
+              !keyboard.isMetaPressed &&
+              !keyboard.isAltPressed;
+    if (!hasPrimaryModifier) return false;
+
+    if (logicalKey == LogicalKeyboardKey.equal ||
+        logicalKey == LogicalKeyboardKey.add ||
+        logicalKey == LogicalKeyboardKey.numpadAdd) {
+      unawaited(context.read<PreferencesProvider>().stepUiScalePercent(1));
+      return true;
+    }
+
+    if (logicalKey == LogicalKeyboardKey.minus ||
+        logicalKey == LogicalKeyboardKey.numpadSubtract) {
+      unawaited(context.read<PreferencesProvider>().stepUiScalePercent(-1));
+      return true;
+    }
+
+    if (logicalKey == LogicalKeyboardKey.digit0 ||
+        logicalKey == LogicalKeyboardKey.numpad0) {
+      unawaited(
+        context.read<PreferencesProvider>().setUiScalePercent(
+          kDefaultUiScalePercent,
+        ),
+      );
+      return true;
     }
 
     return false;
@@ -289,30 +332,35 @@ class _AppShellState extends State<AppShell> {
 
     final Widget shellBody;
     if (_isDesktop) {
+      final uiScale = WispUiScaleScope.scaleOf(context);
+      final Widget titleBar = WispTitleBar(
+        onHomeTap: () => _pushTab(0),
+        onSettingsTap: () => _pushTab(3),
+        searchController: searchController,
+        searchFocusNode: _searchFocusNode,
+        onSearchChanged: _scheduleSearchAutoSwitch,
+        onSearchSubmitted: () {
+          _pushTab(1);
+          context.read<SearchState>().submit();
+        },
+        onSearchCleared: () => context.read<SearchState>().clear(),
+        availableSources: availableSources,
+        selectedSource: effectiveSource,
+        onSourceChanged: (source) {
+          final search = context.read<SearchState>();
+          search.setSelectedSource(source);
+          search.submit();
+        },
+      );
+
       shellBody = Column(
         children: [
           _buildWindowTitleSync(),
           if (!isDesktopImmersive)
             RepaintBoundary(
-              child: WispTitleBar(
-                onHomeTap: () => _pushTab(0),
-                onSettingsTap: () => _pushTab(3),
-                searchController: searchController,
-                searchFocusNode: _searchFocusNode,
-                onSearchChanged: _scheduleSearchAutoSwitch,
-                onSearchSubmitted: () {
-                  _pushTab(1);
-                  context.read<SearchState>().submit();
-                },
-                onSearchCleared: () => context.read<SearchState>().clear(),
-                availableSources: availableSources,
-                selectedSource: effectiveSource,
-                onSourceChanged: (source) {
-                  final search = context.read<SearchState>();
-                  search.setSelectedSource(source);
-                  search.submit();
-                },
-              ),
+              child: isWindowsPlatform && (uiScale - 1.0).abs() > 1e-6
+                  ? _UnscaledWindowsTitleBar(uiScale: uiScale, child: titleBar)
+                  : titleBar,
             ),
           Expanded(
             child: Row(
@@ -409,6 +457,48 @@ class _AppShellState extends State<AppShell> {
 
   void _handleLibraryItemSelected(dynamic item) {
     AppNavigation.instance.openLibraryItem(context, item);
+  }
+}
+
+class _UnscaledWindowsTitleBar extends StatelessWidget {
+  final double uiScale;
+  final Widget child;
+
+  const _UnscaledWindowsTitleBar({
+    required this.uiScale,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scaledHeight = kDesktopTitleBarHeight / uiScale;
+    final unscaledMediaQuery = unscaleMediaQueryData(
+      MediaQuery.of(context),
+      uiScale,
+    );
+    return SizedBox(
+      height: scaledHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final unscaledWidth = constraints.maxWidth * uiScale;
+          return OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: unscaledWidth,
+            maxWidth: unscaledWidth,
+            minHeight: kDesktopTitleBarHeight,
+            maxHeight: kDesktopTitleBarHeight,
+            child: Transform.scale(
+              scale: 1.0 / uiScale,
+              alignment: Alignment.topLeft,
+              child: MediaQuery(
+                data: unscaledMediaQuery,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 

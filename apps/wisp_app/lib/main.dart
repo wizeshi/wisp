@@ -51,6 +51,8 @@ import 'package:wisp/shared/widgets/alert/wisp_toast_host.dart';
 import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
+import 'package:wisp/core/utils/wisp_scaled_binding.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
@@ -59,7 +61,7 @@ import 'package:wisp/services/system/app_focus_service.dart';
 void main() async {
   debugRepaintRainbowEnabled = false;
 
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WispScaledWidgetsBinding.ensureInitialized();
 
   // Clamp image cache size to prevent unbounded memory growth on desktop
   PaintingBinding.instance.imageCache.maximumSizeBytes = 18 * 1024 * 1024; // 18 MB
@@ -108,12 +110,24 @@ void main() async {
 
   // Initialize window manager with custom titlebar (desktop only)
   if (isDesktopPlatform) {
+    final savedScalePercent = await PreferencesProvider.getUiScalePercentStatic();
+    binding.setUserScalePercent(savedScalePercent);
+
+    final display =
+        binding.platformDispatcher.implicitView?.display ??
+        binding.platformDispatcher.displays.firstOrNull;
+    final logicalDisplaySize = display != null
+        ? logicalDisplaySizeForDisplay(display)
+        : Size.zero;
+    final autoScale = computeAutoScaleForLogicalDisplaySize(logicalDisplaySize);
+    final windowSizes = computeDesktopWindowSizes(logicalDisplaySize, autoScale);
+
     try {
       await windowManager.ensureInitialized();
 
       WindowOptions windowOptions = WindowOptions(
-        size: Size(1280, 800),
-        minimumSize: Size(800, 600),
+        size: windowSizes.initialSize,
+        minimumSize: windowSizes.minimumSize,
         center: true,
         backgroundColor: Colors.transparent,
         skipTaskbar: false,
@@ -229,6 +243,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
   void initState() {
     super.initState();
     _preferences = PreferencesProvider();
+    _preferences.addListener(_syncUiScaleToBinding);
     _router = AppRouter.createRouter(
       appLinks: widget.appLinks,
       preferences: _preferences,
@@ -238,8 +253,15 @@ class _WispAppState extends State<WispApp> with WindowListener {
     }
   }
 
+  void _syncUiScaleToBinding() {
+    WispScaledWidgetsBinding.maybeInstance?.setUserScalePercent(
+      _preferences.uiScalePercent,
+    );
+  }
+
   @override
   void dispose() {
+    _preferences.removeListener(_syncUiScaleToBinding);
     if (_isDesktop) {
       windowManager.removeListener(this);
     }
@@ -383,6 +405,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
           ColorScheme? darkPalette,
           AppStyle style,
           ThemeMode themeMode,
+          int uiScalePercent,
         })
       >(
         selector: (_, palette, preferences) => (
@@ -390,6 +413,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
           darkPalette: palette.darkPalette,
           style: preferences.style,
           themeMode: preferences.themeMode,
+          uiScalePercent: preferences.uiScalePercent,
         ),
         builder: (context, themeSlice, child) {
           return MaterialApp.router(
@@ -408,9 +432,33 @@ class _WispAppState extends State<WispApp> with WindowListener {
                 systemNavigationBarIconBrightness:
                     isDark ? Brightness.light : Brightness.dark,
               );
-              return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: overlayStyle,
-                child: WispToastHost(child: child ?? const SizedBox.shrink()),
+              final view = View.maybeOf(context);
+              final autoScale = (isDesktopPlatform && view != null)
+                  ? computeAutoScaleForDisplay(view.display)
+                  : 1.0;
+              final effectiveScale = computeEffectiveUiScale(
+                autoScale: autoScale,
+                userScalePercent: themeSlice.uiScalePercent,
+                enabled: isDesktopPlatform,
+              );
+              final rawMediaQuery = MediaQuery.of(context);
+              final effectiveMediaQuery = isDesktopPlatform
+                  ? scaleMediaQueryData(rawMediaQuery, effectiveScale)
+                  : rawMediaQuery;
+
+              return WispUiScaleScope(
+                effectiveScale: effectiveScale,
+                autoScale: autoScale,
+                userScalePercent: themeSlice.uiScalePercent,
+                child: MediaQuery(
+                  data: effectiveMediaQuery,
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: overlayStyle,
+                    child: WispToastHost(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
               );
             },
             theme: AppTheme.light(

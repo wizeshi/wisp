@@ -3,15 +3,20 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/features/connect/services/connect_models.dart';
+import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/navigation/router/app_routes.dart';
 import 'package:wisp/features/navigation/router/navigation_service.dart';
+import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/full_player.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -22,6 +27,15 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   final List<GenericSong> _queue;
 
   _FakeQueueAudioHandler(this._queue);
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
 
   @override
   PlaybackContext? get playbackContext => null;
@@ -39,12 +53,109 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   bool get isPlaying => false;
 
   @override
+  bool get isLoading => false;
+
+  @override
+  bool get isBuffering => false;
+
+  @override
+  bool get isTrackTransitioning => false;
+
+  @override
+  bool get isDJMode => false;
+
+  @override
+  bool get shuffleEnabled => false;
+
+  @override
+  RepeatMode get repeatMode => RepeatMode.off;
+
+  @override
+  double get volume => 1.0;
+
+  @override
+  Duration get duration => const Duration(minutes: 3);
+
+  @override
+  Duration get position => Duration.zero;
+
+  @override
+  Duration get throttledPosition => Duration.zero;
+
+  @override
+  Duration get interpolatedPosition => Duration.zero;
+
+  @override
+  Duration get bufferedPosition => Duration.zero;
+
+  @override
+  ActiveTrackQualityInfo? get activeTrackQuality => null;
+
+  @override
   bool isTrackCached(String trackId) => false;
 }
 
 class _FakeLibraryState extends Fake implements LibraryState {}
 
+class _FakeLyricsProvider extends Fake implements LyricsProvider {
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+}
+
+class _FakeConnectSessionProvider extends Fake
+    implements ConnectSessionProvider {
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  ConnectPhase get phase => ConnectPhase.idle;
+
+  @override
+  bool get isLinked => false;
+
+  @override
+  bool get isHost => false;
+
+  @override
+  bool get isTarget => false;
+
+  @override
+  List<ConnectDevice> get discoveredDevices => const [];
+
+  @override
+  String? get linkedDeviceId => null;
+
+  @override
+  String? get linkedPeerName => null;
+}
+
 class _FakeMetadataManager extends Fake implements MetadataManager {
+  final bool canvasSupported;
+  final String? canvasUrl;
+
+  _FakeMetadataManager({this.canvasSupported = false, this.canvasUrl});
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+
   @override
   bool isTrackLiked(String trackId, {String? providerId, String? source}) =>
       false;
@@ -54,6 +165,20 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
     String? providerId,
     String? source,
   }) async {}
+
+  @override
+  bool hasCapability(
+    MetadataCapability capability, {
+    String? providerId,
+    String? source,
+  }) => capability == MetadataCapability.canvas && canvasSupported;
+
+  @override
+  Future<String?> getCanvasUrl(
+    String trackId, {
+    String? providerId,
+    String? source,
+  }) async => canvasUrl;
 }
 
 void main() {
@@ -521,5 +646,89 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(prefs2.animatedCanvasEnabled, isFalse);
     });
+
+    testWidgets(
+      'AppleMusicDesktopFullScreenPlayer expands canvas background to full viewport with uniform aspect scaling',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final track = GenericSong(
+          id: 'canvas-track-1',
+          source: 'spotify',
+          title: 'Canvas Track',
+          artists: [
+            GenericSimpleArtist(
+              id: 'artist-1',
+              source: 'spotify',
+              name: 'Artist',
+              thumbnailUrl: '',
+            ),
+          ],
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        final prefs = PreferencesProvider();
+        await prefs.setAnimatedCanvasEnabled(true);
+
+        final audioHandler = _FakeQueueAudioHandler([track]);
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<WispAudioHandler>.value(
+                value: audioHandler,
+              ),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+              ChangeNotifierProvider<MetadataManager>(
+                create: (_) => _FakeMetadataManager(
+                  canvasSupported: true,
+                  canvasUrl: 'https://example.com/canvas.mp4',
+                ),
+              ),
+              ChangeNotifierProvider<LyricsProvider>(
+                create: (_) => _FakeLyricsProvider(),
+              ),
+              ChangeNotifierProvider<ConnectSessionProvider>(
+                create: (_) => _FakeConnectSessionProvider(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(),
+              home: Scaffold(
+                body: AppleMusicDesktopFullScreenPlayer(
+                  scrollController: ScrollController(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        final canvasFinder = find.byType(CanvasVideo);
+        expect(canvasFinder, findsOneWidget);
+
+        final outerClipRect = find
+            .ancestor(of: canvasFinder, matching: find.byType(ClipRect))
+            .first;
+        expect(tester.getSize(outerClipRect), const Size(1280, 720));
+
+        // 1280x720 scaled uniformly to maxWidth=480 -> 480x270 (16:9).
+        expect(tester.getSize(canvasFinder), const Size(480, 270));
+      },
+    );
   });
 }
