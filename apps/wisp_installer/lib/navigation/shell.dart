@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
 import 'package:wisp_installer/installation/models/install_status.dart';

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/navigation/shell.dart';
@@ -78,7 +78,7 @@ class WispInstallerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'wisp Installer',
-      theme: AppTheme.dark(),
+      theme: AppTheme.dark() as ThemeData,
       home: const AppShell(),
     );
   }
