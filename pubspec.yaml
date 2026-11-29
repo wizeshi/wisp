@@ -16,3 +16,7 @@ workspace:
 
 dev_dependencies:
   cider: ^0.2.10
+
+dependency_overrides:
+  flutter_inappwebview_windows:
+    path: packages/flutter_inappwebview_windows_stub
