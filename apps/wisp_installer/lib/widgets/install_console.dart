@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:wisp_installer/installation/models/install_log_entry.dart';
+import 'package:wisp_installer/utils/theme.dart';
 
 class InstallConsole extends StatefulWidget {
   const InstallConsole({
@@ -43,42 +44,48 @@ class _InstallConsoleState extends State<InstallConsole> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.installerColors;
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.grey[900],
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey[800]!),
+        color: colors.chrome,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.borderSubtle),
       ),
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(10),
       child: widget.logs.isEmpty
           ? Center(
               child: Text(
-                'Waiting for installation output...',
+                'Waiting for output...',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.grey[500],
+                  color: colors.textMuted,
                   fontFamily: 'monospace',
                 ),
               ),
             )
-          : ListView.builder(
-              controller: _scrollController,
-              itemCount: widget.logs.length,
-              itemBuilder: (context, index) {
-                final entry = widget.logs[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 1),
-                  child: Text(
-                    entry.formattedLine,
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.4,
-                      color: Colors.grey[300],
-                      fontFamily: 'monospace',
+          : SelectionArea(
+              child: ListView.builder(
+                controller: _scrollController,
+                itemCount: widget.logs.length,
+                itemBuilder: (context, index) {
+                  final entry = widget.logs[index];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 1.5),
+                    child: Text(
+                      entry.formattedLine,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: entry.isError
+                            ? colors.danger
+                            : colors.textSecondary,
+                        fontFamily: 'monospace',
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
     );
   }

@@ -26,7 +26,7 @@ TODOs for version v26.12:
     - [x] Add new source icon
     - [x] Add playlist/album/artist preview 
     - [x] Add proper scrolling
-  - [ ] Update installer with new marketplace features
+  - [x] Update installer with new marketplace features
   - [ ] Add special card from the home screen on mobile. 
   - [x] Make artist name clickable in the full player
   - [ ] Audio compressor utility. Since the app now supports multiple file types, we should, at some point, consider having a utility in the settings to compress audio into a standard format.

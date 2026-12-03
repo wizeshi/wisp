@@ -1,268 +1,619 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:wisp_installer/navigation/shell.dart';
+import 'package:wisp_installer/installation/models/install_config.dart';
+import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/utils/theme.dart';
 
 class ComponentSelectStep extends StatelessWidget {
-  final void Function(InstallationComponent, bool?) toggleComponentSelection;
-  final bool Function(InstallationComponent) isComponentSelected;
-  final Future<void> Function() onStartInstallation;
-  final String detectedPlatform;
-  final bool isWindows;
-  
   const ComponentSelectStep({
-    super.key, 
-    required this.toggleComponentSelection,
-    required this.isComponentSelected,
-    required this.onStartInstallation,
+    super.key,
+    required this.selectedComponents,
+    required this.onToggleComponent,
+    required this.windowsScope,
+    required this.onScopeChanged,
+    required this.installDirectory,
+    required this.onDirectoryChanged,
+    required this.createDesktopShortcut,
+    required this.onDesktopShortcutChanged,
+    required this.createStartMenuShortcut,
+    required this.onStartMenuShortcutChanged,
     required this.detectedPlatform,
-    required this.isWindows,
+    required this.preflight,
   });
+
+  final Map<InstallationComponent, bool> selectedComponents;
+  final void Function(InstallationComponent, bool) onToggleComponent;
+  final WindowsInstallScope windowsScope;
+  final ValueChanged<WindowsInstallScope> onScopeChanged;
+  final String installDirectory;
+  final ValueChanged<String> onDirectoryChanged;
+  final bool createDesktopShortcut;
+  final ValueChanged<bool> onDesktopShortcutChanged;
+  final bool createStartMenuShortcut;
+  final ValueChanged<bool> onStartMenuShortcutChanged;
+  final String detectedPlatform;
+  final PreflightReport? preflight;
+
+  bool _isSelected(InstallationComponent c) => selectedComponents[c] ?? false;
+
+  bool _isInstalled(InstallationComponent c) =>
+      preflight?.isComponentInstalled(c) ?? false;
+
+  Future<void> _pickDirectory(BuildContext context) async {
+    final result = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Select wisp installation folder',
+      initialDirectory: installDirectory.isNotEmpty ? installDirectory : null,
+    );
+    if (result != null && result.trim().isNotEmpty) {
+      onDirectoryChanged(result);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    showConfirmationDialog() {
-      showDialog(
-        context: context,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: Text('Confirm Component Selection'),
-            content: Text('Are you sure you want to continue with the selected components?'),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop(); // Close the dialog
-                },
-                child: Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  onStartInstallation();
-                },
-                child: Text('Continue', style: TextStyle(color: Colors.white)),
-              ),
-            ],
-          );
-        },
-      );
-    }
+    final colors = context.installerColors;
+    final isWindows = Platform.isWindows;
+    final isLinux = Platform.isLinux;
+    final isMacOS = Platform.isMacOS;
+    final needsJvm =
+        _isSelected(InstallationComponent.NewPipeExtractor) ||
+        _isSelected(InstallationComponent.InnerTubeX);
 
-    return Container(
-      padding: EdgeInsets.fromLTRB(12, (28.0 + 12.0 + 12.0), 12, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 8),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
-        spacing: 8,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: EdgeInsets.fromLTRB(8, 0, 8, 0),
-            child: Column(
-              children: [
-                Text(
-                  'Component Selection',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  textAlign: TextAlign.center,
-                  'This step allows you to select which components you wish to install.\n'
-                  'Click the information icon next to each to view more details about it.\n'
-                  "Don't worry, you can always install these later, in the settings of the app.",
-                  style: TextStyle(fontSize: 12, color: Colors.grey[400])
-                ),
-              ]
+          Text(
+            'Components & Install Options',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+              letterSpacing: -0.3,
             ),
           ),
+          const SizedBox(height: 4),
+          Text(
+            'Configure where wisp is installed and choose which YouTube audio engines to include.',
+            style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
+          ),
+          const SizedBox(height: 14),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+              padding: const EdgeInsets.only(right: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
+                spacing: 10,
                 children: [
-                  buildComponentSelectionItem(
-                    context, 
+                  _SectionHeader(title: 'INSTALLATION OPTIONS'),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: colors.borderSubtle),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        if (isWindows) ...[
+                          Text(
+                            'Install scope',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ScopeOptionTile(
+                                  title: 'Current User',
+                                  subtitle: 'No admin prompt required',
+                                  selected:
+                                      windowsScope ==
+                                      WindowsInstallScope.currentUser,
+                                  onTap: () => onScopeChanged(
+                                    WindowsInstallScope.currentUser,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _ScopeOptionTile(
+                                  title: 'All Users (Program Files)',
+                                  subtitle: 'Prompts for UAC on install',
+                                  selected:
+                                      windowsScope ==
+                                      WindowsInstallScope.allUsers,
+                                  onTap: () => onScopeChanged(
+                                    WindowsInstallScope.allUsers,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (!isMacOS) ...[
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Install location',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.inputFill,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: colors.borderSubtle,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        installDirectory,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    onPressed: () => _pickDirectory(context),
+                                    child: const Text('Browse...'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ] else ...[
+                          Text(
+                            'Install location: /Applications/wisp_app.app',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                        if (isWindows || isLinux)
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 6,
+                            children: [
+                              _InlineCheckbox(
+                                label: 'Create Desktop shortcut',
+                                value: createDesktopShortcut,
+                                onChanged: onDesktopShortcutChanged,
+                              ),
+                              if (isWindows)
+                                _InlineCheckbox(
+                                  label: 'Add Start Menu entry',
+                                  value: createStartMenuShortcut,
+                                  onChanged: onStartMenuShortcutChanged,
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  _SectionHeader(
+                    title: 'CORE & YOUTUBE AUDIO ENGINES',
+                    subtitle:
+                        'Install at least one engine to stream YouTube audio smoothly. You can also manage these later in Settings.',
+                  ),
+                  _ComponentCard(
                     title: 'Core ($detectedPlatform)',
-                    description: "This is the app's core functionality. Not optional.",
+                    description:
+                        'The wisp desktop application and embedded runtime assets.',
                     isSelected: true,
-                    onChanged: (value) {
-                      toggleComponentSelection(InstallationComponent.Core, value);
-                    },
-                    isRequired: true,
+                    isLocked: true,
+                    badges: const [
+                      _ComponentBadge('Required', isPrimary: true),
+                    ],
+                    onChanged: (_) {},
                   ),
                   if (isWindows)
-                    buildComponentSelectionItem(
-                      context,
-                      title: 'Edge WebView2',
+                    _ComponentCard(
+                      title: 'Microsoft Edge WebView2',
                       description:
-                          "Microsoft Edge's WebView2 Runtime.\nWon't install if already detected on your system.",
+                          'Required on Windows for embedded authentication & web flows. Skipped if already present.',
                       isSelected: true,
-                      onChanged: (value) {
-                        toggleComponentSelection(
-                          InstallationComponent.EdgeWebView2,
-                          value,
-                        );
-                      },
-                      isRequired: true,
+                      isLocked: true,
+                      badges: [
+                        const _ComponentBadge('Required', isPrimary: true),
+                        if (_isInstalled(InstallationComponent.EdgeWebView2))
+                          const _ComponentBadge(
+                            'Already installed',
+                            isSuccess: true,
+                          ),
+                      ],
+                      onChanged: (_) {},
                     ),
-
-                  buildComponentSelectionSection(
-                    title: 'Runtimes & YouTube Engines',
-                    description: 
-                      'These components provide the background runtimes and audio engines for streaming from YouTube.\n'
-                      'It is recommended to install at least one engine, as the app will not stream YouTube audio without one.',
+                  _ComponentCard(
+                    title: 'Java 21 Runtime (JVM)',
+                    description:
+                        'Eclipse Adoptium OpenJDK 21 JRE (~45 MB). Automatically selected when any JVM engine is enabled.',
+                    isSelected: _isSelected(InstallationComponent.JavaRuntime),
+                    isLocked: needsJvm,
+                    badges: [
+                      if (needsJvm)
+                        const _ComponentBadge(
+                          'Required by engine',
+                          isPrimary: true,
+                        ),
+                      if (_isInstalled(InstallationComponent.JavaRuntime))
+                        const _ComponentBadge(
+                          'Already installed',
+                          isSuccess: true,
+                        ),
+                    ],
+                    onChanged: (val) => onToggleComponent(
+                      InstallationComponent.JavaRuntime,
+                      val,
+                    ),
                   ),
-
-                  buildComponentSelectionItem(
-                    context,
-                    title: 'Java Runtime (JVM 21)',
-                    description: 
-                      "Eclipse Adoptium OpenJDK 21 JRE.\n"
-                      "Required to run JVM-based engines like NewPipeExtractor.\n"
-                      "Automatically required when any JVM-dependent engine is selected.",
-                    isSelected: isComponentSelected(InstallationComponent.JavaRuntime),
-                    onChanged: (value) {
-                      toggleComponentSelection(InstallationComponent.JavaRuntime, value);
-                    },
-                    isRequired: isComponentSelected(InstallationComponent.NewPipeExtractor) ||
-        isComponentSelected(InstallationComponent.InnerTubeX),
-                  ),
-
-                  buildComponentSelectionItem(
-                    context,
-                    title: 'NewPipeExtractor',
-                    description: 
-                      "The NewPipeExtractor is a library that allows extracting YouTube stream URLs.\n"
-                      "This component runs the library in the background, allowing for fast stream extraction.\n\n"
-                      "Requires the Java Virtual Machine (JVM 21) to run.",
-                    isSelected: isComponentSelected(InstallationComponent.NewPipeExtractor),
-                    onChanged: (value) {
-                      toggleComponentSelection(InstallationComponent.NewPipeExtractor, value);
-                    },
-                    isRequired: false,
-                  ),
-
-                  buildComponentSelectionItem(
-                    context,
+                  _ComponentCard(
                     title: 'InnerTubeX',
-                    description: 
-                      "Metrolist InnerTubeX streaming engine and metadata extractor.\n"
-                      "Supports SABR/UMP audio streams, rich metadata, and user authentication.\n\n"
-                      "Requires the Java Virtual Machine (JVM 21) to run.",
-                    isSelected: isComponentSelected(InstallationComponent.InnerTubeX),
-                    onChanged: (value) {
-                      toggleComponentSelection(InstallationComponent.InnerTubeX, value);
-                    },
-                    isRequired: false,
+                    description:
+                        'Fast SABR/UMP streaming engine with rich metadata and YouTube auth support (~8 MB).',
+                    isSelected: _isSelected(InstallationComponent.InnerTubeX),
+                    badges: [
+                      const _ComponentBadge('Recommended', isPrimary: true),
+                      const _ComponentBadge('Needs JVM'),
+                      if (_isInstalled(InstallationComponent.InnerTubeX))
+                        const _ComponentBadge(
+                          'Already installed',
+                          isSuccess: true,
+                        ),
+                    ],
+                    onChanged: (val) => onToggleComponent(
+                      InstallationComponent.InnerTubeX,
+                      val,
+                    ),
                   ),
-
-                  buildComponentSelectionItem(
-                    context,
+                  _ComponentCard(
+                    title: 'NewPipeExtractor',
+                    description:
+                        'Lightweight background YouTube stream extractor daemon (~12 MB).',
+                    isSelected: _isSelected(
+                      InstallationComponent.NewPipeExtractor,
+                    ),
+                    badges: [
+                      const _ComponentBadge('Needs JVM'),
+                      if (_isInstalled(InstallationComponent.NewPipeExtractor))
+                        const _ComponentBadge(
+                          'Already installed',
+                          isSuccess: true,
+                        ),
+                    ],
+                    onChanged: (val) => onToggleComponent(
+                      InstallationComponent.NewPipeExtractor,
+                      val,
+                    ),
+                  ),
+                  _ComponentCard(
                     title: 'YT-DLP + Node.js',
-                    description: 
-                      "YT-DLP is a command-line program for downloading videos from YouTube and other sites.\n"
-                      "While slower, it supports automatic updates, which may prove useful if wisp doesn't get updated.\n\n"
-                      "It requires a JS Runtime (Node.js) to run, which is included in this component.",
-                    isSelected: isComponentSelected(InstallationComponent.YT_DLP),
-                    onChanged: (value) {
-                      toggleComponentSelection(InstallationComponent.YT_DLP, value);
-                    },
-                    isRequired: false,
+                    description:
+                        'Self-updating CLI fallback extractor with bundled Node.js runtime (~35 MB).',
+                    isSelected: _isSelected(InstallationComponent.YT_DLP),
+                    badges: [
+                      const _ComponentBadge('Self-updating'),
+                      if (_isInstalled(InstallationComponent.YT_DLP))
+                        const _ComponentBadge(
+                          'Already installed',
+                          isSuccess: true,
+                        ),
+                    ],
+                    onChanged: (val) =>
+                        onToggleComponent(InstallationComponent.YT_DLP, val),
                   ),
+                  const SizedBox(height: 6),
                 ],
               ),
             ),
           ),
-          Container(
-            padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
-            child: FilledButton(
-              onPressed: showConfirmationDialog,
-              child: const Text('Continue', style: TextStyle(color: Colors.white)),
-            ),
-          )
-        ]
-      )
-    );
-  }
-
-  Widget buildComponentSelectionSection({
-    required String title,
-    required String description,
-  }) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(4, 0, 4, 0),
-      child: Row(
-        spacing: 12, 
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                description,
-                style: TextStyle(fontSize: 12, color: Colors.grey[400]),
-              ),
-            ]
-          ),
-          Expanded(
-            child: Divider(color: Colors.grey[700], thickness: 1, height: 1)
-          )
-        ]
-      )
-    );
-  }
-
-  Widget buildComponentSelectionItem(BuildContext context, {
-    required String title, 
-    required String description, 
-    required bool isSelected, 
-    required ValueChanged<bool?> onChanged,
-    bool isRequired = false,
-  }) {
-    return Container(
-      padding: EdgeInsets.all(8.0),
-      decoration: BoxDecoration(
-        color: Colors.grey[900],
-        borderRadius: BorderRadius.circular(8.0),
+        ],
       ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: isSelected,
-            onChanged: onChanged,
-            activeColor: isRequired ? Colors.grey : Theme.of(context).colorScheme.primary,
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.0,
+            color: colors.textMuted,
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: Icon(Icons.info_outline, color: Colors.grey[400]),
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (BuildContext context) {
-                  return AlertDialog(
-                    title: Text(title),
-                    content: Text(description),
-                    actions: [
-                      TextButton(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                        },
-                        child: Text('Close'),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: TextStyle(fontSize: 12, color: colors.textSecondary),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _ScopeOptionTile extends StatelessWidget {
+  const _ScopeOptionTile({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected
+                ? primary.withValues(alpha: 0.12)
+                : colors.inputFill.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected ? primary : colors.borderSubtle,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                size: 18,
+                color: selected ? primary : colors.textMuted,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineCheckbox extends StatelessWidget {
+  const _InlineCheckbox({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: Checkbox(
+                value: value,
+                onChanged: (v) => onChanged(v ?? false),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(fontSize: 12.5, color: colors.textPrimary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ComponentBadge {
+  final String label;
+  final bool isPrimary;
+  final bool isSuccess;
+
+  const _ComponentBadge(
+    this.label, {
+    this.isPrimary = false,
+    this.isSuccess = false,
+  });
+}
+
+class _ComponentCard extends StatelessWidget {
+  const _ComponentCard({
+    required this.title,
+    required this.description,
+    required this.isSelected,
+    required this.onChanged,
+    this.isLocked = false,
+    this.badges = const [],
+  });
+
+  final String title;
+  final String description;
+  final bool isSelected;
+  final ValueChanged<bool> onChanged;
+  final bool isLocked;
+  final List<_ComponentBadge> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: isLocked ? null : () => onChanged(!isSelected),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: isSelected && !isLocked
+                ? primary.withValues(alpha: 0.45)
+                : colors.borderSubtle,
+            width: isSelected && !isLocked ? 1.3 : 1,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Checkbox(
+                value: isSelected,
+                onChanged: isLocked ? null : (v) => onChanged(v ?? false),
+                activeColor: isLocked ? colors.textMuted : primary,
+                checkColor: Colors.white,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      for (final badge in badges)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badge.isSuccess
+                                ? colors.success.withValues(alpha: 0.14)
+                                : badge.isPrimary
+                                ? primary.withValues(alpha: 0.14)
+                                : colors.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            badge.label,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: badge.isSuccess
+                                  ? colors.success
+                                  : badge.isPrimary
+                                  ? primary
+                                  : colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

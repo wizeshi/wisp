@@ -1,528 +1,513 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:wisp_assets/wisp_assets.dart';
-import 'package:wisp_jvm/wisp_jvm.dart';
-
-const appRepo = "${WispInfo.author}/wisp";
-
-class InstallerProviderItem {
-  final String id;
-  final String name;
-  final String type;
-  final String version;
-  final String description;
-  final String author;
-  final String path;
-  final List<String> files;
-  final List<String> capabilities;
-  bool isSelected;
-
-  InstallerProviderItem({
-    required this.id,
-    required this.name,
-    required this.type,
-    required this.version,
-    required this.description,
-    required this.author,
-    required this.path,
-    required this.files,
-    required this.capabilities,
-    this.isSelected = true,
-  });
-
-  factory InstallerProviderItem.fromJson(Map<String, dynamic> json) {
-    return InstallerProviderItem(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      type: json['type'] as String? ?? 'lyrics',
-      version: json['version'] as String? ?? '1.0.0',
-      description: json['description'] as String? ?? '',
-      author: json['author'] as String? ?? '',
-      path: json['path'] as String? ?? '',
-      files: (json['files'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const ['manifest.json', 'index.js'],
-      capabilities: (json['supportedSyncModes'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          (json['capabilities'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
-      isSelected: true,
-    );
-  }
-}
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/utils/theme.dart';
 
 class ProviderSelectStep extends StatefulWidget {
   const ProviderSelectStep({
     super.key,
-    required this.onContinue,
+    required this.providers,
+    required this.installedProviderKeys,
+    required this.isLoading,
+    required this.errorMessage,
+    required this.onRetry,
+    required this.onToggleProvider,
+    required this.onSelectAll,
+    required this.onDeselectAll,
   });
 
-  final void Function(List<String> installedNames) onContinue;
+  final List<InstallerProviderItem> providers;
+  final Set<String> installedProviderKeys;
+  final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback onRetry;
+  final void Function(String uniqueKey, bool selected) onToggleProvider;
+  final VoidCallback onSelectAll;
+  final VoidCallback onDeselectAll;
 
   @override
   State<ProviderSelectStep> createState() => _ProviderSelectStepState();
 }
 
 class _ProviderSelectStepState extends State<ProviderSelectStep> {
-  static const String _rawBaseUrl =
-      'https://raw.githubusercontent.com/$appRepo/main/providers';
+  String _selectedFilter = 'all';
 
-  List<InstallerProviderItem> _providers = [];
-  bool _isLoading = true;
-  bool _isInstalling = false;
-  String _installStatusMessage = '';
+  static const _filters = [
+    ('all', 'All'),
+    ('metadata', 'Metadata'),
+    ('audio', 'Audio'),
+    ('lyrics', 'Lyrics'),
+    ('auth', 'Auth'),
+  ];
 
   @override
-  void initState() {
-    super.initState();
-    _fetchCatalog();
-  }
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final selectedCount = widget.providers.where((p) => p.isSelected).length;
 
-  Future<void> _fetchCatalog() async {
-    setState(() {
-      _isLoading = true;
-    });
-
-    final Map<String, InstallerProviderItem> discovered = {};
-
-    // 1. Try remote GitHub Git Trees API
-    try {
-      final treeRes = await http.get(
-        Uri.parse(
-          'https://api.github.com/repos/$appRepo/git/trees/main?recursive=1',
-        ),
-        headers: {
-          'Accept': 'application/vnd.github.v3+json',
-          'User-Agent': 'wisp-installer',
-        },
-      ).timeout(const Duration(seconds: 6));
-
-      if (treeRes.statusCode == 200) {
-        final treeData = jsonDecode(treeRes.body) as Map<String, dynamic>;
-        final tree =
-            (treeData['tree'] as List<dynamic>?)?.cast<Map<String, dynamic>>() ??
-                [];
-
-        final manifestEntries = tree.where((item) {
-          final path = (item['path'] as String? ?? '').replaceAll('\\', '/');
-          return path.startsWith('providers/') &&
-              path.endsWith('/manifest.json');
-        }).toList();
-
-        for (final entry in manifestEntries) {
-          final manifestPath = (entry['path'] as String).replaceAll('\\', '/');
-          final parentDir = p.dirname(manifestPath).replaceAll('\\', '/');
-          final relativeProviderPath =
-              parentDir.substring('providers/'.length);
-
-          final siblingFiles = tree
-              .where((item) {
-                final pth =
-                    (item['path'] as String? ?? '').replaceAll('\\', '/');
-                final type = item['type'] as String? ?? '';
-                return pth.startsWith('$parentDir/') && type == 'blob';
-              })
-              .map((item) => p.basename(item['path'] as String))
+    final filtered = _selectedFilter == 'all'
+        ? widget.providers
+        : widget.providers
+              .where((p) => p.type.toLowerCase() == _selectedFilter)
               .toList();
 
-          try {
-            final rawManifestUrl =
-                '$_rawBaseUrl/$relativeProviderPath/manifest.json';
-            final mRes = await http.get(
-              Uri.parse(rawManifestUrl),
-            ).timeout(const Duration(seconds: 4));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Modular Providers',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Select official extensions for metadata, audio streaming, synchronized lyrics, and accounts. Dependencies are selected automatically.',
+            style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          if (widget.isLoading)
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: primary),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Fetching provider catalog...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (widget.providers.isEmpty)
+            Expanded(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.cloud_off_rounded,
+                        size: 40,
+                        color: colors.textMuted,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Could not load providers',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.errorMessage ??
+                            'No providers were found. You can retry or continue and install providers later in Settings.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: widget.onRetry,
+                        icon: const Icon(Icons.refresh_rounded, size: 17),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        for (final (key, label) in _filters)
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: _selectedFilter == key,
+                            onSelected: (_) =>
+                                setState(() => _selectedFilter = key),
+                            visualDensity: VisualDensity.compact,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: _selectedFilter == key
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: _selectedFilter == key
+                                  ? primary
+                                  : colors.textSecondary,
+                            ),
+                            backgroundColor: colors.surface,
+                            selectedColor: primary.withValues(alpha: 0.14),
+                            side: BorderSide(
+                              color: _selectedFilter == key
+                                  ? primary.withValues(alpha: 0.5)
+                                  : colors.borderSubtle,
+                            ),
+                            showCheckmark: false,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '$selectedCount/${widget.providers.length} selected',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: colors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                TextButton(
+                  onPressed: selectedCount == widget.providers.length
+                      ? widget.onDeselectAll
+                      : widget.onSelectAll,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    selectedCount == widget.providers.length
+                        ? 'Deselect All'
+                        : 'Select All',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.only(right: 4, bottom: 6),
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final item = filtered[index];
+                  final isAlreadyInstalled = widget.installedProviderKeys
+                      .contains(item.uniqueKey);
+                  final dependents = ProviderCatalogService.getDependentsOf(
+                    widget.providers,
+                    item,
+                  );
 
-            if (mRes.statusCode == 200) {
-              final json = jsonDecode(mRes.body) as Map<String, dynamic>;
-              json['path'] = relativeProviderPath;
-              json['files'] = siblingFiles.isNotEmpty
-                  ? siblingFiles
-                  : ['manifest.json', 'index.js'];
-              final item = InstallerProviderItem.fromJson(json);
-              discovered[item.id] = item;
-            }
-          } catch (_) {}
-        }
-      }
-    } catch (_) {}
-
-    // 2. Discover from local workspace providers directories recursively
-    final potentialRoots = [
-      p.join(Directory.current.path, 'providers'),
-      p.join(Directory.current.path, '..', '..', 'providers'),
-      p.join(Directory.current.path, '..', 'providers'),
-    ];
-
-    for (final rootPath in potentialRoots) {
-      final rootDir = Directory(rootPath);
-      if (!rootDir.existsSync()) continue;
-
-      try {
-        final manifests = rootDir
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((f) => p.basename(f.path).toLowerCase() == 'manifest.json');
-
-        for (final manifestFile in manifests) {
-          try {
-            final content = await manifestFile.readAsString();
-            final json = jsonDecode(content) as Map<String, dynamic>;
-            final providerDir = manifestFile.parent;
-            final relativePath =
-                p.relative(providerDir.path, from: rootDir.path).replaceAll('\\', '/');
-
-            final files = providerDir
-                .listSync()
-                .whereType<File>()
-                .map((f) => p.basename(f.path))
-                .toList();
-
-            json['path'] = relativePath;
-            json['files'] =
-                files.isNotEmpty ? files : ['manifest.json', 'index.js'];
-
-            final item = InstallerProviderItem.fromJson(json);
-            discovered[item.id] = item;
-          } catch (_) {}
-        }
-      } catch (_) {}
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _providers = discovered.values.toList();
-      _isLoading = false;
-    });
+                  return _ProviderCard(
+                    item: item,
+                    isInstalled: isAlreadyInstalled,
+                    activeDependents: dependents,
+                    onToggle: (selected) =>
+                        widget.onToggleProvider(item.uniqueKey, selected),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
+}
 
-  Future<void> _installSelected() async {
-    final selected = _providers.where((p) => p.isSelected).toList();
-    if (selected.isEmpty) {
-      widget.onContinue([]);
-      return;
-    }
+class _ProviderCard extends StatelessWidget {
+  const _ProviderCard({
+    required this.item,
+    required this.isInstalled,
+    required this.activeDependents,
+    required this.onToggle,
+  });
 
-    setState(() {
-      _isInstalling = true;
-      _installStatusMessage = 'Preparing provider installation...';
-    });
+  final InstallerProviderItem item;
+  final bool isInstalled;
+  final List<String> activeDependents;
+  final ValueChanged<bool> onToggle;
 
-    final installedNames = <String>[];
-
-    try {
-      final supportDir = await WispSupportDirectory().get();
-      final baseProvidersDir = Directory(p.join(supportDir.path, 'providers'));
-      if (!baseProvidersDir.existsSync()) {
-        baseProvidersDir.createSync(recursive: true);
-      }
-
-      for (final item in selected) {
-        if (!mounted) return;
-        setState(() {
-          _installStatusMessage = 'Installing ${item.name}...';
-        });
-
-        final targetDir = Directory(p.join(baseProvidersDir.path, item.path));
-        if (!targetDir.existsSync()) {
-          targetDir.createSync(recursive: true);
-        }
-
-        for (final fileName in item.files) {
-          String? content;
-
-          // 1. Try remote download
-          try {
-            final res = await http.get(
-              Uri.parse('$_rawBaseUrl/${item.path}/$fileName'),
-            ).timeout(const Duration(seconds: 10));
-
-            if (res.statusCode == 200) {
-              content = res.body;
-            }
-          } catch (_) {}
-
-          // 2. Fallback local repo paths
-          if (content == null) {
-            final localPaths = [
-              p.join(Directory.current.path, 'providers', item.path, fileName),
-              p.join(
-                Directory.current.path,
-                '..',
-                '..',
-                'providers',
-                item.path,
-                fileName,
-              ),
-              p.join(
-                Directory.current.path,
-                '..',
-                'providers',
-                item.path,
-                fileName,
-              ),
-            ];
-
-            for (final lp in localPaths) {
-              final f = File(lp);
-              if (f.existsSync()) {
-                try {
-                  content = await f.readAsString();
-                  break;
-                } catch (_) {}
-              }
-            }
-          }
-
-          if (content != null) {
-            final targetFile = File(p.join(targetDir.path, fileName));
-            await targetFile.writeAsString(content);
-          }
-        }
-
-        installedNames.add(item.name);
-      }
-    } catch (e) {
-      // Non-fatal: even if network download fails, continue with completed ones
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _isInstalling = false;
-    });
-
-    widget.onContinue(installedNames);
+  Color _typeBadgeColor(InstallerColors colors) {
+    return switch (item.type.toLowerCase()) {
+      'metadata' => colors.isDark ? Colors.purpleAccent : Colors.purple[700]!,
+      'audio' => colors.isDark ? Colors.lightGreenAccent : Colors.green[700]!,
+      'lyrics' => colors.isDark ? Colors.cyanAccent : Colors.teal[700]!,
+      'auth' => colors.isDark ? Colors.amberAccent : Colors.amber[800]!,
+      _ => colors.textSecondary,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final badgeColor = _typeBadgeColor(colors);
 
-    if (_isLoading) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: primaryColor),
-            const SizedBox(height: 16),
-            const Text(
-              'Fetching available providers...',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_isInstalling) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: primaryColor),
-            const SizedBox(height: 20),
-            Text(
-              _installStatusMessage,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Downloading provider bundles from repository',
-              style: TextStyle(color: Colors.grey[400], fontSize: 12),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 28 + 12 + 12, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Column(
-              children: [
-                const Text(
-                  'Modular Providers',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'wisp supports modular community extensions for lyrics and metadata.\n'
-                  'Select the providers you want to install. You can manage or update them later in Settings.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: Colors.grey[400]),
-                ),
-              ],
-            ),
+    return InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: () => onToggle(!item.isSelected),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: item.isSelected
+                ? primary.withValues(alpha: 0.45)
+                : colors.borderSubtle,
+            width: item.isSelected ? 1.3 : 1,
           ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: ListView.separated(
-              itemCount: _providers.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final item = _providers[index];
-                return Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF181818),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: item.isSelected
-                          ? primaryColor.withValues(alpha: 0.5)
-                          : Colors.grey[850]!,
-                      width: item.isSelected ? 1.5 : 1,
-                    ),
-                  ),
-                  child: CheckboxListTile(
-                    value: item.isSelected,
-                    onChanged: (val) {
-                      setState(() {
-                        item.isSelected = val ?? false;
-                      });
-                    },
-                    activeColor: primaryColor,
-                    checkColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
-                    title: Row(
-                      children: [
-                        Text(
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ProviderAvatar(item: item),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
                           item.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                      ),
+                      const SizedBox(width: 7),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          item.type.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: badgeColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'v${item.version}',
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if (isInstalled) ...[
+                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
-                            vertical: 1,
+                            vertical: 1.5,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.white10,
+                            color: colors.success.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
-                            'v${item.version}',
+                            'Installed',
                             style: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 11,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: colors.success,
                             ),
                           ),
                         ),
-                        const Spacer(),
-                        Text(
-                          'by ${item.author}',
-                          style: TextStyle(
-                            color: Colors.grey[500],
-                            fontSize: 11,
-                          ),
-                        ),
                       ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    item.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      height: 1.35,
                     ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  if (item.capabilities.isNotEmpty ||
+                      item.dependencies.isNotEmpty ||
+                      activeDependents.isNotEmpty) ...[
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
                       children: [
-                        const SizedBox(height: 4),
-                        Text(
-                          item.description,
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 12,
+                        for (final dep in item.dependencies)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.warning.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'Requires $dep',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: colors.warning,
+                              ),
+                            ),
                           ),
-                        ),
-                        if (item.capabilities.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: item.capabilities.map((cap) {
-                              final isWord = cap.contains('word');
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isWord
-                                      ? primaryColor.withValues(alpha: 0.15)
-                                      : Colors.white.withValues(alpha: 0.08),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: isWord
-                                        ? primaryColor.withValues(alpha: 0.4)
-                                        : Colors.white12,
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Text(
-                                  cap,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: isWord ? primaryColor : Colors.grey[300],
-                                    fontWeight: isWord
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              );
-                            }).toList(),
+                        for (final cap in item.capabilities.take(5))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cap.contains('word')
+                                  ? primary.withValues(alpha: 0.14)
+                                  : colors.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              cap,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: cap.contains('word')
+                                    ? primary
+                                    : colors.textSecondary,
+                                fontWeight: cap.contains('word')
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
+                            ),
                           ),
-                        ],
                       ],
                     ),
-                  ),
-                );
-              },
+                  ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              TextButton(
-                onPressed: () => widget.onContinue([]),
-                child: Text(
-                  'Skip',
-                  style: TextStyle(color: Colors.grey[400]),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _installSelected,
-                icon: const Icon(Icons.download_done, size: 18),
-                label: Text(
-                  'Install Selected (${_providers.where((p) => p.isSelected).length})',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: primaryColor,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+            const SizedBox(width: 8),
+            Checkbox(
+              value: item.isSelected,
+              onChanged: (v) => onToggle(v ?? false),
+              activeColor: primary,
+              checkColor: Colors.white,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderAvatar extends StatelessWidget {
+  const _ProviderAvatar({required this.item});
+
+  final InstallerProviderItem item;
+
+  IconData _fallbackIcon() {
+    return switch (item.type.toLowerCase()) {
+      'lyrics' => Icons.mic_rounded,
+      'auth' => Icons.vpn_key_rounded,
+      'audio' => Icons.graphic_eq_rounded,
+      _ => Icons.album_rounded,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final fallback = Icon(_fallbackIcon(), size: 18, color: primary);
+
+    Widget content = fallback;
+    final localPath = item.localIconPath;
+    final remoteUrl = item.remoteIconUrl;
+    final isSvg = (item.iconFile ?? '').toLowerCase().endsWith('.svg');
+
+    if (localPath != null && File(localPath).existsSync()) {
+      final file = File(localPath);
+      content = isSvg
+          ? SvgPicture.file(file, width: 22, height: 22)
+          : Image.file(
+              file,
+              width: 22,
+              height: 22,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => fallback,
+            );
+    } else if (remoteUrl != null) {
+      content = isSvg
+          ? SvgPicture.network(
+              remoteUrl,
+              width: 22,
+              height: 22,
+              placeholderBuilder: (_) => fallback,
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : Image.network(
+              remoteUrl,
+              width: 22,
+              height: 22,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => fallback,
+            );
+    }
+
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: colors.inputFill,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      alignment: Alignment.center,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: content,
       ),
     );
   }

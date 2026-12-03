@@ -1,16 +1,21 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:wisp_installer/utils/theme.dart';
 
 class InstallationCompleteStep extends StatefulWidget {
   const InstallationCompleteStep({
     super.key,
     required this.installedComponents,
+    required this.skippedComponents,
+    required this.isUninstall,
     required this.onFinish,
     required this.onOpenApp,
   });
 
   final List<String> installedComponents;
+  final List<String> skippedComponents;
+  final bool isUninstall;
   final VoidCallback onFinish;
   final VoidCallback onOpenApp;
 
@@ -28,7 +33,7 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
     super.initState();
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 900),
     )..forward();
   }
 
@@ -38,86 +43,97 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
     super.dispose();
   }
 
+  String _platformReadyText() {
+    if (widget.isUninstall) {
+      return 'wisp has been removed from your system.';
+    }
+    if (Platform.isWindows) {
+      return 'wisp is ready to use. Launch it now or anytime from the Start Menu or Desktop.';
+    }
+    if (Platform.isMacOS) {
+      return 'wisp is ready to use. Launch it now or anytime from your Applications folder.';
+    }
+    return 'wisp is ready to use. Launch it now or anytime from your application launcher.';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final colors = context.installerColors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final badgeAccent = widget.isUninstall ? colors.success : primary;
 
     return AnimatedBuilder(
       animation: _animationController,
       builder: (context, _) {
-        final progress = _animationController.value;
-        final checkScale = Curves.elasticOut.transform(
-          const Interval(0, 0.4).transform(progress),
-        );
-        final checkOpacity = 1 - const Interval(0.42, 0.68).transform(progress);
-        final contentOpacity = const Interval(0.55, 1).transform(progress);
+        final t = Curves.easeOutCubic.transform(_animationController.value);
 
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Opacity(
-              opacity: checkOpacity,
-              child: Transform.scale(
-                scale: checkScale,
-                child: Container(
-                  width: 104,
-                  height: 104,
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.16),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.check_rounded,
-                    color: colors.primary,
-                    size: 60,
-                  ),
-                ),
-              ),
-            ),
-            IgnorePointer(
-              ignoring: contentOpacity < 1,
-              child: Opacity(
-                opacity: contentOpacity,
-                child: Transform.translate(
-                  offset: Offset(0, 16 * (1 - contentOpacity)),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text(
-                              'Installation complete',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 14 * (1 - t)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 22, 28, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 14),
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: badgeAccent.withValues(alpha: 0.14),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: badgeAccent.withValues(alpha: 0.35),
+                                width: 1.5,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              Platform.isWindows
-                                  ? 'wisp is ready to use. You can open it now or launch it later from the Start menu or Desktop.'
-                                  : 'wisp is ready to use. You can open it now or launch it later from your Applications folder.',
+                            child: Icon(
+                              Icons.check_rounded,
+                              color: badgeAccent,
+                              size: 40,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            widget.isUninstall
+                                ? 'Uninstallation complete'
+                                : 'Installation complete',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: Text(
+                              _platformReadyText(),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.grey[400],
-                                height: 1.35,
+                                color: colors.textSecondary,
+                                height: 1.4,
                               ),
                             ),
-                            const SizedBox(height: 24),
-                            Align(
-                              alignment: Alignment.center,
-                              child: Text(
-                                'Installed components',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.grey[400],
-                                ),
+                          ),
+                          if (!widget.isUninstall &&
+                              widget.installedComponents.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            Text(
+                              'INSTALLED COMPONENTS',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.1,
+                                color: colors.textMuted,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -129,57 +145,92 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                                   .map(
                                     (component) => Chip(
                                       avatar: Icon(
-                                        Icons.check,
+                                        Icons.check_rounded,
                                         size: 16,
-                                        color: colors.primary,
+                                        color: colors.success,
                                       ),
-                                      label: Text(component),
+                                      label: Text(
+                                        component,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
                                       side: BorderSide(
-                                        color: colors.outlineVariant.withValues(alpha: 0.12),
+                                        color: colors.borderSubtle,
                                       ),
-                                      backgroundColor:
-                                          colors.surfaceContainerHighest,
+                                      backgroundColor: colors.surface,
                                       visualDensity: VisualDensity.compact,
                                     ),
                                   )
                                   .toList(),
                             ),
-                            const SizedBox(height: 28),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: FilledButton.icon(
-                                    onPressed: widget.onFinish,
-                                    icon: const Icon(Icons.close),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Theme.of(context).colorScheme.surface,
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    label: const Text('Close installer'),
-                                  ),
+                          ],
+                          if (widget.skippedComponents.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.warning.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: colors.warning.withValues(alpha: 0.35),
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: FilledButton.icon(
-                                    onPressed: widget.onOpenApp,
-                                    icon: const Icon(Icons.open_in_new),
-                                    label: const Text('Open wisp'),
-                                    style: FilledButton.styleFrom(
-                                      foregroundColor: Colors.white,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 17,
+                                    color: colors.warning,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      'Skipped optional steps: ${widget.skippedComponents.join(', ')}. You can install them later in wisp Settings.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: widget.onFinish,
+                        child: const Text('Close'),
+                      ),
+                      if (!widget.isUninstall) ...[
+                        const SizedBox(width: 10),
+                        FilledButton.icon(
+                          onPressed: widget.onOpenApp,
+                          icon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 17,
+                          ),
+                          label: const Text('Launch wisp'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         );
       },
     );

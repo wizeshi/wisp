@@ -1,29 +1,30 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
+import 'package:wisp_installer/installation/models/install_config.dart';
+import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
 import 'package:wisp_installer/navigation/shell.dart';
 import 'package:wisp_installer/utils/logger.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
-void main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (Platform.isWindows && !await _isWindowsAdministrator()) {
-    await _relaunchElevated();
-    exit(0);
-  }
-
   initializeWindowsCertificates();
+
+  final elevatedOptions = await _parseElevatedConfig(args);
 
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     try {
       await windowManager.ensureInitialized();
 
-      WindowOptions windowOptions = const WindowOptions(
-        size: Size(800, 600),
-        minimumSize: Size(800, 600),
+      const windowOptions = WindowOptions(
+        size: Size(880, 600),
+        minimumSize: Size(820, 560),
         center: true,
         backgroundColor: Colors.transparent,
         skipTaskbar: false,
@@ -31,55 +32,73 @@ void main() async {
       );
 
       windowManager.waitUntilReadyToShow(windowOptions, () async {
+        await windowManager.setMaximizable(false);
         await windowManager.show();
         await windowManager.focus();
       });
     } catch (e) {
-      logger.e("[Main] Failed to initialize window manager: $e");
+      logger.e('[Main] Failed to initialize window manager: $e');
     }
   }
 
-  runApp(const WispInstallerApp());
+  runApp(WispInstallerApp(initialElevatedOptions: elevatedOptions));
 }
 
-Future<bool> _isWindowsAdministrator() async {
-  final result = await Process.run('powershell', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    r'''
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = [Security.Principal.WindowsPrincipal]::new($identity)
-if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  exit 0
-}
-exit 1
-''',
-  ]);
-  return result.exitCode == 0;
-}
+Future<InstallOptions?> _parseElevatedConfig(List<String> args) async {
+  const prefix = '--elevated-config=';
+  for (final arg in args) {
+    if (!arg.startsWith(prefix)) continue;
+    final configPath = arg.substring(prefix.length).trim();
+    if (configPath.isEmpty) continue;
 
-Future<void> _relaunchElevated() async {
-  final exe = Platform.resolvedExecutable.replaceAll("'", "''");
-  await Process.run('powershell', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-Command',
-    "Start-Process -FilePath '$exe' -Verb RunAs | Out-Null",
-  ]);
+    final configFile = File(configPath);
+    try {
+      if (!await configFile.exists()) return null;
+      final raw = await configFile.readAsString();
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final options = InstallOptions.fromJson(decoded);
+      try {
+        await configFile.parent.delete(recursive: true);
+      } catch (_) {}
+      return options;
+    } catch (e) {
+      logger.e('[Main] Failed to read elevated config: $e');
+      return null;
+    }
+  }
+  return null;
 }
 
 class WispInstallerApp extends StatelessWidget {
-  const WispInstallerApp({super.key});
+  const WispInstallerApp({
+    super.key,
+    this.initialElevatedOptions,
+    this.initialPreflight,
+    this.preflightLoader,
+    this.catalogLoader,
+    this.themeMode = ThemeMode.system,
+  });
+
+  final InstallOptions? initialElevatedOptions;
+  final PreflightReport? initialPreflight;
+  final Future<PreflightReport> Function()? preflightLoader;
+  final Future<ProviderCatalogResult> Function()? catalogLoader;
+  final ThemeMode themeMode;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'wisp Installer',
-      theme: AppTheme.dark(),
-      home: const AppShell(),
+      title: 'wisp Setup',
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: themeMode,
+      debugShowCheckedModeBanner: false,
+      home: AppShell(
+        initialElevatedOptions: initialElevatedOptions,
+        initialPreflight: initialPreflight,
+        preflightLoader: preflightLoader,
+        catalogLoader: catalogLoader,
+      ),
     );
   }
 }

@@ -2,10 +2,12 @@ class InstallLogEntry {
   final DateTime timestamp;
   final String category;
   final String message;
+  final bool isError;
 
   InstallLogEntry({
     required this.category,
     required this.message,
+    this.isError = false,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
 

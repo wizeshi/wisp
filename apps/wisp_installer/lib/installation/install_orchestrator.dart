@@ -1,30 +1,48 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:wisp_jvm/wisp_jvm.dart';
-import 'package:wisp_newpipe_manager/installer/newpipe_installer.dart';
+import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_innertubex_manager/installer/innertubex_installer.dart';
-import 'package:wisp_ytdlp_manager/installer/ytdlp_installer.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
+import 'package:wisp_installer/installation/models/install_config.dart';
+import 'package:wisp_installer/installation/models/install_manifest.dart';
 import 'package:wisp_installer/installation/models/install_session.dart';
 import 'package:wisp_installer/installation/models/install_task.dart';
+import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/installation/services/linux_integration_service.dart';
 import 'package:wisp_installer/installation/services/macos_app_installer.dart';
+import 'package:wisp_installer/installation/services/preflight_service.dart';
+import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/windows_integration_service.dart';
+import 'package:wisp_jvm/wisp_jvm.dart';
+import 'package:wisp_newpipe_manager/installer/newpipe_installer.dart';
+import 'package:wisp_ytdlp_manager/installer/ytdlp_installer.dart';
 
 class InstallOrchestrator {
-  InstallOrchestrator(this._controller);
+  InstallOrchestrator(this._controller, this._options);
 
   final InstallController _controller;
+  final InstallOptions _options;
   final InstallSession _session = InstallSession();
   final MacOSAppInstaller _macOSAppInstaller = MacOSAppInstaller();
-  final List<Directory> _componentWorkDirectories = [];
+  final ProviderCatalogService _providerCatalog = ProviderCatalogService();
 
-  Future<void> run() async {
+  Future<void> run({int startIndex = 0}) async {
     try {
-      for (var i = 0; i < _controller.tasks.length; i++) {
+      for (var i = startIndex; i < _controller.tasks.length; i++) {
+        final task = _controller.tasks[i];
+        if (task.state == TaskExecutionState.completed ||
+            task.state == TaskExecutionState.skipped) {
+          continue;
+        }
+
         _controller.advanceToTask(i);
 
-        switch (_controller.tasks[i]) {
+        switch (task.id) {
+          case InstallTaskId.stopRunningApp:
+            await _stopRunningApp();
           case InstallTaskId.installCore:
             await _installCore();
           case InstallTaskId.installEdgeWebView2:
@@ -39,22 +57,64 @@ class InstallOrchestrator {
             await _installInnerTubeX();
           case InstallTaskId.downloadYtDlp:
             await _installYtDlpAndNode();
+          case InstallTaskId.installProviders:
+            await _installProviders();
+          case InstallTaskId.writeManifestAndUninstaller:
+            await _writeManifestAndUninstaller();
+          case InstallTaskId.removeShortcutsAndRegistry:
+          case InstallTaskId.removeAppFiles:
+          case InstallTaskId.removeUserData:
+            break;
         }
+
+        _controller.markCurrentTaskCompleted();
       }
     } finally {
       await _session.cleanup();
-      for (final directory in _componentWorkDirectories) {
-        if (await directory.exists()) {
-          await directory.delete(recursive: true);
-        }
-      }
-      _componentWorkDirectories.clear();
     }
   }
 
+  Future<void> runUninstall(
+    ExistingInstallation existing, {
+    int startIndex = 0,
+  }) async {
+    for (var i = startIndex; i < _controller.tasks.length; i++) {
+      final task = _controller.tasks[i];
+      if (task.state == TaskExecutionState.completed ||
+          task.state == TaskExecutionState.skipped) {
+        continue;
+      }
+
+      _controller.advanceToTask(i);
+
+      switch (task.id) {
+        case InstallTaskId.stopRunningApp:
+          await _stopRunningApp();
+        case InstallTaskId.removeShortcutsAndRegistry:
+          await _removeShortcutsAndRegistry(existing);
+        case InstallTaskId.removeAppFiles:
+          await _removeAppFiles(existing);
+        case InstallTaskId.removeUserData:
+          await _removeUserData();
+        default:
+          break;
+      }
+
+      _controller.markCurrentTaskCompleted();
+    }
+  }
+
+  Future<void> _stopRunningApp() async {
+    const category = 'Install/Process';
+    _controller.log(category, 'Closing running wisp process...');
+    _controller.setTaskProgress(0.3, detail: 'Stopping wisp...');
+    await PreflightService.terminateRunningWisp();
+    _controller.setTaskProgress(1.0, detail: 'Closed');
+    _controller.log(category, 'Running wisp process closed.');
+  }
+
   // ---------------------------------------------------------------------
-  // App core: now installed from the payload embedded in this installer
-  // binary rather than downloaded from GitHub at run time.
+  // App core: installed from the embedded payload in this installer binary.
   // ---------------------------------------------------------------------
 
   Future<void> _installCore() async {
@@ -90,8 +150,8 @@ class InstallOrchestrator {
     }
 
     _session.appBundle = appBundle;
-    _controller.setTaskProgress(1.0);
-    _controller.log(category, 'Located embedded wisp.app.');
+    _controller.setTaskProgress(1.0, detail: 'Payload ready');
+    _controller.log(category, 'Located embedded wisp_app.app.');
   }
 
   Future<void> _installCoreWindows() async {
@@ -105,14 +165,11 @@ class InstallOrchestrator {
       );
     }
 
-    final programFiles =
-        Platform.environment['ProgramW6432'] ??
-        Platform.environment['ProgramFiles'];
-    if (programFiles == null || programFiles.isEmpty) {
-      throw StateError('Could not determine the Program Files directory.');
-    }
+    final targetDirPath = _options.installDirectory.isNotEmpty
+        ? _options.installDirectory
+        : PreflightService.defaultInstallDirectory(_options.windowsScope);
 
-    final installationDirectory = Directory(p.join(programFiles, 'wisp'));
+    final installationDirectory = Directory(targetDirPath);
     _controller.log(
       category,
       'Installing wisp to ${installationDirectory.path}...',
@@ -121,18 +178,24 @@ class InstallOrchestrator {
     if (await installationDirectory.exists()) {
       await installationDirectory.delete(recursive: true);
     }
+
     await _copyDirectoryRecursive(
       payloadDir,
       installationDirectory,
       onProgress: (copied, total) {
-        _controller.logTaskProgress(category, copied, total);
+        _controller.logTaskProgress(
+          category,
+          copied,
+          total,
+          bytesAreFileCounts: true,
+        );
       },
     );
 
     final executable = await _findFileNamed(installationDirectory, 'wisp.exe');
     _session.installedApp = installationDirectory;
     _session.installedExecutable = executable;
-    _controller.setTaskProgress(1.0);
+    _controller.setTaskProgress(1.0, detail: installationDirectory.path);
     _controller.log(
       category,
       'Installed wisp to ${installationDirectory.path}.',
@@ -150,14 +213,12 @@ class InstallOrchestrator {
       );
     }
 
-    final home = Platform.environment['HOME'];
-    if (home == null || home.isEmpty) {
-      throw StateError('Could not determine the home directory.');
-    }
-
-    final installationDirectory = Directory(
-      p.join(home, '.local', 'share', 'wisp'),
-    );
+    final targetDirPath = _options.installDirectory.isNotEmpty
+        ? _options.installDirectory
+        : PreflightService.defaultInstallDirectory(
+            WindowsInstallScope.currentUser,
+          );
+    final installationDirectory = Directory(targetDirPath);
     _controller.log(
       category,
       'Installing wisp to ${installationDirectory.path}...',
@@ -166,11 +227,17 @@ class InstallOrchestrator {
     if (await installationDirectory.exists()) {
       await installationDirectory.delete(recursive: true);
     }
+
     await _copyDirectoryRecursive(
       payloadDir,
       installationDirectory,
       onProgress: (copied, total) {
-        _controller.logTaskProgress(category, copied, total);
+        _controller.logTaskProgress(
+          category,
+          copied,
+          total,
+          bytesAreFileCounts: true,
+        );
       },
     );
 
@@ -179,7 +246,7 @@ class InstallOrchestrator {
 
     _session.installedApp = installationDirectory;
     _session.installedExecutable = executable;
-    _controller.setTaskProgress(1.0);
+    _controller.setTaskProgress(1.0, detail: installationDirectory.path);
     _controller.log(
       category,
       'Installed wisp to ${installationDirectory.path}.',
@@ -192,9 +259,12 @@ class InstallOrchestrator {
       throw UnsupportedError('Edge WebView2 can only be installed on Windows.');
     }
 
-    if (await _isEdgeWebView2Installed()) {
-      _controller.setTaskProgress(1.0);
-      _controller.log(category, 'Microsoft Edge WebView2 Runtime is already installed.');
+    if (await PreflightService.isEdgeWebView2Installed()) {
+      _controller.setTaskProgress(1.0, detail: 'Already installed');
+      _controller.log(
+        category,
+        'Microsoft Edge WebView2 Runtime is already installed.',
+      );
       return;
     }
 
@@ -216,8 +286,8 @@ class InstallOrchestrator {
       if (response.statusCode != 200) {
         throw HttpException(
           'WebView2 download failed with HTTP ${response.statusCode}.',
-        uri: response.request?.url,
-      );
+          uri: response.request?.url,
+        );
       }
 
       final contentLength = response.contentLength;
@@ -236,7 +306,7 @@ class InstallOrchestrator {
       }
       await sink.close();
 
-      _controller.setTaskProgress(0.8);
+      _controller.setTaskProgress(0.8, detail: 'Running WebView2 setup...');
       _controller.log(
         category,
         'Installing Microsoft Edge WebView2 Runtime...',
@@ -253,7 +323,7 @@ class InstallOrchestrator {
           result.exitCode,
         );
       }
-      _controller.setTaskProgress(1.0);
+      _controller.setTaskProgress(1.0, detail: 'Installed');
       _controller.log(
         category,
         'Microsoft Edge WebView2 Runtime installed successfully.',
@@ -265,26 +335,6 @@ class InstallOrchestrator {
       }
     }
   }
-
-  Future<bool> _isEdgeWebView2Installed() async {
-    final architecture = (Platform.environment['PROCESSOR_ARCHITEW6432'] ??
-            Platform.environment['PROCESSOR_ARCHITECTURE'] ?? '')
-        .toLowerCase();
-    final is64Bit = architecture.contains('64');
-    const clientId = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-    final registryPath = is64Bit
-        ? r'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' +
-              clientId
-        : r'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\' +
-              clientId;
-    final result = await Process.run('reg', ['query', registryPath]);
-    return result.exitCode == 0;
-  }
-
-  // ---------------------------------------------------------------------
-  // OS integration — unchanged in spirit, Linux now implemented for real
-  // instead of simulated.
-  // ---------------------------------------------------------------------
 
   Future<void> _integrateOs() async {
     if (Platform.isMacOS) {
@@ -318,15 +368,19 @@ class InstallOrchestrator {
     }
 
     _controller.log(category, 'Copying wisp to Applications folder...');
-    _controller.setTaskProgress(0.5);
+    _controller.setTaskProgress(0.4, detail: 'Copying bundle...');
 
+    final targetDir = _options.installDirectory.isNotEmpty
+        ? _options.installDirectory
+        : MacOSAppInstaller.applicationsDir;
     final installedApp = await _macOSAppInstaller.installToApplications(
       appBundle,
+      targetDirectory: targetDir,
     );
     _session.installedApp = installedApp;
     _controller.setInstalledAppPath(installedApp.path);
 
-    _controller.setTaskProgress(1.0);
+    _controller.setTaskProgress(1.0, detail: installedApp.path);
     _controller.log(category, 'Installed to ${installedApp.path}.');
     _controller.log(category, 'OS integration complete.');
   }
@@ -342,25 +396,18 @@ class InstallOrchestrator {
       );
     }
 
-    _controller.log(category, 'Creating desktop shortcut...');
-    await _createWindowsShortcut(
-      directoryExpression:
-          '[Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)',
+    _controller.log(category, 'Creating requested Windows shortcuts...');
+    _controller.setTaskProgress(0.4, detail: 'Creating shortcuts...');
+    await WindowsIntegrationService.createShortcuts(
       executable: executable,
       workingDirectory: installedApp,
-    );
-    _controller.setTaskProgress(0.5);
-
-    _controller.log(category, 'Adding Start Menu entry...');
-    await _createWindowsShortcut(
-      directoryExpression:
-          "Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::StartMenu)) 'Programs'",
-      executable: executable,
-      workingDirectory: installedApp,
+      scope: _options.windowsScope,
+      desktop: _options.createDesktopShortcut,
+      startMenu: _options.createStartMenuShortcut,
     );
 
     _controller.setInstalledAppPath(executable.path);
-    _controller.setTaskProgress(1.0);
+    _controller.setTaskProgress(1.0, detail: 'Shortcuts configured');
     _controller.log(category, 'OS integration complete.');
   }
 
@@ -374,34 +421,336 @@ class InstallOrchestrator {
       );
     }
 
-    final home = Platform.environment['HOME']!;
-    final applicationsDir = Directory(
-      p.join(home, '.local', 'share', 'applications'),
+    _controller.log(category, 'Installing desktop entry and application icon...');
+    _controller.setTaskProgress(0.4, detail: 'Creating .desktop & icon...');
+    await LinuxIntegrationService.installDesktopEntryAndIcon(
+      executable: executable,
+      createDesktopShortcut: _options.createDesktopShortcut,
     );
-    await applicationsDir.create(recursive: true);
-
-    _controller.log(category, 'Creating .desktop entry...');
-    final desktopFile = File(p.join(applicationsDir.path, 'wisp.desktop'));
-    await desktopFile.writeAsString('''
-[Desktop Entry]
-Type=Application
-Name=wisp
-Exec=${executable.path}
-Icon=wisp
-Terminal=false
-Categories=AudioVideo;Audio;Player;
-''');
-    _controller.setTaskProgress(0.5);
-
-    _controller.log(category, 'Adding Start Menu entry...');
-    // .desktop files under ~/.local/share/applications are picked up by
-    // most Linux desktop environments' menus automatically; nothing
-    // further to do here, but kept as a distinct log line to mirror the
-    // Windows/step structure the UI already expects.
-    _controller.setTaskProgress(1.0);
 
     _controller.setInstalledAppPath(executable.path);
+    _controller.setTaskProgress(1.0, detail: 'Desktop entry installed');
     _controller.log(category, 'OS integration complete.');
+  }
+
+  Future<void> _installJavaRuntime() async {
+    const category = 'Install/Java';
+
+    try {
+      await for (final progress in JvmRuntimeManager.instance.installJre()) {
+        _controller.log(category, progress.stage);
+
+        if (progress.totalBytes != null && progress.totalBytes! > 0) {
+          _controller.logTaskProgress(
+            category,
+            progress.bytesReceived ?? 0,
+            progress.totalBytes,
+          );
+        } else {
+          _controller.setTaskDetail(progress.stage);
+        }
+      }
+      _controller.setTaskProgress(1.0, detail: 'Java 21 ready');
+      _controller.log(
+        category,
+        'Java 21 runtime installed successfully.',
+      );
+    } catch (e) {
+      _controller.logError(category, 'Failed to install Java 21 runtime: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> _installNewPipeExtractor() async {
+    const category = 'Install/NewPipe';
+
+    final installer = NewPipeInstaller();
+    try {
+      await for (final progress in installer.installJarOnly()) {
+        _controller.log(category, progress.stage);
+
+        if (progress.totalBytes != null && progress.totalBytes! > 0) {
+          _controller.logTaskProgress(
+            category,
+            progress.bytesReceived ?? 0,
+            progress.totalBytes,
+          );
+        } else {
+          _controller.setTaskDetail(progress.stage);
+        }
+      }
+      _controller.setTaskProgress(1.0, detail: 'Ready');
+      _controller.log(
+        category,
+        'NewPipeStreamExtractor installed successfully.',
+      );
+    } finally {
+      await installer.cleanup();
+    }
+  }
+
+  Future<void> _installInnerTubeX() async {
+    const category = 'Install/InnerTubeX';
+
+    final installer = InnerTubeXInstaller();
+    try {
+      await for (final progress in installer.installJarOnly()) {
+        _controller.log(category, progress.stage);
+
+        if (progress.totalBytes != null && progress.totalBytes! > 0) {
+          _controller.logTaskProgress(
+            category,
+            progress.bytesReceived ?? 0,
+            progress.totalBytes,
+          );
+        } else {
+          _controller.setTaskDetail(progress.stage);
+        }
+      }
+      _controller.setTaskProgress(1.0, detail: 'Ready');
+      _controller.log(
+        category,
+        'InnerTubeXStreamExtractor installed successfully.',
+      );
+    } finally {
+      await installer.cleanup();
+    }
+  }
+
+  Future<void> _installYtDlpAndNode() async {
+    const category = 'Install/YT-DLP';
+
+    final installer = YtDlpInstaller();
+    var isDownloadingNode = false;
+    try {
+      await for (final progress in installer.installYtDlpAndNode()) {
+        _controller.log(category, progress.stage);
+
+        if (progress.stage.startsWith('Downloading Node.js')) {
+          isDownloadingNode = true;
+        }
+
+        if (progress.totalBytes != null && progress.totalBytes! > 0) {
+          _controller.logTaskProgress(
+            category,
+            progress.bytesReceived ?? 0,
+            progress.totalBytes,
+            taskProgressStart: isDownloadingNode ? 0.5 : 0.0,
+            taskProgressEnd: isDownloadingNode ? 1.0 : 0.5,
+          );
+        } else {
+          _controller.setTaskDetail(progress.stage);
+        }
+      }
+      _controller.setTaskProgress(1.0, detail: 'Ready');
+      _controller.log(category, 'yt-dlp and Node.js installed successfully.');
+    } finally {
+      await installer.cleanup();
+    }
+  }
+
+  Future<void> _installProviders() async {
+    const category = 'Install/Providers';
+
+    var toInstall = _options.selectedProviders
+        .where((p) => p.isSelected)
+        .toList();
+
+    if (toInstall.isEmpty && _options.autoInstallAllProviders) {
+      _controller.log(category, 'Fetching official provider catalog...');
+      _controller.setTaskProgress(0.1, detail: 'Fetching provider catalog...');
+      final result = await _providerCatalog.fetchCatalog();
+      if (result.providers.isEmpty) {
+        throw StateError(
+          result.errorMessage ??
+              'Could not fetch any providers from repository.',
+        );
+      }
+      toInstall = result.providers;
+    }
+
+    if (toInstall.isEmpty) {
+      _controller.setTaskProgress(1.0, detail: 'None selected');
+      _controller.log(category, 'No providers selected.');
+      return;
+    }
+
+    final supportDir = await PreflightService.resolveSupportDirectory(
+      overridePath: _options.supportDirOverride,
+    );
+    final baseProvidersDir = Directory(p.join(supportDir.path, 'providers'));
+
+    final installed = await _providerCatalog.installSelectedProviders(
+      toInstall,
+      baseProvidersDir,
+      onProgress: (completed, total, message) {
+        final fraction = total > 0 ? completed / total : 1.0;
+        _controller.setTaskProgress(
+          0.1 + 0.9 * fraction,
+          detail: message,
+        );
+      },
+      onLog: (message) => _controller.log(category, message),
+    );
+
+    _controller.setInstalledProviders(installed);
+    _controller.setTaskProgress(
+      1.0,
+      detail: '${installed.length} providers installed',
+    );
+    _controller.log(
+      category,
+      'Installed ${installed.length} providers successfully.',
+    );
+  }
+
+  Future<void> _writeManifestAndUninstaller() async {
+    const category = 'Install/Finalize';
+    final supportDir = await PreflightService.resolveSupportDirectory(
+      overridePath: _options.supportDirOverride,
+    );
+    if (!await supportDir.exists()) {
+      await supportDir.create(recursive: true);
+    }
+
+    final installDir =
+        _session.installedApp ??
+        Directory(
+          _options.installDirectory.isNotEmpty
+              ? _options.installDirectory
+              : PreflightService.defaultInstallDirectory(_options.windowsScope),
+        );
+
+    final manifest = InstallManifest(
+      version: WispInfo.version,
+      installedAt: DateTime.now(),
+      scope: _options.windowsScope,
+      installDirectory: installDir.path,
+      desktopShortcut: _options.createDesktopShortcut,
+      startMenuShortcut: _options.createStartMenuShortcut,
+      installedComponents: _controller.installedComponentSummary,
+      installedProviders: _controller.installedProviderNames,
+    );
+
+    final encoded = const JsonEncoder.withIndent('  ').convert(
+      manifest.toJson(),
+    );
+
+    final supportManifestFile = File(
+      p.join(supportDir.path, InstallManifest.fileName),
+    );
+    await supportManifestFile.writeAsString(encoded);
+
+    if (!Platform.isMacOS && await installDir.exists()) {
+      final installManifestFile = File(
+        p.join(installDir.path, InstallManifest.fileName),
+      );
+      await installManifestFile.writeAsString(encoded);
+    }
+
+    if (Platform.isWindows && _session.installedExecutable != null) {
+      _controller.setTaskProgress(
+        0.5,
+        detail: 'Registering Windows Apps & Features...',
+      );
+      _controller.log(category, 'Registering Windows uninstaller...');
+      await WindowsIntegrationService.registerUninstaller(
+        installDir: installDir,
+        executable: _session.installedExecutable!,
+        scope: _options.windowsScope,
+        version: WispInfo.version,
+        supportDir: supportDir,
+      );
+    }
+
+    _controller.setTaskProgress(1.0, detail: 'Complete');
+    _controller.log(category, 'Installation metadata finalized.');
+  }
+
+  Future<void> _removeShortcutsAndRegistry(
+    ExistingInstallation existing,
+  ) async {
+    const category = 'Uninstall/OS';
+    _controller.setTaskProgress(0.3, detail: 'Removing shortcuts...');
+    if (Platform.isWindows) {
+      await WindowsIntegrationService.removeShortcuts();
+      await WindowsIntegrationService.unregisterUninstaller(
+        scope: existing.scope,
+      );
+      await WindowsIntegrationService.unregisterUninstaller(
+        scope: existing.scope == WindowsInstallScope.allUsers
+            ? WindowsInstallScope.currentUser
+            : WindowsInstallScope.allUsers,
+      );
+    } else if (Platform.isLinux) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        final files = [
+          File(p.join(home, '.local', 'share', 'applications', 'wisp.desktop')),
+          File(p.join(home, 'Desktop', 'wisp.desktop')),
+          File(
+            p.join(
+              home,
+              '.local',
+              'share',
+              'icons',
+              'hicolor',
+              '256x256',
+              'apps',
+              'wisp.png',
+            ),
+          ),
+        ];
+        for (final f in files) {
+          if (await f.exists()) await f.delete();
+        }
+      }
+    }
+    _controller.setTaskProgress(1.0, detail: 'Removed');
+    _controller.log(category, 'Removed OS shortcuts and registry entries.');
+  }
+
+  Future<void> _removeAppFiles(ExistingInstallation existing) async {
+    const category = 'Uninstall/Core';
+    _controller.setTaskProgress(0.3, detail: 'Deleting application files...');
+
+    if (Platform.isMacOS) {
+      final appDir = Directory(existing.executablePath);
+      if (await appDir.exists()) {
+        await appDir.delete(recursive: true);
+      }
+    } else {
+      final installDir = Directory(existing.installDirectory);
+      if (await installDir.exists()) {
+        await installDir.delete(recursive: true);
+      }
+    }
+
+    final supportDir = await PreflightService.resolveSupportDirectory(
+      overridePath: _options.supportDirOverride,
+    );
+    final manifestFile = File(
+      p.join(supportDir.path, InstallManifest.fileName),
+    );
+    if (!_options.removeUserDataOnUninstall && await manifestFile.exists()) {
+      await manifestFile.delete();
+    }
+
+    _controller.setTaskProgress(1.0, detail: 'Removed');
+    _controller.log(category, 'Removed wisp application files.');
+  }
+
+  Future<void> _removeUserData() async {
+    const category = 'Uninstall/Data';
+    final supportDir = await PreflightService.resolveSupportDirectory(
+      overridePath: _options.supportDirOverride,
+    );
+    _controller.setTaskProgress(0.3, detail: supportDir.path);
+    if (await supportDir.exists()) {
+      await supportDir.delete(recursive: true);
+    }
+    _controller.setTaskProgress(1.0, detail: 'Removed');
+    _controller.log(category, 'Removed user data, runtimes, and providers.');
   }
 
   // ---------------------------------------------------------------------
@@ -441,67 +790,24 @@ Categories=AudioVideo;Audio;Player;
     throw StateError('Installed payload did not contain $name.');
   }
 
-  Future<void> _createWindowsShortcut({
-    required String directoryExpression,
-    required File executable,
-    required Directory workingDirectory,
-  }) async {
-    final targetPath = _powerShellSingleQuote(executable.path);
-    final workingPath = _powerShellSingleQuote(workingDirectory.path);
-    final script =
-        '''
-\$directory = $directoryExpression
-[IO.Directory]::CreateDirectory(\$directory) | Out-Null
-\$shell = New-Object -ComObject WScript.Shell
-\$shortcut = \$shell.CreateShortcut((Join-Path \$directory 'wisp.lnk'))
-\$shortcut.TargetPath = '$targetPath'
-\$shortcut.WorkingDirectory = '$workingPath'
-\$shortcut.IconLocation = '$targetPath,0'
-\$shortcut.Save()
-''';
-    final result = await Process.run('powershell', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      script,
-    ]);
-    if (result.exitCode != 0) {
-      throw ProcessException(
-        'powershell',
-        const [],
-        'Failed to create wisp shortcut: ${result.stderr}',
-        result.exitCode,
-      );
-    }
-  }
-
-  String _powerShellSingleQuote(String value) => value.replaceAll("'", "''");
-
   /// Windows: EVB virtualizes a `payload/` folder placed next to the
   /// installer exe at pack time (see scripts/windows/build_installer.ps1).
   Directory resolveWindowsPayloadDir() {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     return Directory(p.join(exeDir, 'payload'));
   }
- 
+
   /// macOS: the app bundle is copied into this installer's own
-  /// Contents/Resources/ at packaging time (see
-  /// scripts/macos/build_installer.sh). The installer executable itself
-  /// lives at wisp Installer.app/Contents/MacOS/wisp_installer, so
-  /// Resources is one level up and over.
+  /// Contents/Resources/ at packaging time.
   Directory resolveMacOSAppBundle() {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     return Directory(
       p.join(exeDir, '..', 'Resources', 'wisp_app.app'),
     );
   }
- 
+
   /// Linux: the AppImage runtime sets $APPDIR to the mount point of the
-  /// image while it's running. The app payload was placed under
-  /// usr/wisp_app_payload/ inside the AppDir at packaging time (see
-  /// scripts/linux/build_installer.sh).
+  /// image while it's running.
   Directory resolveLinuxPayloadDir() {
     final appDir = Platform.environment['APPDIR'];
     if (appDir == null || appDir.isEmpty) {
@@ -511,114 +817,5 @@ Categories=AudioVideo;Audio;Player;
       );
     }
     return Directory(p.join(appDir, 'usr', 'wisp_app_payload'));
-  }
-
-  Future<void> _installJavaRuntime() async {
-    const category = 'Install/Java';
-
-    try {
-      await for (final progress in JvmRuntimeManager.instance.installJre()) {
-        _controller.log(category, progress.stage);
-
-        if (progress.totalBytes != null && progress.totalBytes! > 0) {
-          _controller.logTaskProgress(
-            category,
-            progress.bytesReceived ?? 0,
-            progress.totalBytes,
-          );
-        }
-      }
-      _controller.setTaskProgress(1.0);
-      _controller.log(
-        category,
-        'Java 21 runtime installed successfully.',
-      );
-    } catch (e) {
-      _controller.log(category, 'Failed to install Java 21 runtime: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> _installNewPipeExtractor() async {
-    const category = 'Install/NewPipe';
-
-    final installer = NewPipeInstaller();
-    try {
-      await for (final progress in installer.installJarOnly()) {
-        _controller.log(category, progress.stage);
-
-        if (progress.totalBytes != null && progress.totalBytes! > 0) {
-          _controller.logTaskProgress(
-            category,
-            progress.bytesReceived ?? 0,
-            progress.totalBytes,
-          );
-        }
-      }
-      _controller.setTaskProgress(1.0);
-      _controller.log(
-        category,
-        'NewPipeStreamExtractor installed successfully.',
-      );
-    } finally {
-      await installer.cleanup();
-    }
-  }
-
-  Future<void> _installInnerTubeX() async {
-    const category = 'Install/InnerTubeX';
-
-    final installer = InnerTubeXInstaller();
-    try {
-      await for (final progress in installer.installJarOnly()) {
-        _controller.log(category, progress.stage);
-
-        if (progress.totalBytes != null && progress.totalBytes! > 0) {
-          _controller.logTaskProgress(
-            category,
-            progress.bytesReceived ?? 0,
-            progress.totalBytes,
-          );
-        }
-      }
-      _controller.setTaskProgress(1.0);
-      _controller.log(
-        category,
-        'InnerTubeXStreamExtractor installed successfully.',
-      );
-    } finally {
-      await installer.cleanup();
-    }
-  }
-
-  Future<void> _installYtDlpAndNode() async {
-    const category = 'Install/YT-DLP';
-
-    final installer = YtDlpInstaller();
-    var isDownloadingNode = false;
-    try {
-      await for (final progress in installer.installYtDlpAndNode()) {
-        _controller.log(category, progress.stage);
-
-        if (progress.stage.startsWith('Downloading Node.js')) {
-          isDownloadingNode = true;
-        }
-
-        if (progress.totalBytes != null && progress.totalBytes! > 0) {
-          _controller.logTaskProgress(
-            category,
-            progress.bytesReceived ?? 0,
-            progress.totalBytes,
-            // yt-dlp and Node.js each use half the task's 25% weight.
-            taskProgressStart: isDownloadingNode ? 0.5 : 0.0,
-            taskProgressEnd: isDownloadingNode ? 1.0 : 0.5,
-          );
-        }
-      }
-      _controller.setTaskProgress(1.0);
-      _controller.log(category, 'yt-dlp and Node.js installed successfully.');
-    } finally {
-      await installer.cleanup();
-    }
   }
 }

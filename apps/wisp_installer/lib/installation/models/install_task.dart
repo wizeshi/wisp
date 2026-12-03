@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:wisp_installer/navigation/shell.dart';
+import 'package:wisp_installer/installation/models/install_config.dart';
 
 enum InstallTaskId {
+  stopRunningApp,
   installCore,
   installEdgeWebView2,
   integrateOs,
@@ -10,23 +11,78 @@ enum InstallTaskId {
   downloadNewPipe,
   downloadInnerTubeX,
   downloadYtDlp,
+  installProviders,
+  writeManifestAndUninstaller,
+  removeShortcutsAndRegistry,
+  removeAppFiles,
+  removeUserData,
+}
+
+enum TaskExecutionState {
+  pending,
+  running,
+  completed,
+  skipped,
+  failed,
+}
+
+class InstallTaskItem {
+  final InstallTaskId id;
+  final String label;
+  final String category;
+  final bool isOptional;
+  final int weight;
+  TaskExecutionState state;
+  double progress;
+  String? detail;
+  String? errorMessage;
+
+  InstallTaskItem({
+    required this.id,
+    required this.label,
+    required this.category,
+    required this.isOptional,
+    required this.weight,
+    this.state = TaskExecutionState.pending,
+    this.progress = 0.0,
+    this.detail,
+    this.errorMessage,
+  });
+
+  factory InstallTaskItem.fromId(InstallTaskId id) {
+    return InstallTaskItem(
+      id: id,
+      label: labelForTask(id),
+      category: categoryForTask(id),
+      isOptional: isOptionalTask(id),
+      weight: weightForTask(id),
+    );
+  }
 }
 
 String labelForTask(InstallTaskId task) {
   return switch (task) {
-    InstallTaskId.installCore => 'Downloading App Core',
-    InstallTaskId.installEdgeWebView2 =>
-      'Installing Edge WebView2 (may take a while)',
+    InstallTaskId.stopRunningApp => 'Closing running wisp instance',
+    InstallTaskId.installCore => 'Installing App Core',
+    InstallTaskId.installEdgeWebView2 => 'Installing Edge WebView2 Runtime',
     InstallTaskId.integrateOs => 'Integrating with OS',
     InstallTaskId.downloadJavaRuntime => 'Installing Java 21 Runtime (JVM)',
     InstallTaskId.downloadNewPipe => 'Installing NewPipeExtractor',
     InstallTaskId.downloadInnerTubeX => 'Installing InnerTubeX',
     InstallTaskId.downloadYtDlp => 'Installing YT-DLP + Node.js',
+    InstallTaskId.installProviders => 'Installing Modular Providers',
+    InstallTaskId.writeManifestAndUninstaller => 'Finalizing installation',
+    InstallTaskId.removeShortcutsAndRegistry =>
+      'Removing shortcuts and OS entries',
+    InstallTaskId.removeAppFiles => 'Removing wisp application files',
+    InstallTaskId.removeUserData =>
+      'Removing user data, runtimes, and providers',
   };
 }
 
 String categoryForTask(InstallTaskId task) {
   return switch (task) {
+    InstallTaskId.stopRunningApp => 'Install/Process',
     InstallTaskId.installCore => 'Install/Core',
     InstallTaskId.installEdgeWebView2 => 'Install/WebView2',
     InstallTaskId.integrateOs => 'Install/OS',
@@ -34,21 +90,63 @@ String categoryForTask(InstallTaskId task) {
     InstallTaskId.downloadNewPipe => 'Install/NewPipe',
     InstallTaskId.downloadInnerTubeX => 'Install/InnerTubeX',
     InstallTaskId.downloadYtDlp => 'Install/YT-DLP',
+    InstallTaskId.installProviders => 'Install/Providers',
+    InstallTaskId.writeManifestAndUninstaller => 'Install/Finalize',
+    InstallTaskId.removeShortcutsAndRegistry => 'Uninstall/OS',
+    InstallTaskId.removeAppFiles => 'Uninstall/Core',
+    InstallTaskId.removeUserData => 'Uninstall/Data',
   };
 }
 
-List<InstallTaskId> buildTaskPlan(Map<InstallationComponent, bool> selected) {
+bool isOptionalTask(InstallTaskId task) {
+  return switch (task) {
+    InstallTaskId.downloadJavaRuntime ||
+    InstallTaskId.downloadNewPipe ||
+    InstallTaskId.downloadInnerTubeX ||
+    InstallTaskId.downloadYtDlp ||
+    InstallTaskId.installProviders => true,
+    _ => false,
+  };
+}
+
+int weightForTask(InstallTaskId task) {
+  return switch (task) {
+    InstallTaskId.stopRunningApp => 3,
+    InstallTaskId.installCore => 22,
+    InstallTaskId.installEdgeWebView2 => 18,
+    InstallTaskId.integrateOs => 5,
+    InstallTaskId.downloadJavaRuntime => 25,
+    InstallTaskId.downloadNewPipe => 8,
+    InstallTaskId.downloadInnerTubeX => 8,
+    InstallTaskId.downloadYtDlp => 20,
+    InstallTaskId.installProviders => 12,
+    InstallTaskId.writeManifestAndUninstaller => 4,
+    InstallTaskId.removeShortcutsAndRegistry => 20,
+    InstallTaskId.removeAppFiles => 50,
+    InstallTaskId.removeUserData => 20,
+  };
+}
+
+List<InstallTaskId> buildTaskPlan(
+  Map<InstallationComponent, bool> selected, {
+  bool? isWindows,
+  bool includeStopRunningApp = false,
+  bool includeProviders = false,
+  bool includeManifest = true,
+}) {
+  final windows = isWindows ?? Platform.isWindows;
   final tasks = <InstallTaskId>[
+    if (includeStopRunningApp) InstallTaskId.stopRunningApp,
     InstallTaskId.installCore,
     InstallTaskId.integrateOs,
   ];
 
-  if (Platform.isWindows &&
-      selected[InstallationComponent.EdgeWebView2] == true) {
+  if (windows && selected[InstallationComponent.EdgeWebView2] == true) {
     tasks.add(InstallTaskId.installEdgeWebView2);
   }
 
-  final needsJava = selected[InstallationComponent.JavaRuntime] == true ||
+  final needsJava =
+      selected[InstallationComponent.JavaRuntime] == true ||
       selected[InstallationComponent.NewPipeExtractor] == true ||
       selected[InstallationComponent.InnerTubeX] == true;
 
@@ -65,6 +163,24 @@ List<InstallTaskId> buildTaskPlan(Map<InstallationComponent, bool> selected) {
   if (selected[InstallationComponent.YT_DLP] == true) {
     tasks.add(InstallTaskId.downloadYtDlp);
   }
+  if (includeProviders) {
+    tasks.add(InstallTaskId.installProviders);
+  }
+  if (includeManifest) {
+    tasks.add(InstallTaskId.writeManifestAndUninstaller);
+  }
 
   return tasks;
+}
+
+List<InstallTaskId> buildUninstallTaskPlan({
+  bool includeStopRunningApp = false,
+  bool removeUserData = false,
+}) {
+  return [
+    if (includeStopRunningApp) InstallTaskId.stopRunningApp,
+    InstallTaskId.removeShortcutsAndRegistry,
+    InstallTaskId.removeAppFiles,
+    if (removeUserData) InstallTaskId.removeUserData,
+  ];
 }

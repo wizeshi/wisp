@@ -1,53 +1,68 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
+import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/install_status.dart';
+import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/installation/services/preflight_service.dart';
+import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/windows_integration_service.dart';
 import 'package:wisp_installer/utils/logger.dart';
+import 'package:wisp_installer/utils/theme.dart';
 import 'package:wisp_installer/views/component_select.dart';
 import 'package:wisp_installer/views/install_complete.dart';
 import 'package:wisp_installer/views/installation_progress.dart';
-import 'package:wisp_installer/views/license_agreement.dart';
 import 'package:wisp_installer/views/provider_select.dart';
+import 'package:wisp_installer/views/uninstall_options.dart';
 import 'package:wisp_installer/views/welcome.dart';
+import 'package:wisp_installer/widgets/license_dialog.dart';
+import 'package:wisp_installer/widgets/step_sidebar.dart';
 import 'package:wisp_installer/widgets/titlebar.dart';
 
-enum InstallationStep {
+enum WizardStep {
   welcome,
-  licenseAgreement,
-  componentSelection,
-  installationProgress,
-  providerSelection,
-  completion,
-}
-
-enum InstallationComponent {
-  // ignore: constant_identifier_names
-  Core,
-  // ignore: constant_identifier_names
-  EdgeWebView2,
-  // ignore: constant_identifier_names
-  JavaRuntime,
-  // ignore: constant_identifier_names
-  NewPipeExtractor,
-  // ignore: constant_identifier_names
-  InnerTubeX,
-  // ignore: constant_identifier_names
-  YT_DLP,
+  components,
+  providers,
+  uninstallOptions,
+  installing,
+  complete,
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  const AppShell({
+    super.key,
+    this.initialElevatedOptions,
+    this.initialPreflight,
+    this.preflightLoader,
+    this.catalogLoader,
+  });
+
+  final InstallOptions? initialElevatedOptions;
+  final PreflightReport? initialPreflight;
+  final Future<PreflightReport> Function()? preflightLoader;
+  final Future<ProviderCatalogResult> Function()? catalogLoader;
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
-  InstallationStep currentStep = InstallationStep.welcome;
-  bool isLicenseAccepted = false;
-  Map<InstallationComponent, bool> selectedComponents = {
+class _AppShellState extends State<AppShell> with WindowListener {
+  final InstallController _installController = InstallController();
+  final PreflightService _preflightService = PreflightService();
+  final ProviderCatalogService _catalogService = ProviderCatalogService();
+
+  WizardStep _currentStep = WizardStep.welcome;
+  InstallerMode _mode = InstallerMode.express;
+  WindowsInstallScope _windowsScope = WindowsInstallScope.currentUser;
+  String _installDirectory = '';
+  bool _createDesktopShortcut = true;
+  bool _createStartMenuShortcut = true;
+  bool _removeUserDataOnUninstall = false;
+
+  Map<InstallationComponent, bool> _selectedComponents = {
     InstallationComponent.Core: true,
     InstallationComponent.EdgeWebView2: true,
     InstallationComponent.JavaRuntime: true,
@@ -55,243 +70,745 @@ class _AppShellState extends State<AppShell> {
     InstallationComponent.InnerTubeX: true,
     InstallationComponent.YT_DLP: true,
   };
-  bool installationInProgress = false;
-  List<String> installedProviders = [];
-  final InstallController installController = InstallController();
+
+  PreflightReport? _preflight;
+  bool _isPreflightLoading = true;
+
+  List<InstallerProviderItem> _providers = [];
+  bool _isCatalogLoading = true;
+  String? _catalogError;
+  bool _isConfirmingClose = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initWindowListener();
+    _installController.addListener(_handleInstallStateChanged);
+    _initialize();
+  }
+
+  void _initWindowListener() {
+    try {
+      windowManager.addListener(this);
+      windowManager.setPreventClose(true);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
-    installController.dispose();
+    try {
+      windowManager.removeListener(this);
+    } catch (_) {}
+    _installController.removeListener(_handleInstallStateChanged);
+    _installController.dispose();
     super.dispose();
   }
 
-  void goToPreviousStep() {
-    setState(() {
-      final currentIndex = InstallationStep.values.indexOf(currentStep);
-      if (currentIndex > 0) {
-        currentStep = InstallationStep.values[currentIndex - 1];
-      }
-    });
+  @override
+  void onWindowClose() {
+    _handleCloseRequested();
   }
 
-  void goToNextStep() {
-    setState(() {
-      final currentIndex = InstallationStep.values.indexOf(currentStep);
-      if (currentIndex < InstallationStep.values.length - 1) {
-        currentStep = InstallationStep.values[currentIndex + 1];
-      }
-    });
-  }
+  Future<void> _initialize() async {
+    final elevated = widget.initialElevatedOptions;
+    if (elevated != null) {
+      _mode = elevated.mode;
+      _windowsScope = elevated.windowsScope;
+      _installDirectory = elevated.installDirectory;
+      _createDesktopShortcut = elevated.createDesktopShortcut;
+      _createStartMenuShortcut = elevated.createStartMenuShortcut;
+      _removeUserDataOnUninstall = elevated.removeUserDataOnUninstall;
+      _selectedComponents = Map<InstallationComponent, bool>.from(
+        elevated.selectedComponents,
+      );
+      _providers = List<InstallerProviderItem>.from(elevated.selectedProviders);
+      _isCatalogLoading = false;
+    }
 
-  Future<void> startInstallation() async {
-    setState(() {
-      installationInProgress = true;
-      currentStep = InstallationStep.installationProgress;
-    });
-
-    await installController.start(selectedComponents);
+    if (widget.initialPreflight != null) {
+      _applyPreflight(widget.initialPreflight!);
+    } else {
+      await _loadPreflight(
+        supportDirOverride: elevated?.supportDirOverride,
+      );
+    }
 
     if (!mounted) return;
 
-    setState(() {
-      installationInProgress = false;
-      if (installController.status == InstallStatus.success) {
-        currentStep = InstallationStep.providerSelection;
+    if (elevated != null) {
+      setState(() {
+        _currentStep = WizardStep.installing;
+      });
+      if (elevated.mode == InstallerMode.uninstall &&
+          _preflight?.existingInstallation != null) {
+        await _installController.startUninstall(
+          elevated,
+          existing: _preflight!.existingInstallation!,
+          isWispRunning: _preflight?.isWispRunning ?? false,
+        );
+      } else {
+        await _installController.startInstall(
+          elevated,
+          isWispRunning: _preflight?.isWispRunning ?? false,
+        );
       }
-    });
+      return;
+    }
+
+    unawaited(_loadProviderCatalog());
   }
 
-  void toggleLicenseAcceptance(bool? value) {
-    setState(() {
-      isLicenseAccepted = value ?? false;
-    });
-  }
-
-  void toggleComponentSelection(InstallationComponent component, bool? value) {
-    setState(() {
-      final selected = value ?? false;
-      selectedComponents[component] = selected;
-
-      // If NewPipe or InnerTubeX is enabled, JavaRuntime must be enabled
-      if (selectedComponents[InstallationComponent.NewPipeExtractor] == true ||
-          selectedComponents[InstallationComponent.InnerTubeX] == true) {
-        selectedComponents[InstallationComponent.JavaRuntime] = true;
-      }
-
-      // If JavaRuntime is disabled, JVM engines cannot be enabled
-      if (component == InstallationComponent.JavaRuntime && !selected) {
-        selectedComponents[InstallationComponent.NewPipeExtractor] = false;
-        selectedComponents[InstallationComponent.InnerTubeX] = false;
-      }
-    });
-  }
-
-  bool isComponentSelected(InstallationComponent component) {
-    return selectedComponents[component] ?? false;
-  }
-
-  String get detectedPlatform {
-    if (Platform.isWindows) return 'Windows';
-    if (Platform.isLinux) return 'Linux';
-    if (Platform.isMacOS) return 'macOS';
-    return 'Unknown';
-  }
-
-  Widget buildWelcomeStep() {
-    return WelcomeStep(goToNextStep: goToNextStep);
-  }
-
-  Widget buildLicenseAgreementStep() {
-    return LicenseAgreementStep(
-      isLicenseAccepted: isLicenseAccepted,
-      toggleLicenseAcceptance: toggleLicenseAcceptance,
-      goToNextStep: goToNextStep,
-    );
-  }
-
-  Widget buildComponentSelectionStep() {
-    return ComponentSelectStep(
-      toggleComponentSelection: toggleComponentSelection,
-      isComponentSelected: isComponentSelected,
-      detectedPlatform: detectedPlatform,
-      isWindows: Platform.isWindows,
-      onStartInstallation: startInstallation,
-    );
-  }
-
-  Widget buildInstallationProgressStep() {
-    return InstallationProgressStep(controller: installController);
-  }
-
-  Widget buildCompletionStep() {
-    return InstallationCompleteStep(
-      installedComponents: [
-        'wisp',
-        if (isComponentSelected(InstallationComponent.JavaRuntime))
-          'Java 21 Runtime (JVM)',
-        if (isComponentSelected(InstallationComponent.NewPipeExtractor))
-          'NewPipeExtractor',
-        if (isComponentSelected(InstallationComponent.YT_DLP))
-          'yt-dlp + Node.js',
-        ...installedProviders.map((p) => 'Provider: $p'),
-      ],
-      onFinish: windowManager.close,
-      onOpenApp: _openInstalledApp,
-    );
-  }
-
-  Future<void> _closeInstaller() async {
-    await windowManager.close();
-  }
-
-  Future<void> _openInstalledApp() async {
-    final installedAppPath = installController.installedAppPath;
-    logger.d("Opening installed app at path: $installedAppPath");
-    
-    if (installedAppPath == null) return;
-
-    if (Platform.isMacOS) {
-      Process.start('open', [installedAppPath]).then((x) => _closeInstaller());
-    } else if (Platform.isWindows) {
-      await Process.start('cmd', ['/c', 'start', '', installedAppPath]);
-    } else if (Platform.isLinux) {
-      await Process.start('xdg-open', [installedAppPath]);
+  Future<void> _loadPreflight({String? supportDirOverride}) async {
+    setState(() => _isPreflightLoading = true);
+    try {
+      final report = widget.preflightLoader != null
+          ? await widget.preflightLoader!()
+          : await _preflightService.runPreflight(
+              supportDirOverride: supportDirOverride,
+            );
+      if (!mounted) return;
+      _applyPreflight(report);
+    } catch (e) {
+      logger.w('[Preflight] Failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _isPreflightLoading = false;
+        _installDirectory = PreflightService.defaultInstallDirectory(
+          _windowsScope,
+        );
+      });
     }
   }
 
-  Widget buildProviderSelectionStep() {
-    return ProviderSelectStep(
-      onContinue: (providers) {
-        setState(() {
-          installedProviders = providers;
-          currentStep = InstallationStep.completion;
-        });
-      },
+  void _applyPreflight(PreflightReport report) {
+    setState(() {
+      _preflight = report;
+      _isPreflightLoading = false;
+      final existing = report.existingInstallation;
+      if (_installDirectory.isEmpty) {
+        if (existing != null) {
+          _windowsScope = existing.scope;
+          _installDirectory = existing.installDirectory;
+          _createDesktopShortcut = existing.manifest?.desktopShortcut ?? true;
+          _createStartMenuShortcut =
+              existing.manifest?.startMenuShortcut ?? true;
+        } else {
+          _installDirectory = report.defaultUserInstallDir;
+        }
+      }
+    });
+  }
+
+  Future<void> _loadProviderCatalog() async {
+    setState(() {
+      _isCatalogLoading = true;
+      _catalogError = null;
+    });
+    final result = widget.catalogLoader != null
+        ? await widget.catalogLoader!()
+        : await _catalogService.fetchCatalog();
+    if (!mounted) return;
+    setState(() {
+      _providers = result.providers;
+      _catalogError = result.errorMessage;
+      _isCatalogLoading = false;
+    });
+  }
+
+  void _handleInstallStateChanged() {
+    if (!mounted) return;
+    if (_currentStep == WizardStep.installing &&
+        _installController.status == InstallStatus.success) {
+      setState(() {
+        _currentStep = WizardStep.complete;
+      });
+    }
+  }
+
+  String get _detectedPlatform {
+    if (Platform.isWindows) return 'Windows';
+    if (Platform.isMacOS) return 'macOS';
+    if (Platform.isLinux) return 'Linux';
+    return 'Desktop';
+  }
+
+  List<SidebarStepInfo> get _sidebarSteps {
+    if (_mode == InstallerMode.uninstall) {
+      return const [
+        SidebarStepInfo(
+          id: 'welcome',
+          title: 'Welcome',
+          subtitle: 'Choose action',
+        ),
+        SidebarStepInfo(
+          id: 'uninstallOptions',
+          title: 'Uninstall',
+          subtitle: 'Review & options',
+        ),
+        SidebarStepInfo(
+          id: 'installing',
+          title: 'Removing',
+          subtitle: 'Cleaning up files',
+        ),
+        SidebarStepInfo(
+          id: 'complete',
+          title: 'Complete',
+          subtitle: 'Summary',
+        ),
+      ];
+    }
+
+    if (_mode == InstallerMode.express || _mode == InstallerMode.update) {
+      return [
+        const SidebarStepInfo(
+          id: 'welcome',
+          title: 'Welcome',
+          subtitle: 'Setup mode',
+        ),
+        SidebarStepInfo(
+          id: 'installing',
+          title: _mode == InstallerMode.update ? 'Updating' : 'Installing',
+          subtitle: 'Core, engines & providers',
+        ),
+        const SidebarStepInfo(
+          id: 'complete',
+          title: 'Ready',
+          subtitle: 'Launch wisp',
+        ),
+      ];
+    }
+
+    return const [
+      SidebarStepInfo(
+        id: 'welcome',
+        title: 'Welcome',
+        subtitle: 'Setup mode',
+      ),
+      SidebarStepInfo(
+        id: 'components',
+        title: 'Components',
+        subtitle: 'Options & engines',
+      ),
+      SidebarStepInfo(
+        id: 'providers',
+        title: 'Providers',
+        subtitle: 'Extensions',
+      ),
+      SidebarStepInfo(
+        id: 'installing',
+        title: 'Installing',
+        subtitle: 'Applying changes',
+      ),
+      SidebarStepInfo(
+        id: 'complete',
+        title: 'Ready',
+        subtitle: 'Launch wisp',
+      ),
+    ];
+  }
+
+  void _onScopeChanged(WindowsInstallScope scope) {
+    setState(() {
+      final previousDefault = PreflightService.defaultInstallDirectory(
+        _windowsScope,
+      );
+      _windowsScope = scope;
+      if (_installDirectory.isEmpty || _installDirectory == previousDefault) {
+        _installDirectory = PreflightService.defaultInstallDirectory(scope);
+      }
+    });
+  }
+
+  void _onToggleComponent(InstallationComponent component, bool selected) {
+    setState(() {
+      _selectedComponents[component] = selected;
+
+      if (_selectedComponents[InstallationComponent.NewPipeExtractor] == true ||
+          _selectedComponents[InstallationComponent.InnerTubeX] == true) {
+        _selectedComponents[InstallationComponent.JavaRuntime] = true;
+      }
+
+      if (component == InstallationComponent.JavaRuntime && !selected) {
+        _selectedComponents[InstallationComponent.NewPipeExtractor] = false;
+        _selectedComponents[InstallationComponent.InnerTubeX] = false;
+      }
+    });
+  }
+
+  void _onToggleProvider(String uniqueKey, bool selected) {
+    setState(() {
+      ProviderCatalogService.toggleProviderWithDependencies(
+        _providers,
+        uniqueKey,
+        selected,
+      );
+    });
+  }
+
+  void _selectAllProviders() {
+    setState(() {
+      for (final p in _providers) {
+        p.isSelected = true;
+      }
+    });
+  }
+
+  void _deselectAllProviders() {
+    setState(() {
+      for (final p in _providers) {
+        p.isSelected = false;
+      }
+    });
+  }
+
+  Future<void> _startExpressOrUpdate({required bool isUpdate}) async {
+    final existing = _preflight?.existingInstallation;
+    final scope = isUpdate && existing != null
+        ? existing.scope
+        : WindowsInstallScope.currentUser;
+    final installDir = isUpdate && existing != null
+        ? existing.installDirectory
+        : (_preflight?.defaultUserInstallDir ??
+              PreflightService.defaultInstallDirectory(scope));
+
+    final components = {
+      InstallationComponent.Core: true,
+      InstallationComponent.EdgeWebView2: true,
+      InstallationComponent.JavaRuntime: true,
+      InstallationComponent.NewPipeExtractor: true,
+      InstallationComponent.InnerTubeX: true,
+      InstallationComponent.YT_DLP: true,
+    };
+
+    final options = InstallOptions(
+      mode: isUpdate ? InstallerMode.update : InstallerMode.express,
+      windowsScope: scope,
+      installDirectory: installDir,
+      createDesktopShortcut: existing?.manifest?.desktopShortcut ?? true,
+      createStartMenuShortcut: existing?.manifest?.startMenuShortcut ?? true,
+      selectedComponents: components,
+      selectedProviders: _providers.map((p) => p.copyWith(isSelected: true)).toList(),
+      autoInstallAllProviders: true,
+    );
+
+    setState(() {
+      _mode = options.mode;
+      _windowsScope = scope;
+      _installDirectory = installDir;
+      _selectedComponents = components;
+    });
+
+    await _launchInstallOptions(options);
+  }
+
+  Future<void> _startCustomInstall() async {
+    final selectedProviders = _providers
+        .where((p) => p.isSelected)
+        .map((p) => p.copyWith())
+        .toList();
+
+    final options = InstallOptions(
+      mode: _mode,
+      windowsScope: _windowsScope,
+      installDirectory: _installDirectory,
+      createDesktopShortcut: _createDesktopShortcut,
+      createStartMenuShortcut: _createStartMenuShortcut,
+      selectedComponents: Map<InstallationComponent, bool>.from(
+        _selectedComponents,
+      ),
+      selectedProviders: selectedProviders,
+      autoInstallAllProviders: false,
+    );
+
+    await _launchInstallOptions(options);
+  }
+
+  Future<void> _startUninstall() async {
+    final existing = _preflight?.existingInstallation;
+    if (existing == null) return;
+
+    final options = InstallOptions(
+      mode: InstallerMode.uninstall,
+      windowsScope: existing.scope,
+      installDirectory: existing.installDirectory,
+      selectedComponents: const {},
+      removeUserDataOnUninstall: _removeUserDataOnUninstall,
+    );
+
+    if (Platform.isWindows &&
+        existing.scope == WindowsInstallScope.allUsers &&
+        !(_preflight?.isElevated ?? false)) {
+      final elevated = await WindowsIntegrationService.relaunchElevated(
+        options,
+      );
+      if (!mounted) return;
+      if (elevated) {
+        exit(0);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Administrator permission is required to uninstall an All Users installation.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _currentStep = WizardStep.installing);
+    await _installController.startUninstall(
+      options,
+      existing: existing,
+      isWispRunning: _preflight?.isWispRunning ?? false,
     );
   }
 
-  Widget buildCurrentStep(InstallationStep activeStep) {
-    switch (activeStep) {
-      case InstallationStep.welcome:
-        return buildWelcomeStep();
-      case InstallationStep.licenseAgreement:
-        return buildLicenseAgreementStep();
-      case InstallationStep.componentSelection:
-        return buildComponentSelectionStep();
-      case InstallationStep.installationProgress:
-        return buildInstallationProgressStep();
-      case InstallationStep.providerSelection:
-        return buildProviderSelectionStep();
-      case InstallationStep.completion:
-        return buildCompletionStep();
+  Future<void> _launchInstallOptions(InstallOptions options) async {
+    if (Platform.isWindows &&
+        options.windowsScope == WindowsInstallScope.allUsers &&
+        !(_preflight?.isElevated ?? false)) {
+      final elevated = await WindowsIntegrationService.relaunchElevated(
+        options,
+      );
+      if (!mounted) return;
+      if (elevated) {
+        exit(0);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Administrator permission was cancelled. You can choose Current User install instead.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _currentStep = WizardStep.installing);
+    await _installController.startInstall(
+      options,
+      isWispRunning: _preflight?.isWispRunning ?? false,
+    );
+  }
+
+  Future<void> _handleCloseRequested() async {
+    if (_installController.status == InstallStatus.running) {
+      if (_isConfirmingClose) return;
+      _isConfirmingClose = true;
+      final shouldExit = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cancel setup?'),
+          content: const Text(
+            'Setup is currently in progress. Closing now may leave the installation incomplete.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep running'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.installerColors.danger,
+              ),
+              child: const Text('Stop & Exit'),
+            ),
+          ],
+        ),
+      );
+      _isConfirmingClose = false;
+      if (shouldExit != true) return;
+    }
+
+    await _closeWindow();
+  }
+
+  Future<void> _closeWindow() async {
+    try {
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
+    } catch (_) {
+      if (mounted) Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _openInstalledApp() async {
+    final installedAppPath = _installController.installedAppPath;
+    logger.d('Opening installed app at path: $installedAppPath');
+    if (installedAppPath == null) return;
+
+    if (Platform.isWindows) {
+      await WindowsIntegrationService.launchAppNormally(
+        installedAppPath,
+        isElevated: _preflight?.isElevated ?? false,
+      );
+    } else if (Platform.isMacOS) {
+      await Process.start(
+        'open',
+        [installedAppPath],
+        mode: ProcessStartMode.detached,
+      );
+    } else if (Platform.isLinux) {
+      await Process.start(
+        installedAppPath,
+        const [],
+        mode: ProcessStartMode.detached,
+      );
+    }
+
+    await _closeWindow();
+  }
+
+  void _goBack() {
+    setState(() {
+      switch (_currentStep) {
+        case WizardStep.components:
+        case WizardStep.uninstallOptions:
+          _currentStep = WizardStep.welcome;
+        case WizardStep.providers:
+          _currentStep = WizardStep.components;
+        case WizardStep.installing:
+          _currentStep = _mode == InstallerMode.custom ||
+                  _mode == InstallerMode.modify
+              ? WizardStep.providers
+              : WizardStep.welcome;
+        case WizardStep.welcome:
+        case WizardStep.complete:
+          break;
+      }
+    });
+  }
+
+  Widget _buildStepContent() {
+    switch (_currentStep) {
+      case WizardStep.welcome:
+        return WelcomeStep(
+          key: const ValueKey(WizardStep.welcome),
+          preflight: _preflight,
+          isPreflightLoading: _isPreflightLoading,
+          onExpressInstall: () => _startExpressOrUpdate(isUpdate: false),
+          onCustomInstall: () => setState(() {
+            _mode = InstallerMode.custom;
+            _currentStep = WizardStep.components;
+          }),
+          onUpdateInstall: () => _startExpressOrUpdate(isUpdate: true),
+          onModifyInstall: () => setState(() {
+            _mode = InstallerMode.modify;
+            _currentStep = WizardStep.components;
+          }),
+          onUninstall: () => setState(() {
+            _mode = InstallerMode.uninstall;
+            _currentStep = WizardStep.uninstallOptions;
+          }),
+          onViewLicense: () => LicenseDialog.show(context),
+        );
+      case WizardStep.components:
+        return ComponentSelectStep(
+          key: const ValueKey(WizardStep.components),
+          selectedComponents: _selectedComponents,
+          onToggleComponent: _onToggleComponent,
+          windowsScope: _windowsScope,
+          onScopeChanged: _onScopeChanged,
+          installDirectory: _installDirectory,
+          onDirectoryChanged: (dir) => setState(() => _installDirectory = dir),
+          createDesktopShortcut: _createDesktopShortcut,
+          onDesktopShortcutChanged: (v) =>
+              setState(() => _createDesktopShortcut = v),
+          createStartMenuShortcut: _createStartMenuShortcut,
+          onStartMenuShortcutChanged: (v) =>
+              setState(() => _createStartMenuShortcut = v),
+          detectedPlatform: _detectedPlatform,
+          preflight: _preflight,
+        );
+      case WizardStep.providers:
+        return ProviderSelectStep(
+          key: const ValueKey(WizardStep.providers),
+          providers: _providers,
+          installedProviderKeys: _preflight?.installedProviderKeys ?? const {},
+          isLoading: _isCatalogLoading,
+          errorMessage: _catalogError,
+          onRetry: _loadProviderCatalog,
+          onToggleProvider: _onToggleProvider,
+          onSelectAll: _selectAllProviders,
+          onDeselectAll: _deselectAllProviders,
+        );
+      case WizardStep.uninstallOptions:
+        return UninstallOptionsStep(
+          key: const ValueKey(WizardStep.uninstallOptions),
+          existing:
+              _preflight?.existingInstallation ??
+              ExistingInstallation(
+                installDirectory: _installDirectory,
+                executablePath: _installDirectory,
+              ),
+          isWispRunning: _preflight?.isWispRunning ?? false,
+          removeUserData: _removeUserDataOnUninstall,
+          onRemoveUserDataChanged: (v) =>
+              setState(() => _removeUserDataOnUninstall = v),
+        );
+      case WizardStep.installing:
+        return InstallationProgressStep(
+          key: const ValueKey(WizardStep.installing),
+          controller: _installController,
+          onBackToSetup: _goBack,
+        );
+      case WizardStep.complete:
+        return InstallationCompleteStep(
+          key: const ValueKey(WizardStep.complete),
+          installedComponents: _installController.installedComponentSummary,
+          skippedComponents: _installController.skippedTaskLabels,
+          isUninstall: _installController.isUninstallFlow,
+          onFinish: _closeWindow,
+          onOpenApp: _openInstalledApp,
+        );
+    }
+  }
+
+  Widget? _buildBottomBar() {
+    final colors = context.installerColors;
+    final selectedProviderCount = _providers.where((p) => p.isSelected).length;
+
+    switch (_currentStep) {
+      case WizardStep.welcome:
+      case WizardStep.installing:
+      case WizardStep.complete:
+        return null;
+      case WizardStep.components:
+        return _BottomActionBar(
+          colors: colors,
+          leading: OutlinedButton.icon(
+            onPressed: _goBack,
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('Back'),
+          ),
+          trailing: FilledButton.icon(
+            onPressed: () =>
+                setState(() => _currentStep = WizardStep.providers),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: const Text('Next: Providers'),
+          ),
+        );
+      case WizardStep.providers:
+        final installLabel = selectedProviderCount > 0
+            ? 'Install ($selectedProviderCount providers)'
+            : 'Install without providers';
+        return _BottomActionBar(
+          colors: colors,
+          leading: OutlinedButton.icon(
+            onPressed: _goBack,
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('Back'),
+          ),
+          trailing: FilledButton.icon(
+            onPressed: _startCustomInstall,
+            icon: const Icon(Icons.download_rounded, size: 17),
+            label: Text(installLabel),
+          ),
+        );
+      case WizardStep.uninstallOptions:
+        return _BottomActionBar(
+          colors: colors,
+          leading: OutlinedButton.icon(
+            onPressed: _goBack,
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('Back'),
+          ),
+          trailing: FilledButton.icon(
+            onPressed: _startUninstall,
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.danger,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Uninstall wisp'),
+          ),
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
-
-    final canRegress =
-        (InstallationStep.values.indexOf(currentStep) > 0) &&
-        !installationInProgress &&
-        currentStep != InstallationStep.providerSelection &&
-        currentStep != InstallationStep.completion;
-    final canAdvance =
-        !installationInProgress &&
-        currentStep != InstallationStep.installationProgress &&
-        currentStep != InstallationStep.providerSelection &&
-        ((currentStep != InstallationStep.licenseAgreement) ||
-            isLicenseAccepted);
+    final bottomBar = _buildBottomBar();
 
     return Scaffold(
       body: Column(
         children: [
-          InstallerTitleBar(),
-
-          // This is the content area
+          InstallerTitleBar(
+            subtitle: _mode == InstallerMode.uninstall ? 'Uninstall' : null,
+            onCloseRequested: _handleCloseRequested,
+          ),
           Expanded(
-            child: Stack(
-              fit: StackFit.expand,
+            child: Row(
               children: [
-                // Backward button
-                if (InstallationStep.values.indexOf(currentStep) > 0 &&
-                    currentStep != InstallationStep.providerSelection &&
-                    currentStep != InstallationStep.completion)
-                  Positioned.directional(
-                    textDirection: Directionality.of(context),
-                    top: 12,
-                    start: 12,
-                    child: IconButton.filled(
-                      onPressed: canRegress ? goToPreviousStep : null,
-                      icon: Icon(Icons.arrow_back, color: Colors.white),
-                      color: primaryColor,
-                      iconSize: 28,
-                    ),
+                StepSidebar(
+                  steps: _sidebarSteps,
+                  currentStepId: _currentStep.name,
+                  platformLabel: _detectedPlatform,
+                  isElevated: _preflight?.isElevated ?? false,
+                  onOpenLicense: () => LicenseDialog.show(context),
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) {
+                            final slide = Tween<Offset>(
+                              begin: const Offset(0.03, 0),
+                              end: Offset.zero,
+                            ).animate(animation);
+                            return FadeTransition(
+                              opacity: animation,
+                              child: SlideTransition(
+                                position: slide,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: _buildStepContent(),
+                        ),
+                      ),
+                      ?bottomBar,
+                    ],
                   ),
-                // Forward button
-                if (InstallationStep.values.indexOf(currentStep) <
-                    InstallationStep.values.length - 1 &&
-                    currentStep != InstallationStep.installationProgress &&
-                    currentStep != InstallationStep.providerSelection)
-                  Positioned.directional(
-                    textDirection: Directionality.of(context),
-                    top: 12,
-                    end: 12,
-                    child: IconButton.filled(
-                      onPressed: canAdvance ? goToNextStep : null,
-                      icon: Icon(Icons.arrow_forward, color: Colors.white),
-                      color: primaryColor,
-                      iconSize: 28,
-                    ),
-                  ),
-
-                Container(
-                  padding: EdgeInsets.all(12.0),
-                  child: buildCurrentStep(currentStep),
                 ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomActionBar extends StatelessWidget {
+  const _BottomActionBar({
+    required this.colors,
+    required this.leading,
+    required this.trailing,
+  });
+
+  final InstallerColors colors;
+  final Widget leading;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(26, 12, 26, 14),
+      decoration: BoxDecoration(
+        color: colors.canvas,
+        border: Border(top: BorderSide(color: colors.borderSubtle)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          leading,
+          trailing,
         ],
       ),
     );

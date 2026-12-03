@@ -2,69 +2,176 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:wisp_assets/wisp_assets.dart';
+import 'package:wisp_installer/utils/theme.dart';
 
 class InstallerTitleBar extends StatelessWidget {
-  const InstallerTitleBar({super.key});
+  const InstallerTitleBar({
+    super.key,
+    required this.onCloseRequested,
+    this.subtitle,
+  });
+
+  final VoidCallback onCloseRequested;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    final isMacOS = Platform.isMacOS;
+
     return Container(
-      constraints: const BoxConstraints.expand(height: 32),
-      color: Colors.black,
+      height: 38,
+      decoration: BoxDecoration(
+        color: colors.chrome,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle),
+        ),
+      ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          buildDragArea(),
-          if (!Platform.isMacOS) buildWindowControlButtons()
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (_) async {
+                try {
+                  await windowManager.startDragging();
+                } catch (_) {}
+              },
+              child: Padding(
+                padding: EdgeInsets.only(left: isMacOS ? 76 : 14, right: 12),
+                child: Row(
+                  children: [
+                    Image.asset(
+                      WispIcons.logo,
+                      width: 16,
+                      height: 16,
+                      errorBuilder: (_, _, _) => Icon(
+                        Icons.music_note_rounded,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'wisp Setup',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: colors.borderSubtle),
+                        ),
+                        child: Text(
+                          subtitle!,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (!isMacOS) _buildWindowControlButtons(context, colors),
         ],
       ),
     );
   }
 
-  Widget buildDragArea() {
-    return Expanded(
-      child: GestureDetector(
-        onPanStart: (details) async {
-          await windowManager.startDragging();
-        },
-        child: Container(
-          color: Colors.transparent,
-        ),
-      ),
-    );
-  }
-
-  Widget buildWindowControlButtons() {
+  Widget _buildWindowControlButtons(
+    BuildContext context,
+    InstallerColors colors,
+  ) {
     return Row(
       children: [
-        buildControlButton(Icons.minimize, () async {
-          await windowManager.minimize();
-        }),
-        buildControlButton(Icons.crop_square, () async {
-          if (await windowManager.isMaximized()) {
-            await windowManager.unmaximize();
-          } else {
-            await windowManager.maximize();
-          }
-        }),
-        buildControlButton(Icons.close, () async {
-          await windowManager.close();
-        }, hoverColor: Colors.red),
+        _WindowControlButton(
+          icon: Icons.remove_rounded,
+          tooltip: 'Minimize',
+          iconColor: colors.textSecondary,
+          hoverBackground: colors.hoverOverlay,
+          onPressed: () async {
+            try {
+              await windowManager.minimize();
+            } catch (_) {}
+          },
+        ),
+        _WindowControlButton(
+          icon: Icons.close_rounded,
+          tooltip: 'Close',
+          iconColor: colors.textSecondary,
+          hoverIconColor: Colors.white,
+          hoverBackground: colors.danger,
+          onPressed: onCloseRequested,
+        ),
       ],
     );
   }
+}
 
-  Widget buildControlButton(IconData icon, VoidCallback onPressed, {Color? hoverColor}) {
-    return IconButton(
-      hoverColor: hoverColor,
-      icon: Icon(icon, size: 18),
-      onPressed: onPressed,
-      style: IconButton.styleFrom(
-        padding: EdgeInsets.zero,
-        minimumSize: const Size(32, 32),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.zero,
+class _WindowControlButton extends StatefulWidget {
+  const _WindowControlButton({
+    required this.icon,
+    required this.tooltip,
+    required this.iconColor,
+    required this.hoverBackground,
+    required this.onPressed,
+    this.hoverIconColor,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color iconColor;
+  final Color? hoverIconColor;
+  final Color hoverBackground;
+  final VoidCallback onPressed;
+
+  @override
+  State<_WindowControlButton> createState() => _WindowControlButtonState();
+}
+
+class _WindowControlButtonState extends State<_WindowControlButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 500),
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: 42,
+            height: 38,
+            color: _hovered ? widget.hoverBackground : Colors.transparent,
+            alignment: Alignment.center,
+            child: Icon(
+              widget.icon,
+              size: 16,
+              color: _hovered
+                  ? (widget.hoverIconColor ?? widget.iconColor)
+                  : widget.iconColor,
+            ),
+          ),
         ),
       ),
     );

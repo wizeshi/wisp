@@ -7,9 +7,12 @@ function Test-Admin {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-if (-not (Test-Admin)) {
-    Write-Error "This script needs to run elevated (VS Build Tools requires it). Re-run from an admin PowerShell."
-    exit 1
+function Assert-Admin {
+    param([Parameter(Mandatory)][string]$Requirement)
+    if (-not (Test-Admin)) {
+        Write-Error "Administrator permissions are required to install $Requirement. Re-run from an elevated PowerShell."
+        exit 1
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -38,6 +41,7 @@ function Test-VCToolsInstalled {
 if (Test-VCToolsInstalled) {
     Write-Host "A suitable VS install (any year) already has everything needed. Skipping download."
 } else {
+    Assert-Admin "VS2022 Build Tools"
     Write-Host "No existing VS install satisfies the requirements. Installing VS2022 Build Tools (confirmed to carry MSVC v142)..."
     $override = "--passive --wait --norestart " +
                 "--add $vcToolsWorkloadId --add $msvcV142Id --add $atlId --includeRecommended"
@@ -87,6 +91,7 @@ $evbConsole = "${env:ProgramFiles(x86)}\Enigma Virtual Box\enigmavbconsole.exe"
 if (Test-Path $evbConsole) {
     Write-Host "Enigma Virtual Box already installed. Skipping."
 } else {
+    Assert-Admin "Enigma Virtual Box"
     Write-Host "Installing Enigma Virtual Box..."
     winget install --id Enigma.VirtualBox --exact `
         --accept-package-agreements --accept-source-agreements --silent
