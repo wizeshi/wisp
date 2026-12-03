@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/utils/theme.dart';

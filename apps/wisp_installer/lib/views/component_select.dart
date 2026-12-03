@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/utils/theme.dart';

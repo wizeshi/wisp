@@ -7,7 +7,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   audio_service_win
   connectivity_plus
   dynamic_color
-  flutter_inappwebview_windows
   flutter_js
   flutter_secure_storage_windows
   fvp

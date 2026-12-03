@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
@@ -90,7 +90,7 @@ class WispInstallerApp extends StatelessWidget {
     return MaterialApp(
       title: 'wisp Setup',
       theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      darkTheme: AppTheme.dark() as ThemeData,
       themeMode: themeMode,
       debugShowCheckedModeBanner: false,
       home: AppShell(

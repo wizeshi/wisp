@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+497
+version: 26.12.1+500
 
 environment:
   sdk: ^3.10.7
@@ -92,6 +92,7 @@ dependencies:
 
   # Other local packages
   wisp_assets: any
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -105,6 +106,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
   path_provider_platform_interface: ^2.1.2
   plugin_platform_interface: ^2.1.8
+
+
 # The following section is specific to Flutter packages.
 flutter:
   # The following line ensures that the Material Icons font is

@@ -26,6 +26,7 @@ dependencies:
   wisp_newpipe_manager: any
   wisp_innertubex_manager: any
   wisp_ytdlp_manager: any
+  material_ui: ^1.11.1
 
 dev_dependencies:
   flutter_test:

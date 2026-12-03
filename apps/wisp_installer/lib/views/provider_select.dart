@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
 import 'package:wisp_installer/utils/theme.dart';
