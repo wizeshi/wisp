@@ -12,10 +12,10 @@ class HomeViewData {
   final Map<String, List<dynamic>> homeSections;
   final String greeting;
   final ScrollController scrollController;
-  final bool hasEnabledProviders;
+  final bool hasEnabledCartridges;
   final bool supportsHome;
   final bool isAuthenticated;
-  final String activeProviderName;
+  final String activeCartridgeName;
 
   const HomeViewData({
     required this.isLoading,
@@ -26,10 +26,10 @@ class HomeViewData {
     required this.homeSections,
     required this.greeting,
     required this.scrollController,
-    required this.hasEnabledProviders,
+    required this.hasEnabledCartridges,
     required this.supportsHome,
     required this.isAuthenticated,
-    required this.activeProviderName,
+    required this.activeCartridgeName,
   });
 }
 

@@ -24,7 +24,7 @@ class TtmlParser {
   /// - XML namespace prefix agnosticism (e.g. `<tt:p>`, `<p>`)
   static LyricsResult parse(
     String xmlContent, {
-    String? defaultProviderName = 'Imported',
+    String? defaultCartridgeName = 'Imported',
   }) {
     final trimmed = xmlContent.trim();
     if (trimmed.isEmpty) {
@@ -70,8 +70,8 @@ class TtmlParser {
             : LyricsSyncMode.unsynced;
 
     return LyricsResult(
-      provider: LyricsProviderType.custom,
-      customProviderName: defaultProviderName ?? 'Imported',
+      cartridge: LyricsCartridgeType.custom,
+      customCartridgeName: defaultCartridgeName ?? 'Imported',
       syncMode: syncMode,
       attribution: 'Imported from local TTML file',
       lines: lines,

@@ -159,7 +159,7 @@ class AppNavigation {
     return NavigationService.instance.pushSettingsDownloads<void>();
   }
 
-  Future<void> openProvidersMarketplace() {
+  Future<void> openMarketplace() {
     _collapseExpandedLibrary();
     return NavigationService.instance.pushSettingsMarketplace<void>();
   }

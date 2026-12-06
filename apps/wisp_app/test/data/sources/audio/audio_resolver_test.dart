@@ -30,7 +30,7 @@ class MockAudioSource extends AudioSource {
     return [
       AudioTrackCandidate(
         mediaId: 'mock_$id',
-        providerId: id,
+        cartridgeId: id,
         title: query.title,
         artist: query.artistNames,
         duration: Duration(seconds: query.durationSecs ?? 200),
@@ -90,11 +90,11 @@ void main() {
       artists: track.artists.map((a) => a.name),
     );
 
-    // Set a manual override for provider "custom_source"
+    // Set a manual override for cartridge "custom_source"
     await AudioMappingStore.instance.setMapping(
       canonicalKey,
       AudioMappingItem(
-        providerID: 'custom_source',
+        cartridgeID: 'custom_source',
         mediaID: 'custom_media_999',
         manualOverride: true,
       ),

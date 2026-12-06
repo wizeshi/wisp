@@ -41,16 +41,16 @@ class _FakeAudioHandler extends Fake implements WispAudioHandler {
 
 class _FakeMetadataManager extends Fake implements MetadataManager {
   @override
-  bool isTrackLiked(String trackId, {String? providerId, String? source}) => false;
+  bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) => false;
 
   @override
-  Future<void> ensureLikedTracksLoaded({String? providerId, String? source}) async {}
+  Future<void> ensureLikedTracksLoaded({String? cartridgeId, String? source}) async {}
 
   @override
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) => true;
 
   @override
-  Future<void> toggleTrackLike(GenericSong track, {String? providerId, String? source}) async {}
+  Future<void> toggleTrackLike(GenericSong track, {String? cartridgeId, String? source}) async {}
 }
 
 void main() {

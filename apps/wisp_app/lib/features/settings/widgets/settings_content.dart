@@ -6,7 +6,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
-import 'package:wisp/data/sources/providers/providers_repository_service.dart';
+import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -17,7 +17,7 @@ import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 class SettingsContent extends StatefulWidget {
   final String? initialSection;
   final Widget Function(BuildContext, JsAuthSource, String, IconData, Color)
-  buildProviderCard;
+  buildCartridgeCard;
   final Widget Function(BuildContext)? buildYouTubeCard;
   final Widget Function(BuildContext) buildCacheSettingsCard;
   final Widget Function() buildStylePreferenceRow;
@@ -35,7 +35,7 @@ class SettingsContent extends StatefulWidget {
   const SettingsContent({
     super.key,
     this.initialSection,
-    required this.buildProviderCard,
+    required this.buildCartridgeCard,
     this.buildYouTubeCard,
     required this.buildCacheSettingsCard,
     required this.buildStylePreferenceRow,
@@ -115,12 +115,12 @@ class _SettingsContentState extends State<SettingsContent> {
       listenable: AuthSourceManager.instance,
       builder: (context, _) {
         final authSources = AuthSourceManager.instance.sources.values.where((auth) {
-          return prefs.isProviderEnabled(auth.id, type: 'auth');
+          return prefs.isCartridgeEnabled(auth.id, type: 'auth');
         }).toList();
 
-        final providerCards = authSources
+        final cartridgeCards = authSources
             .map(
-              (auth) => widget.buildProviderCard(
+              (auth) => widget.buildCartridgeCard(
                 context,
                 auth,
                 auth.displayName,
@@ -152,7 +152,7 @@ class _SettingsContentState extends State<SettingsContent> {
                 widget.buildYouTubeCard!(context),
                 const SizedBox(height: 16),
               ],
-              ...providerCards,
+              ...cartridgeCards,
               _buildMarketplaceRow(context),
               const SizedBox(height: 16),
               Text(
@@ -376,11 +376,11 @@ class _SettingsContentState extends State<SettingsContent> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Recover a provider playlist by ID',
+                      'Recover a cartridge playlist by ID',
                       style: TextStyle(color: colors.textPrimary, fontSize: 14),
                     ),
                     Text(
-                      'If you accidentally hid (not deleted) a playlist, and you know its provider ID, you can unhide it here. This is inteded for advanced users.',
+                      'If you accidentally hid (not deleted) a playlist, and you know its cartridge ID, you can unhide it here. This is inteded for advanced users.',
                       style: TextStyle(color: colors.textSecondary, fontSize: 12),
                     ),
                   ],
@@ -397,14 +397,14 @@ class _SettingsContentState extends State<SettingsContent> {
                       return AlertDialog(
                         backgroundColor: dialogColors.surfaceElevated,
                         title: Text(
-                          'Unhide Provider Playlist',
+                          'Unhide Cartridge Playlist',
                           style: TextStyle(color: dialogColors.textPrimary),
                         ),
                         content: TextField(
                           controller: idController,
                           style: TextStyle(color: dialogColors.textPrimary),
                           decoration: InputDecoration(
-                            labelText: 'Provider playlist id',
+                            labelText: 'Cartridge playlist id',
                             labelStyle: TextStyle(
                               color: dialogColors.textSecondary,
                             ),
@@ -431,8 +431,8 @@ class _SettingsContentState extends State<SettingsContent> {
                   );
                 if (ok == true) {
                   if (!context.mounted) return;
-                  final providerId = idController.text.trim();
-                  if (providerId.isEmpty) {
+                  final cartridgeId = idController.text.trim();
+                  if (cartridgeId.isEmpty) {
                     context.showWarningAlert('No id entered');
                     widget.showSnackBar?.call('No id entered');
                     return;
@@ -440,10 +440,10 @@ class _SettingsContentState extends State<SettingsContent> {
                   if (!context.mounted) return;
                   await context
                       .read<LocalPlaylistState>()
-                      .unhideProviderPlaylist(providerId);
+                      .unhideCartridgePlaylist(cartridgeId);
                   if (!context.mounted) return;
                   const msg =
-                      'Provider id unhidden — open provider playlist to restore';
+                      'Cartridge id unhidden - open cartridge playlist to restore';
                   context.showSuccessAlert(msg);
                   widget.showSnackBar?.call(msg);
                 }
@@ -483,7 +483,7 @@ class _SettingsContentState extends State<SettingsContent> {
   Widget _buildMarketplaceRow(BuildContext context) {
     final colors = context.colors;
     return ValueListenableBuilder<int>(
-      valueListenable: ProvidersRepositoryService.instance.updatesAvailableCount,
+      valueListenable: CartridgesRepositoryService.instance.updatesAvailableCount,
       builder: (context, updateCount, child) {
         final hasUpdates = updateCount > 0;
         final primaryColor = Theme.of(context).colorScheme.primary;
@@ -596,8 +596,8 @@ class _SettingsContentState extends State<SettingsContent> {
                     const SizedBox(height: 4),
                     Text(
                       hasUpdates
-                          ? 'New version available for installed providers'
-                          : 'Browse, install, and update custom metadata & lyrics providers',
+                          ? 'New version available for installed cartridges'
+                          : 'Browse, install, and update modular metadata, audio & lyrics cartridges',
                       style: TextStyle(
                         color: hasUpdates
                             ? (colors.isDark ? Colors.amber[200] : Colors.amber[900])
@@ -611,7 +611,7 @@ class _SettingsContentState extends State<SettingsContent> {
               const SizedBox(width: 12),
               GenericButton.tonalIcon(
                 onPressed: () =>
-                    AppNavigation.instance.openProvidersMarketplace(),
+                    AppNavigation.instance.openMarketplace(),
                 icon: Icon(
                   hasUpdates ? Icons.system_update_alt : Icons.arrow_forward,
                   size: 16,

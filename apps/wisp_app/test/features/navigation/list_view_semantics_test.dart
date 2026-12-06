@@ -52,22 +52,22 @@ class _FakeMetadataManager extends ChangeNotifier implements MetadataManager {
   final Set<String> _liked = {};
 
   @override
-  bool isTrackLiked(String trackId, {String? providerId, String? source}) =>
+  bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) =>
       _liked.contains(trackId);
 
   @override
   Future<void> ensureLikedTracksLoaded({
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {}
 
   @override
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) => true;
 
   @override
   Future<void> toggleTrackLike(
     GenericSong track, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
     if (!_liked.remove(track.id)) {

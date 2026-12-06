@@ -315,8 +315,8 @@ class _AppShellState extends State<AppShell> {
     );
     final searchController = context.read<SearchState>().controller;
     final availableSourcesKey = context.select<MetadataManager, String>(
-      (m) => m.availableProviders
-          .map((p) => p.providerId.toLowerCase())
+      (m) => m.availableCartridges
+          .map((p) => p.cartridgeId.toLowerCase())
           .join('\u0001'),
     );
     final availableSources = availableSourcesKey.isEmpty

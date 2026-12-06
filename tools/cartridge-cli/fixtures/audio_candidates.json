@@ -1,0 +1,13 @@
+[
+  {
+    "id": "qobuz_12345",
+    "mediaId": "qobuz_12345",
+    "title": "One More Time",
+    "artist": "Daft Punk",
+    "album": "Discovery",
+    "durationSecs": 320,
+    "thumbnailUrl": "https://cdn.example.com/discovery.jpg",
+    "qualityLabel": "24-bit / 96kHz FLAC",
+    "score": 0.99
+  }
+]

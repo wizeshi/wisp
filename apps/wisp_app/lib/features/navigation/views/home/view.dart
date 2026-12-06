@@ -18,7 +18,7 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -117,7 +117,7 @@ class HomePageState extends State<HomePage> {
 
     try {
       final metadataManager = context.read<MetadataManager>();
-      if (!metadataManager.hasEnabledProviders ||
+      if (!metadataManager.hasEnabledCartridges ||
           !metadataManager.hasCapability(MetadataCapability.home)) {
         if (mounted) {
           setState(() => _isLoading = false);
@@ -285,12 +285,12 @@ class HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final hasEnabledProviders = context.select<MetadataManager, bool>(
-      (m) => m.hasEnabledProviders,
+    final hasEnabledCartridges = context.select<MetadataManager, bool>(
+      (m) => m.hasEnabledCartridges,
     );
-    if (!hasEnabledProviders) {
-      return const ProviderDisabledState(
-        message: 'No metadata provider is enabled.',
+    if (!hasEnabledCartridges) {
+      return const CartridgeDisabledState(
+        message: 'No metadata cartridge is enabled.',
       );
     }
 
@@ -331,11 +331,11 @@ class HomePageState extends State<HomePage> {
       homeSections: _homeSections,
       greeting: _getRandomGreeting(),
       scrollController: _scrollController,
-      hasEnabledProviders: hasEnabledProviders,
+      hasEnabledCartridges: hasEnabledCartridges,
       supportsHome: supportsHome,
       isAuthenticated: isAuthenticated,
-      activeProviderName:
-          context.read<MetadataManager>().activeCatalogProvider?.displayName ??
+      activeCartridgeName:
+          context.read<MetadataManager>().activeCatalogCartridge?.displayName ??
               'music service',
     );
 
@@ -430,9 +430,9 @@ class HomePageState extends State<HomePage> {
   }
 
   Widget _buildUnsupportedHomeView() {
-    final activeProvider =
-        context.read<MetadataManager>().activeCatalogProvider;
-    final providerName = activeProvider?.displayName ?? 'The active provider';
+    final activeCartridge =
+        context.read<MetadataManager>().activeCatalogCartridge;
+    final cartridgeName = activeCartridge?.displayName ?? 'The active cartridge';
     final theme = Theme.of(context);
     return Center(
       child: Padding(
@@ -455,7 +455,7 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '$providerName does not support a personalized home feed. You can still search for and play tracks, or switch your primary metadata provider in Settings.',
+              '$cartridgeName does not support a personalized home feed. You can still search for and play tracks, or switch your primary metadata cartridge in Settings.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
               ),
@@ -494,7 +494,7 @@ class HomePageState extends State<HomePage> {
           Icon(Icons.music_note, size: 64, color: colors.textMuted),
           const SizedBox(height: 16),
           Text(
-            'Not connected to ${context.read<MetadataManager>().activeCatalogProvider?.displayName ?? 'music service'}',
+            'Not connected to ${context.read<MetadataManager>().activeCatalogCartridge?.displayName ?? 'music service'}',
             style: TextStyle(fontSize: 18, color: colors.textMuted),
           ),
           const SizedBox(height: 24),

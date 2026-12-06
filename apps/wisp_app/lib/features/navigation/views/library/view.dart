@@ -21,7 +21,7 @@ import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
@@ -107,7 +107,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
       _expandRequestedFolder(folderState);
 
       final metadata = context.read<MetadataManager>();
-      if (metadata.hasEnabledProviders &&
+      if (metadata.hasEnabledCartridges &&
           metadata.isAuthenticated &&
           !library.isLoading &&
           !library.isRefreshing) {
@@ -214,12 +214,12 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
   @override
   Widget build(BuildContext context) {
-    final hasEnabledProviders = context.select<MetadataManager, bool>(
-      (m) => m.hasEnabledProviders,
+    final hasEnabledCartridges = context.select<MetadataManager, bool>(
+      (m) => m.hasEnabledCartridges,
     );
-    if (!hasEnabledProviders) {
-      return const ProviderDisabledState(
-        message: 'No metadata provider is enabled.',
+    if (!hasEnabledCartridges) {
+      return const CartridgeDisabledState(
+        message: 'No metadata cartridge is enabled.',
       );
     }
 

@@ -21,12 +21,12 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 
 /// Selection result from the alternatives view.
 class AudioAlternativeSelection {
-  final String providerId;
+  final String cartridgeID;
   final String mediaId;
   final bool isClear;
 
   AudioAlternativeSelection({
-    required this.providerId,
+    required this.cartridgeID,
     required this.mediaId,
     this.isClear = false,
   });
@@ -70,7 +70,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
   final AudioSourceManager _sourceManager = AudioSourceManager.instance;
   final AudioMappingStore _mappingStore = AudioMappingStore.instance;
 
-  String? _selectedProviderId;
+  String? _selectedCartridgeId;
   List<AudioTrackCandidate> _candidates = const [];
   bool _isLoading = true;
   String? _error;
@@ -87,38 +87,38 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
     final prefs = context.read<PreferencesProvider>();
     final ordered = _sourceManager.getOrderedSources(prefs);
     if (ordered.isNotEmpty) {
-      // If there's an existing mapping or override, start on that provider
+      // If there's an existing mapping or override, start on that cartridge
       final existingMappings = _mappingStore.getMappings(_canonicalKey);
       final override = existingMappings.where((m) => m.manualOverride).firstOrNull;
-      if (override != null && ordered.any((s) => s.id == override.providerID)) {
-        _selectedProviderId = override.providerID;
+      if (override != null && ordered.any((s) => s.id == override.cartridgeID)) {
+        _selectedCartridgeId = override.cartridgeID;
       } else if (existingMappings.isNotEmpty &&
-          ordered.any((s) => s.id == existingMappings.first.providerID)) {
-        _selectedProviderId = existingMappings.first.providerID;
+          ordered.any((s) => s.id == existingMappings.first.cartridgeID)) {
+        _selectedCartridgeId = existingMappings.first.cartridgeID;
       } else {
-        _selectedProviderId = ordered.first.id;
+        _selectedCartridgeId = ordered.first.id;
       }
     }
     _runSearch();
   }
 
   Future<void> _runSearch() async {
-    final providerId = _selectedProviderId;
-    if (providerId == null) {
+    final cartridgeId = _selectedCartridgeId;
+    if (cartridgeId == null) {
       setState(() {
         _isLoading = false;
         _candidates = const [];
-        _error = 'No audio provider selected';
+        _error = 'No audio cartridge selected';
       });
       return;
     }
 
-    final source = _sourceManager.getSource(providerId);
+    final source = _sourceManager.getSource(cartridgeId);
     if (source == null) {
       setState(() {
         _isLoading = false;
         _candidates = const [];
-        _error = 'Provider "$providerId" not found';
+        _error = 'Cartridge "$cartridgeId" not found';
       });
       return;
     }
@@ -155,25 +155,25 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
   }
 
   Future<void> _useManualId() async {
-    final providerId = _selectedProviderId ?? 'youtube';
-    final existing = _mappingStore.getMapping(_canonicalKey, providerId)?.mediaID ?? '';
+    final cartridgeId = _selectedCartridgeId ?? 'youtube';
+    final existing = _mappingStore.getMapping(_canonicalKey, cartridgeId)?.mediaID ?? '';
     final controller = TextEditingController(text: existing);
 
     final shouldSave = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Custom $providerId Media ID'),
+        title: Text('Custom $cartridgeId Media ID'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Enter a custom media/track ID for provider "$providerId". Leave empty to clear mapping.',
+              'Enter a custom media/track ID for cartridge "$cartridgeId". Leave empty to clear mapping.',
             ),
             const SizedBox(height: 12),
             TextField(
               controller: controller,
               decoration: InputDecoration(
-                hintText: providerId == 'youtube' ? 'e.g., dQw4w9WgXcQ' : 'e.g., 12345678',
+                hintText: cartridgeId == 'youtube' ? 'e.g., dQw4w9WgXcQ' : 'e.g., 12345678',
               ),
               autofocus: true,
             ),
@@ -196,17 +196,17 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
 
     final trimmed = controller.text.trim();
     if (trimmed.isEmpty) {
-      await _mappingStore.removeMapping(_canonicalKey, providerId: providerId);
+      await _mappingStore.removeMapping(_canonicalKey, cartridgeID: cartridgeId);
       if (!mounted) return;
       Navigator.pop(
         context,
-        AudioAlternativeSelection(providerId: providerId, mediaId: '', isClear: true),
+        AudioAlternativeSelection(cartridgeID: cartridgeId, mediaId: '', isClear: true),
       );
     } else {
       await _mappingStore.setMapping(
         _canonicalKey,
         AudioMappingItem(
-          providerID: providerId,
+          cartridgeID: cartridgeId,
           mediaID: trimmed,
           manualOverride: true,
         ),
@@ -214,7 +214,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
       if (!mounted) return;
       Navigator.pop(
         context,
-        AudioAlternativeSelection(providerId: providerId, mediaId: trimmed),
+        AudioAlternativeSelection(cartridgeID: cartridgeId, mediaId: trimmed),
       );
     }
   }
@@ -244,7 +244,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
               padding: const EdgeInsets.only(right: 12),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
-                  value: _selectedProviderId,
+                  value: _selectedCartridgeId,
                   icon: Icon(
                     Icons.arrow_drop_down,
                     color: context.colors.textSecondary,
@@ -260,9 +260,9 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
                     );
                   }).toList(),
                   onChanged: (newId) {
-                    if (newId != null && newId != _selectedProviderId) {
+                    if (newId != null && newId != _selectedCartridgeId) {
                       setState(() {
-                        _selectedProviderId = newId;
+                        _selectedCartridgeId = newId;
                       });
                       _runSearch();
                     }
@@ -297,8 +297,8 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
   Widget? _buildCurrentMappingBadge() {
     final colors = context.colors;
     final mappings = _mappingStore.getMappings(_canonicalKey);
-    final currentProviderId = _selectedProviderId;
-    final currentMapping = mappings.where((m) => m.providerID == currentProviderId).firstOrNull;
+    final currentCartridgeId = _selectedCartridgeId;
+    final currentMapping = mappings.where((m) => m.cartridgeID == currentCartridgeId).firstOrNull;
 
     if (currentMapping == null) return null;
 
@@ -348,7 +348,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
       );
     }
 
-    final providerId = _selectedProviderId ?? 'youtube';
+    final cartridgeId = _selectedCartridgeId ?? 'youtube';
 
     return WispListView.separated(
       padding: EdgeInsets.only(
@@ -362,7 +362,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
           return ListTile(
             leading: const Icon(Icons.edit),
             title: const Text('Use manual ID'),
-            subtitle: Text('Enter a custom $providerId media ID manually'),
+            subtitle: Text('Enter a custom $cartridgeId media ID manually'),
             onTap: _useManualId,
           );
         }
@@ -416,7 +416,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
             await _mappingStore.setMapping(
               _canonicalKey,
               AudioMappingItem(
-                providerID: candidate.providerId,
+                cartridgeID: candidate.cartridgeId,
                 mediaID: candidate.mediaId,
                 manualOverride: true,
               ),
@@ -425,7 +425,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
             Navigator.pop(
               context,
               AudioAlternativeSelection(
-                providerId: candidate.providerId,
+                cartridgeID: candidate.cartridgeId,
                 mediaId: candidate.mediaId,
               ),
             );

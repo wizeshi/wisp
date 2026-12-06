@@ -164,7 +164,7 @@ class WelcomeStep extends StatelessWidget {
                         title: 'Express Install',
                         badge: 'Recommended',
                         description:
-                            'Installs wisp for your user account with all YouTube streaming engines (JVM, NewPipe, InnerTubeX, YT-DLP) and official providers.',
+                            'Installs wisp for your user account with all YouTube streaming engines (JVM, NewPipe, InnerTubeX, YT-DLP) and official cartridges.',
                         highlight: true,
                         onTap: onExpressInstall,
                       ),
@@ -172,7 +172,7 @@ class WelcomeStep extends StatelessWidget {
                         icon: Icons.tune_rounded,
                         title: 'Custom Setup',
                         description:
-                            'Choose install location, per-user or system-wide scope, shortcuts, streaming engines, and modular providers.',
+                            'Choose install location, per-user or system-wide scope, shortcuts, streaming engines, and modular cartridges.',
                         onTap: onCustomInstall,
                       ),
                     ] else ...[
@@ -189,7 +189,7 @@ class WelcomeStep extends StatelessWidget {
                         icon: Icons.tune_rounded,
                         title: 'Modify or Repair Components',
                         description:
-                            'Change install options, add or repair YouTube engines, or choose which modular providers to install.',
+                            'Change install options, add or repair YouTube engines, or choose which modular cartridges to install.',
                         onTap: onModifyInstall,
                       ),
                       _ActionCard(

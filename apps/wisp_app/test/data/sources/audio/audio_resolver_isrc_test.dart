@@ -29,7 +29,7 @@ class _ConfigurableAudioSource extends AudioSource {
     return [
       AudioTrackCandidate(
         mediaId: 'found_$id',
-        providerId: id,
+        cartridgeId: id,
         title: query.title,
         artist: query.artistNames,
         duration: Duration(seconds: query.durationSecs ?? 180),
@@ -104,7 +104,7 @@ void main() {
     await AudioMappingStore.instance.setMapping(
       canonicalKey,
       AudioMappingItem(
-        providerID: 'qobuz',
+        cartridgeID: 'qobuz',
         mediaID: 'cached_id',
         manualOverride: false,
       ),

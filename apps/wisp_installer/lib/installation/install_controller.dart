@@ -16,7 +16,7 @@ class InstallController extends ChangeNotifier {
   final List<InstallLogEntry> logs = [];
   String? errorMessage;
   String? installedAppPath;
-  List<String> installedProviderNames = [];
+  List<String> installedCartridgeNames = [];
   List<String> skippedTaskLabels = [];
   InstallOptions? activeOptions;
   ExistingInstallation? _uninstallTarget;
@@ -84,7 +84,7 @@ class InstallController extends ChangeNotifier {
         'NewPipeExtractor',
       if (completedIds.contains(InstallTaskId.downloadInnerTubeX)) 'InnerTubeX',
       if (completedIds.contains(InstallTaskId.downloadYtDlp)) 'yt-dlp + Node.js',
-      ...installedProviderNames.map((p) => 'Provider: $p'),
+      ...installedCartridgeNames.map((p) => 'Cartridge: $p'),
     ];
     return items;
   }
@@ -180,8 +180,8 @@ class InstallController extends ChangeNotifier {
     installedAppPath = path;
   }
 
-  void setInstalledProviders(List<String> names) {
-    installedProviderNames = List<String>.from(names);
+  void setInstalledCartridges(List<String> names) {
+    installedCartridgeNames = List<String>.from(names);
     notifyListeners();
   }
 
@@ -227,13 +227,13 @@ class InstallController extends ChangeNotifier {
     _uninstallTarget = null;
     isUninstallFlow = false;
 
-    final includeProviders =
-        options.autoInstallAllProviders || options.selectedProviders.isNotEmpty;
+    final includeCartridges =
+        options.autoInstallAllCartridges || options.selectedCartridges.isNotEmpty;
 
     final plan = buildTaskPlan(
       options.selectedComponents,
       includeStopRunningApp: isWispRunning,
-      includeProviders: includeProviders,
+      includeCartridges: includeCartridges,
       includeManifest: true,
     );
 
@@ -241,7 +241,7 @@ class InstallController extends ChangeNotifier {
     currentTaskIndex = 0;
     errorMessage = null;
     installedAppPath = null;
-    installedProviderNames = [];
+    installedCartridgeNames = [];
     skippedTaskLabels = [];
     logs.clear();
     status = InstallStatus.running;
@@ -270,7 +270,7 @@ class InstallController extends ChangeNotifier {
     currentTaskIndex = 0;
     errorMessage = null;
     installedAppPath = null;
-    installedProviderNames = [];
+    installedCartridgeNames = [];
     skippedTaskLabels = [];
     logs.clear();
     status = InstallStatus.running;

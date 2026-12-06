@@ -14,7 +14,7 @@ import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/installation/services/linux_integration_service.dart';
 import 'package:wisp_installer/installation/services/macos_app_installer.dart';
 import 'package:wisp_installer/installation/services/preflight_service.dart';
-import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
 import 'package:wisp_installer/installation/services/windows_integration_service.dart';
 import 'package:wisp_jvm/wisp_jvm.dart';
 import 'package:wisp_newpipe_manager/installer/newpipe_installer.dart';
@@ -27,7 +27,7 @@ class InstallOrchestrator {
   final InstallOptions _options;
   final InstallSession _session = InstallSession();
   final MacOSAppInstaller _macOSAppInstaller = MacOSAppInstaller();
-  final ProviderCatalogService _providerCatalog = ProviderCatalogService();
+  final CartridgeCatalogService _cartridgeCatalog = CartridgeCatalogService();
 
   Future<void> run({int startIndex = 0}) async {
     try {
@@ -57,8 +57,8 @@ class InstallOrchestrator {
             await _installInnerTubeX();
           case InstallTaskId.downloadYtDlp:
             await _installYtDlpAndNode();
-          case InstallTaskId.installProviders:
-            await _installProviders();
+          case InstallTaskId.installCartridges:
+            await _installCartridges();
           case InstallTaskId.writeManifestAndUninstaller:
             await _writeManifestAndUninstaller();
           case InstallTaskId.removeShortcutsAndRegistry:
@@ -549,40 +549,40 @@ class InstallOrchestrator {
     }
   }
 
-  Future<void> _installProviders() async {
-    const category = 'Install/Providers';
+  Future<void> _installCartridges() async {
+    const category = 'Install/Cartridges';
 
-    var toInstall = _options.selectedProviders
+    var toInstall = _options.selectedCartridges
         .where((p) => p.isSelected)
         .toList();
 
-    if (toInstall.isEmpty && _options.autoInstallAllProviders) {
-      _controller.log(category, 'Fetching official provider catalog...');
-      _controller.setTaskProgress(0.1, detail: 'Fetching provider catalog...');
-      final result = await _providerCatalog.fetchCatalog();
-      if (result.providers.isEmpty) {
+    if (toInstall.isEmpty && _options.autoInstallAllCartridges) {
+      _controller.log(category, 'Fetching official cartridge catalog...');
+      _controller.setTaskProgress(0.1, detail: 'Fetching cartridge catalog...');
+      final result = await _cartridgeCatalog.fetchCatalog();
+      if (result.cartridges.isEmpty) {
         throw StateError(
           result.errorMessage ??
-              'Could not fetch any providers from repository.',
+              'Could not fetch any cartridges from repository.',
         );
       }
-      toInstall = result.providers;
+      toInstall = result.cartridges;
     }
 
     if (toInstall.isEmpty) {
       _controller.setTaskProgress(1.0, detail: 'None selected');
-      _controller.log(category, 'No providers selected.');
+      _controller.log(category, 'No cartridges selected.');
       return;
     }
 
     final supportDir = await PreflightService.resolveSupportDirectory(
       overridePath: _options.supportDirOverride,
     );
-    final baseProvidersDir = Directory(p.join(supportDir.path, 'providers'));
+    final baseCartridgesDir = Directory(p.join(supportDir.path, 'cartridges'));
 
-    final installed = await _providerCatalog.installSelectedProviders(
+    final installed = await _cartridgeCatalog.installSelectedCartridges(
       toInstall,
-      baseProvidersDir,
+      baseCartridgesDir,
       onProgress: (completed, total, message) {
         final fraction = total > 0 ? completed / total : 1.0;
         _controller.setTaskProgress(
@@ -593,14 +593,14 @@ class InstallOrchestrator {
       onLog: (message) => _controller.log(category, message),
     );
 
-    _controller.setInstalledProviders(installed);
+    _controller.setInstalledCartridges(installed);
     _controller.setTaskProgress(
       1.0,
-      detail: '${installed.length} providers installed',
+      detail: '${installed.length} cartridges installed',
     );
     _controller.log(
       category,
-      'Installed ${installed.length} providers successfully.',
+      'Installed ${installed.length} cartridges successfully.',
     );
   }
 
@@ -629,7 +629,7 @@ class InstallOrchestrator {
       desktopShortcut: _options.createDesktopShortcut,
       startMenuShortcut: _options.createStartMenuShortcut,
       installedComponents: _controller.installedComponentSummary,
-      installedProviders: _controller.installedProviderNames,
+      installedCartridges: _controller.installedCartridgeNames,
     );
 
     final encoded = const JsonEncoder.withIndent('  ').convert(
@@ -750,7 +750,7 @@ class InstallOrchestrator {
       await supportDir.delete(recursive: true);
     }
     _controller.setTaskProgress(1.0, detail: 'Removed');
-    _controller.log(category, 'Removed user data, runtimes, and providers.');
+    _controller.log(category, 'Removed user data, runtimes, and cartridges.');
   }
 
   // ---------------------------------------------------------------------

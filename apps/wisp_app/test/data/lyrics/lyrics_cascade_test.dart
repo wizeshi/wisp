@@ -135,8 +135,8 @@ void main() {
         onGetLyrics: (song, mode) async {
           // Apple Music only has line-synced for this song
           return const LyricsResult(
-            provider: LyricsProviderType.custom,
-            customProviderName: 'Apple Music',
+            cartridge: LyricsCartridgeType.custom,
+            customCartridgeName: 'Apple Music',
             syncMode: LyricsSyncMode.line,
             lines: [LyricsLine(content: 'Never gonna give you up', startTimeMs: 1000)],
           );
@@ -155,7 +155,7 @@ void main() {
         onGetLyrics: (song, mode) async {
           // BetterLyrics has full word-synced!
           return const LyricsResult(
-            provider: LyricsProviderType.betterlyrics,
+            cartridge: LyricsCartridgeType.betterlyrics,
             syncMode: LyricsSyncMode.word,
             lines: [
               LyricsLine(
@@ -180,7 +180,7 @@ void main() {
         priority: 60,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.spotify,
+          cartridge: LyricsCartridgeType.spotify,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Never gonna give you up', startTimeMs: 1000)],
         ),
@@ -192,7 +192,7 @@ void main() {
         priority: 50,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.lrclib,
+          cartridge: LyricsCartridgeType.lrclib,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Never gonna give you up', startTimeMs: 1000)],
         ),
@@ -222,7 +222,7 @@ void main() {
       }
 
       expect(winner, isNotNull);
-      expect(winner!.provider, LyricsProviderType.betterlyrics);
+      expect(winner!.cartridge, LyricsCartridgeType.betterlyrics);
       expect(winner.isWordSynced, isTrue);
       // Apple Music line-synced was stashed in sessionResults
       expect(sessionResults['apple_music']?.isLineSynced, isTrue);
@@ -241,8 +241,8 @@ void main() {
           LyricsSyncMode.unsynced,
         },
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.custom,
-          customProviderName: 'Apple Music',
+          cartridge: LyricsCartridgeType.custom,
+          customCartridgeName: 'Apple Music',
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Apple line', startTimeMs: 1000)],
         ),
@@ -254,7 +254,7 @@ void main() {
         priority: 60,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.spotify,
+          cartridge: LyricsCartridgeType.spotify,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Spotify line', startTimeMs: 1000)],
         ),
@@ -270,7 +270,7 @@ void main() {
           LyricsSyncMode.unsynced,
         },
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.betterlyrics,
+          cartridge: LyricsCartridgeType.betterlyrics,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'BetterLyrics line', startTimeMs: 1000)],
         ),
@@ -282,7 +282,7 @@ void main() {
         priority: 50,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.lrclib,
+          cartridge: LyricsCartridgeType.lrclib,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'LRCLIB line', startTimeMs: 1000)],
         ),
@@ -327,7 +327,7 @@ void main() {
       }
 
       expect(winner, isNotNull);
-      expect(winner!.providerLabel, 'Apple Music');
+      expect(winner!.cartridgeLabel, 'Apple Music');
       expect(winner.isLineSynced, isTrue);
     });
 
@@ -352,7 +352,7 @@ void main() {
         priority: 60,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.spotify,
+          cartridge: LyricsCartridgeType.spotify,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Spotify line', startTimeMs: 1000)],
         ),
@@ -368,7 +368,7 @@ void main() {
           LyricsSyncMode.unsynced,
         },
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.betterlyrics,
+          cartridge: LyricsCartridgeType.betterlyrics,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'BetterLyrics line', startTimeMs: 1000)],
         ),
@@ -380,7 +380,7 @@ void main() {
         priority: 50,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.lrclib,
+          cartridge: LyricsCartridgeType.lrclib,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'LRCLIB line', startTimeMs: 1000)],
         ),
@@ -423,7 +423,7 @@ void main() {
       }
 
       expect(winner, isNotNull);
-      expect(winner!.provider, LyricsProviderType.betterlyrics);
+      expect(winner!.cartridge, LyricsCartridgeType.betterlyrics);
       expect(winner.isLineSynced, isTrue);
     });
 
@@ -460,7 +460,7 @@ void main() {
         priority: 60,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.spotify,
+          cartridge: LyricsCartridgeType.spotify,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'Spotify line', startTimeMs: 1000)],
         ),
@@ -472,7 +472,7 @@ void main() {
         priority: 50,
         supportedSyncModes: {LyricsSyncMode.line, LyricsSyncMode.unsynced},
         onGetLyrics: (song, mode) async => const LyricsResult(
-          provider: LyricsProviderType.lrclib,
+          cartridge: LyricsCartridgeType.lrclib,
           syncMode: LyricsSyncMode.line,
           lines: [LyricsLine(content: 'LRCLIB line', startTimeMs: 1000)],
         ),
@@ -515,13 +515,13 @@ void main() {
       }
 
       expect(winner, isNotNull);
-      expect(winner!.provider, LyricsProviderType.spotify);
+      expect(winner!.cartridge, LyricsCartridgeType.spotify);
       expect(winner.isLineSynced, isTrue);
     });
 
     test('LyricsResult.isSynced accurately distinguishes unsynced vs line/word synced lyrics', () {
       const unsyncedResult = LyricsResult(
-        provider: LyricsProviderType.lrclib,
+        cartridge: LyricsCartridgeType.lrclib,
         syncMode: LyricsSyncMode.unsynced,
         lines: [
           LyricsLine(content: 'Plain lyric line 1', startTimeMs: 0),
@@ -533,7 +533,7 @@ void main() {
       expect(unsyncedResult.isWordSynced, isFalse);
 
       const lineSyncedResult = LyricsResult(
-        provider: LyricsProviderType.lrclib,
+        cartridge: LyricsCartridgeType.lrclib,
         syncMode: LyricsSyncMode.line,
         lines: [
           LyricsLine(content: 'Line 1', startTimeMs: 1000),
@@ -545,7 +545,7 @@ void main() {
       expect(lineSyncedResult.isWordSynced, isFalse);
 
       const wordSyncedResult = LyricsResult(
-        provider: LyricsProviderType.spotify,
+        cartridge: LyricsCartridgeType.spotify,
         syncMode: LyricsSyncMode.word,
         lines: [
           LyricsLine(

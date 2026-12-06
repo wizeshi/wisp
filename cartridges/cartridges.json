@@ -1,0 +1,172 @@
+{
+  "indexVersion": 1,
+  "updatedAt": "2026-12-06T02:45:29.199Z",
+  "cartridges": [
+    {
+      "id": "qobuz",
+      "name": "Qobuz",
+      "type": "audio",
+      "version": "1.2.0",
+      "description": "High-resolution lossless CD and Hi-Res streaming cartridge powered by Jumo and Qobuz",
+      "author": "wizeshi",
+      "permissions": [
+        "network"
+      ],
+      "entry": "index.js",
+      "path": "audio/qobuz",
+      "files": [
+        "icon.png",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "type": "audio",
+      "version": "1.1.0",
+      "description": "Premium only, direct audio streaming from Spotify.",
+      "author": "wizeshi",
+      "service": "spotify",
+      "dependencies": [
+        "auth/spotify"
+      ],
+      "entry": "index.js",
+      "path": "audio/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spicylyrics",
+      "name": "SpicyLyrics Auth",
+      "type": "auth",
+      "version": "1.1.0",
+      "description": "API Key management for SpicyLyrics",
+      "author": "wizeshi",
+      "service": "spicylyrics",
+      "entry": "index.js",
+      "path": "auth/spicylyrics",
+      "files": [
+        "icon.png",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify Auth",
+      "type": "auth",
+      "version": "1.1.0",
+      "description": "Authentication and session management cartridge for Spotify",
+      "author": "wisp",
+      "service": "spotify",
+      "entry": "index.js",
+      "path": "auth/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "betterlyrics",
+      "name": "BetterLyrics",
+      "type": "lyrics",
+      "version": "1.1.0",
+      "description": "Word-synced and line-synced lyrics using BetterLyrics TTML API",
+      "author": "wizeshi",
+      "entry": "index.js",
+      "path": "lyrics/betterlyrics",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "lrclib",
+      "name": "LRCLIB",
+      "type": "lyrics",
+      "version": "1.1.0",
+      "description": "Synchronized lyrics cartridge using LRCLIB API",
+      "author": "wizeshi",
+      "entry": "index.js",
+      "path": "lyrics/lrclib",
+      "files": [
+        "icon.png",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spicylyrics",
+      "name": "Spicy Lyrics",
+      "type": "lyrics",
+      "version": "2.1.0",
+      "description": "Word-synced, syllable-synced, and opposite-aligned lyrics using the SpicyLyrics Public v1 API",
+      "author": "wizeshi",
+      "service": "spicylyrics",
+      "dependencies": [
+        "auth/spicylyrics"
+      ],
+      "entry": "index.js",
+      "path": "lyrics/spicylyrics",
+      "files": [
+        "icon.png",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "type": "lyrics",
+      "version": "1.1.0",
+      "description": "Line-synced and unsynced lyrics directly from Spotify Color Lyrics API",
+      "author": "wizeshi",
+      "service": "spotify",
+      "dependencies": [
+        "auth/spotify"
+      ],
+      "entry": "index.js",
+      "path": "lyrics/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "type": "metadata",
+      "version": "1.4.0",
+      "description": "Spotify catalog, search, albums, artists, playlists, user library, and canvas metadata cartridge.",
+      "author": "wizeshi",
+      "service": "spotify",
+      "capabilities": [
+        "search",
+        "home",
+        "canvas",
+        "npv",
+        "library",
+        "playlist_management",
+        "recommendations",
+        "user_profile"
+      ],
+      "dependencies": [
+        "auth/spotify"
+      ],
+      "entry": "index.js",
+      "path": "metadata/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    }
+  ]
+}

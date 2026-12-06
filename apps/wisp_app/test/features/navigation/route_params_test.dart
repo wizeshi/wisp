@@ -25,7 +25,7 @@ class _StubMetadataManager extends MetadataManager {
   _StubMetadataManager();
 
   @override
-  bool get hasEnabledProviders => false;
+  bool get hasEnabledCartridges => false;
 
   @override
   bool get isAuthenticated => false;
@@ -178,7 +178,7 @@ void main() {
             home: Scaffold(
               body: SettingsContent(
                 initialSection: 'credits',
-                buildProviderCard: (_, _, _, _, _) => tallBox(),
+                buildCartridgeCard: (_, _, _, _, _) => tallBox(),
                 buildCacheSettingsCard: (_) => tallBox(),
                 buildStylePreferenceRow: tallBox,
                 buildThemePreferenceRow: tallBox,

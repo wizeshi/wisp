@@ -3,7 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
@@ -13,7 +13,7 @@ import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 
 class DesktopLyricsPreviewWidget extends StatefulWidget {
   final global_audio_player.WispAudioHandler player;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final Color bgColor;
   final Color? btnColor;
   final bool inCard;
@@ -21,7 +21,7 @@ class DesktopLyricsPreviewWidget extends StatefulWidget {
   const DesktopLyricsPreviewWidget({
     super.key,
     required this.player,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     required this.bgColor,
     required this.btnColor,
     this.inCard = false,
@@ -68,16 +68,16 @@ class _DesktopLyricsPreviewWidgetState
     final currentTrack = widget.player.currentTrack;
     if (currentTrack == null) return const SizedBox.shrink();
 
-    final lyricsProvider = context.watch<LyricsProvider>();
-    final wordState = lyricsProvider.getState(currentTrack, LyricsSyncMode.word);
-    final lineState = lyricsProvider.getState(currentTrack, LyricsSyncMode.line);
+    final lyricsCartridge = context.watch<LyricsCartridge>();
+    final wordState = lyricsCartridge.getState(currentTrack, LyricsSyncMode.word);
+    final lineState = lyricsCartridge.getState(currentTrack, LyricsSyncMode.line);
     if (!wordState.isLoading && wordState.lyrics == null && wordState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.word);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
 
-    lyricsProvider.ensureDelayLoaded(currentTrack.id);
+    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = wordState.lyrics;
     final lyrics = wordLyrics?.isWordSynced == true
@@ -91,12 +91,12 @@ class _DesktopLyricsPreviewWidgetState
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.line);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
 
-    final delaySeconds = context.select<LyricsProvider, double>(
-      (provider) => provider.getDelaySecondsCached(currentTrack.id),
+    final delaySeconds = context.select<LyricsCartridge, double>(
+      (cartridge) => cartridge.getDelaySecondsCached(currentTrack.id),
     );
     final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
@@ -160,7 +160,7 @@ class _DesktopLyricsPreviewWidgetState
           ),
         const SizedBox(height: 6),
         Text(
-          lyrics == null ? '' : 'Lyrics provided by ${lyrics.providerLabel}',
+          lyrics == null ? '' : 'Lyrics provided by ${lyrics.cartridgeLabel}',
           style: const TextStyle(color: Colors.white, fontSize: 12),
         ),
       ],

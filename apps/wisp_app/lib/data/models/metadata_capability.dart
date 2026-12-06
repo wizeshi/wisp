@@ -1,6 +1,6 @@
 // Copyright © 2026 wizeshi
 
-/// Defines discrete capabilities supported by metadata providers.
+/// Defines discrete capabilities supported by metadata cartridges.
 enum MetadataCapability {
   search('search'),
   home('home'),

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -211,11 +211,11 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     final basePosMs = coordinator.effectiveInterpolatedPosition.inMilliseconds;
     double delaySeconds = 0.0;
     try {
-      final lyricsProvider = context.read<LyricsProvider>();
+      final lyricsCartridge = context.read<LyricsCartridge>();
       final audioHandler = context.read<WispAudioHandler>();
       final trackId = audioHandler.currentTrack?.id;
       if (trackId != null) {
-        delaySeconds = lyricsProvider.getDelaySecondsCached(trackId);
+        delaySeconds = lyricsCartridge.getDelaySecondsCached(trackId);
       }
     } catch (_) {}
 

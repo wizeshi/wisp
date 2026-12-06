@@ -16,7 +16,7 @@ enum MetadataFetchPolicy { cacheFirst, refreshIfExpired, refreshAlways }
 
 class MetadataCacheEntry {
   final String key;
-  final String provider;
+  final String cartridge;
   final String type;
   final String id;
   final String? pageKey;
@@ -26,7 +26,7 @@ class MetadataCacheEntry {
 
   MetadataCacheEntry({
     required this.key,
-    required this.provider,
+    required this.cartridge,
     required this.type,
     required this.id,
     required this.fetchedAt,
@@ -40,7 +40,7 @@ class MetadataCacheEntry {
   Map<String, dynamic> toJson() => {
     'schemaVersion': 1,
     'key': key,
-    'provider': provider,
+    'cartridge': cartridge,
     'type': type,
     'id': id,
     'pageKey': pageKey,
@@ -52,7 +52,7 @@ class MetadataCacheEntry {
   factory MetadataCacheEntry.fromJson(Map<String, dynamic> json) {
     return MetadataCacheEntry(
       key: json['key'] as String,
-      provider: json['provider'] as String,
+      cartridge: json['cartridge'] as String,
       type: json['type'] as String,
       id: json['id'] as String,
       pageKey: json['pageKey'] as String?,
@@ -125,17 +125,17 @@ class MetadataCacheStore {
   }
 
   String buildKey({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     String? pageKey,
   }) {
     final suffix = pageKey == null ? '' : ':$pageKey';
-    return '$provider:$type:$id$suffix';
+    return '$cartridge:$type:$id$suffix';
   }
 
   Future<File?> _fileForKey({
-    required String provider,
+    required String cartridge,
     required String type,
     required String key,
   }) async {
@@ -143,7 +143,7 @@ class MetadataCacheStore {
     final baseDir = _baseDir;
     if (baseDir == null) return null;
 
-    final dir = Directory('${baseDir.path}/$provider/$type');
+    final dir = Directory('${baseDir.path}/$cartridge/$type');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -153,13 +153,13 @@ class MetadataCacheStore {
 
   /// Synchronous in-memory L1 cache lookup.
   MetadataCacheEntry? readL1Entry({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     String? pageKey,
   }) {
     final key = buildKey(
-      provider: provider,
+      cartridge: cartridge,
       type: type,
       id: id,
       pageKey: pageKey,
@@ -168,13 +168,13 @@ class MetadataCacheStore {
   }
 
   Future<MetadataCacheEntry?> readEntry({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     String? pageKey,
   }) async {
     final key = buildKey(
-      provider: provider,
+      cartridge: cartridge,
       type: type,
       id: id,
       pageKey: pageKey,
@@ -189,7 +189,7 @@ class MetadataCacheStore {
 
     // 2. Fall back to L2 disk cache
     try {
-      final file = await _fileForKey(provider: provider, type: type, key: key);
+      final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
       if (file == null || !await file.exists()) return null;
       final content = await file.readAsString();
       if (content.trim().isEmpty) return null;
@@ -209,21 +209,21 @@ class MetadataCacheStore {
   /// Refreshes expiration date for an existing cache entry when revalidated
   /// and confirmed unchanged.
   Future<void> touchEntry({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     String? pageKey,
     Duration? ttl,
   }) async {
     final key = buildKey(
-      provider: provider,
+      cartridge: cartridge,
       type: type,
       id: id,
       pageKey: pageKey,
     );
     final existing = _l1MemoryCache[key] ??
         await readEntry(
-          provider: provider,
+          cartridge: cartridge,
           type: type,
           id: id,
           pageKey: pageKey,
@@ -233,7 +233,7 @@ class MetadataCacheStore {
     final now = DateTime.now();
     final updated = MetadataCacheEntry(
       key: existing.key,
-      provider: existing.provider,
+      cartridge: existing.cartridge,
       type: existing.type,
       id: existing.id,
       pageKey: existing.pageKey,
@@ -243,7 +243,7 @@ class MetadataCacheStore {
     );
 
     _putInL1Cache(key, updated);
-    final file = await _fileForKey(provider: provider, type: type, key: key);
+    final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
     if (file != null && await file.exists()) {
       try {
         await file.writeAsString(jsonEncode(updated.toJson()));
@@ -255,20 +255,20 @@ class MetadataCacheStore {
 
   /// Remove a specific cache entry from memory and disk.
   Future<void> invalidateEntry({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     String? pageKey,
   }) async {
     final key = buildKey(
-      provider: provider,
+      cartridge: cartridge,
       type: type,
       id: id,
       pageKey: pageKey,
     );
     _l1MemoryCache.remove(key);
     try {
-      final file = await _fileForKey(provider: provider, type: type, key: key);
+      final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
       if (file != null && await file.exists()) {
         await file.delete();
       }
@@ -277,19 +277,19 @@ class MetadataCacheStore {
     }
   }
 
-  /// Invalidate all cache entries matching [provider], [type], and [id] across all pageKeys.
+  /// Invalidate all cache entries matching [cartridge], [type], and [id] across all pageKeys.
   Future<void> invalidateEntity({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
   }) async {
-    final prefix = '$provider:$type:$id';
+    final prefix = '$cartridge:$type:$id';
     _l1MemoryCache.removeWhere((k, _) => k == prefix || k.startsWith('$prefix:'));
 
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null) return;
-    final dir = Directory('${baseDir.path}/$provider/$type');
+    final dir = Directory('${baseDir.path}/$cartridge/$type');
     if (!await dir.exists()) return;
 
     try {
@@ -310,7 +310,7 @@ class MetadataCacheStore {
   }
 
   Future<void> writeEntry({
-    required String provider,
+    required String cartridge,
     required String type,
     required String id,
     required Map<String, dynamic> payload,
@@ -321,14 +321,14 @@ class MetadataCacheStore {
       final fetchedAt = DateTime.now();
       final expiresAt = fetchedAt.add(ttl ?? _defaultTtl);
       final key = buildKey(
-        provider: provider,
+        cartridge: cartridge,
         type: type,
         id: id,
         pageKey: pageKey,
       );
       final entry = MetadataCacheEntry(
         key: key,
-        provider: provider,
+        cartridge: cartridge,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -339,7 +339,7 @@ class MetadataCacheStore {
 
       _putInL1Cache(key, entry);
 
-      final file = await _fileForKey(provider: provider, type: type, key: key);
+      final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
       if (file == null) return;
 
       await file.writeAsString(jsonEncode(entry.toJson()));
@@ -362,12 +362,12 @@ class MetadataCacheStore {
 
   /// Evicts an entity from the in-memory L1 cache while preserving L2 disk cache.
   void evictL1Entity({
-    String? provider,
+    String? cartridge,
     required String type,
     required String id,
   }) {
-    if (provider != null && provider.isNotEmpty) {
-      final prefix = '$provider:$type:$id';
+    if (cartridge != null && cartridge.isNotEmpty) {
+      final prefix = '$cartridge:$type:$id';
       _l1MemoryCache.removeWhere(
         (k, _) => k == prefix || k.startsWith('$prefix:'),
       );
@@ -380,39 +380,39 @@ class MetadataCacheStore {
 
   /// Evicts an entity from both L1 memory cache and L2 disk cache.
   Future<void> evictEntity({
-    String? provider,
+    String? cartridge,
     required String type,
     required String id,
     String? pageKey,
   }) async {
-    evictL1Entity(provider: provider, type: type, id: id);
+    evictL1Entity(cartridge: cartridge, type: type, id: id);
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null || !await baseDir.exists()) return;
 
-    Future<void> deleteForProvider(String providerName) async {
+    Future<void> deleteForCartridge(String cartridgeName) async {
       final key = buildKey(
-        provider: providerName,
+        cartridge: cartridgeName,
         type: type,
         id: id,
         pageKey: pageKey,
       );
       final hashed = sha1.convert(utf8.encode(key)).toString();
-      final file = File('${baseDir.path}/$providerName/$type/$hashed.json');
+      final file = File('${baseDir.path}/$cartridgeName/$type/$hashed.json');
       if (await file.exists()) {
         await file.delete();
       }
     }
 
     try {
-      if (provider != null && provider.isNotEmpty) {
-        await deleteForProvider(provider);
+      if (cartridge != null && cartridge.isNotEmpty) {
+        await deleteForCartridge(cartridge);
       } else {
         await for (final entity in baseDir.list(followLinks: false)) {
           if (entity is Directory) {
             final segments = entity.uri.pathSegments.where((s) => s.isNotEmpty);
             if (segments.isEmpty) continue;
-            await deleteForProvider(segments.last);
+            await deleteForCartridge(segments.last);
           }
         }
       }
@@ -471,14 +471,14 @@ class MetadataCacheStore {
     _baseDir = null;
   }
 
-  Future<void> clearProvider(String provider) async {
-    _l1MemoryCache.removeWhere((key, _) => key.startsWith('$provider:'));
+  Future<void> clearCartridge(String cartridge) async {
+    _l1MemoryCache.removeWhere((key, _) => key.startsWith('$cartridge:'));
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null || !await baseDir.exists()) return;
-    final providerDir = Directory('${baseDir.path}/$provider');
-    if (await providerDir.exists()) {
-      await providerDir.delete(recursive: true);
+    final cartridgeDir = Directory('${baseDir.path}/$cartridge');
+    if (await cartridgeDir.exists()) {
+      await cartridgeDir.delete(recursive: true);
     }
   }
 }

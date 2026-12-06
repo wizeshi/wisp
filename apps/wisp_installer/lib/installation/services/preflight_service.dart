@@ -65,14 +65,14 @@ class PreflightService {
     final installedComponents = await detectInstalledComponents(
       supportDir: supportDir,
     );
-    final installedProviders = await detectInstalledProviderKeys(
+    final installedCartridges = await detectInstalledCartridgeKeys(
       supportDir: supportDir,
     );
 
     return PreflightReport(
       existingInstallation: existing,
       installedComponents: installedComponents,
-      installedProviderKeys: installedProviders,
+      installedCartridgeKeys: installedCartridges,
       isWispRunning: isRunning,
       isElevated: isElevated,
       defaultUserInstallDir: defaultUserDir,
@@ -216,15 +216,15 @@ exit 1
     }
   }
 
-  Future<Set<String>> detectInstalledProviderKeys({
+  Future<Set<String>> detectInstalledCartridgeKeys({
     required Directory supportDir,
   }) async {
     final keys = <String>{};
-    final providersDir = Directory(p.join(supportDir.path, 'providers'));
-    if (!await providersDir.exists()) return keys;
+    final dir = Directory(p.join(supportDir.path, 'cartridges'));
+    if (!await dir.exists()) return keys;
 
     try {
-      await for (final entity in providersDir.list(
+      await for (final entity in dir.list(
         recursive: true,
         followLinks: false,
       )) {

@@ -1,30 +1,30 @@
 // Copyright © 2026 wizeshi
 
-/// YouTube metadata provider
+/// YouTube metadata cartridge
 library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/models/metadata_provider.dart';
-import 'package:wisp/data/sources/providers/auth_webview_dialog.dart';
-import 'package:wisp/data/sources/providers/service_session_manager.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
+import 'package:wisp/data/sources/cartridges/auth_webview_dialog.dart';
+import 'package:wisp/data/sources/cartridges/service_session_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_converters.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
 import 'youtube_audio.dart';
 
-class YouTubeMetadataProvider extends MetadataProvider {
+class YouTubeMetadataCartridge extends MetadataCartridge {
   final MetadataCacheStore _metadataCache = MetadataCacheStore.instance;
-  final YouTubeProvider _youtube = YouTubeProvider();
+  final YouTubeCartridge _youtube = YouTubeCartridge();
 
-  static const String _metadataProvider = 'youtube';
+  static const String _metadataCartridge = 'youtube';
 
   bool _isAuthenticated = false;
   String? _userDisplayName;
   String? _userId;
 
-  YouTubeMetadataProvider() {
+  YouTubeMetadataCartridge() {
     restoreSession();
   }
 
@@ -35,10 +35,10 @@ class YouTubeMetadataProvider extends MetadataProvider {
   String get displayName => 'YouTube';
 
   @override
-  String get providerId => 'youtube';
+  String get cartridgeId => 'youtube';
 
   @override
-  String get description => 'YouTube metadata provider powered by InnerTubeX.';
+  String get description => 'YouTube metadata cartridge powered by InnerTubeX.';
 
   @override
   String get logoURL =>
@@ -78,7 +78,7 @@ class YouTubeMetadataProvider extends MetadataProvider {
         notifyListeners();
       }
     } catch (e) {
-      logger.d('[YouTubeMetadataProvider] Session restore skipped: $e');
+      logger.d('[YouTubeMetadataCartridge] Session restore skipped: $e');
     }
   }
 
@@ -108,10 +108,10 @@ class YouTubeMetadataProvider extends MetadataProvider {
       if (result != null && result['cookies'] != null) {
         final cookies = Map<String, String>.from(result['cookies'] as Map);
         await setCookies(cookies);
-        logger.i('[YouTubeMetadataProvider] Successfully logged into YouTube Music');
+        logger.i('[YouTubeMetadataCartridge] Successfully logged into YouTube Music');
       }
     } catch (e) {
-      logger.e('[YouTubeMetadataProvider] Login failed', error: e);
+      logger.e('[YouTubeMetadataCartridge] Login failed', error: e);
     }
   }
 
@@ -125,7 +125,7 @@ class YouTubeMetadataProvider extends MetadataProvider {
       notifyListeners();
       return _isAuthenticated;
     } catch (e) {
-      logger.e('[YouTubeMetadataProvider] setCookies failed', error: e);
+      logger.e('[YouTubeMetadataCartridge] setCookies failed', error: e);
       return false;
     }
   }
@@ -167,9 +167,9 @@ class YouTubeMetadataProvider extends MetadataProvider {
       _userDisplayName = null;
       _userId = null;
       notifyListeners();
-      logger.i('[YouTubeMetadataProvider] Logged out of YouTube Music');
+      logger.i('[YouTubeMetadataCartridge] Logged out of YouTube Music');
     } catch (e) {
-      logger.e('[YouTubeMetadataProvider] Logout failed', error: e);
+      logger.e('[YouTubeMetadataCartridge] Logout failed', error: e);
     }
   }
 
@@ -485,7 +485,7 @@ class YouTubeMetadataProvider extends MetadataProvider {
     required String id,
   }) {
     return _metadataCache.readEntry(
-      provider: _metadataProvider,
+      cartridge: _metadataCartridge,
       type: type,
       id: id,
     );
@@ -497,7 +497,7 @@ class YouTubeMetadataProvider extends MetadataProvider {
     required Map<String, dynamic> payload,
   }) {
     return _metadataCache.writeEntry(
-      provider: _metadataProvider,
+      cartridge: _metadataCartridge,
       type: type,
       id: id,
       payload: payload,

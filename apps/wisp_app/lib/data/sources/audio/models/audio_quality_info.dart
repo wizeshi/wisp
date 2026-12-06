@@ -6,11 +6,11 @@ import 'package:wisp/data/sources/audio/audio_source.dart';
 
 /// Structured telemetry detailing the resolved audio stream quality and source metadata.
 class ActiveTrackQualityInfo {
-  /// Provider that delivered this stream (e.g., 'qobuz', 'youtube').
-  final String providerId;
+  /// Cartridge that delivered this stream (e.g., 'qobuz', 'youtube').
+  final String cartridgeId;
 
-  /// User-friendly provider display name.
-  final String providerName;
+  /// User-friendly cartridge display name.
+  final String cartridgeName;
 
   /// Quality tier requested or classified (e.g. lossless, hiRes, standard).
   final AudioQuality targetQuality;
@@ -31,8 +31,8 @@ class ActiveTrackQualityInfo {
   final int? bitrate;
 
   const ActiveTrackQualityInfo({
-    required this.providerId,
-    required this.providerName,
+    required this.cartridgeId,
+    required this.cartridgeName,
     required this.targetQuality,
     required this.label,
     required this.format,
@@ -65,8 +65,8 @@ class ActiveTrackQualityInfo {
     return parts.isEmpty ? format.toUpperCase() : parts.join(' / ');
   }
   Map<String, dynamic> toJson() => {
-        'providerId': providerId,
-        'providerName': providerName,
+        'cartridgeId': cartridgeId,
+        'cartridgeName': cartridgeName,
         'targetQuality': targetQuality.name,
         'label': label,
         'format': format,
@@ -77,8 +77,8 @@ class ActiveTrackQualityInfo {
 
   factory ActiveTrackQualityInfo.fromJson(Map<String, dynamic> json) =>
       ActiveTrackQualityInfo(
-        providerId: json['providerId'] as String? ?? 'cache',
-        providerName: json['providerName'] as String? ?? 'Offline Cache',
+        cartridgeId: json['cartridgeId'] as String? ?? 'cache',
+        cartridgeName: json['cartridgeName'] as String? ?? 'Offline Cache',
         targetQuality: AudioQuality.fromString(json['targetQuality'] as String?),
         label: json['label'] as String? ?? 'Standard',
         format: json['format'] as String? ?? 'M4A',
@@ -88,8 +88,8 @@ class ActiveTrackQualityInfo {
       );
 
   factory ActiveTrackQualityInfo.create({
-    required String providerId,
-    required String providerName,
+    required String cartridgeId,
+    required String cartridgeName,
     required AudioQuality targetQuality,
     String? format,
     int? bitDepth,
@@ -97,9 +97,9 @@ class ActiveTrackQualityInfo {
     int? bitrate,
   }) {
     final formatStr = (format ??
-            (providerId.toLowerCase() == 'qobuz'
+            (cartridgeId.toLowerCase() == 'qobuz'
                 ? 'FLAC'
-                : (providerId.toLowerCase() == 'spotify' ? 'OGG' : 'M4A')))
+                : (cartridgeId.toLowerCase() == 'spotify' ? 'OGG' : 'M4A')))
         .toUpperCase();
     final isLossless = (bitDepth != null && bitDepth >= 16) || formatStr == 'FLAC';
     final isHiRes =
@@ -117,8 +117,8 @@ class ActiveTrackQualityInfo {
     }
 
     return ActiveTrackQualityInfo(
-      providerId: providerId,
-      providerName: providerName,
+      cartridgeId: cartridgeId,
+      cartridgeName: cartridgeName,
       targetQuality: targetQuality,
       label: label,
       format: formatStr,
@@ -160,30 +160,30 @@ class ActiveTrackQualityInfo {
       quality = AudioQuality.standard;
     }
 
-    // Infer provider from media identifiers or format
+    // Infer cartridge from media identifiers or format
     final idToCheck = (videoId != null && videoId.isNotEmpty)
         ? videoId
         : (trackId ?? '');
-    String providerId = 'cache';
-    String providerName = 'Offline Cache';
+    String cartridgeId = 'cache';
+    String cartridgeName = 'Offline Cache';
 
     if (format == 'FLAC') {
-      providerId = 'qobuz';
-      providerName = 'Qobuz';
+      cartridgeId = 'qobuz';
+      cartridgeName = 'Qobuz';
     } else if (format == 'OGG') {
-      providerId = 'spotify';
-      providerName = 'Spotify';
+      cartridgeId = 'spotify';
+      cartridgeName = 'Spotify';
     } else if (format == 'AAC' || format == 'M4A' || idToCheck.length == 11) {
-      providerId = 'youtube';
-      providerName = 'YouTube';
+      cartridgeId = 'youtube';
+      cartridgeName = 'YouTube';
     } else if (idToCheck.length == 22) {
-      providerId = 'spotify';
-      providerName = 'Spotify';
+      cartridgeId = 'spotify';
+      cartridgeName = 'Spotify';
     }
 
     return ActiveTrackQualityInfo.create(
-      providerId: providerId,
-      providerName: providerName,
+      cartridgeId: cartridgeId,
+      cartridgeName: cartridgeName,
       targetQuality: quality,
       format: format,
       bitDepth: bitDepth,

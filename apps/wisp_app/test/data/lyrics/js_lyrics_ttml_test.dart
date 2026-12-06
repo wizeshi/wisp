@@ -32,14 +32,14 @@ void main() {
       {
         'format': 'ttml',
         'ttml': sampleTtml,
-        'provider': 'betterlyrics',
-        'providerName': 'BetterLyrics',
+        'cartridge': 'betterlyrics',
+        'cartridgeName': 'BetterLyrics',
       },
       LyricsSyncMode.word,
     );
 
     expect(result, isNotNull);
-    expect(result!.provider, equals(LyricsProviderType.betterlyrics));
+    expect(result!.cartridge, equals(LyricsCartridgeType.betterlyrics));
     expect(result.syncMode, equals(LyricsSyncMode.word));
     expect(result.lines.length, equals(1));
     expect(result.lines.first.words.length, equals(2));
@@ -57,7 +57,7 @@ void main() {
     final result = source.parseJsResultForTesting(
       {
         'version': '1.0',
-        'provider': 'lrclib',
+        'cartridge': 'lrclib',
         'syncMode': 'line',
         'lines': [
           {'content': 'Test line', 'startTimeMs': 2500},
@@ -67,7 +67,7 @@ void main() {
     );
 
     expect(result, isNotNull);
-    expect(result!.provider, equals(LyricsProviderType.lrclib));
+    expect(result!.cartridge, equals(LyricsCartridgeType.lrclib));
     expect(result.syncMode, equals(LyricsSyncMode.line));
     expect(result.lines.single.content, equals('Test line'));
   });

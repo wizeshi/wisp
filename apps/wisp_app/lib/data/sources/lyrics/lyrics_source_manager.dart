@@ -11,7 +11,8 @@ import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/js_lyrics_source.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source.dart';
-import 'package:wisp/data/sources/providers/provider_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular lyrics sources.
@@ -35,12 +36,12 @@ class LyricsSourceManager extends ChangeNotifier {
   /// All registered lyrics sources.
   List<LyricsSource> get allSources => _sources.values.toList();
 
-  /// Unregister a provider in memory and mark it as explicitly uninstalled
+  /// Unregister a cartridge in memory and mark it as explicitly uninstalled
   void unregisterSource(String id) {
     _explicitlyUninstalled.add(id);
     final removed = _sources.remove(id);
     removed?.dispose();
-    logger.i('[LyricsSourceManager] Unregistered lyrics provider: $id');
+    logger.i('[LyricsSourceManager] Unregistered lyrics cartridge: $id');
     notifyListeners();
   }
 
@@ -69,19 +70,19 @@ class LyricsSourceManager extends ChangeNotifier {
     _initFuture = null;
   }
 
-  /// Initialize sources and scan local provider directory.
+  /// Initialize sources and scan local cartridge directory.
   Future<void> initialize() {
     return _initFuture ??= _doInitialize();
   }
 
   Future<void> _doInitialize() async {
     logger.i('[LyricsSourceManager] Initializing lyrics sources...');
-    // Discover user drop-in / downloaded providers from disk
+    // Discover user drop-in / downloaded cartridges from disk
     try {
-      await _loadDiskProviders();
+      await _loadDiskCartridges();
     } catch (e, stack) {
       logger.e(
-        '[LyricsSourceManager] Error loading external providers: $e',
+        '[LyricsSourceManager] Error loading external cartridges: $e',
         error: e,
         stackTrace: stack,
       );
@@ -107,14 +108,14 @@ class LyricsSourceManager extends ChangeNotifier {
   ]) {
     final list = _sources.values.where((s) {
       if (!s.supportedSyncModes.contains(requestedMode)) return false;
-      if (prefs != null && !prefs.isProviderEnabled(s.id, type: 'lyrics')) {
+      if (prefs != null && !prefs.isCartridgeEnabled(s.id, type: 'lyrics')) {
         return false;
       }
       return true;
     }).toList();
 
     final rawOrder =
-        customOrderOverride ?? prefs?.getProviderOrder('lyrics') ?? const <String>[];
+        customOrderOverride ?? prefs?.getCartridgeOrder('lyrics') ?? const <String>[];
     final customOrder = rawOrder.map((e) => e.toLowerCase()).toList();
 
     list.sort((a, b) {
@@ -136,33 +137,33 @@ class LyricsSourceManager extends ChangeNotifier {
     return list;
   }
 
-  /// Get the directory where custom lyrics providers are stored.
-  Future<Directory> getProvidersDirectory() async {
+  /// Get the directory where custom lyrics cartridges are stored.
+  Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(supportDir.path, 'providers', 'lyrics'));
+    final dir = Directory(p.join(supportDir.path, 'cartridges', 'lyrics'));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
     return dir;
   }
 
-  /// Scan the providers directories and load custom JS extensions.
-  Future<void> _loadDiskProviders() async {
-    final userDir = await getProvidersDirectory();
+  /// Scan the cartridges directories and load custom JS extensions.
+  Future<void> _loadDiskCartridges() async {
+    final userDir = await getCartridgesDirectory();
 
     final searchDirs = <Directory>[userDir];
 
-    // Only scan local repo/workspace providers if automatic registration is enabled in debug preferences
+    // Only scan local repo/workspace cartridges if automatic registration is enabled in debug preferences
     final autoRegisterDev =
-        await PreferencesProvider.isAutoRegisterLocalProvidersEnabledStatic();
+        await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
     logger.i(
-      '[LyricsSourceManager] Scanning for providers. userDir: ${userDir.path}, autoRegisterDev: $autoRegisterDev',
+      '[LyricsSourceManager] Scanning for cartridges. userDir: ${userDir.path}, autoRegisterDev: $autoRegisterDev',
     );
     if (autoRegisterDev) {
       final potentialDevPaths = [
-        p.join(Directory.current.path, 'providers', 'lyrics'),
-        p.join(Directory.current.path, '..', '..', 'providers', 'lyrics'),
-        p.join(Directory.current.path, '..', 'providers', 'lyrics'),
+        p.join(Directory.current.path, 'cartridges', 'lyrics'),
+        p.join(Directory.current.path, '..', '..', 'cartridges', 'lyrics'),
+        p.join(Directory.current.path, '..', 'cartridges', 'lyrics'),
       ];
 
       for (final devPath in potentialDevPaths) {
@@ -175,7 +176,7 @@ class LyricsSourceManager extends ChangeNotifier {
     }
 
     logger.i(
-      '[LyricsSourceManager] Provider search directories (${searchDirs.length}): ${searchDirs.map((d) => d.path).join(", ")}',
+      '[LyricsSourceManager] Cartridge search directories (${searchDirs.length}): ${searchDirs.map((d) => d.path).join(", ")}',
     );
 
     for (final baseDir in searchDirs) {
@@ -202,7 +203,17 @@ class LyricsSourceManager extends ChangeNotifier {
           final id = manifestJson['id'] as String? ?? p.basename(folder.path);
           if (_explicitlyUninstalled.contains(id)) {
             logger.d(
-              '[LyricsSourceManager] Skipping uninstalled provider: $id',
+              '[LyricsSourceManager] Skipping uninstalled cartridge: $id',
+            );
+            continue;
+          }
+          final minAppVer =
+              (manifestJson['minAppVersion'] ??
+                      manifestJson['min_app_version'])
+                  ?.toString();
+          if (!AppVersionUtils.isAppVersionCompatible(minAppVer)) {
+            logger.w(
+              '[LyricsSourceManager] Skipping lyrics cartridge "$id": requires wisp v$minAppVer',
             );
             continue;
           }
@@ -227,19 +238,26 @@ class LyricsSourceManager extends ChangeNotifier {
           final priority = manifestJson['priority'] as int? ?? 0;
           final service = manifestJson['service'] as String?;
 
-          final deps =
-              (manifestJson['dependencies'] as List?)?.cast<String>() ?? [];
+          final deps = CartridgeDependency.parseList(
+            manifestJson['dependencies'],
+          );
           if (deps.isNotEmpty) {
             final unsatisfied =
-                await ProviderDependencyValidator.checkDependenciesAsync(deps);
+                await CartridgeDependencyValidator.checkDependenciesAsync(deps);
             if (unsatisfied.isNotEmpty) {
               logger.w(
-                '[LyricsSourceManager] Skipping lyrics provider "$id" due to unsatisfied dependencies: '
+                '[LyricsSourceManager] Skipping lyrics cartridge "$id" due to unsatisfied dependencies: '
                 '${unsatisfied.map((u) => u.message).join('; ')}',
               );
               continue;
             }
           }
+          final allowedServices =
+              CartridgeDependencyValidator.resolveAllowedServices(
+                id: id,
+                service: service,
+                dependencies: deps,
+              );
 
           final scriptFile = File(p.join(folder.path, entryName));
           if (!scriptFile.existsSync()) {
@@ -251,7 +269,7 @@ class LyricsSourceManager extends ChangeNotifier {
 
           if (_sources.containsKey(id)) {
             logger.d(
-              '[LyricsSourceManager] Provider $id already registered from higher-priority directory, skipping',
+              '[LyricsSourceManager] Cartridge $id already registered from higher-priority directory, skipping',
             );
             continue;
           }
@@ -265,16 +283,17 @@ class LyricsSourceManager extends ChangeNotifier {
             supportedSyncModes: supportedModes,
             priority: priority,
             serviceId: service,
+            allowedServices: allowedServices,
             script: script,
           );
           await source.initialize();
           _sources[id] = source;
           logger.i(
-            '[LyricsSourceManager] Registered provider: $name ($id) [priority: $priority, modes: ${supportedModes.map((m) => m.name).join(",")}]',
+            '[LyricsSourceManager] Registered cartridge: $name ($id) [priority: $priority, modes: ${supportedModes.map((m) => m.name).join(",")}]',
           );
         } catch (e, stack) {
           logger.e(
-            '[LyricsSourceManager] Failed to load provider in ${folder.path}: $e',
+            '[LyricsSourceManager] Failed to load cartridge in ${folder.path}: $e',
             error: e,
             stackTrace: stack,
           );
@@ -283,7 +302,7 @@ class LyricsSourceManager extends ChangeNotifier {
     }
 
     logger.i(
-      '[LyricsSourceManager] Provider loading complete. Total registered sources: ${_sources.length} (${_sources.keys.join(", ")})',
+      '[LyricsSourceManager] Cartridge loading complete. Total registered sources: ${_sources.length} (${_sources.keys.join(", ")})',
     );
   }
 
@@ -296,7 +315,7 @@ class LyricsSourceManager extends ChangeNotifier {
     final source = _sources[sourceId];
     if (source == null) {
       logger.w(
-        '[LyricsSourceManager] Provider "$sourceId" not found in registered sources (${_sources.keys.join(", ")})',
+        '[LyricsSourceManager] Cartridge "$sourceId" not found in registered sources (${_sources.keys.join(", ")})',
       );
       return null;
     }
@@ -315,7 +334,7 @@ class LyricsSourceManager extends ChangeNotifier {
     return null;
   }
 
-  /// Reload all sources and re-scan the providers directories.
+  /// Reload all sources and re-scan the cartridges directories.
   Future<void> reload() async {
     for (final source in _sources.values) {
       source.dispose();

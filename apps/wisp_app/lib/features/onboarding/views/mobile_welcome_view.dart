@@ -11,11 +11,11 @@ import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
-import 'package:wisp/data/sources/providers/provider_package_model.dart';
-import 'package:wisp/data/sources/providers/providers_repository_service.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_package_model.dart';
+import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -42,8 +42,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
   final PageController _pageController = PageController();
   int _currentStep = 0;
 
-  List<ProviderPackage> _catalog = [];
-  final Set<String> _selectedProviderKeys = {};
+  List<CartridgePackage> _catalog = [];
+  final Set<String> _selectedCartridgeKeys = {};
   bool _isLoadingCatalog = true;
   bool _isInstalling = false;
   String _installProgressMessage = '';
@@ -70,17 +70,19 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
 
     try {
       final prefs = context.read<PreferencesProvider>();
-      final list = await ProvidersRepositoryService.instance.fetchCatalog(
+      final list = await CartridgesRepositoryService.instance.fetchCatalog(
         preferences: prefs,
       );
       if (!mounted) return;
-      final sortedList = List<ProviderPackage>.from(list)
-        ..sort(ProviderPackage.comparePackages);
+      final sortedList = List<CartridgePackage>.from(list)
+        ..sort(CartridgePackage.comparePackages);
       setState(() {
         _catalog = sortedList;
-        _selectedProviderKeys.clear();
-        // Pre-select all available extensions by default
-        _selectedProviderKeys.addAll(sortedList.map((p) => p.uniqueKey));
+        _selectedCartridgeKeys.clear();
+        // Pre-select official cartridges by default
+        _selectedCartridgeKeys.addAll(
+          sortedList.where((p) => p.isOfficial).map((p) => p.packageKey),
+        );
         _isLoadingCatalog = false;
       });
     } catch (e) {
@@ -107,45 +109,45 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
 
   void _toggleSelection(String uniqueKey) {
     setState(() {
-      if (_selectedProviderKeys.contains(uniqueKey)) {
-        _selectedProviderKeys.remove(uniqueKey);
+      if (_selectedCartridgeKeys.contains(uniqueKey)) {
+        _selectedCartridgeKeys.remove(uniqueKey);
       } else {
-        _selectedProviderKeys.add(uniqueKey);
+        _selectedCartridgeKeys.add(uniqueKey);
       }
     });
   }
 
   void _selectAll() {
     setState(() {
-      _selectedProviderKeys.addAll(_catalog.map((p) => p.uniqueKey));
+      _selectedCartridgeKeys.addAll(_catalog.map((p) => p.packageKey));
     });
   }
 
   void _deselectAll() {
     setState(() {
-      _selectedProviderKeys.clear();
+      _selectedCartridgeKeys.clear();
     });
   }
 
   Future<void> _installSelectedAndProceed() async {
-    if (_selectedProviderKeys.isEmpty) {
+    if (_selectedCartridgeKeys.isEmpty) {
       _goToStep(1);
       return;
     }
 
     setState(() {
       _isInstalling = true;
-      _installProgressMessage = 'Installing selected extensions...';
+      _installProgressMessage = 'Installing selected cartridges...';
     });
 
     final prefs = context.read<PreferencesProvider>();
-    final repo = ProvidersRepositoryService.instance;
+    final repo = CartridgesRepositoryService.instance;
 
     int current = 0;
-    final total = _selectedProviderKeys.length;
+    final total = _selectedCartridgeKeys.length;
 
     for (final pkg in _catalog) {
-      final isSelected = _selectedProviderKeys.contains(pkg.uniqueKey);
+      final isSelected = _selectedCartridgeKeys.contains(pkg.packageKey);
       if (isSelected) {
         current++;
         if (mounted) {
@@ -154,18 +156,17 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                 'Installing ${pkg.name} ($current/$total)...';
           });
         }
-        await repo.installOrUpdateProvider(pkg);
-        await prefs.setProviderEnabled(pkg.id, true, type: pkg.type);
+        await repo.installOrUpdateCartridge(pkg, preferences: prefs);
+        await prefs.setCartridgeEnabled(pkg.id, true, type: pkg.type);
 
-        // Ensure dependent auth providers are enabled
+        // Ensure dependent auth cartridges are enabled
         for (final dep in pkg.dependencies) {
-          if (dep.startsWith('auth/')) {
-            final authId = dep.substring('auth/'.length);
-            await prefs.setProviderEnabled(authId, true, type: 'auth');
+          if (dep.type == 'auth') {
+            await prefs.setCartridgeEnabled(dep.shortId, true, type: 'auth');
           }
         }
       } else {
-        await prefs.setProviderEnabled(pkg.id, false, type: pkg.type);
+        await prefs.setCartridgeEnabled(pkg.id, false, type: pkg.type);
       }
     }
 
@@ -318,7 +319,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               controller: _pageController,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                _buildProviderSelectStep(context),
+                _buildCartridgeSelectStep(context),
                 _buildAccountsLoginStep(context),
               ],
             ),
@@ -362,7 +363,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
     );
   }
 
-  Widget _buildProviderSelectStep(BuildContext context) {
+  Widget _buildCartridgeSelectStep(BuildContext context) {
     final primaryColor = Theme.of(context).colorScheme.primary;
 
     return SafeArea(
@@ -473,7 +474,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               Row(
                 children: [
                   Text(
-                    'EXTENSIONS (${_selectedProviderKeys.length}/${_catalog.length})',
+                    'CARTRIDGES (${_selectedCartridgeKeys.length}/${_catalog.length})',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -483,13 +484,13 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                   ),
                   const Spacer(),
                   GenericTextButton(
-                    onPressed: _selectedProviderKeys.length == _catalog.length
+                    onPressed: _selectedCartridgeKeys.length == _catalog.length
                         ? _deselectAll
                         : _selectAll,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 32),
                     child: Text(
-                      _selectedProviderKeys.length == _catalog.length
+                      _selectedCartridgeKeys.length == _catalog.length
                           ? 'Deselect All'
                           : 'Select All',
                       style: TextStyle(fontSize: 12, color: primaryColor),
@@ -505,12 +506,12 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                   itemBuilder: (context, index) {
                     final pkg = _catalog[index];
                     final isSelected =
-                        _selectedProviderKeys.contains(pkg.uniqueKey);
+                        _selectedCartridgeKeys.contains(pkg.packageKey);
 
                     return Material(
                       color: Colors.transparent,
                       child: InkWell(
-                        onTap: () => _toggleSelection(pkg.uniqueKey),
+                        onTap: () => _toggleSelection(pkg.packageKey),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           decoration: BoxDecoration(
@@ -529,10 +530,12 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                           ),
                           child: Row(
                             children: [
-                              ProviderIcon(
-                                providerId: pkg.id,
+                              CartridgeIcon(
+                                cartridgeId: pkg.id,
                                 type: pkg.type,
                                 packagePath: pkg.path,
+                                repoId: pkg.repoId,
+                                remoteIconUrl: pkg.remoteIconUrl,
                                 size: 30,
                                 fallbackIcon: pkg.type == 'lyrics'
                                     ? Icons.mic
@@ -673,7 +676,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                               Checkbox(
                                 value: isSelected,
                                 onChanged: (_) =>
-                                    _toggleSelection(pkg.uniqueKey),
+                                    _toggleSelection(pkg.packageKey),
                                 activeColor: primaryColor,
                                 checkColor:
                                     Theme.of(context).colorScheme.onPrimary,
@@ -692,9 +695,9 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               onPressed: _installSelectedAndProceed,
               icon: const Icon(Icons.arrow_forward_rounded, size: 18),
               label: Text(
-                _selectedProviderKeys.isEmpty
-                    ? 'Continue without Extensions'
-                    : 'Install & Continue (${_selectedProviderKeys.length})',
+                _selectedCartridgeKeys.isEmpty
+                    ? 'Continue without Cartridges'
+                    : 'Install & Continue (${_selectedCartridgeKeys.length})',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -735,7 +738,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
           listenable: AuthSourceManager.instance,
           builder: (context, _) {
             final authSources = AuthSourceManager.instance.sources.values
-                .where((auth) => prefs.isProviderEnabled(auth.id, type: 'auth'))
+                .where((auth) => prefs.isCartridgeEnabled(auth.id, type: 'auth'))
                 .toList();
 
             final anyNotConnected =
@@ -870,8 +873,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                         children: [
                                           Row(
                                             children: [
-                                              ProviderIcon(
-                                                providerId: auth.id,
+                                              CartridgeIcon(
+                                                cartridgeId: auth.id,
                                                 type: 'auth',
                                                 packagePath: 'auth/${auth.id}',
                                                 size: 34,

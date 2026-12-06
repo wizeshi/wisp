@@ -1,0 +1,73 @@
+{
+  "tracks": [
+    {
+      "id": "track_001",
+      "source": "spotify",
+      "title": "One More Time",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "explicit": false,
+      "duration_secs": 320
+    }
+  ],
+  "artists": [
+    {
+      "id": "artist_daft",
+      "source": "spotify",
+      "name": "Daft Punk",
+      "thumbnail_url": "https://cdn.example.com/daft.jpg"
+    }
+  ],
+  "albums": [
+    {
+      "id": "album_discovery",
+      "source": "spotify",
+      "title": "Discovery",
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "label": "Virgin Records",
+      "release_date": "2001-03-12T00:00:00.000Z",
+      "explicit": false,
+      "duration_secs": 3660
+    }
+  ],
+  "playlists": [
+    {
+      "id": "playlist_001",
+      "source": "spotify",
+      "title": "This Is Daft Punk",
+      "description": "Essential tracks.",
+      "thumbnail_url": "https://cdn.example.com/playlist.jpg",
+      "author": {
+        "id": "",
+        "source": "spotify",
+        "display_name": "Spotify",
+        "avatar_url": ""
+      },
+      "duration_secs": 0
+    }
+  ],
+  "best_match": {
+    "kind": "artist",
+    "artist": {
+      "id": "artist_daft",
+      "source": "spotify",
+      "name": "Daft Punk",
+      "thumbnail_url": "https://cdn.example.com/daft.jpg"
+    }
+  }
+}

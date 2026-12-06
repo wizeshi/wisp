@@ -20,7 +20,7 @@ class ExistingInstallation {
 class PreflightReport {
   final ExistingInstallation? existingInstallation;
   final Map<InstallationComponent, bool> installedComponents;
-  final Set<String> installedProviderKeys;
+  final Set<String> installedCartridgeKeys;
   final bool isWispRunning;
   final bool isElevated;
   final String defaultUserInstallDir;
@@ -29,7 +29,7 @@ class PreflightReport {
   const PreflightReport({
     this.existingInstallation,
     this.installedComponents = const {},
-    this.installedProviderKeys = const {},
+    this.installedCartridgeKeys = const {},
     this.isWispRunning = false,
     this.isElevated = false,
     required this.defaultUserInstallDir,
@@ -42,7 +42,7 @@ class PreflightReport {
   PreflightReport copyWith({
     ExistingInstallation? existingInstallation,
     Map<InstallationComponent, bool>? installedComponents,
-    Set<String>? installedProviderKeys,
+    Set<String>? installedCartridgeKeys,
     bool? isWispRunning,
     bool? isElevated,
     String? defaultUserInstallDir,
@@ -51,8 +51,8 @@ class PreflightReport {
     return PreflightReport(
       existingInstallation: existingInstallation ?? this.existingInstallation,
       installedComponents: installedComponents ?? this.installedComponents,
-      installedProviderKeys:
-          installedProviderKeys ?? this.installedProviderKeys,
+      installedCartridgeKeys:
+          installedCartridgeKeys ?? this.installedCartridgeKeys,
       isWispRunning: isWispRunning ?? this.isWispRunning,
       isElevated: isElevated ?? this.isElevated,
       defaultUserInstallDir:

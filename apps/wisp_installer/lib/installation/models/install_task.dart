@@ -11,7 +11,7 @@ enum InstallTaskId {
   downloadNewPipe,
   downloadInnerTubeX,
   downloadYtDlp,
-  installProviders,
+  installCartridges,
   writeManifestAndUninstaller,
   removeShortcutsAndRegistry,
   removeAppFiles,
@@ -70,13 +70,13 @@ String labelForTask(InstallTaskId task) {
     InstallTaskId.downloadNewPipe => 'Installing NewPipeExtractor',
     InstallTaskId.downloadInnerTubeX => 'Installing InnerTubeX',
     InstallTaskId.downloadYtDlp => 'Installing YT-DLP + Node.js',
-    InstallTaskId.installProviders => 'Installing Modular Providers',
+    InstallTaskId.installCartridges => 'Installing Modular Cartridges',
     InstallTaskId.writeManifestAndUninstaller => 'Finalizing installation',
     InstallTaskId.removeShortcutsAndRegistry =>
       'Removing shortcuts and OS entries',
     InstallTaskId.removeAppFiles => 'Removing wisp application files',
     InstallTaskId.removeUserData =>
-      'Removing user data, runtimes, and providers',
+      'Removing user data, runtimes, and cartridges',
   };
 }
 
@@ -90,7 +90,7 @@ String categoryForTask(InstallTaskId task) {
     InstallTaskId.downloadNewPipe => 'Install/NewPipe',
     InstallTaskId.downloadInnerTubeX => 'Install/InnerTubeX',
     InstallTaskId.downloadYtDlp => 'Install/YT-DLP',
-    InstallTaskId.installProviders => 'Install/Providers',
+    InstallTaskId.installCartridges => 'Install/Cartridges',
     InstallTaskId.writeManifestAndUninstaller => 'Install/Finalize',
     InstallTaskId.removeShortcutsAndRegistry => 'Uninstall/OS',
     InstallTaskId.removeAppFiles => 'Uninstall/Core',
@@ -104,7 +104,7 @@ bool isOptionalTask(InstallTaskId task) {
     InstallTaskId.downloadNewPipe ||
     InstallTaskId.downloadInnerTubeX ||
     InstallTaskId.downloadYtDlp ||
-    InstallTaskId.installProviders => true,
+    InstallTaskId.installCartridges => true,
     _ => false,
   };
 }
@@ -119,7 +119,7 @@ int weightForTask(InstallTaskId task) {
     InstallTaskId.downloadNewPipe => 8,
     InstallTaskId.downloadInnerTubeX => 8,
     InstallTaskId.downloadYtDlp => 20,
-    InstallTaskId.installProviders => 12,
+    InstallTaskId.installCartridges => 12,
     InstallTaskId.writeManifestAndUninstaller => 4,
     InstallTaskId.removeShortcutsAndRegistry => 20,
     InstallTaskId.removeAppFiles => 50,
@@ -131,7 +131,7 @@ List<InstallTaskId> buildTaskPlan(
   Map<InstallationComponent, bool> selected, {
   bool? isWindows,
   bool includeStopRunningApp = false,
-  bool includeProviders = false,
+  bool includeCartridges = false,
   bool includeManifest = true,
 }) {
   final windows = isWindows ?? Platform.isWindows;
@@ -163,8 +163,8 @@ List<InstallTaskId> buildTaskPlan(
   if (selected[InstallationComponent.YT_DLP] == true) {
     tasks.add(InstallTaskId.downloadYtDlp);
   }
-  if (includeProviders) {
-    tasks.add(InstallTaskId.installProviders);
+  if (includeCartridges) {
+    tasks.add(InstallTaskId.installCartridges);
   }
   if (includeManifest) {
     tasks.add(InstallTaskId.writeManifestAndUninstaller);

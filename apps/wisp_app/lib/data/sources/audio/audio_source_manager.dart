@@ -12,7 +12,8 @@ import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/js_audio_source.dart';
 import 'package:wisp/data/sources/audio/sources/youtube_audio_source.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
-import 'package:wisp/data/sources/providers/provider_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular audio streaming sources.
@@ -34,12 +35,12 @@ class AudioSourceManager extends ChangeNotifier {
 
   AudioSource? getSource(String id) => _sources[id];
 
-  /// Unregister and dispose a provider in memory and mark it as explicitly uninstalled
+  /// Unregister and dispose a cartridge in memory and mark it as explicitly uninstalled
   void unregisterSource(String id) {
     _explicitlyUninstalled.add(id);
     final source = _sources.remove(id);
     source?.dispose();
-    logger.i('[AudioSourceManager] Unregistered and disposed audio provider: $id');
+    logger.i('[AudioSourceManager] Unregistered and disposed audio cartridge: $id');
     notifyListeners();
   }
 
@@ -54,9 +55,9 @@ class AudioSourceManager extends ChangeNotifier {
     await _initFuture;
   }
 
-  Future<Directory> getProvidersDirectory() async {
+  Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(supportDir.path, 'providers', 'audio'));
+    final dir = Directory(p.join(supportDir.path, 'cartridges', 'audio'));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
@@ -76,28 +77,28 @@ class AudioSourceManager extends ChangeNotifier {
       _sources['youtube'] = ytSource;
     }
 
-    // 2. Discover disk providers
+    // 2. Discover disk cartridges
     try {
-      await _loadDiskProviders();
+      await _loadDiskCartridges();
     } catch (e, stack) {
-      logger.e('[AudioSourceManager] Error scanning audio providers: $e', error: e, stackTrace: stack);
+      logger.e('[AudioSourceManager] Error scanning audio cartridges: $e', error: e, stackTrace: stack);
     }
 
     _initialized = true;
     notifyListeners();
   }
 
-  Future<void> _loadDiskProviders() async {
-    final userDir = await getProvidersDirectory();
+  Future<void> _loadDiskCartridges() async {
+    final userDir = await getCartridgesDirectory();
     final searchDirs = <Directory>[userDir];
 
     final autoRegisterDev =
-        await PreferencesProvider.isAutoRegisterLocalProvidersEnabledStatic();
+        await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
     if (autoRegisterDev) {
       final devPaths = [
-        p.join(Directory.current.path, 'providers', 'audio'),
-        p.join(Directory.current.path, '..', '..', 'providers', 'audio'),
-        p.join(Directory.current.path, '..', 'providers', 'audio'),
+        p.join(Directory.current.path, 'cartridges', 'audio'),
+        p.join(Directory.current.path, '..', '..', 'cartridges', 'audio'),
+        p.join(Directory.current.path, '..', 'cartridges', 'audio'),
       ];
       for (final devPath in devPaths) {
         final devDir = Directory(devPath);
@@ -121,11 +122,23 @@ class AudioSourceManager extends ChangeNotifier {
                   as Map<String, dynamic>;
           final id = manifestJson['id'] as String? ?? p.basename(folder.path);
           if (_explicitlyUninstalled.contains(id)) {
-            logger.d('[AudioSourceManager] Skipping uninstalled provider: $id');
+            logger.d('[AudioSourceManager] Skipping uninstalled cartridge: $id');
             continue;
           }
 
-          final entryName = manifestJson['entry'] as String? ?? 'index.js';
+          final minAppVer =
+              (manifestJson['minAppVersion'] ??
+                      manifestJson['min_app_version'])
+                  ?.toString();
+          if (!AppVersionUtils.isAppVersionCompatible(minAppVer)) {
+            logger.w(
+              '[AudioSourceManager] Skipping cartridge "$id": requires wisp v$minAppVer',
+            );
+            continue;
+          }
+
+          final entryName =
+              manifestJson['entry'] as String? ?? 'index.js';
           final service = manifestJson['service'] as String? ?? id;
           final name = manifestJson['name'] as String? ?? id;
           final description = manifestJson['description'] as String? ?? '';
@@ -135,19 +148,26 @@ class AudioSourceManager extends ChangeNotifier {
           if (!scriptFile.existsSync()) continue;
           final script = await scriptFile.readAsString();
 
-          final deps =
-              (manifestJson['dependencies'] as List?)?.cast<String>() ?? [];
+          final deps = CartridgeDependency.parseList(
+            manifestJson['dependencies'],
+          );
           if (deps.isNotEmpty) {
             final unsatisfied =
-                await ProviderDependencyValidator.checkDependenciesAsync(deps);
+                await CartridgeDependencyValidator.checkDependenciesAsync(deps);
             if (unsatisfied.isNotEmpty) {
               logger.w(
-                '[AudioSourceManager] Skipping provider "$id" due to unsatisfied dependencies: '
+                '[AudioSourceManager] Skipping cartridge "$id" due to unsatisfied dependencies: '
                 '${unsatisfied.map((u) => u.message).join('; ')}',
               );
               continue;
             }
           }
+          final allowedServices =
+              CartridgeDependencyValidator.resolveAllowedServices(
+                id: id,
+                service: service,
+                dependencies: deps,
+              );
 
           final rawQualities =
               (manifestJson['supportedQualities'] as List?)?.cast<String>() ??
@@ -158,7 +178,7 @@ class AudioSourceManager extends ChangeNotifier {
 
           if (_sources.containsKey(id)) {
             logger.d(
-              '[AudioSourceManager] Provider $id already registered, skipping duplicate',
+              '[AudioSourceManager] Cartridge $id already registered, skipping duplicate',
             );
             continue;
           }
@@ -170,14 +190,15 @@ class AudioSourceManager extends ChangeNotifier {
             priority: priority,
             supportedQualities: qualities,
             serviceId: service,
+            allowedServices: allowedServices,
             script: script,
           );
           await source.initialize();
           _sources[id] = source;
-          logger.i('[AudioSourceManager] Registered audio provider: $id');
+          logger.i('[AudioSourceManager] Registered audio cartridge: $id');
         } catch (e) {
           logger.w(
-            '[AudioSourceManager] Failed loading audio provider in ${folder.path}: $e',
+            '[AudioSourceManager] Failed loading audio cartridge in ${folder.path}: $e',
           );
         }
       }
@@ -186,10 +207,10 @@ class AudioSourceManager extends ChangeNotifier {
 
   /// Returns enabled audio sources ordered by user priority preferences.
   List<AudioSource> getOrderedSources(PreferencesProvider? prefs) {
-    final customOrder = prefs?.getProviderOrder('audio') ?? const <String>[];
+    final customOrder = prefs?.getCartridgeOrder('audio') ?? const <String>[];
     final active = _sources.values.where((source) {
       if (prefs == null) return true;
-      return prefs.isProviderEnabled(source.id, type: 'audio');
+      return prefs.isCartridgeEnabled(source.id, type: 'audio');
     }).toList();
 
     active.sort((a, b) {

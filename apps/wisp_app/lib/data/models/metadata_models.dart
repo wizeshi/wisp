@@ -2,7 +2,7 @@
 
 // ignore_for_file: non_constant_identifier_names
 
-/// Generic metadata models for multi-source music providers
+/// Generic metadata models for multi-source music cartridges
 library;
 
 export 'package:wisp/data/models/metadata_capability.dart';
@@ -956,7 +956,7 @@ class GenericArtist {
   }
 }
 
-enum LyricsProviderType {
+enum LyricsCartridgeType {
   betterlyrics,
   spotify,
   lrclib,
@@ -965,15 +965,15 @@ enum LyricsProviderType {
 
   String get label {
     switch (this) {
-      case LyricsProviderType.betterlyrics:
+      case LyricsCartridgeType.betterlyrics:
         return 'BetterLyrics';
-      case LyricsProviderType.spotify:
+      case LyricsCartridgeType.spotify:
         return 'Spotify';
-      case LyricsProviderType.lrclib:
+      case LyricsCartridgeType.lrclib:
         return 'LRCLIB';
-      case LyricsProviderType.spicylyrics:
+      case LyricsCartridgeType.spicylyrics:
         return 'SpicyLyrics';
-      case LyricsProviderType.custom:
+      case LyricsCartridgeType.custom:
         return 'Custom';
     }
   }
@@ -1128,27 +1128,27 @@ class LyricsLine {
 }
 
 class LyricsResult {
-  final LyricsProviderType provider;
-  final String? customProviderName;
+  final LyricsCartridgeType cartridge;
+  final String? customCartridgeName;
   final LyricsSyncMode syncMode;
   final String? attribution;
   final List<LyricsLine> lines;
 
   const LyricsResult({
-    required this.provider,
-    this.customProviderName,
+    required this.cartridge,
+    this.customCartridgeName,
     required this.syncMode,
     this.attribution,
     required this.lines,
   });
 
-  String get providerLabel {
-    if (customProviderName != null &&
-        customProviderName!.trim().isNotEmpty &&
-        customProviderName != 'Custom') {
-      return customProviderName!;
+  String get cartridgeLabel {
+    if (customCartridgeName != null &&
+        customCartridgeName!.trim().isNotEmpty &&
+        customCartridgeName != 'Custom') {
+      return customCartridgeName!;
     }
-    return provider.label;
+    return cartridge.label;
   }
 
   bool get hasWordTiming => lines.any((line) => line.hasWordTiming);
@@ -1163,12 +1163,12 @@ class LyricsResult {
 
   Map<String, dynamic> toWlfJson() => {
     'version': '1.0',
-    'provider': provider.name,
-    if (customProviderName != null &&
-        customProviderName!.trim().isNotEmpty &&
-        customProviderName != provider.label &&
-        customProviderName != 'Custom')
-      'customProviderName': customProviderName,
+    'cartridge': cartridge.name,
+    if (customCartridgeName != null &&
+        customCartridgeName!.trim().isNotEmpty &&
+        customCartridgeName != cartridge.label &&
+        customCartridgeName != 'Custom')
+      'customCartridgeName': customCartridgeName,
     'syncMode': syncMode.name,
     if (attribution != null && attribution!.isNotEmpty)
       'attribution': attribution,
@@ -1177,20 +1177,22 @@ class LyricsResult {
 
   factory LyricsResult.fromWlfJson(
     Map<String, dynamic> json, {
-    String? fallbackProvider,
+    String? fallbackCartridge,
     String? fallbackName,
   }) {
-    final rawProviderStr =
-        json['provider'] as String? ?? fallbackProvider ?? 'custom';
-    final normalizedProvider =
-        rawProviderStr.toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
+    final rawCartridgeStr =
+        (json['cartridge'] as String?) ??
+        fallbackCartridge ??
+        'custom';
+    final normalizedCartridge =
+        rawCartridgeStr.toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
 
-    final matchedType = LyricsProviderType.values.firstWhere(
-      (t) => t.name.toLowerCase() == normalizedProvider,
-      orElse: () => LyricsProviderType.custom,
+    final matchedType = LyricsCartridgeType.values.firstWhere(
+      (t) => t.name.toLowerCase() == normalizedCartridge,
+      orElse: () => LyricsCartridgeType.custom,
     );
 
-    final rawCustomName = json['customProviderName'] as String?;
+    final rawCustomName = json['customCartridgeName'] as String?;
     final String? customName;
     if (rawCustomName != null &&
         rawCustomName.trim().isNotEmpty &&
@@ -1200,10 +1202,10 @@ class LyricsResult {
         fallbackName.trim().isNotEmpty &&
         fallbackName != 'Custom') {
       customName = fallbackName.trim();
-    } else if (matchedType != LyricsProviderType.custom) {
+    } else if (matchedType != LyricsCartridgeType.custom) {
       customName = matchedType.label;
-    } else if (rawProviderStr.toLowerCase() != 'custom') {
-      customName = rawProviderStr;
+    } else if (rawCartridgeStr.toLowerCase() != 'custom') {
+      customName = rawCartridgeStr;
     } else {
       customName = null;
     }
@@ -1230,8 +1232,8 @@ class LyricsResult {
     }
 
     return LyricsResult(
-      provider: matchedType,
-      customProviderName: customName,
+      cartridge: matchedType,
+      customCartridgeName: customName,
       syncMode: syncMode,
       attribution: attribution,
       lines: lines,

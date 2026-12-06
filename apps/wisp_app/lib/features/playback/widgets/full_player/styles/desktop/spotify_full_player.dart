@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -278,7 +278,7 @@ class _SpotifyDesktopFullScreenPlayerState
             onHover: (_) => _resetInactivityTimer(),
             child: _SpotifyDesktopFullScreenBody(
               player: player,
-              lyricsProvider: context.read<LyricsProvider>(),
+              lyricsCartridge: context.read<LyricsCartridge>(),
               currentTrack: currentTrack,
               canUseCanvas: canUseCanvas,
               canvasUrlFuture: canvasUrlFuture,
@@ -305,7 +305,7 @@ class _SpotifyDesktopFullScreenPlayerState
 
 class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   final global_audio_player.WispAudioHandler player;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final dynamic currentTrack;
   final bool canUseCanvas;
   final Future<String?>? canvasUrlFuture;
@@ -314,7 +314,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
 
   const _SpotifyDesktopFullScreenBody({
     required this.player,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     required this.currentTrack,
     required this.canUseCanvas,
     required this.canvasUrlFuture,
@@ -491,7 +491,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                       right: 24,
                       bottom: bottomBarHeight + 12,
                       child: InlineDelayEditor(
-                        lyricsProvider: lyricsProvider,
+                        lyricsCartridge: lyricsCartridge,
                         trackId: currentTrack.id,
                         visible: desktopState.topControlsVisible,
                       ),
@@ -908,7 +908,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     final nextTrack = nextIndex >= 0 && nextIndex < queue.length
         ? queue[nextIndex]
         : null;
-    final lyricsProvider = context.read<LyricsProvider>();
+    final lyricsCartridge = context.read<LyricsCartridge>();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 6, 24, 0),
@@ -928,7 +928,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                   ),
                   child: DesktopLyricsPreviewWidget(
                     player: player,
-                    lyricsProvider: lyricsProvider,
+                    lyricsCartridge: lyricsCartridge,
                     bgColor: tintedDominantColor(
                       Theme.of(context).colorScheme.primary,
                     ),

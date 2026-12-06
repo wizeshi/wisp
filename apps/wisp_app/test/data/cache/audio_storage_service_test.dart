@@ -117,8 +117,8 @@ void main() {
     test('serializes and deserializes qualityInfo accurately', () {
       final now = DateTime.now();
       final quality = ActiveTrackQualityInfo.create(
-        providerId: 'qobuz',
-        providerName: 'Qobuz',
+        cartridgeId: 'qobuz',
+        cartridgeName: 'Qobuz',
         targetQuality: AudioQuality.hiRes,
         format: 'FLAC',
         bitDepth: 24,
@@ -140,15 +140,15 @@ void main() {
 
       final json = entry.toJson();
       expect(json['qualityInfo'], isNotNull);
-      expect(json['qualityInfo']['providerId'], 'qobuz');
-      expect(json['qualityInfo']['providerName'], 'Qobuz');
+      expect(json['qualityInfo']['cartridgeId'], 'qobuz');
+      expect(json['qualityInfo']['cartridgeName'], 'Qobuz');
       expect(json['qualityInfo']['format'], 'FLAC');
       expect(json['qualityInfo']['bitDepth'], 24);
 
       final reconstructed = AudioCacheEntry.fromJson(json);
       expect(reconstructed.qualityInfo, isNotNull);
-      expect(reconstructed.qualityInfo!.providerId, 'qobuz');
-      expect(reconstructed.qualityInfo!.providerName, 'Qobuz');
+      expect(reconstructed.qualityInfo!.cartridgeId, 'qobuz');
+      expect(reconstructed.qualityInfo!.cartridgeName, 'Qobuz');
       expect(reconstructed.qualityInfo!.isHiRes, isTrue);
       expect(reconstructed.qualityInfo!.bitDepth, 24);
       expect(reconstructed.qualityInfo!.sampleRate, 96000);
@@ -161,28 +161,28 @@ void main() {
       );
       expect(flacInferred.format, 'FLAC');
       expect(flacInferred.isLossless, isTrue);
-      expect(flacInferred.providerName, 'Qobuz');
+      expect(flacInferred.cartridgeName, 'Qobuz');
 
       final oggInferred = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.ogg',
         trackId: '1234567890123456789012',
       );
       expect(oggInferred.format, 'OGG');
-      expect(oggInferred.providerName, 'Spotify');
+      expect(oggInferred.cartridgeName, 'Spotify');
 
       final ytInferred = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.m4a',
         videoId: 'dQw4w9WgXcQ',
       );
       expect(ytInferred.format, 'AAC');
-      expect(ytInferred.providerName, 'YouTube');
+      expect(ytInferred.cartridgeName, 'YouTube');
 
       final ytInferredWithSpotifyTrackId = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.m4a',
         trackId: '4zww0H1u0yYvyBGixrRCb9',
       );
       expect(ytInferredWithSpotifyTrackId.format, 'AAC');
-      expect(ytInferredWithSpotifyTrackId.providerName, 'YouTube');
+      expect(ytInferredWithSpotifyTrackId.cartridgeName, 'YouTube');
     });
   });
 
@@ -191,7 +191,7 @@ void main() {
       final store = MetadataCacheStore.instance;
 
       await store.writeEntry(
-        provider: 'test_provider',
+        cartridge: 'test_cartridge',
         type: 'track',
         id: '123',
         payload: {'name': 'Test Track', 'tempo': 120},
@@ -200,7 +200,7 @@ void main() {
 
       // Fast read (from L1 memory cache)
       final cached = await store.readEntry(
-        provider: 'test_provider',
+        cartridge: 'test_cartridge',
         type: 'track',
         id: '123',
       );
@@ -209,9 +209,9 @@ void main() {
       expect(cached!.payload['name'], 'Test Track');
       expect(cached.isExpired, isFalse);
 
-      await store.clearProvider('test_provider');
+      await store.clearCartridge('test_provider');
       final cleared = await store.readEntry(
-        provider: 'test_provider',
+        cartridge: 'test_cartridge',
         type: 'track',
         id: '123',
       );

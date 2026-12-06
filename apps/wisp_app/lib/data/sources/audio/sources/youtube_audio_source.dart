@@ -7,10 +7,10 @@ import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 
 /// Built-in YouTube audio source adapter.
 class YouTubeAudioSource extends AudioSource {
-  final YouTubeProvider _youtube;
+  final YouTubeCartridge _youtube;
 
-  YouTubeAudioSource({YouTubeProvider? provider})
-      : _youtube = provider ?? YouTubeProvider();
+  YouTubeAudioSource({YouTubeCartridge? cartridge})
+      : _youtube = cartridge ?? YouTubeCartridge();
 
   @override
   String get id => 'youtube';
@@ -36,7 +36,7 @@ class YouTubeAudioSource extends AudioSource {
 
   @override
   Future<void> initialize() async {
-    await YouTubeProvider.loadVideoIdCache();
+    await YouTubeCartridge.loadVideoIdCache();
   }
 
   @override
@@ -56,7 +56,7 @@ class YouTubeAudioSource extends AudioSource {
     return results.map((r) {
       return AudioTrackCandidate(
         mediaId: r.videoId,
-        providerId: id,
+        cartridgeId: id,
         title: r.title,
         artist: r.channelName,
         album: null,
@@ -76,7 +76,7 @@ class YouTubeAudioSource extends AudioSource {
     final streamResult = await _youtube.getStreamResult(mediaId);
     return AudioStreamResult(
       url: streamResult.url,
-      headers: {'User-Agent': YouTubeProvider.userAgentForPlatform()},
+      headers: {'User-Agent': YouTubeCartridge.userAgentForPlatform()},
       format: streamResult.format,
       bitrate: streamResult.bitrate,
       expiresAt: DateTime.now().add(const Duration(hours: 4)),

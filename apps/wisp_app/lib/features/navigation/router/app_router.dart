@@ -7,7 +7,7 @@ import 'package:app_links/app_links.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/settings/views/providers_marketplace_view.dart';
+import 'package:wisp/features/settings/views/marketplace_view.dart';
 
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'app_routes.dart';
@@ -243,7 +243,7 @@ class AppRouter {
                 pageBuilder: (context, state) => _buildAdaptivePage(
                   state: state,
                   isTab: false,
-                  child: const ProvidersMarketplaceView(),
+                  child: const MarketplaceView(),
                 ),
               ),
               GoRoute(
@@ -295,7 +295,7 @@ class AppRouter {
             pageBuilder: (context, state) => _buildAdaptivePage(
               state: state,
               isTab: false,
-              child: const ProvidersMarketplaceView(),
+              child: const MarketplaceView(),
             ),
           ),
           GoRoute(

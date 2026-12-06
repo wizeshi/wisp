@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/models/metadata_provider.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/sources/metadata/js_metadata_source.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -14,27 +14,27 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 
 /// Central manager orchestrating catalog, search, and detail metadata operations
-/// across multiple built-in and dynamic metadata providers.
+/// across multiple built-in and dynamic metadata cartridges.
 class MetadataManager extends ChangeNotifier {
-  final Map<String, MetadataProvider> _providers = {};
+  final Map<String, MetadataCartridge> _cartridges = {};
   PreferencesProvider? _preferences;
 
   MetadataManager({
-    List<MetadataProvider>? initialProviders,
-    MetadataProvider? spotifyProvider,
-    MetadataProvider? youtubeProvider,
+    List<MetadataCartridge>? initialCartridges,
+    MetadataCartridge? spotifyCartridge,
+    MetadataCartridge? youtubeCartridge,
     PreferencesProvider? preferences,
   }) {
-    if (initialProviders != null) {
-      for (final provider in initialProviders) {
-        registerProvider(provider);
+    if (initialCartridges != null) {
+      for (final cartridge in initialCartridges) {
+        registerCartridge(cartridge);
       }
     }
-    if (spotifyProvider != null) {
-      registerProvider(spotifyProvider);
+    if (spotifyCartridge != null) {
+      registerCartridge(spotifyCartridge);
     }
-    if (youtubeProvider != null) {
-      registerProvider(youtubeProvider);
+    if (youtubeCartridge != null) {
+      registerCartridge(youtubeCartridge);
     }
     if (preferences != null) {
       bindPreferences(preferences);
@@ -65,55 +65,55 @@ class MetadataManager extends ChangeNotifier {
     final activeSources = MetadataSourceManager.instance.sources;
     for (final entry in activeSources.entries) {
       final key = entry.key.toLowerCase();
-      if (!_providers.containsKey(key) || _providers[key] is JsMetadataSource) {
-        _providers[key] = entry.value;
+      if (!_cartridges.containsKey(key) || _cartridges[key] is JsMetadataSource) {
+        _cartridges[key] = entry.value;
       }
     }
-    _providers.removeWhere((key, provider) {
-      if (provider is JsMetadataSource && !activeSources.containsKey(key)) {
-        logger.i('[MetadataManager] Pruned uninstalled provider: $key');
+    _cartridges.removeWhere((key, cartridge) {
+      if (cartridge is JsMetadataSource && !activeSources.containsKey(key)) {
+        logger.i('[MetadataManager] Pruned uninstalled cartridge: $key');
         return true;
       }
       return false;
     });
   }
 
-  /// Register or update a metadata provider.
-  void registerProvider(MetadataProvider provider, {bool override = true}) {
-    final key = provider.providerId.toLowerCase();
-    if (!override && _providers.containsKey(key)) {
+  /// Register or update a metadata cartridge.
+  void registerCartridge(MetadataCartridge cartridge, {bool override = true}) {
+    final key = cartridge.cartridgeId.toLowerCase();
+    if (!override && _cartridges.containsKey(key)) {
       return;
     }
-    _providers[key] = provider;
-    logger.i('[MetadataManager] Registered provider: $key (${provider.displayName})');
+    _cartridges[key] = cartridge;
+    logger.i('[MetadataManager] Registered cartridge: $key (${cartridge.displayName})');
     notifyListeners();
   }
 
-  /// Unregister a metadata provider by ID.
-  void unregisterProvider(String providerId) {
-    final key = providerId.toLowerCase();
-    if (_providers.remove(key) != null) {
-      logger.i('[MetadataManager] Unregistered provider: $key');
+  /// Unregister a metadata cartridge by ID.
+  void unregisterCartridge(String cartridgeId) {
+    final key = cartridgeId.toLowerCase();
+    if (_cartridges.remove(key) != null) {
+      logger.i('[MetadataManager] Unregistered cartridge: $key');
       notifyListeners();
     }
   }
 
-  /// All registered providers regardless of preferences.
-  List<MetadataProvider> get allProviders => List.unmodifiable(_providers.values);
+  /// All registered cartridges regardless of preferences.
+  List<MetadataCartridge> get allCartridges => List.unmodifiable(_cartridges.values);
 
-  /// Providers currently enabled according to user preferences,
+  /// Cartridges currently enabled according to user preferences,
   /// ordered by custom user priority (or default priority).
-  List<MetadataProvider> get availableProviders {
+  List<MetadataCartridge> get availableCartridges {
     final prefs = _preferences;
-    final enabled = _providers.values.where((p) {
+    final enabled = _cartridges.values.where((p) {
       if (prefs == null) return true;
-      return prefs.isProviderEnabled(p.providerId, type: 'metadata');
+      return prefs.isCartridgeEnabled(p.cartridgeId, type: 'metadata');
     }).toList();
 
-    final customOrder = prefs?.getProviderOrder('metadata') ?? const [];
+    final customOrder = prefs?.getCartridgeOrder('metadata') ?? const [];
     enabled.sort((a, b) {
-      final aId = a.providerId.toLowerCase();
-      final bId = b.providerId.toLowerCase();
+      final aId = a.cartridgeId.toLowerCase();
+      final bId = b.cartridgeId.toLowerCase();
       final aIdx = customOrder.indexOf(aId);
       final bIdx = customOrder.indexOf(bId);
       if (aIdx != -1 && bIdx != -1) {
@@ -130,25 +130,25 @@ class MetadataManager extends ChangeNotifier {
     return List.unmodifiable(enabled);
   }
 
-  /// Whether any metadata provider is currently enabled.
-  bool get hasEnabledProviders => availableProviders.isNotEmpty;
+  /// Whether any metadata cartridge is currently enabled.
+  bool get hasEnabledCartridges => availableCartridges.isNotEmpty;
 
-  /// Checks if a provider is enabled.
-  bool isProviderEnabled(String providerId) {
-    return availableProviders.any(
-      (p) => p.providerId.toLowerCase() == providerId.toLowerCase(),
+  /// Checks if a cartridge is enabled.
+  bool isCartridgeEnabled(String cartridgeId) {
+    return availableCartridges.any(
+      (p) => p.cartridgeId.toLowerCase() == cartridgeId.toLowerCase(),
     );
   }
 
-  /// Resolve provider by ID, name, or display name (case-insensitive).
-  MetadataProvider? getProvider(String idOrName) {
+  /// Resolve cartridge by ID, name, or display name (case-insensitive).
+  MetadataCartridge? getCartridge(String idOrName) {
     final key = idOrName.trim().toLowerCase();
     final normalizedKey = key == 'spotifyinternal' ? 'spotify' : key;
-    if (_providers.containsKey(normalizedKey)) {
-      return _providers[normalizedKey];
+    if (_cartridges.containsKey(normalizedKey)) {
+      return _cartridges[normalizedKey];
     }
-    for (final p in _providers.values) {
-      if (p.providerId.toLowerCase() == normalizedKey ||
+    for (final p in _cartridges.values) {
+      if (p.cartridgeId.toLowerCase() == normalizedKey ||
           p.name.toLowerCase() == normalizedKey ||
           p.displayName.toLowerCase() == normalizedKey) {
         return p;
@@ -157,139 +157,139 @@ class MetadataManager extends ChangeNotifier {
     return null;
   }
 
-  /// Resolve provider for a specific source string.
-  MetadataProvider? getProviderForSource(String source) {
-    return getProvider(source);
+  /// Resolve cartridge for a specific source string.
+  MetadataCartridge? getCartridgeForSource(String source) {
+    return getCartridge(source);
   }
 
-  /// Active default catalog provider (top of priority order).
-  MetadataProvider? get activeCatalogProvider {
-    final available = availableProviders;
+  /// Active default catalog cartridge (top of priority order).
+  MetadataCartridge? get activeCatalogCartridge {
+    final available = availableCartridges;
     return available.isNotEmpty ? available.first : null;
   }
 
-  /// Whether the specified or active catalog provider supports a capability.
+  /// Whether the specified or active catalog cartridge supports a capability.
   bool hasCapability(
     MetadataCapability capability, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) {
-    MetadataProvider? provider;
-    if (providerId != null || source != null) {
-      if (providerId != null) {
-        provider = getProvider(providerId);
+    MetadataCartridge? cartridge;
+    if (cartridgeId != null || source != null) {
+      if (cartridgeId != null) {
+        cartridge = getCartridge(cartridgeId);
       }
-      if (provider == null && source != null) {
-        provider = getProviderForSource(source);
+      if (cartridge == null && source != null) {
+        cartridge = getCartridgeForSource(source);
       }
     } else {
-      provider = activeCatalogProvider;
+      cartridge = activeCatalogCartridge;
     }
-    return provider?.supports(capability) ?? false;
+    return cartridge?.supports(capability) ?? false;
   }
 
-  /// All enabled providers that support a specific capability.
-  List<MetadataProvider> getProvidersWithCapability(MetadataCapability capability) {
-    return availableProviders.where((p) => p.supports(capability)).toList();
+  /// All enabled cartridges that support a specific capability.
+  List<MetadataCartridge> getCartridgesWithCapability(MetadataCapability capability) {
+    return availableCartridges.where((p) => p.supports(capability)).toList();
   }
 
-  /// Authentication & state proxies for the active provider
-  bool get isAuthenticated => activeCatalogProvider?.isAuthenticated ?? false;
-  bool get isLoading => activeCatalogProvider?.isLoading ?? false;
-  String? get userDisplayName => activeCatalogProvider?.userDisplayName;
-  String? get userId => activeCatalogProvider?.userId;
-  int? get likedTracksTotalCount => (activeCatalogProvider as dynamic)?.likedTracksTotalCount as int?;
-  bool get hasLoadedLikedTracks => activeCatalogProvider?.hasLoadedLikedTracks ?? false;
+  /// Authentication & state proxies for the active cartridge
+  bool get isAuthenticated => activeCatalogCartridge?.isAuthenticated ?? false;
+  bool get isLoading => activeCatalogCartridge?.isLoading ?? false;
+  String? get userDisplayName => activeCatalogCartridge?.userDisplayName;
+  String? get userId => activeCatalogCartridge?.userId;
+  int? get likedTracksTotalCount => (activeCatalogCartridge as dynamic)?.likedTracksTotalCount as int?;
+  bool get hasLoadedLikedTracks => activeCatalogCartridge?.hasLoadedLikedTracks ?? false;
 
   /// Non-throwing synchronous check for whether liked tracks are already loaded
-  /// for the target provider/source.
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) {
-    MetadataProvider? provider;
-    if (providerId != null && providerId.trim().isNotEmpty) {
-      provider = getProvider(providerId);
+  /// for the target cartridge/source.
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) {
+    MetadataCartridge? cartridge;
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      cartridge = getCartridge(cartridgeId);
     }
-    if (provider == null && source != null && source.trim().isNotEmpty) {
-      provider = getProviderForSource(source);
+    if (cartridge == null && source != null && source.trim().isNotEmpty) {
+      cartridge = getCartridgeForSource(source);
     }
-    provider ??=
-        activeCatalogProvider ??
-        (availableProviders.isNotEmpty ? availableProviders.first : null) ??
-        (_providers.isNotEmpty ? _providers.values.first : null);
-    return provider?.hasLoadedLikedTracks ?? true;
+    cartridge ??=
+        activeCatalogCartridge ??
+        (availableCartridges.isNotEmpty ? availableCartridges.first : null) ??
+        (_cartridges.isNotEmpty ? _cartridges.values.first : null);
+    return cartridge?.hasLoadedLikedTracks ?? true;
   }
 
   void setLikedTracksFromItems(List<PlaylistItem> items) {
-    activeCatalogProvider?.setLikedTracksFromItems(items);
+    activeCatalogCartridge?.setLikedTracksFromItems(items);
   }
 
-  Future<void> ensureLikedTracksLoaded({String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.ensureLikedTracksLoaded();
+  Future<void> ensureLikedTracksLoaded({String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.ensureLikedTracksLoaded();
   }
 
   Future<void> checkAuthState() async {
-    await activeCatalogProvider?.fetchUserProfile();
+    await activeCatalogCartridge?.fetchUserProfile();
   }
 
   Future<void> login(BuildContext context) async {
-    await activeCatalogProvider?.login(context);
+    await activeCatalogCartridge?.login(context);
     notifyListeners();
   }
 
   Future<void> logout() async {
-    await activeCatalogProvider?.logout();
+    await activeCatalogCartridge?.logout();
     notifyListeners();
   }
 
-  /// Internal helper to resolve the targeted or default provider.
-  MetadataProvider _resolveProvider({String? providerId, String? source}) {
-    if (providerId != null && providerId.trim().isNotEmpty) {
-      final p = getProvider(providerId);
+  /// Internal helper to resolve the targeted or default cartridge.
+  MetadataCartridge _resolveCartridge({String? cartridgeId, String? source}) {
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      final p = getCartridge(cartridgeId);
       if (p != null) return p;
     }
     if (source != null && source.trim().isNotEmpty) {
-      final p = getProviderForSource(source);
+      final p = getCartridgeForSource(source);
       if (p != null) return p;
     }
-    final active = activeCatalogProvider;
+    final active = activeCatalogCartridge;
     if (active != null) return active;
-    if (availableProviders.isNotEmpty) return availableProviders.first;
-    if (_providers.isNotEmpty) return _providers.values.first;
-    throw StateError('No metadata provider registered or available.');
+    if (availableCartridges.isNotEmpty) return availableCartridges.first;
+    if (_cartridges.isNotEmpty) return _cartridges.values.first;
+    throw StateError('No metadata cartridge registered or available.');
   }
 
   // ---------------------------------------------------------------------------
   // Search & Catalog Operations
   // ---------------------------------------------------------------------------
 
-  /// Search across a specified provider or the active default provider.
+  /// Search across a specified cartridge or the active default cartridge.
   Future<SearchResults> search(
     String query, {
-    String? providerId,
+    String? cartridgeId,
     int limit = 20,
     int offset = 0,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId);
-    return provider.search(query, limit: limit, offset: offset, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId);
+    return cartridge.search(query, limit: limit, offset: offset, policy: policy);
   }
 
-  /// Search across all available providers concurrently and aggregate by provider ID.
+  /// Search across all available cartridges concurrently and aggregate by cartridge ID.
   Future<Map<String, SearchResults>> searchAll(
     String query, {
     int limit = 20,
     int offset = 0,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final providers = availableProviders;
-    final futures = providers.map((p) async {
+    final cartridges = availableCartridges;
+    final futures = cartridges.map((p) async {
       try {
         final res = await p.search(query, limit: limit, offset: offset, policy: policy);
-        return MapEntry(p.providerId, res);
+        return MapEntry(p.cartridgeId, res);
       } catch (e) {
-        logger.w('[MetadataManager] Search failed for ${p.providerId}: $e');
+        logger.w('[MetadataManager] Search failed for ${p.cartridgeId}: $e');
         return MapEntry(
-          p.providerId,
+          p.cartridgeId,
           SearchResults(
             tracks: const [],
             artists: const [],
@@ -304,40 +304,40 @@ class MetadataManager extends ChangeNotifier {
     return Map.fromEntries(entries);
   }
 
-  /// Get track info by ID from the specified or resolved provider.
+  /// Get track info by ID from the specified or resolved cartridge.
   Future<GenericSong> getTrackInfo(
     String trackId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getTrackInfo(trackId, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getTrackInfo(trackId, policy: policy);
   }
 
   /// Get cached track info if present.
   Future<GenericSong?> getCachedTrackInfo(
     String trackId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getCachedTrackInfo(trackId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getCachedTrackInfo(trackId);
   }
 
-  /// Batch get track info for a list of track IDs from a single provider.
+  /// Batch get track info for a list of track IDs from a single cartridge.
   Future<List<GenericSong>> getTracks(
     List<String> trackIds, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getTracks(trackIds, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getTracks(trackIds, policy: policy);
   }
 
-  /// Batch get track info for a heterogeneous list of playlist items from multiple providers.
-  /// Automatically groups by item source, queries respective providers concurrently,
+  /// Batch get track info for a heterogeneous list of playlist items from multiple cartridges.
+  /// Automatically groups by item source, queries respective cartridges concurrently,
   /// and reconstructs the list preserving original order.
   Future<List<GenericSong>> getTracksForItems(
     List<PlaylistItem> items, {
@@ -345,7 +345,7 @@ class MetadataManager extends ChangeNotifier {
   }) async {
     if (items.isEmpty) return const [];
 
-    final defaultSource = activeCatalogProvider?.providerId ?? '';
+    final defaultSource = activeCatalogCartridge?.cartridgeId ?? '';
     final groupedIndices = <String, List<int>>{};
     for (var i = 0; i < items.length; i++) {
       final src = items[i].source.isNotEmpty ? items[i].source : defaultSource;
@@ -361,8 +361,8 @@ class MetadataManager extends ChangeNotifier {
         final trackIds = indices.map((idx) => items[idx].id).toList();
 
         try {
-          final provider = _resolveProvider(source: src);
-          final tracks = await provider.getTracks(trackIds, policy: policy);
+          final cartridge = _resolveCartridge(source: src);
+          final tracks = await cartridge.getTracks(trackIds, policy: policy);
           final trackMap = {for (final t in tracks) t.id: t};
           for (final idx in indices) {
             final id = items[idx].id;
@@ -391,20 +391,20 @@ class MetadataManager extends ChangeNotifier {
   /// Get album info by ID.
   Future<GenericAlbum> getAlbumInfo(
     String albumId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     int offset = 0,
     int limit = 50,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getAlbumInfo(albumId, offset: offset, limit: limit, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getAlbumInfo(albumId, offset: offset, limit: limit, policy: policy);
   }
 
   /// Get playlist info by ID.
   Future<GenericPlaylist> getPlaylistInfo(
     String playlistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     int offset = 0,
     int limit = 50,
@@ -413,8 +413,8 @@ class MetadataManager extends ChangeNotifier {
     if (isLikedSongsPlaylistId(playlistId)) {
       final effectiveSource = (source != null && source.isNotEmpty)
           ? source
-          : (providerId ?? activeCatalogProvider?.providerId ?? '');
-      final cached = await getCachedLikedSongs(providerId: providerId, source: source);
+          : (cartridgeId ?? activeCatalogCartridge?.cartridgeId ?? '');
+      final cached = await getCachedLikedSongs(cartridgeId: cartridgeId, source: source);
       if (cached != null && cached.isNotEmpty && offset == 0 && policy != MetadataFetchPolicy.refreshAlways) {
         return GenericPlaylist(
           id: playlistId,
@@ -435,7 +435,7 @@ class MetadataManager extends ChangeNotifier {
       final savedSongs = await getUserSavedTracks(
         limit: limit,
         offset: offset,
-        providerId: providerId,
+        cartridgeId: cartridgeId,
         source: source,
         policy: policy,
       );
@@ -455,19 +455,19 @@ class MetadataManager extends ChangeNotifier {
         hasMore: (likedTracksTotalCount != null && (offset + limit) < likedTracksTotalCount!),
       );
     }
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getPlaylistInfo(playlistId, offset: offset, limit: limit, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getPlaylistInfo(playlistId, offset: offset, limit: limit, policy: policy);
   }
 
   /// Get cached full playlist (all tracks) if present in store.
   Future<GenericPlaylist?> getCachedFullPlaylist(
     String playlistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final entry = await MetadataCacheStore.instance.readEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'full_playlist',
       id: playlistId,
     );
@@ -478,17 +478,17 @@ class MetadataManager extends ChangeNotifier {
         logger.w('[MetadataManager] Failed to decode cached full playlist: $e');
       }
     }
-    return provider.getCachedPlaylistInfo(playlistId);
+    return cartridge.getCachedPlaylistInfo(playlistId);
   }
 
   /// Write full playlist to cache store.
   Future<void> cacheFullPlaylist(
     GenericPlaylist playlist, {
-    String? providerId,
+    String? cartridgeId,
   }) async {
-    final pid = providerId ?? playlist.source;
+    final pid = cartridgeId ?? playlist.source;
     await MetadataCacheStore.instance.writeEntry(
-      provider: pid,
+      cartridge: pid,
       type: 'full_playlist',
       id: playlist.id,
       payload: playlist.toJson(),
@@ -499,14 +499,14 @@ class MetadataManager extends ChangeNotifier {
   /// Fetch full playlist across all track pages and cache the assembled result.
   Future<GenericPlaylist> fetchFullPlaylistWithTracks(
     String playlistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
     if (isLikedSongsPlaylistId(playlistId)) {
       final effectiveSource = (source != null && source.isNotEmpty)
           ? source
-          : (providerId ?? activeCatalogProvider?.providerId ?? '');
-      final savedSongs = await fetchLikedSongs(providerId: providerId, source: source);
+          : (cartridgeId ?? activeCatalogCartridge?.cartridgeId ?? '');
+      final savedSongs = await fetchLikedSongs(cartridgeId: cartridgeId, source: source);
       return GenericPlaylist(
         id: playlistId,
         source: effectiveSource,
@@ -524,9 +524,9 @@ class MetadataManager extends ChangeNotifier {
       );
     }
 
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     const fetchLimit = 50;
-    final playlist = await provider.getPlaylistInfo(
+    final playlist = await cartridge.getPlaylistInfo(
       playlistId,
       offset: 0,
       limit: fetchLimit,
@@ -536,7 +536,7 @@ class MetadataManager extends ChangeNotifier {
 
     int offset = items.length;
     while (offset < (playlist.total ?? 0)) {
-      final morePlaylist = await provider.getPlaylistInfo(
+      final morePlaylist = await cartridge.getPlaylistInfo(
         playlistId,
         offset: offset,
         limit: fetchLimit,
@@ -562,19 +562,19 @@ class MetadataManager extends ChangeNotifier {
       hasMore: false,
     );
 
-    await cacheFullPlaylist(full, providerId: provider.providerId);
+    await cacheFullPlaylist(full, cartridgeId: cartridge.cartridgeId);
     return full;
   }
 
   /// Get cached full album (all tracks) if present in store.
   Future<GenericAlbum?> getCachedFullAlbum(
     String albumId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final entry = await MetadataCacheStore.instance.readEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'full_album',
       id: albumId,
     );
@@ -585,17 +585,17 @@ class MetadataManager extends ChangeNotifier {
         logger.w('[MetadataManager] Failed to decode cached full album: $e');
       }
     }
-    return provider.getCachedAlbumInfo(albumId);
+    return cartridge.getCachedAlbumInfo(albumId);
   }
 
   /// Write full album to cache store.
   Future<void> cacheFullAlbum(
     GenericAlbum album, {
-    String? providerId,
+    String? cartridgeId,
   }) async {
-    final pid = providerId ?? album.source;
+    final pid = cartridgeId ?? album.source;
     await MetadataCacheStore.instance.writeEntry(
-      provider: pid,
+      cartridge: pid,
       type: 'full_album',
       id: album.id,
       payload: album.toJson(),
@@ -606,11 +606,11 @@ class MetadataManager extends ChangeNotifier {
   /// Fetch full album across all track pages and cache the assembled result.
   Future<GenericAlbum> fetchFullAlbumWithTracks(
     String albumId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    final album = await provider.getAlbumInfo(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final album = await cartridge.getAlbumInfo(
       albumId,
       offset: 0,
       limit: 50,
@@ -620,7 +620,7 @@ class MetadataManager extends ChangeNotifier {
 
     int offset = items.length;
     while (album.hasMore == true && offset < (album.total ?? 0)) {
-      final moreAlbum = await provider.getAlbumInfo(
+      final moreAlbum = await cartridge.getAlbumInfo(
         albumId,
         offset: offset,
         limit: 50,
@@ -648,18 +648,18 @@ class MetadataManager extends ChangeNotifier {
       hasMore: false,
     );
 
-    await cacheFullAlbum(full, providerId: provider.providerId);
+    await cacheFullAlbum(full, cartridgeId: cartridge.cartridgeId);
     return full;
   }
 
   /// Get cached liked songs if present in store.
   Future<List<PlaylistItem>?> getCachedLikedSongs({
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final entry = await MetadataCacheStore.instance.readEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'saved_tracks_all',
       id: 'all',
     );
@@ -676,18 +676,18 @@ class MetadataManager extends ChangeNotifier {
         return parsed;
       }
     }
-    return provider.getCachedSavedTracksAll();
+    return cartridge.getCachedSavedTracksAll();
   }
 
   /// Write liked songs to cache store.
   Future<void> cacheLikedSongs(
     List<PlaylistItem> songs, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     await MetadataCacheStore.instance.writeEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'saved_tracks_all',
       id: 'all',
       payload: {'items': songs.map((s) => s.toJson()).toList()},
@@ -697,14 +697,14 @@ class MetadataManager extends ChangeNotifier {
 
   /// Fetch all user saved tracks and update local liked songs cache.
   Future<List<PlaylistItem>> fetchLikedSongs({
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     const limit = 50;
     final items = <PlaylistItem>[];
 
-    final freshFirst = await provider.getUserSavedTracks(
+    final freshFirst = await cartridge.getUserSavedTracks(
       limit: limit,
       offset: 0,
       policy: MetadataFetchPolicy.refreshAlways,
@@ -713,7 +713,7 @@ class MetadataManager extends ChangeNotifier {
 
     var offset = items.length;
     while (true) {
-      final page = await provider.getUserSavedTracks(
+      final page = await cartridge.getUserSavedTracks(
         limit: limit,
         offset: offset,
         policy: MetadataFetchPolicy.refreshIfExpired,
@@ -725,19 +725,19 @@ class MetadataManager extends ChangeNotifier {
     }
 
     setLikedTracksFromItems(items);
-    await cacheLikedSongs(items, providerId: provider.providerId);
+    await cacheLikedSongs(items, cartridgeId: cartridge.cartridgeId);
     return items;
   }
 
   /// Get cached artist details if present.
   Future<GenericArtist?> getCachedArtist(
     String artistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final entry = await MetadataCacheStore.instance.readEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'artist',
       id: artistId,
     );
@@ -748,17 +748,17 @@ class MetadataManager extends ChangeNotifier {
         logger.w('[MetadataManager] Failed to decode cached artist: $e');
       }
     }
-    return provider.getCachedArtistInfo(artistId);
+    return cartridge.getCachedArtistInfo(artistId);
   }
 
   /// Write artist to cache store.
   Future<void> cacheArtist(
     GenericArtist artist, {
-    String? providerId,
+    String? cartridgeId,
   }) async {
-    final pid = providerId ?? artist.source;
+    final pid = cartridgeId ?? artist.source;
     await MetadataCacheStore.instance.writeEntry(
-      provider: pid,
+      cartridge: pid,
       type: 'artist',
       id: artist.id,
       payload: artist.toJson(),
@@ -769,27 +769,27 @@ class MetadataManager extends ChangeNotifier {
   /// Fetch artist and cache result.
   Future<GenericArtist> fetchArtist(
     String artistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    final artist = await provider.getArtistInfo(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final artist = await cartridge.getArtistInfo(
       artistId,
       policy: MetadataFetchPolicy.refreshAlways,
     );
-    await cacheArtist(artist, providerId: provider.providerId);
+    await cacheArtist(artist, cartridgeId: cartridge.cartridgeId);
     return artist;
   }
 
   /// Get cached user profile if present.
   Future<GenericUser?> getCachedUserProfile(
     String userId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final entry = await MetadataCacheStore.instance.readEntry(
-      provider: provider.providerId,
+      cartridge: cartridge.cartridgeId,
       type: 'user_profile',
       id: userId,
     );
@@ -806,11 +806,11 @@ class MetadataManager extends ChangeNotifier {
   /// Write user profile to cache store.
   Future<void> cacheUserProfile(
     GenericUser user, {
-    String? providerId,
+    String? cartridgeId,
   }) async {
-    final pid = providerId ?? user.source;
+    final pid = cartridgeId ?? user.source;
     await MetadataCacheStore.instance.writeEntry(
-      provider: pid,
+      cartridge: pid,
       type: 'user_profile',
       id: user.id,
       payload: user.toJson(),
@@ -821,16 +821,16 @@ class MetadataManager extends ChangeNotifier {
   /// Fetch full user profile and cache result.
   Future<GenericUser> fetchUserProfileDetails(
     String userId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    final user = await provider.getUserProfile(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final user = await cartridge.getUserProfile(
       userId,
       policy: MetadataFetchPolicy.refreshAlways,
     );
     if (user != null) {
-      await cacheUserProfile(user, providerId: provider.providerId);
+      await cacheUserProfile(user, cartridgeId: cartridge.cartridgeId);
       return user;
     }
     throw Exception('Failed to fetch user profile for $userId');
@@ -839,20 +839,20 @@ class MetadataManager extends ChangeNotifier {
   /// Get artist info by ID.
   Future<GenericArtist> getArtistInfo(
     String artistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getArtistInfo(artistId, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getArtistInfo(artistId, policy: policy);
   }
 
   final Map<String, Future<String?>> _canvasFutureCache = {};
 
   /// Get canvas background video URL for track.
-  Future<String?> getCanvasUrl(String trackId, {String? providerId, String? source}) {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    final cacheKey = '${provider.providerId}:$trackId';
+  Future<String?> getCanvasUrl(String trackId, {String? cartridgeId, String? source}) {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cacheKey = '${cartridge.cartridgeId}:$trackId';
     final existing = _canvasFutureCache[cacheKey];
     if (existing != null) {
       return existing;
@@ -860,22 +860,22 @@ class MetadataManager extends ChangeNotifier {
     if (_canvasFutureCache.length > 200) {
       _canvasFutureCache.remove(_canvasFutureCache.keys.first);
     }
-    final future = provider.getCanvasUrl(trackId);
+    final future = cartridge.getCanvasUrl(trackId);
     _canvasFutureCache[cacheKey] = future;
     return future;
   }
 
   /// Get shareable URL for an entity (track, album, artist, playlist)
-  /// from the specified provider or active default provider.
+  /// from the specified cartridge or active default cartridge.
   Future<String?> getShareUrl({
     String? source,
-    String? providerId,
+    String? cartridgeId,
     required String type,
     required String id,
   }) async {
     try {
-      final provider = _resolveProvider(providerId: providerId, source: source);
-      return await provider.getShareUrl(type: type, id: id);
+      final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+      return await cartridge.getShareUrl(type: type, id: id);
     } catch (e) {
       logger.w('[MetadataManager] Failed getShareUrl for $source/$type/$id: $e');
       return null;
@@ -885,20 +885,20 @@ class MetadataManager extends ChangeNotifier {
   /// Get similar tracks (track radio / autoplay).
   Future<List<PlaylistItem>?> getSimilarTracks(
     String trackId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getSimilarTracks(trackId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getSimilarTracks(trackId);
   }
 
   /// Get user home feed sections.
   Future<GenericHome?> getUserHome({
-    String? providerId,
+    String? cartridgeId,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId);
-    return provider.getUserHome(policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId);
+    return cartridge.getUserHome(policy: policy);
   }
 
   /// Get recommended tracks for playlist.
@@ -906,56 +906,56 @@ class MetadataManager extends ChangeNotifier {
     String playlistId,
     List<String> skippedTrackIDs, {
     int numResults = 20,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getRecommended(playlistId, skippedTrackIDs, numResults: numResults);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getRecommended(playlistId, skippedTrackIDs, numResults: numResults);
   }
 
   /// Save / unsave album in user library.
-  Future<void> saveAlbum(String albumId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.saveAlbum(albumId);
+  Future<void> saveAlbum(String albumId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.saveAlbum(albumId);
   }
 
-  Future<void> unsaveAlbum(String albumId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.unsaveAlbum(albumId);
+  Future<void> unsaveAlbum(String albumId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.unsaveAlbum(albumId);
   }
 
   /// Follow / unfollow artist in user library.
-  Future<void> followArtist(String artistId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.followArtist(artistId);
+  Future<void> followArtist(String artistId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.followArtist(artistId);
   }
 
-  Future<void> unfollowArtist(String artistId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.unfollowArtist(artistId);
+  Future<void> unfollowArtist(String artistId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.unfollowArtist(artistId);
   }
 
   /// Like status and mutations.
-  bool isTrackLiked(String trackId, {String? providerId, String? source}) {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.isTrackLiked(trackId);
+  bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.isTrackLiked(trackId);
   }
 
-  Future<void> toggleTrackLike(GenericSong track, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source ?? track.source);
-    await provider.toggleTrackLike(track);
+  Future<void> toggleTrackLike(GenericSong track, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    await cartridge.toggleTrackLike(track);
     notifyListeners();
   }
 
-  Future<void> likeTrack(GenericSong track, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source ?? track.source);
-    await provider.likeTrack(track);
+  Future<void> likeTrack(GenericSong track, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    await cartridge.likeTrack(track);
     notifyListeners();
   }
 
-  Future<void> unlikeTrack(GenericSong track, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source ?? track.source);
-    await provider.unlikeTrack(track);
+  Future<void> unlikeTrack(GenericSong track, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    await cartridge.unlikeTrack(track);
     notifyListeners();
   }
 
@@ -963,53 +963,53 @@ class MetadataManager extends ChangeNotifier {
   Future<List<PlaylistItem>> getUserSavedTracks({
     int limit = 50,
     int offset = 0,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserSavedTracks(limit: limit, offset: offset, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserSavedTracks(limit: limit, offset: offset, policy: policy);
   }
 
   Future<List<PlaylistItem>> getUserSavedTracksAll({
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserSavedTracksAll(policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserSavedTracksAll(policy: policy);
   }
 
-  Future<void> refreshSavedTracksAll({String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.refreshSavedTracksAll();
+  Future<void> refreshSavedTracksAll({String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.refreshSavedTracksAll();
   }
 
   /// User Library & Playlists
   Future<List<GenericPlaylist>> getUserPlaylists({
     int limit = 20,
     int offset = 0,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserPlaylists(limit: limit, offset: offset, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserPlaylists(limit: limit, offset: offset, policy: policy);
   }
 
   Future<GenericLibrary?> getUserLibrary({
-    String? providerId,
+    String? cartridgeId,
     String? source,
     LibrarySortMode sortMode = LibrarySortMode.recent,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    if (provider is JsMetadataSource) {
-      return provider.getUserLibrary(sortMode: sortMode, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    if (cartridge is JsMetadataSource) {
+      return cartridge.getUserLibrary(sortMode: sortMode, policy: policy);
     }
-    final playlists = await provider.getUserPlaylists(policy: policy);
-    final albums = await provider.getUserAlbums(policy: policy);
-    final artists = await provider.getUserFollowedArtists(policy: policy);
+    final playlists = await cartridge.getUserPlaylists(policy: policy);
+    final albums = await cartridge.getUserAlbums(policy: policy);
+    final artists = await cartridge.getUserFollowedArtists(policy: policy);
     return GenericLibrary(
       saved_albums: albums,
       saved_playlists: playlists,
@@ -1029,15 +1029,15 @@ class MetadataManager extends ChangeNotifier {
 
   /// Evicts cached library entries across sort modes so subsequent reads
   /// reflect pin/folder mutations immediately.
-  Future<void> evictLibraryCache({String? providerId, String? source}) async {
-    final provider = providerId ?? source ?? activeCatalogProvider?.providerId;
+  Future<void> evictLibraryCache({String? cartridgeId, String? source}) async {
+    final cartridge = cartridgeId ?? source ?? activeCatalogCartridge?.cartridgeId;
     for (final sortId in const [
       'user_library_recent',
       'user_library_recentlyAdded',
       'user_library_alphabetical',
     ]) {
       await MetadataCacheStore.instance.evictEntity(
-        provider: provider,
+        cartridge: cartridge,
         type: 'library',
         id: sortId,
       );
@@ -1047,28 +1047,28 @@ class MetadataManager extends ChangeNotifier {
   Future<List<GenericAlbum>> getUserAlbums({
     int limit = 20,
     int offset = 0,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserAlbums(limit: limit, offset: offset, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserAlbums(limit: limit, offset: offset, policy: policy);
   }
 
   Future<List<GenericSimpleArtist>> getUserFollowedArtists({
     int limit = 20,
     String? after,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserFollowedArtists(limit: limit, after: after, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserFollowedArtists(limit: limit, after: after, policy: policy);
   }
 
-  Future<void> fetchUserProfile({String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.fetchUserProfile();
+  Future<void> fetchUserProfile({String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.fetchUserProfile();
   }
 
   Future<GenericUser?> getUserProfile(
@@ -1076,12 +1076,12 @@ class MetadataManager extends ChangeNotifier {
     int playlistLimit = 10,
     int artistLimit = 10,
     int episodeLimit = 10,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserProfile(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserProfile(
       userId,
       playlistLimit: playlistLimit,
       artistLimit: artistLimit,
@@ -1092,55 +1092,55 @@ class MetadataManager extends ChangeNotifier {
 
   Future<List<GenericSimpleUser>> getUserFollowers(
     String userId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserFollowers(userId, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserFollowers(userId, policy: policy);
   }
 
   Future<List<GenericSimpleUser>> getUserFollowing(
     String userId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getUserFollowing(userId, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getUserFollowing(userId, policy: policy);
   }
 
   Future<String> createPlaylist({
     required String name,
     String? description,
     bool isPublic = false,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.createPlaylist(name: name, description: description, isPublic: isPublic);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.createPlaylist(name: name, description: description, isPublic: isPublic);
   }
 
-  Future<void> _invalidatePlaylistCache(String playlistId, String providerId) async {
+  Future<void> _invalidatePlaylistCache(String playlistId, String cartridgeId) async {
     final cleanId = playlistId.contains(':') ? playlistId.split(':').last : playlistId;
     await MetadataCacheStore.instance.invalidateEntity(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'playlist',
       id: cleanId,
     );
     await MetadataCacheStore.instance.invalidateEntity(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'full_playlist',
       id: cleanId,
     );
     if (cleanId != playlistId) {
       await MetadataCacheStore.instance.invalidateEntity(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: 'playlist',
         id: playlistId,
       );
       await MetadataCacheStore.instance.invalidateEntity(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: 'full_playlist',
         id: playlistId,
       );
@@ -1150,73 +1150,73 @@ class MetadataManager extends ChangeNotifier {
   Future<void> addTracksToPlaylist(
     String playlistId,
     List<String> trackIds, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.addTracksToPlaylist(playlistId, trackIds);
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.addTracksToPlaylist(playlistId, trackIds);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
   Future<void> addPlaylistToFolder({
     required String playlistId,
     required String folderId,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.addPlaylistToFolder(playlistId: playlistId, folderId: folderId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.addPlaylistToFolder(playlistId: playlistId, folderId: folderId);
   }
 
   Future<void> removePlaylistFromFolder({
     required String playlistId,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.removePlaylistFromFolder(playlistId: playlistId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.removePlaylistFromFolder(playlistId: playlistId);
   }
 
   Future<void> pinLibraryItem({
     required String uri,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.pinLibraryItem(uri);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.pinLibraryItem(uri);
   }
 
   Future<void> unpinLibraryItem({
     required String uri,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.unpinLibraryItem(uri);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.unpinLibraryItem(uri);
   }
 
-  Future<List<String>> getTrackGenres(String trackId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getTrackGenres(trackId);
+  Future<List<String>> getTrackGenres(String trackId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getTrackGenres(trackId);
   }
 
-  Future<String?> getTrackIsrc(String trackId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.getTrackIsrc(trackId);
+  Future<String?> getTrackIsrc(String trackId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getTrackIsrc(trackId);
   }
 
-  Future<dynamic> getNpvArtistInfo(String artistId, String trackId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    if (provider is JsMetadataSource) {
-      return provider.getNpvArtistInfo(artistId, trackId);
+  Future<dynamic> getNpvArtistInfo(String artistId, String trackId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    if (cartridge is JsMetadataSource) {
+      return cartridge.getNpvArtistInfo(artistId, trackId);
     }
-    return provider.getArtistInfo(artistId);
+    return cartridge.getArtistInfo(artistId);
   }
 
-  Future<void> renamePlaylist(String playlistId, String name, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.renamePlaylist(playlistId, name);
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+  Future<void> renamePlaylist(String playlistId, String name, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.renamePlaylist(playlistId, name);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
   Future<void> updatePlaylistDetails(
@@ -1224,66 +1224,66 @@ class MetadataManager extends ChangeNotifier {
     String? name,
     String? description,
     bool? isPublic,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.updatePlaylistDetails(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.updatePlaylistDetails(
       playlistId,
       name: name,
       description: description,
       isPublic: isPublic,
     );
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
-  Future<void> deletePlaylist(String playlistId, {String? providerId, String? source}) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.deletePlaylist(playlistId);
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+  Future<void> deletePlaylist(String playlistId, {String? cartridgeId, String? source}) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.deletePlaylist(playlistId);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
   Future<void> removeTracksFromPlaylist(
     String playlistId,
     List<String> trackIds, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.removeTracksFromPlaylist(playlistId, trackIds);
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.removeTracksFromPlaylist(playlistId, trackIds);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
   Future<void> reorderPlaylistTracks(
     String playlistId,
     int oldIndex,
     int newIndex, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    await provider.reorderPlaylistTracks(playlistId, oldIndex, newIndex);
-    await _invalidatePlaylistCache(playlistId, provider.providerId);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.reorderPlaylistTracks(playlistId, oldIndex, newIndex);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 
   Future<GenericLibrary?> fetchUserLibrarySorted({
     required LibrarySortMode sortMode,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshAlways,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.fetchUserLibrarySorted(sortMode: sortMode, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.fetchUserLibrarySorted(sortMode: sortMode, policy: policy);
   }
 
   Future<GenericSong?> searchByIsrc(
     String isrc, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.searchByIsrc(isrc, policy: policy);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.searchByIsrc(isrc, policy: policy);
   }
 
   Future<GenericSong?> matchTrack({
@@ -1292,12 +1292,12 @@ class MetadataManager extends ChangeNotifier {
     String? album,
     Duration? duration,
     String? isrc,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.matchTrack(
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.matchTrack(
       title: title,
       artist: artist,
       album: album,
@@ -1309,11 +1309,11 @@ class MetadataManager extends ChangeNotifier {
 
   Future<Map<String, bool>> checkTracksLiked(
     List<String> trackIds, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
-    final provider = _resolveProvider(providerId: providerId, source: source);
-    return provider.checkTracksLiked(trackIds);
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.checkTracksLiked(trackIds);
   }
 
   @override

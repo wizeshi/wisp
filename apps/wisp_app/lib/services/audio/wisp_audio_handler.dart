@@ -355,7 +355,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   Map<String, String> getResolvedYoutubeIdsForTracks(List<GenericSong> tracks) {
     final ids = <String, String>{};
     for (final track in tracks) {
-      final resolved = YouTubeProvider.getCachedVideoId(
+      final resolved = YouTubeCartridge.getCachedVideoId(
         track.id,
         title: track.title,
         artists: track.artists.map((a) => a.name),
@@ -376,7 +376,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     logger.d(
       '[Handoff] WispAudioHandler.applyConnectSnapshot: incoming snapshot queue=${snapshot.queue.length} index=${snapshot.currentIndex} playing=${snapshot.isPlaying}',
     );
-    await YouTubeProvider.mergeVideoIdCache(snapshot.resolvedYoutubeIds);
+    await YouTubeCartridge.mergeVideoIdCache(snapshot.resolvedYoutubeIds);
 
     await setQueue(
       snapshot.queue,
@@ -603,7 +603,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     await _loadQueue();
     await AudioMappingStore.instance.initialize();
     await AudioSourceManager.instance.initialize();
-    await YouTubeProvider.loadVideoIdCache();
+    await YouTubeCartridge.loadVideoIdCache();
     _gaplessPlaybackEnabled =
         await PreferencesProvider.isGaplessPlaybackEnabled();
     _crossfadeEnabled = await PreferencesProvider.isCrossfadeEnabled();
@@ -1695,7 +1695,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       source: lastTrack.source,
     )) {
       logger.d(
-        '[Audio/DJ] Provider for ${lastTrack.source} does not support recommendations, skipping similar tracks',
+        '[Audio/DJ] Cartridge for ${lastTrack.source} does not support recommendations, skipping similar tracks',
       );
       return false;
     }
@@ -1812,7 +1812,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _prefetchSourceTasks.remove(track.id);
     _trackQualityCache.remove(track.id);
 
-    final cachedVideoId = YouTubeProvider.getCachedVideoId(
+    final cachedVideoId = YouTubeCartridge.getCachedVideoId(
       track.id,
       title: track.title,
       artists: track.artists.map((a) => a.name),
@@ -1912,7 +1912,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         await PreferencesProvider.isAudioYouTubeEnabled();
 
     if (!audioYouTubeEnabled) {
-      throw Exception('All audio providers are disabled in Preferences.');
+      throw Exception('All audio cartridges are disabled in Preferences.');
     }
 
     if (!_isOnline) {
@@ -1934,8 +1934,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
             cacheManager.getEntry(track.id);
         final quality = cacheEntry?.qualityInfo ??
             ActiveTrackQualityInfo.create(
-              providerId: resolved.providerId,
-              providerName: resolved.providerName,
+              cartridgeId: resolved.cartridgeId,
+              cartridgeName: resolved.cartridgeName,
               targetQuality: _preferredAudioQuality,
               format: resolved.stream.format,
               bitDepth: resolved.stream.bitDepth,
@@ -1961,8 +1961,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     // Record resolved track quality in local cache
     final quality = ActiveTrackQualityInfo.create(
-      providerId: resolved.providerId,
-      providerName: resolved.providerName,
+      cartridgeId: resolved.cartridgeId,
+      cartridgeName: resolved.cartridgeName,
       targetQuality: _preferredAudioQuality,
       format: resolved.stream.format,
       bitDepth: resolved.stream.bitDepth,
@@ -1993,8 +1993,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
               artistName: track.artists.map((a) => a.name).join(', '),
               targetUrl: streamUrl,
               headers: resolved.stream.headers,
-              providerId: resolved.providerId,
-              providerName: resolved.providerName,
+              cartridgeId: resolved.cartridgeId,
+              cartridgeName: resolved.cartridgeName,
               qualityInfo: quality,
               segmentedDescriptor: resolved.stream.segmented,
               customData: resolved.stream.customData,
@@ -2124,13 +2124,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         if (resolved == null) throw Exception('Could not resolve audio stream');
 
         final format = resolved.stream.format ??
-            (resolved.providerId == 'qobuz'
+            (resolved.cartridgeId == 'qobuz'
                 ? 'flac'
-                : (resolved.providerId == 'spotify' ? 'ogg' : 'm4a'));
+                : (resolved.cartridgeId == 'spotify' ? 'ogg' : 'm4a'));
 
         final qualityInfo = ActiveTrackQualityInfo.create(
-          providerId: resolved.providerId,
-          providerName: resolved.providerName,
+          cartridgeId: resolved.cartridgeId,
+          cartridgeName: resolved.cartridgeName,
           targetQuality: _preferredAudioQuality,
           format: resolved.stream.format,
           bitDepth: resolved.stream.bitDepth,
@@ -2155,8 +2155,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
               artistName: artistNames,
               targetUrl: resolved.stream.url,
               headers: resolved.stream.headers,
-              providerId: resolved.providerId,
-              providerName: resolved.providerName,
+              cartridgeId: resolved.cartridgeId,
+              cartridgeName: resolved.cartridgeName,
               qualityInfo: qualityInfo,
               segmentedDescriptor: resolved.stream.segmented,
               customData: resolved.stream.customData,
@@ -2713,13 +2713,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         if (resolved == null) throw Exception('Could not resolve audio stream');
 
         final format = resolved.stream.format ??
-            (resolved.providerId == 'qobuz'
+            (resolved.cartridgeId == 'qobuz'
                 ? 'flac'
-                : (resolved.providerId == 'spotify' ? 'ogg' : 'm4a'));
+                : (resolved.cartridgeId == 'spotify' ? 'ogg' : 'm4a'));
 
         final qualityInfo = ActiveTrackQualityInfo.create(
-          providerId: resolved.providerId,
-          providerName: resolved.providerName,
+          cartridgeId: resolved.cartridgeId,
+          cartridgeName: resolved.cartridgeName,
           targetQuality: _preferredAudioQuality,
           format: resolved.stream.format,
           bitDepth: resolved.stream.bitDepth,
@@ -2744,8 +2744,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
               artistName: artistNames,
               targetUrl: resolved.stream.url,
               headers: resolved.stream.headers,
-              providerId: resolved.providerId,
-              providerName: resolved.providerName,
+              cartridgeId: resolved.cartridgeId,
+              cartridgeName: resolved.cartridgeName,
               qualityInfo: qualityInfo,
               segmentedDescriptor: resolved.stream.segmented,
               customData: resolved.stream.customData,
@@ -2786,7 +2786,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   Future<void> onAudioAlternativeUpdated(
     String trackId, {
-    String? providerId,
+    String? cartridgeId,
     String? mediaId,
     String? previousMediaId,
   }) async {
@@ -2802,7 +2802,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
 
     final matchingTrack = _queue.where((t) => t.id == trackId).firstOrNull;
-    final updatedVideoId = YouTubeProvider.getCachedVideoId(
+    final updatedVideoId = YouTubeCartridge.getCachedVideoId(
       trackId,
       title: matchingTrack?.title,
       artists: matchingTrack?.artists.map((a) => a.name),

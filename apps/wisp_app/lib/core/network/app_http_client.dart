@@ -71,7 +71,7 @@ class AppHttpClient {
     );
   }
 
-  /// Shared pooled HTTP client for sandboxed JS providers.
+  /// Shared pooled HTTP client for sandboxed JS cartridges.
   http.Client get bridgeClient {
     if (_bridgeClient != null) return _bridgeClient!;
     final ioClient = HttpClient()

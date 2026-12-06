@@ -1,4 +1,4 @@
-import 'package:wisp_installer/installation/models/installer_provider_item.dart';
+import 'package:wisp_installer/installation/models/installer_cartridge_item.dart';
 
 enum InstallerMode {
   express,
@@ -35,8 +35,8 @@ class InstallOptions {
   final bool createDesktopShortcut;
   final bool createStartMenuShortcut;
   final Map<InstallationComponent, bool> selectedComponents;
-  final List<InstallerProviderItem> selectedProviders;
-  final bool autoInstallAllProviders;
+  final List<InstallerCartridgeItem> selectedCartridges;
+  final bool autoInstallAllCartridges;
   final bool removeUserDataOnUninstall;
   final String? supportDirOverride;
 
@@ -47,8 +47,8 @@ class InstallOptions {
     this.createDesktopShortcut = true,
     this.createStartMenuShortcut = true,
     required this.selectedComponents,
-    this.selectedProviders = const [],
-    this.autoInstallAllProviders = false,
+    this.selectedCartridges = const [],
+    this.autoInstallAllCartridges = false,
     this.removeUserDataOnUninstall = false,
     this.supportDirOverride,
   });
@@ -60,8 +60,8 @@ class InstallOptions {
     bool? createDesktopShortcut,
     bool? createStartMenuShortcut,
     Map<InstallationComponent, bool>? selectedComponents,
-    List<InstallerProviderItem>? selectedProviders,
-    bool? autoInstallAllProviders,
+    List<InstallerCartridgeItem>? selectedCartridges,
+    bool? autoInstallAllCartridges,
     bool? removeUserDataOnUninstall,
     String? supportDirOverride,
   }) {
@@ -74,9 +74,9 @@ class InstallOptions {
       createStartMenuShortcut:
           createStartMenuShortcut ?? this.createStartMenuShortcut,
       selectedComponents: selectedComponents ?? this.selectedComponents,
-      selectedProviders: selectedProviders ?? this.selectedProviders,
-      autoInstallAllProviders:
-          autoInstallAllProviders ?? this.autoInstallAllProviders,
+      selectedCartridges: selectedCartridges ?? this.selectedCartridges,
+      autoInstallAllCartridges:
+          autoInstallAllCartridges ?? this.autoInstallAllCartridges,
       removeUserDataOnUninstall:
           removeUserDataOnUninstall ?? this.removeUserDataOnUninstall,
       supportDirOverride: supportDirOverride ?? this.supportDirOverride,
@@ -94,8 +94,8 @@ class InstallOptions {
         for (final entry in selectedComponents.entries)
           entry.key.name: entry.value,
       },
-      'selectedProviders': selectedProviders.map((p) => p.toJson()).toList(),
-      'autoInstallAllProviders': autoInstallAllProviders,
+      'selectedCartridges': selectedCartridges.map((p) => p.toJson()).toList(),
+      'autoInstallAllCartridges': autoInstallAllCartridges,
       'removeUserDataOnUninstall': removeUserDataOnUninstall,
       if (supportDirOverride != null) 'supportDirOverride': supportDirOverride,
     };
@@ -123,11 +123,12 @@ class InstallOptions {
           rawComponents[component.name] as bool? ?? false;
     }
 
-    final providersJson =
-        (json['selectedProviders'] as List<dynamic>?) ?? const [];
-    final selectedProviders = providersJson
+    final cartridgesJson =
+        (json['selectedCartridges'] as List<dynamic>?) ??
+        const [];
+    final selectedCartridges = cartridgesJson
         .whereType<Map<String, dynamic>>()
-        .map(InstallerProviderItem.fromJson)
+        .map(InstallerCartridgeItem.fromJson)
         .toList();
 
     return InstallOptions(
@@ -137,8 +138,9 @@ class InstallOptions {
       createDesktopShortcut: json['createDesktopShortcut'] as bool? ?? true,
       createStartMenuShortcut: json['createStartMenuShortcut'] as bool? ?? true,
       selectedComponents: selectedComponents,
-      selectedProviders: selectedProviders,
-      autoInstallAllProviders: json['autoInstallAllProviders'] as bool? ?? false,
+      selectedCartridges: selectedCartridges,
+      autoInstallAllCartridges:
+          (json['autoInstallAllCartridges'] as bool?) ?? false,
       removeUserDataOnUninstall:
           json['removeUserDataOnUninstall'] as bool? ?? false,
       supportDirOverride: json['supportDirOverride'] as String?,

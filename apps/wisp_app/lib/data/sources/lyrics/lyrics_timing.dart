@@ -677,8 +677,8 @@ LyricsResult removeEmptyLyricsLines(LyricsResult lyrics) {
   }
 
   return LyricsResult(
-    provider: lyrics.provider,
-    customProviderName: lyrics.customProviderName,
+    cartridge: lyrics.cartridge,
+    customCartridgeName: lyrics.customCartridgeName,
     syncMode: lyrics.syncMode,
     lines: cleanedLines,
   );

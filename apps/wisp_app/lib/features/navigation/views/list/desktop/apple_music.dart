@@ -375,7 +375,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                 );
                                 if (!context.mounted) return;
                                 if (url == null || url.isEmpty) {
-                                  context.showWarningAlert('Share URL is not supported by this provider');
+                                  context.showWarningAlert('Share URL is not supported by this cartridge');
                                   return;
                                 }
                                 await Clipboard.setData(ClipboardData(text: url));

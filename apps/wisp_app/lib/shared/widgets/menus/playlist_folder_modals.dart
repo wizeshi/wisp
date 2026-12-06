@@ -36,7 +36,7 @@ class PlaylistFolderModals {
     context.showErrorAlert(message);
   }
 
-  static Future<void> _syncRenameToProvider(
+  static Future<void> _syncRenameToCartridge(
     BuildContext context,
     LocalPlaylist localPlaylist,
     String name,
@@ -56,12 +56,12 @@ class PlaylistFolderModals {
       );
     } catch (e) {
       if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to rename on provider: $e');
+        _showSyncErrorSnack(context, 'Failed to rename on cartridge: $e');
       }
     }
   }
 
-  static Future<void> _syncDeleteToProvider(
+  static Future<void> _syncDeleteToCartridge(
     BuildContext context,
     LocalPlaylist localPlaylist,
   ) async {
@@ -79,12 +79,12 @@ class PlaylistFolderModals {
       );
     } catch (e) {
       if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to delete on provider: $e');
+        _showSyncErrorSnack(context, 'Failed to delete on cartridge: $e');
       }
     }
   }
 
-  static Future<void> _syncCreateToProvider(
+  static Future<void> _syncCreateToCartridge(
     BuildContext context,
     LocalPlaylist localPlaylist,
   ) async {
@@ -94,11 +94,11 @@ class PlaylistFolderModals {
     }
     final metadataManager = context.read<MetadataManager>();
     if (!metadataManager.isAuthenticated) {
-      _showSyncErrorSnack(context, 'Active provider is not connected.');
+      _showSyncErrorSnack(context, 'Active cartridge is not connected.');
       return;
     }
     String? linkedId;
-    final activeSource = metadataManager.activeCatalogProvider?.providerId ?? 'spotify';
+    final activeSource = metadataManager.activeCatalogCartridge?.cartridgeId ?? 'spotify';
     try {
       linkedId = await metadataManager.createPlaylist(
         name: localPlaylist.title,
@@ -116,10 +116,10 @@ class PlaylistFolderModals {
       return;
     }
     if (context.mounted) {
-      await context.read<LocalPlaylistState>().linkToProvider(
+      await context.read<LocalPlaylistState>().linkToCartridge(
         id: localPlaylist.id,
-        provider: activeSource,
-        providerId: linkedId,
+        cartridge: activeSource,
+        cartridgeId: linkedId,
       );
     }
   }
@@ -133,7 +133,7 @@ class PlaylistFolderModals {
     await localState.deletePlaylist(playlistId);
     if (localPlaylist != null) {
       if (context.mounted) {
-        await _syncDeleteToProvider(context, localPlaylist);
+        await _syncDeleteToCartridge(context, localPlaylist);
       }
     }
   }
@@ -437,7 +437,7 @@ class PlaylistFolderModals {
           .createPlaylist(title: name, thumbnailFile: selectedFile);
 
       if (modalContext.mounted) {
-        await _syncCreateToProvider(modalContext, localPlaylist);
+        await _syncCreateToCartridge(modalContext, localPlaylist);
       }
 
       if (modalContext.mounted) {
@@ -649,7 +649,7 @@ class PlaylistFolderModals {
                 final localPlaylist = localState.getById(playlist.id);
                 await localState.renamePlaylist(playlist.id, name);
                 if (localPlaylist != null && dialogContext.mounted) {
-                  await _syncRenameToProvider(context, localPlaylist, name);
+                  await _syncRenameToCartridge(context, localPlaylist, name);
                 }
                 if (dialogContext.mounted) {
                   Navigator.of(dialogContext).pop();

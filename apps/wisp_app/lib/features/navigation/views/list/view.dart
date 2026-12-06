@@ -35,7 +35,7 @@ import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/cache/metadata_diff.dart';
 import 'package:wisp/data/cache/metadata_revalidator.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
@@ -234,12 +234,12 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       if (!_libraryState.isAlbumSaved(id)) {
         final effectiveSource = source ?? _album?.source;
         MetadataCacheStore.instance.evictL1Entity(
-          provider: effectiveSource,
+          cartridge: effectiveSource,
           type: 'album',
           id: id,
         );
         MetadataCacheStore.instance.evictL1Entity(
-          provider: effectiveSource,
+          cartridge: effectiveSource,
           type: 'full_album',
           id: id,
         );
@@ -277,7 +277,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     final metadataManager = context.read<MetadataManager>();
     if (!metadataManager.isAuthenticated) {
       if (mounted) {
-        context.showWarningAlert('Provider is not connected.');
+        context.showWarningAlert('Cartridge is not connected.');
       }
       return;
     }
@@ -336,7 +336,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         localPlaylists.isLocalPlaylistId(widget.id);
 
     final metadataManager = _metadataManager;
-    if (!isLocal && !metadataManager.hasEnabledProviders) {
+    if (!isLocal && !metadataManager.hasEnabledCartridges) {
       if (mounted) {
         setState(() => _isLoading = false);
       }
@@ -356,14 +356,14 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         final localEntry = localPlaylists.getById(widget.id);
         if (localEntry?.isLinked == true && localEntry?.linkedId != null) {
           try {
-            final providerPlaylist =
+            final cartridgePlaylist =
                 await metadataManager.fetchFullPlaylistWithTracks(
               localEntry!.linkedId!,
               source: localEntry.linkedSource,
             );
-            await localPlaylists.syncFromProvider(
+            await localPlaylists.syncFromCartridge(
               id: widget.id,
-              providerTracks: providerPlaylist.songs ?? const [],
+              cartridgeTracks: cartridgePlaylist.songs ?? const [],
             );
             if (mounted) {
               final updated = localPlaylists.getGenericPlaylist(widget.id);
@@ -511,7 +511,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       (sum, item) => sum + item.durationSecs,
     );
     final activeSource =
-        _metadataManager.activeCatalogProvider?.providerId ?? '';
+        _metadataManager.activeCatalogCartridge?.cartridgeId ?? '';
     return GenericPlaylist(
       id: likedSongsPlaylistId,
       source: activeSource,
@@ -1312,11 +1312,12 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           (l) => l.isLocalPlaylistId(widget.id),
         );
 
-    final hasEnabledProviders = context.select<MetadataManager, bool>(
-      (m) => m.hasEnabledProviders,
+
+    final hasEnabledCartridges = context.select<MetadataManager, bool>(
+      (m) => m.hasEnabledCartridges,
     );
-    if (!isLocal && !hasEnabledProviders) {
-      return const ProviderDisabledState(message: 'No metadata provider is enabled.');
+    if (!isLocal && !hasEnabledCartridges) {
+      return const CartridgeDisabledState(message: 'No metadata cartridge is enabled.');
     }
     final style = context.select<PreferencesProvider, AppStyle>(
       (p) => p.style,

@@ -1,0 +1,38 @@
+{
+  "id": "album_discovery",
+  "source": "spotify",
+  "title": "Discovery",
+  "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+  "artists": [
+    {
+      "id": "artist_daft",
+      "source": "spotify",
+      "name": "Daft Punk",
+      "thumbnail_url": "https://cdn.example.com/daft.jpg"
+    }
+  ],
+  "label": "Virgin Records",
+  "release_date": "2001-03-12T00:00:00.000Z",
+  "explicit": false,
+  "duration_secs": 3660,
+  "total": 14,
+  "has_more": false,
+  "songs": [
+    {
+      "id": "track_001",
+      "source": "spotify",
+      "title": "One More Time",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "explicit": false,
+      "duration_secs": 320
+    }
+  ]
+}

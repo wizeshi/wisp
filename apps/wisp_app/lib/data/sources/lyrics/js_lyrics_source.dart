@@ -8,7 +8,7 @@ import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source.dart';
 import 'package:wisp/data/sources/lyrics/ttml_parser.dart';
-import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 
 /// A modular lyrics source powered by the shared sandboxed JavaScript runtime.
 class JsLyricsSource extends LyricsSource {
@@ -31,6 +31,7 @@ class JsLyricsSource extends LyricsSource {
   final int priority;
 
   final String? serviceId;
+  final Set<String> allowedServices;
   String? script;
   final String? scriptPath;
   bool _isInitialized = false;
@@ -47,6 +48,7 @@ class JsLyricsSource extends LyricsSource {
     },
     this.priority = 0,
     this.serviceId,
+    this.allowedServices = const {},
     required this.script,
     this.scriptPath,
   });
@@ -60,12 +62,13 @@ class JsLyricsSource extends LyricsSource {
   Future<void> _ensureLoaded() async {
     final code = script;
     if (code == null) return;
-    await SharedJsRuntime.instance.loadProvider(
+    await SharedJsRuntime.instance.loadCartridge(
       id: id,
       name: name,
       script: code,
       serviceId: serviceId,
       type: 'lyrics',
+      allowedServices: allowedServices,
     );
     script = null;
   }
@@ -90,7 +93,7 @@ class JsLyricsSource extends LyricsSource {
 
       final raw = await SharedJsRuntime.instance.getLyrics(id, query);
       if (raw == null) {
-        logger.i('[JsLyricsSource/$id] Provider returned null or empty data for "${song.title}"');
+        logger.i('[JsLyricsSource/$id] Cartridge returned null or empty data for "${song.title}"');
         return null;
       }
       return _parseJsResult(raw, mode);
@@ -121,20 +124,20 @@ class JsLyricsSource extends LyricsSource {
 
       final LyricsResult result;
       if (isTtmlPayload) {
-        final providerKey =
-            (data['provider'] as String? ?? id).trim().toLowerCase();
-        final providerName = data['providerName'] as String? ?? name;
+        final cartridgeKey =
+            (data['cartridge'] as String? ?? id).trim().toLowerCase();
+        final cartridgeName = data['cartridgeName'] as String? ?? name;
         final parsed = TtmlParser.parse(
           rawTtml,
-          defaultProviderName: providerName,
+          defaultCartridgeName: cartridgeName,
         );
-        final matchedType = LyricsProviderType.values
-            .where((e) => e.name.toLowerCase() == providerKey)
+        final matchedType = LyricsCartridgeType.values
+            .where((e) => e.name.toLowerCase() == cartridgeKey)
             .firstOrNull;
         result = LyricsResult(
-          provider: matchedType ?? LyricsProviderType.custom,
-          customProviderName:
-              matchedType == null ? providerName : parsed.customProviderName,
+          cartridge: matchedType ?? LyricsCartridgeType.custom,
+          customCartridgeName:
+              matchedType == null ? cartridgeName : parsed.customCartridgeName,
           syncMode: parsed.syncMode,
           attribution: data['attribution'] as String? ?? parsed.attribution,
           lines: parsed.lines,
@@ -142,7 +145,7 @@ class JsLyricsSource extends LyricsSource {
       } else {
         result = LyricsResult.fromWlfJson(
           data,
-          fallbackProvider: id,
+          fallbackCartridge: id,
           fallbackName: name,
         );
       }
@@ -153,7 +156,7 @@ class JsLyricsSource extends LyricsSource {
       }
 
       logger.i(
-        '[JsLyricsSource/$id] Parsed ${result.lines.length} lines from ${result.providerLabel} (mode: ${result.syncMode.name})',
+        '[JsLyricsSource/$id] Parsed ${result.lines.length} lines from ${result.cartridgeLabel} (mode: ${result.syncMode.name})',
       );
 
       return result;
@@ -165,7 +168,7 @@ class JsLyricsSource extends LyricsSource {
 
   @override
   void dispose() {
-    SharedJsRuntime.instance.unloadProvider(id, type: 'lyrics');
+    SharedJsRuntime.instance.unloadCartridge(id, type: 'lyrics');
     _isInitialized = false;
   }
 }

@@ -9,7 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_capability.dart';
-import 'package:wisp/data/sources/providers/provider_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'js_metadata_source.dart';
 
@@ -32,13 +33,13 @@ class MetadataSourceManager extends ChangeNotifier {
       _sources['spotify'] ??
       (_sources.isNotEmpty ? _sources.values.first : null);
 
-  /// Unregister and dispose a provider in memory and mark it as explicitly uninstalled
+  /// Unregister and dispose a cartridge in memory and mark it as explicitly uninstalled
   void unregisterSource(String id) {
     _explicitlyUninstalled.add(id);
     final source = _sources.remove(id);
     source?.dispose();
     logger.i(
-      '[MetadataSourceManager] Unregistered and disposed metadata provider: $id',
+      '[MetadataSourceManager] Unregistered and disposed metadata cartridge: $id',
     );
     notifyListeners();
   }
@@ -54,9 +55,9 @@ class MetadataSourceManager extends ChangeNotifier {
     await _initFuture;
   }
 
-  Future<Directory> getProvidersDirectory() async {
+  Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(supportDir.path, 'providers', 'metadata'));
+    final dir = Directory(p.join(supportDir.path, 'cartridges', 'metadata'));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
@@ -65,16 +66,16 @@ class MetadataSourceManager extends ChangeNotifier {
 
   Future<void> _doInitialize() async {
     try {
-      final userDir = await getProvidersDirectory();
+      final userDir = await getCartridgesDirectory();
       final searchDirs = <Directory>[userDir];
 
       final autoRegisterDev =
-          await PreferencesProvider.isAutoRegisterLocalProvidersEnabledStatic();
+          await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
       if (autoRegisterDev) {
         final devPaths = [
-          p.join(Directory.current.path, 'providers', 'metadata'),
-          p.join(Directory.current.path, '..', '..', 'providers', 'metadata'),
-          p.join(Directory.current.path, '..', 'providers', 'metadata'),
+          p.join(Directory.current.path, 'cartridges', 'metadata'),
+          p.join(Directory.current.path, '..', '..', 'cartridges', 'metadata'),
+          p.join(Directory.current.path, '..', 'cartridges', 'metadata'),
         ];
         for (final devPath in devPaths) {
           final devDir = Directory(devPath);
@@ -99,7 +100,17 @@ class MetadataSourceManager extends ChangeNotifier {
             final id = manifestJson['id'] as String? ?? p.basename(folder.path);
             if (_explicitlyUninstalled.contains(id)) {
               logger.d(
-                '[MetadataSourceManager] Skipping uninstalled provider: $id',
+                '[MetadataSourceManager] Skipping uninstalled cartridge: $id',
+              );
+              continue;
+            }
+            final minAppVer =
+                (manifestJson['minAppVersion'] ??
+                        manifestJson['min_app_version'])
+                    ?.toString();
+            if (!AppVersionUtils.isAppVersionCompatible(minAppVer)) {
+              logger.w(
+                '[MetadataSourceManager] Skipping cartridge "$id": requires wisp v$minAppVer',
               );
               continue;
             }
@@ -114,27 +125,32 @@ class MetadataSourceManager extends ChangeNotifier {
             final scriptFile = File(p.join(folder.path, entryName));
             if (!scriptFile.existsSync()) continue;
             final script = await scriptFile.readAsString();
-            final deps =
-                (manifestJson['dependencies'] as List?)?.cast<String>() ?? [];
+            final deps = CartridgeDependency.parseList(
+              manifestJson['dependencies'],
+            );
             if (deps.isNotEmpty) {
               final unsatisfied =
-                  await ProviderDependencyValidator.checkDependenciesAsync(
+                  await CartridgeDependencyValidator.checkDependenciesAsync(
                     deps,
                   );
               if (unsatisfied.isNotEmpty) {
                 logger.w(
-                  '[MetadataSourceManager] Skipping provider "$id" due to unsatisfied dependencies: '
+                  '[MetadataSourceManager] Skipping cartridge "$id" due to unsatisfied dependencies: '
                   '${unsatisfied.map((u) => u.message).join('; ')}',
                 );
                 continue;
               }
             }
-            final hasAuthDep = deps.any(
-              (d) => d.startsWith('auth/') || d == 'auth',
-            );
+            final hasAuthDep = deps.any((d) => d.type == 'auth');
             final supportsAuth =
                 manifestJson['auth'] as bool? ??
                 hasAuthDep || (manifestJson['service'] != null);
+            final allowedServices =
+                CartridgeDependencyValidator.resolveAllowedServices(
+                  id: id,
+                  service: service,
+                  dependencies: deps,
+                );
 
             final rawCaps =
                 (manifestJson['capabilities'] as List?)?.cast<String>() ?? [];
@@ -145,19 +161,20 @@ class MetadataSourceManager extends ChangeNotifier {
                       .toSet()
                 : null;
 
-            // Installed providers (user support dir) are added first in searchDirs.
+            // Installed cartridges (user support dir) are added first in searchDirs.
             // Don't let a dev-workspace dir override an already-registered source,
             // so that a freshly installed update isn't silently rolled back.
             if (_sources.containsKey(id)) {
               logger.d(
-                '[MetadataSourceManager] Provider $id already registered from higher-priority directory, skipping',
+                '[MetadataSourceManager] Cartridge $id already registered from higher-priority directory, skipping',
               );
               continue;
             }
 
             final source = JsMetadataSource(
-              providerId: id,
+              cartridgeId: id,
               serviceId: service,
+              allowedServices: allowedServices,
               name: name,
               displayName: displayName,
               description: description,
@@ -171,18 +188,18 @@ class MetadataSourceManager extends ChangeNotifier {
             await source.initialize();
             _sources[id] = source;
             logger.i(
-              '[MetadataSourceManager] Registered metadata provider: $id',
+              '[MetadataSourceManager] Registered metadata cartridge: $id',
             );
           } catch (e) {
             logger.w(
-              '[MetadataSourceManager] Failed loading provider in ${folder.path}: $e',
+              '[MetadataSourceManager] Failed loading cartridge in ${folder.path}: $e',
             );
           }
         }
       }
     } catch (e, stack) {
       logger.e(
-        '[MetadataSourceManager] Error scanning metadata providers: $e',
+        '[MetadataSourceManager] Error scanning metadata cartridges: $e',
         error: e,
         stackTrace: stack,
       );

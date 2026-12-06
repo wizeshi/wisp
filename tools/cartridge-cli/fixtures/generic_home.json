@@ -1,0 +1,13 @@
+{
+  "sections": {
+    "Featured": [
+      {
+        "id": "album_discovery",
+        "source": "spotify",
+        "title": "Discovery",
+        "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+        "artists": []
+      }
+    ]
+  }
+}

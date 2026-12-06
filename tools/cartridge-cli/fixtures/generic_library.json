@@ -1,0 +1,52 @@
+{
+  "saved_albums": [
+    {
+      "id": "album_discovery",
+      "source": "spotify",
+      "title": "Discovery",
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "label": "Virgin Records",
+      "release_date": "2001-03-12T00:00:00.000Z",
+      "explicit": false,
+      "songs": [],
+      "duration_secs": 3660
+    }
+  ],
+  "saved_playlists": [
+    {
+      "id": "playlist_001",
+      "source": "spotify",
+      "title": "Night Drive",
+      "thumbnail_url": "https://cdn.example.com/nightdrive.jpg",
+      "author": {
+        "id": "user_alex",
+        "source": "spotify",
+        "display_name": "Alex"
+      },
+      "songs": [],
+      "duration_secs": 0
+    }
+  ],
+  "saved_artists": [
+    {
+      "id": "artist_daft",
+      "source": "spotify",
+      "name": "Daft Punk",
+      "thumbnail_url": "https://cdn.example.com/daft.jpg",
+      "monthly_listeners": 24000000,
+      "followers": 10500000,
+      "top_songs": [],
+      "albums": []
+    }
+  ],
+  "all_organized": [],
+  "folderAssignments": {}
+}

@@ -14,7 +14,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 
 class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onSettingsTap;
@@ -718,8 +718,8 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
           selectedItemBuilder: (_) => sources
               .map(
                 (s) => Center(
-                  child: ProviderIcon(
-                    providerId: s,
+                  child: CartridgeIcon(
+                    cartridgeId: s,
                     type: 'metadata',
                     size: 15,
                     fallbackIcon: Icons.music_note,
@@ -731,8 +731,8 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
               .map(
                 (s) => DropdownMenuItem<String>(
                   value: s,
-                  child: ProviderIcon(
-                    providerId: s,
+                  child: CartridgeIcon(
+                    cartridgeId: s,
                     type: 'metadata',
                     size: 15,
                     fallbackIcon: Icons.music_note,

@@ -280,7 +280,7 @@ class ListeningHabitsService extends ChangeNotifier {
       seen.add(record.trackId);
       final effectiveSource = record.source.isNotEmpty
           ? record.source
-          : (_metadataManager?.activeCatalogProvider?.providerId ?? '');
+          : (_metadataManager?.activeCatalogCartridge?.cartridgeId ?? '');
       result.add(
         GenericSong(
           id: record.trackId,
@@ -576,7 +576,7 @@ class ListeningHabitsService extends ChangeNotifier {
 
       final metadataManager = _metadataManager;
       if (metadataManager != null) {
-        // 1. Fetch track genres via metadata provider
+        // 1. Fetch track genres via metadata cartridge
         try {
           genres = await metadataManager.getTrackGenres(
             trackId,

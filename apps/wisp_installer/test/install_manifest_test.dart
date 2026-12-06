@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/install_manifest.dart';
-import 'package:wisp_installer/installation/models/installer_provider_item.dart';
+import 'package:wisp_installer/installation/models/installer_cartridge_item.dart';
 
 void main() {
   group('Manifest and Options Serialization Tests', () {
@@ -14,7 +14,7 @@ void main() {
         desktopShortcut: true,
         startMenuShortcut: false,
         installedComponents: const ['wisp', 'Java 21 Runtime (JVM)', 'InnerTubeX'],
-        installedProviders: const ['Spotify (metadata)'],
+        installedCartridges: const ['Spotify (metadata)'],
       );
 
       final decoded = InstallManifest.fromJson(original.toJson());
@@ -25,11 +25,11 @@ void main() {
       expect(decoded.desktopShortcut, isTrue);
       expect(decoded.startMenuShortcut, isFalse);
       expect(decoded.installedComponents, original.installedComponents);
-      expect(decoded.installedProviders, original.installedProviders);
+      expect(decoded.installedCartridges, original.installedCartridges);
     });
 
     test('InstallOptions round-trips through JSON including supportDirOverride', () {
-      final provider = InstallerProviderItem(
+      final cartridge = InstallerCartridgeItem(
         id: 'lrclib',
         name: 'LRCLIB',
         type: 'lyrics',
@@ -57,8 +57,8 @@ void main() {
           InstallationComponent.InnerTubeX: true,
           InstallationComponent.YT_DLP: false,
         },
-        selectedProviders: [provider],
-        autoInstallAllProviders: false,
+        selectedCartridges: [cartridge],
+        autoInstallAllCartridges: false,
         removeUserDataOnUninstall: false,
         supportDirOverride: r'C:\Users\Alice\AppData\Roaming\dev.wizeshi\wisp',
       );
@@ -71,8 +71,8 @@ void main() {
       expect(decoded.createStartMenuShortcut, isTrue);
       expect(decoded.selectedComponents[InstallationComponent.InnerTubeX], isTrue);
       expect(decoded.selectedComponents[InstallationComponent.YT_DLP], isFalse);
-      expect(decoded.selectedProviders.length, 1);
-      expect(decoded.selectedProviders.first.uniqueKey, 'lyrics/lrclib');
+      expect(decoded.selectedCartridges.length, 1);
+      expect(decoded.selectedCartridges.first.uniqueKey, 'lyrics/lrclib');
       expect(decoded.supportDirOverride, original.supportDirOverride);
     });
   });

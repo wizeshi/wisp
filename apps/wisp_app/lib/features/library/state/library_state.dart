@@ -109,7 +109,7 @@ class LibraryState extends ChangeNotifier {
   }) {
     _folderState = folderState;
     setLocalPlaylists(localPlaylistState.genericPlaylists);
-    setHiddenRemotePlaylistIds(localPlaylistState.hiddenProviderPlaylistIds);
+    setHiddenRemotePlaylistIds(localPlaylistState.hiddenCartridgePlaylistIds);
 
     if (_metadataManager != metadataManager) {
       if (_authListener != null) {
@@ -156,7 +156,7 @@ class LibraryState extends ChangeNotifier {
     final manager = _metadataManager;
     if (manager == null) return;
 
-    if (!manager.hasEnabledProviders ||
+    if (!manager.hasEnabledCartridges ||
         !manager.hasCapability(MetadataCapability.library)) {
       _isLoading = false;
       _isRefreshing = false;
@@ -202,7 +202,7 @@ class LibraryState extends ChangeNotifier {
             final initialLikedPlaylist = buildLikedSongsPlaylist(
               userDisplayName: manager.userDisplayName,
               total: manager.likedTracksTotalCount,
-              source: manager.activeCatalogProvider?.providerId ?? '',
+              source: manager.activeCatalogCartridge?.cartridgeId ?? '',
             );
             final intPlaylists = cachedLib.saved_playlists;
             final plWithLiked = [
@@ -272,7 +272,7 @@ class LibraryState extends ChangeNotifier {
       final likedPlaylist = buildLikedSongsPlaylist(
         userDisplayName: manager.userDisplayName,
         total: manager.likedTracksTotalCount ?? cachedLiked.length,
-        source: manager.activeCatalogProvider?.providerId ?? '',
+        source: manager.activeCatalogCartridge?.cartridgeId ?? '',
       );
 
       final userLibrary = await manager.getUserLibrary(
@@ -397,7 +397,7 @@ class LibraryState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Updates sort mode and refreshes library items from provider while keeping
+  /// Updates sort mode and refreshes library items from cartridge while keeping
   /// existing items visible during background revalidation.
   Future<void> setSortModeAndReload(LibrarySortMode mode) async {
     final folderState = _folderState;
@@ -675,7 +675,7 @@ class LibraryState extends ChangeNotifier {
             cached.songs!.isNotEmpty) {
           _updatePlaylistInState(cached, preservePinned: true);
           MetadataCacheStore.instance.evictL1Entity(
-            provider: pl.source,
+            cartridge: pl.source,
             type: 'full_playlist',
             id: pl.id,
           );
@@ -691,7 +691,7 @@ class LibraryState extends ChangeNotifier {
         if (fetched.songs != null && fetched.songs!.isNotEmpty) {
           _updatePlaylistInState(fetched, preservePinned: true);
           MetadataCacheStore.instance.evictL1Entity(
-            provider: pl.source,
+            cartridge: pl.source,
             type: 'playlist',
             id: pl.id,
           );
@@ -803,7 +803,7 @@ class LibraryState extends ChangeNotifier {
   }
 
   /// Toggle or set album pinned state. Optimistically updates locally and
-  /// calls provider API, reverting on failure.
+  /// calls cartridge API, reverting on failure.
   Future<bool> toggleAlbumPin(
     GenericAlbum album, {
     bool? pinned,
@@ -862,7 +862,7 @@ class LibraryState extends ChangeNotifier {
   }
 
   /// Toggle or set artist pinned state. Optimistically updates locally and
-  /// calls provider API, reverting on failure.
+  /// calls cartridge API, reverting on failure.
   Future<bool> toggleArtistPin(
     GenericSimpleArtist artist, {
     bool? pinned,

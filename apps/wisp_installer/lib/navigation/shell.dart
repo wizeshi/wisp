@@ -8,14 +8,14 @@ import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/install_status.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/installation/services/preflight_service.dart';
-import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
 import 'package:wisp_installer/installation/services/windows_integration_service.dart';
 import 'package:wisp_installer/utils/logger.dart';
 import 'package:wisp_installer/utils/theme.dart';
 import 'package:wisp_installer/views/component_select.dart';
 import 'package:wisp_installer/views/install_complete.dart';
 import 'package:wisp_installer/views/installation_progress.dart';
-import 'package:wisp_installer/views/provider_select.dart';
+import 'package:wisp_installer/views/cartridge_select.dart';
 import 'package:wisp_installer/views/uninstall_options.dart';
 import 'package:wisp_installer/views/welcome.dart';
 import 'package:wisp_installer/widgets/license_dialog.dart';
@@ -25,7 +25,7 @@ import 'package:wisp_installer/widgets/titlebar.dart';
 enum WizardStep {
   welcome,
   components,
-  providers,
+  cartridges,
   uninstallOptions,
   installing,
   complete,
@@ -43,7 +43,7 @@ class AppShell extends StatefulWidget {
   final InstallOptions? initialElevatedOptions;
   final PreflightReport? initialPreflight;
   final Future<PreflightReport> Function()? preflightLoader;
-  final Future<ProviderCatalogResult> Function()? catalogLoader;
+  final Future<CartridgeCatalogResult> Function()? catalogLoader;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -52,7 +52,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WindowListener {
   final InstallController _installController = InstallController();
   final PreflightService _preflightService = PreflightService();
-  final ProviderCatalogService _catalogService = ProviderCatalogService();
+  final CartridgeCatalogService _catalogService = CartridgeCatalogService();
 
   WizardStep _currentStep = WizardStep.welcome;
   InstallerMode _mode = InstallerMode.express;
@@ -74,7 +74,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
   PreflightReport? _preflight;
   bool _isPreflightLoading = true;
 
-  List<InstallerProviderItem> _providers = [];
+  List<InstallerCartridgeItem> _cartridges = [];
   bool _isCatalogLoading = true;
   String? _catalogError;
   bool _isConfirmingClose = false;
@@ -121,7 +121,9 @@ class _AppShellState extends State<AppShell> with WindowListener {
       _selectedComponents = Map<InstallationComponent, bool>.from(
         elevated.selectedComponents,
       );
-      _providers = List<InstallerProviderItem>.from(elevated.selectedProviders);
+      _cartridges = List<InstallerCartridgeItem>.from(
+        elevated.selectedCartridges,
+      );
       _isCatalogLoading = false;
     }
 
@@ -155,7 +157,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
       return;
     }
 
-    unawaited(_loadProviderCatalog());
+    unawaited(_loadCartridgeCatalog());
   }
 
   Future<void> _loadPreflight({String? supportDirOverride}) async {
@@ -199,7 +201,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
     });
   }
 
-  Future<void> _loadProviderCatalog() async {
+  Future<void> _loadCartridgeCatalog() async {
     setState(() {
       _isCatalogLoading = true;
       _catalogError = null;
@@ -209,7 +211,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
         : await _catalogService.fetchCatalog();
     if (!mounted) return;
     setState(() {
-      _providers = result.providers;
+      _cartridges = result.cartridges;
       _catalogError = result.errorMessage;
       _isCatalogLoading = false;
     });
@@ -268,7 +270,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
         SidebarStepInfo(
           id: 'installing',
           title: _mode == InstallerMode.update ? 'Updating' : 'Installing',
-          subtitle: 'Core, engines & providers',
+          subtitle: 'Core, engines & cartridges',
         ),
         const SidebarStepInfo(
           id: 'complete',
@@ -290,8 +292,8 @@ class _AppShellState extends State<AppShell> with WindowListener {
         subtitle: 'Options & engines',
       ),
       SidebarStepInfo(
-        id: 'providers',
-        title: 'Providers',
+        id: 'cartridges',
+        title: 'Cartridges',
         subtitle: 'Extensions',
       ),
       SidebarStepInfo(
@@ -335,27 +337,27 @@ class _AppShellState extends State<AppShell> with WindowListener {
     });
   }
 
-  void _onToggleProvider(String uniqueKey, bool selected) {
+  void _onToggleCartridge(String uniqueKey, bool selected) {
     setState(() {
-      ProviderCatalogService.toggleProviderWithDependencies(
-        _providers,
+      CartridgeCatalogService.toggleCartridgeWithDependencies(
+        _cartridges,
         uniqueKey,
         selected,
       );
     });
   }
 
-  void _selectAllProviders() {
+  void _selectAllCartridges() {
     setState(() {
-      for (final p in _providers) {
+      for (final p in _cartridges) {
         p.isSelected = true;
       }
     });
   }
 
-  void _deselectAllProviders() {
+  void _deselectAllCartridges() {
     setState(() {
-      for (final p in _providers) {
+      for (final p in _cartridges) {
         p.isSelected = false;
       }
     });
@@ -387,8 +389,10 @@ class _AppShellState extends State<AppShell> with WindowListener {
       createDesktopShortcut: existing?.manifest?.desktopShortcut ?? true,
       createStartMenuShortcut: existing?.manifest?.startMenuShortcut ?? true,
       selectedComponents: components,
-      selectedProviders: _providers.map((p) => p.copyWith(isSelected: true)).toList(),
-      autoInstallAllProviders: true,
+      selectedCartridges: _cartridges
+          .map((p) => p.copyWith(isSelected: true))
+          .toList(),
+      autoInstallAllCartridges: true,
     );
 
     setState(() {
@@ -402,7 +406,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
   }
 
   Future<void> _startCustomInstall() async {
-    final selectedProviders = _providers
+    final selectedCartridges = _cartridges
         .where((p) => p.isSelected)
         .map((p) => p.copyWith())
         .toList();
@@ -416,8 +420,8 @@ class _AppShellState extends State<AppShell> with WindowListener {
       selectedComponents: Map<InstallationComponent, bool>.from(
         _selectedComponents,
       ),
-      selectedProviders: selectedProviders,
-      autoInstallAllProviders: false,
+      selectedCartridges: selectedCartridges,
+      autoInstallAllCartridges: false,
     );
 
     await _launchInstallOptions(options);
@@ -566,12 +570,12 @@ class _AppShellState extends State<AppShell> with WindowListener {
         case WizardStep.components:
         case WizardStep.uninstallOptions:
           _currentStep = WizardStep.welcome;
-        case WizardStep.providers:
+        case WizardStep.cartridges:
           _currentStep = WizardStep.components;
         case WizardStep.installing:
           _currentStep = _mode == InstallerMode.custom ||
                   _mode == InstallerMode.modify
-              ? WizardStep.providers
+              ? WizardStep.cartridges
               : WizardStep.welcome;
         case WizardStep.welcome:
         case WizardStep.complete:
@@ -621,17 +625,17 @@ class _AppShellState extends State<AppShell> with WindowListener {
           detectedPlatform: _detectedPlatform,
           preflight: _preflight,
         );
-      case WizardStep.providers:
-        return ProviderSelectStep(
-          key: const ValueKey(WizardStep.providers),
-          providers: _providers,
-          installedProviderKeys: _preflight?.installedProviderKeys ?? const {},
+      case WizardStep.cartridges:
+        return CartridgeSelectStep(
+          key: const ValueKey(WizardStep.cartridges),
+          cartridges: _cartridges,
+          installedCartridgeKeys: _preflight?.installedCartridgeKeys ?? const {},
           isLoading: _isCatalogLoading,
           errorMessage: _catalogError,
-          onRetry: _loadProviderCatalog,
-          onToggleProvider: _onToggleProvider,
-          onSelectAll: _selectAllProviders,
-          onDeselectAll: _deselectAllProviders,
+          onRetry: _loadCartridgeCatalog,
+          onToggleCartridge: _onToggleCartridge,
+          onSelectAll: _selectAllCartridges,
+          onDeselectAll: _deselectAllCartridges,
         );
       case WizardStep.uninstallOptions:
         return UninstallOptionsStep(
@@ -667,7 +671,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
 
   Widget? _buildBottomBar() {
     final colors = context.installerColors;
-    final selectedProviderCount = _providers.where((p) => p.isSelected).length;
+    final selectedCartridgeCount = _cartridges.where((p) => p.isSelected).length;
 
     switch (_currentStep) {
       case WizardStep.welcome:
@@ -684,15 +688,15 @@ class _AppShellState extends State<AppShell> with WindowListener {
           ),
           trailing: FilledButton.icon(
             onPressed: () =>
-                setState(() => _currentStep = WizardStep.providers),
+                setState(() => _currentStep = WizardStep.cartridges),
             icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-            label: const Text('Next: Providers'),
+            label: const Text('Next: Cartridges'),
           ),
         );
-      case WizardStep.providers:
-        final installLabel = selectedProviderCount > 0
-            ? 'Install ($selectedProviderCount providers)'
-            : 'Install without providers';
+      case WizardStep.cartridges:
+        final installLabel = selectedCartridgeCount > 0
+            ? 'Install ($selectedCartridgeCount cartridges)'
+            : 'Install without cartridges';
         return _BottomActionBar(
           colors: colors,
           leading: OutlinedButton.icon(

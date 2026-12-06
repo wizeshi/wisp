@@ -126,7 +126,7 @@ class UninstallOptionsStep extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Also remove user data, runtimes, and providers',
+                          'Also remove user data, runtimes, and cartridges',
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
@@ -135,7 +135,7 @@ class UninstallOptionsStep extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Deletes cached songs, preferences, installed providers, Java 21 runtime, NewPipe, InnerTubeX, and YT-DLP. Leave unchecked if you plan to reinstall later.',
+                          'Deletes cached songs, preferences, installed cartridges, Java 21 runtime, NewPipe, InnerTubeX, and YT-DLP. Leave unchecked if you plan to reinstall later.',
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.textSecondary,

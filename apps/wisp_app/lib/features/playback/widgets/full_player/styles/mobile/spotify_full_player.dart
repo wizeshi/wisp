@@ -21,7 +21,7 @@ import 'package:wisp/shared/widgets/display/marquee_text.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -330,18 +330,18 @@ class _SpotifyMobileFullScreenPlayerState
   Widget _buildSingleLyricsLine(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
     if (currentTrack == null) {
       return const SizedBox.shrink();
     }
 
-    final wordState = lyricsProvider.getState(
+    final wordState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.word,
     );
-    final lineState = lyricsProvider.getState(
+    final lineState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.line,
     );
@@ -349,11 +349,11 @@ class _SpotifyMobileFullScreenPlayerState
         wordState.lyrics == null &&
         wordState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.word);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
 
-    lyricsProvider.ensureDelayLoaded(currentTrack.id);
+    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = wordState.lyrics;
     final lyrics = wordLyrics?.isWordSynced == true
@@ -367,7 +367,7 @@ class _SpotifyMobileFullScreenPlayerState
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.line);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
 
@@ -385,7 +385,7 @@ class _SpotifyMobileFullScreenPlayerState
       valueListenable: context.read<PlaybackCoordinator>().effectivePositionListenable,
       builder: (ctx, basePosition, child) {
         final delayMs =
-            (lyricsProvider.getDelaySecondsCached(currentTrack.id) * 1000)
+            (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000)
                 .round();
         final adjustedPosition = basePosition.inMilliseconds - delayMs;
         final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
@@ -571,7 +571,7 @@ class _SpotifyMobileFullScreenPlayerState
   Widget _buildLyricsPreview(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     Color bgColor,
     Color? btnColor,
   ) {
@@ -580,11 +580,11 @@ class _SpotifyMobileFullScreenPlayerState
       return const SizedBox.shrink();
     }
 
-    final wordState = lyricsProvider.getState(
+    final wordState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.word,
     );
-    final lineState = lyricsProvider.getState(
+    final lineState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.line,
     );
@@ -592,11 +592,11 @@ class _SpotifyMobileFullScreenPlayerState
         wordState.lyrics == null &&
         wordState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.word);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
 
-    lyricsProvider.ensureDelayLoaded(currentTrack.id);
+    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = wordState.lyrics;
     final lyrics = wordLyrics?.isWordSynced == true
@@ -610,7 +610,7 @@ class _SpotifyMobileFullScreenPlayerState
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.line);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
 
@@ -622,7 +622,7 @@ class _SpotifyMobileFullScreenPlayerState
       valueListenable: context.read<PlaybackCoordinator>().effectivePositionListenable,
       builder: (ctx, basePosition, child) {
         final delayMs =
-            (lyricsProvider.getDelaySecondsCached(currentTrack.id) * 1000)
+            (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000)
                 .round();
         final adjustedPosition = basePosition.inMilliseconds - delayMs;
         final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
@@ -689,7 +689,7 @@ class _SpotifyMobileFullScreenPlayerState
               Text(
                 lyrics == null
                     ? ''
-                    : 'Lyrics provided by ${lyrics.providerLabel}',
+                    : 'Lyrics provided by ${lyrics.cartridgeLabel}',
                 style: TextStyle(color: Colors.white, fontSize: 12),
               ),
             ],
@@ -1320,12 +1320,11 @@ class _SpotifyMobileFullScreenPlayerState
                                                       ),
                                               ),
                                             ),
-                                            Consumer<LyricsProvider>(
-                                              builder: (ctx, lyricsProvider, _) =>
+                                            Consumer<LyricsCartridge>(
+                                              builder: (ctx, lyricsCartridge, _) =>
                                                   _buildSingleLyricsLine(
                                                     ctx,
-                                                    player,
-                                                    lyricsProvider,
+                                                    player, lyricsCartridge,
                                                   ),
                                             ),
                                             const SizedBox(height: 12),
@@ -1353,12 +1352,11 @@ class _SpotifyMobileFullScreenPlayerState
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                Consumer<LyricsProvider>(
-                                  builder: (ctx, lyricsProvider, _) =>
+                                Consumer<LyricsCartridge>(
+                                  builder: (ctx, lyricsCartridge, _) =>
                                       _buildLyricsPreview(
                                         ctx,
-                                        player,
-                                        lyricsProvider,
+                                        player, lyricsCartridge,
                                         bgColor,
                                         btnColor,
                                       ),

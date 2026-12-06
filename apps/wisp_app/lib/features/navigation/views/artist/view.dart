@@ -31,7 +31,7 @@ import 'package:wisp/shared/widgets/menus/inspect_dialog.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
@@ -135,7 +135,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
 
   Future<void> _loadArtist() async {
     final metadataManager = context.read<MetadataManager>();
-    if (!metadataManager.hasEnabledProviders) {
+    if (!metadataManager.hasEnabledCartridges) {
       if (mounted) {
         setState(() => _isLoading = false);
       }
@@ -280,9 +280,9 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   @override
   Widget build(BuildContext context) {
     final metadataManager = context.watch<MetadataManager>();
-    if (!metadataManager.hasEnabledProviders) {
-      return const ProviderDisabledState(
-        message: 'No metadata provider is enabled.',
+    if (!metadataManager.hasEnabledCartridges) {
+      return const CartridgeDisabledState(
+        message: 'No metadata cartridge is enabled.',
       );
     }
     final preferences = context.watch<PreferencesProvider>();
@@ -1148,7 +1148,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final metadataManager = context.read<MetadataManager>();
     if (!metadataManager.isAuthenticated) {
       if (mounted) {
-        context.showWarningAlert('Provider is not connected.');
+        context.showWarningAlert('Cartridge is not connected.');
       }
       return;
     }

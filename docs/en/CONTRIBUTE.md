@@ -4,9 +4,13 @@ Well, I doubt you really want to contribute, but here it goes:
 
 ### DIRECTIONS
 
-This repository is divided into two sections: ```apps``` & ```packages```.
+This repository is divided into three sections: ```apps```, ```cartridges``` & ```packages```.
+
 Apps are the actual executable you can run, so the wisp app itself, and its installer.
+
 Packages are supplementary functions used in the app, usually ones that need native interfacing (though not necessary). This is done to not overcomplicate things in the apps themselves, therefore improving the debugging experience.
+
+Cartridges are part of the app's modularity, providing ways for the app to fetch data to display it to you. They have two major benefits: they allow for easy expansion (through third-party cartridges) and they provide a way to keep the app's functionality stable without having to constantly update the app itself. They're used for authentication, metadata, lyrics and audio. The app itself does recommend officially made cartridges, and it only hard-codes some (those being for YouTube), so you can make your own and use them. Details for making your own cartridges are in the Cartridge folder [README](../../cartridges/README.md).
 
 The following instructions are for building the entire project. You'll most likely never have to know each individual package's dependencies, but it shouldn't be hard to do so, since they are made with minimal dependency requirements. 
 
@@ -53,7 +57,7 @@ This project has a little list of rules you should follow, starting with some mo
 
 Now let's get to the more technical ones: 
 3. Try to add logging, but not too much. You don't need to log every single thing happening in the app, but you also wanna be able to see what's erroring without too much change in the logs. 
-4. On the same train, prefer properly labeling the logs you add. For example for a file called example.dart, in the providers/metadata folder, the logs should look like "[Metadata/Example]" or "[Providers/Metadata/Example]". Try to keep it two layers (so the former), unless there is already a decently unrelated log on another file. For reference, try searching the codebase for "[Metadata/", since it should show you some examples.
+4. On the same train, prefer properly labeling the logs you add. For example for a file called example.dart, in the cartridges/metadata folder, the logs should look like "[Metadata/Example]" or "[Cartridges/Metadata/Example]". Try to keep it two layers (so the former), unless there is already a decently unrelated log on another file. For reference, try searching the codebase for "[Metadata/", since it should show you some examples.
 5. Try to reuse code, but also not too much. For example, if you're implementing a screen that uses song rows, prefer using existing song row widgets instead of remaking your own. But if you're implementing a screen that uses a very specific layout of song rows, and there is no existing widget that has that layout, then it's better to make a new one instead of trying to reuse an existing one and shoehorning it into the new layout.
 
 That's all for now!

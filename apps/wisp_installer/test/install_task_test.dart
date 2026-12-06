@@ -64,7 +64,7 @@ void main() {
       expect(plan, contains(InstallTaskId.downloadYtDlp));
     });
 
-    test('buildTaskPlan respects Windows WebView2, running app, and providers flags', () {
+    test('buildTaskPlan respects Windows WebView2, running app, and cartridges flags', () {
       final selected = {
         InstallationComponent.Core: true,
         InstallationComponent.EdgeWebView2: true,
@@ -78,11 +78,11 @@ void main() {
         selected,
         isWindows: true,
         includeStopRunningApp: true,
-        includeProviders: true,
+        includeCartridges: true,
       );
       expect(plan.first, InstallTaskId.stopRunningApp);
       expect(plan, contains(InstallTaskId.installEdgeWebView2));
-      expect(plan, contains(InstallTaskId.installProviders));
+      expect(plan, contains(InstallTaskId.installCartridges));
     });
 
     test('buildUninstallTaskPlan handles running app and user data flags', () {

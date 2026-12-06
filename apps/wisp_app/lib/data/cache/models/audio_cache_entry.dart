@@ -13,7 +13,7 @@ class AudioCacheEntry {
   final DateTime downloadDate;
   DateTime lastPlayedDate;
 
-  /// Detailed audio source fidelity metadata (provider, format, bit depth, sample rate, bitrate).
+  /// Detailed audio source fidelity metadata (cartridge, format, bit depth, sample rate, bitrate).
   final ActiveTrackQualityInfo? qualityInfo;
 
   /// If true, this track was explicitly downloaded by the user for offline listening.

@@ -7,7 +7,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -116,18 +116,18 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
           return true;
 
         case 'metadata':
-          await MetadataCacheStore.instance.clearProvider('spotify');
-          await MetadataCacheStore.instance.clearProvider('spotify_internal');
-          await MetadataCacheStore.instance.clearProvider('youtube');
+          await MetadataCacheStore.instance.clearCartridge('spotify');
+          await MetadataCacheStore.instance.clearCartridge('spotify_internal');
+          await MetadataCacheStore.instance.clearCartridge('youtube');
           return true;
 
         case 'yt_link':
-          await YouTubeProvider.clearVideoIdCache();
+          await YouTubeCartridge.clearVideoIdCache();
           return true;
 
         case 'lyrics':
           if (!mounted) return false;
-          await context.read<LyricsProvider>().clearCache();
+          await context.read<LyricsCartridge>().clearCache();
           return true;
       }
     } catch (e) {

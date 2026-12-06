@@ -1,0 +1,32 @@
+{
+  "format": "wlf",
+  "version": "1.0",
+  "cartridge": "custom",
+  "customCartridgeName": "spicylyrics",
+  "syncMode": "word",
+  "syncType": "word",
+  "lines": [
+    {
+      "startTimeMs": 1200,
+      "endTimeMs": 4200,
+      "content": "One more time",
+      "speaker": "left",
+      "words": [
+        { "startTimeMs": 1200, "endTimeMs": 1900, "text": "One " },
+        { "startTimeMs": 1900, "endTimeMs": 2700, "text": "more " },
+        { "startTimeMs": 2700, "endTimeMs": 4200, "text": "time" }
+      ],
+      "background": [
+        {
+          "content": "Gonna celebrate",
+          "startTimeMs": 3200,
+          "endTimeMs": 4200,
+          "words": [
+            { "startTimeMs": 3200, "endTimeMs": 3700, "text": "Gonna " },
+            { "startTimeMs": 3700, "endTimeMs": 4200, "text": "celebrate" }
+          ]
+        }
+      ]
+    }
+  ]
+}

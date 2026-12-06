@@ -18,7 +18,7 @@ abstract class LyricsSource {
   /// Whether this source is built into the app binary or loaded dynamically.
   bool get isBuiltIn => false;
 
-  /// Sync modes supported by this provider (e.g. word, line, unsynced).
+  /// Sync modes supported by this cartridge (e.g. word, line, unsynced).
   Set<LyricsSyncMode> get supportedSyncModes => {
         LyricsSyncMode.line,
         LyricsSyncMode.unsynced,

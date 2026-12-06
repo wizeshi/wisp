@@ -27,9 +27,9 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
-import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -165,7 +165,7 @@ void main() async {
   // Initialize listening habits service
   await ListeningHabitsService.instance.initialize();
 
-  // Initialize auth, metadata, and lyrics source managers early so providers are ready before UI builds
+  // Initialize auth, metadata, and lyrics source managers early so cartridges are ready before UI builds
   await AuthSourceManager.instance.initialize();
   await MetadataSourceManager.instance.initialize();
   await LyricsSourceManager.instance.initialize();
@@ -308,9 +308,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
     return MultiProvider(
       providers: [
         // Providers for various services and state management
-        ChangeNotifierProvider(create: (_) => YouTubeMetadataProvider()),
+        ChangeNotifierProvider(create: (_) => YouTubeMetadataCartridge()),
 
-        ChangeNotifierProvider(create: (_) => LyricsProvider()),
+        ChangeNotifierProvider(create: (_) => LyricsCartridge()),
 
         ChangeNotifierProvider.value(value: AuthSourceManager.instance),
         ChangeNotifierProvider.value(value: AudioSourceManager.instance),
@@ -319,13 +319,13 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
         ChangeNotifierProvider.value(value: _preferences),
         ChangeNotifierProxyProvider2<
-          YouTubeMetadataProvider,
+          YouTubeMetadataCartridge,
           PreferencesProvider,
           MetadataManager
         >(
           create: (ctx) {
             final m = MetadataManager(
-              youtubeProvider: ctx.read<YouTubeMetadataProvider>(),
+              youtubeCartridge: ctx.read<YouTubeMetadataCartridge>(),
               preferences: ctx.read<PreferencesProvider>(),
             );
             ListeningHabitsService.instance.bindMetadataManager(m);
@@ -336,7 +336,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
             final m =
                 manager ??
                 MetadataManager(
-                  youtubeProvider: youtube,
+                  youtubeCartridge: youtube,
                   preferences: preferences,
                 );
             m.bindPreferences(preferences);

@@ -24,7 +24,7 @@ enum AudioQuality {
   }
 }
 
-/// Standardized search query passed to audio providers to resolve stream candidates.
+/// Standardized search query passed to audio cartridges to resolve stream candidates.
 class AudioSearchQuery {
   final String title;
   final List<String> artists;
@@ -52,11 +52,11 @@ class AudioSearchQuery {
       );
 }
 
-/// A matched audio track candidate returned by an audio provider.
+/// A matched audio track candidate returned by an audio cartridge.
 class AudioTrackCandidate {
   final String mediaId;
-  final String providerId;
-  final String? providerName;
+  final String cartridgeId;
+  final String? cartridgeName;
   final String title;
   final String artist;
   final String? album;
@@ -67,8 +67,8 @@ class AudioTrackCandidate {
 
   AudioTrackCandidate({
     required this.mediaId,
-    required this.providerId,
-    this.providerName,
+    required this.cartridgeId,
+    this.cartridgeName,
     required this.title,
     required this.artist,
     this.album,
@@ -182,7 +182,7 @@ class AudioStreamResult {
   bool get isSegmented => segmented != null;
 }
 
-/// Base interface for modular audio streaming providers.
+/// Base interface for modular audio streaming cartridges.
 abstract class AudioSource {
   /// Unique identifier (e.g. 'youtube', 'qobuz', 'soundcloud').
   String get id;
@@ -202,7 +202,7 @@ abstract class AudioSource {
   /// Whether this audio source uses ISRC metadata during search.
   bool get supportsIsrcSearch => false;
 
-  /// Audio qualities delivered by this provider.
+  /// Audio qualities delivered by this cartridge.
   Set<AudioQuality> get supportedQualities => {
         AudioQuality.standard,
         AudioQuality.high,

@@ -18,7 +18,7 @@ import 'package:wisp/data/cache/metadata_diff.dart';
 import 'package:wisp/data/cache/metadata_revalidator.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 
@@ -104,7 +104,7 @@ class UserDetailViewState extends State<UserDetailView> {
 
   Future<void> _loadUser() async {
     final metadataManager = context.read<MetadataManager>();
-    if (!metadataManager.hasEnabledProviders) {
+    if (!metadataManager.hasEnabledCartridges) {
       if (mounted) {
         setState(() => _isLoading = false);
       }
@@ -247,8 +247,8 @@ class UserDetailViewState extends State<UserDetailView> {
   @override
   Widget build(BuildContext context) {
     final metadataManager = context.watch<MetadataManager>();
-    if (!metadataManager.hasEnabledProviders) {
-      return const ProviderDisabledState(message: 'No metadata provider is enabled.');
+    if (!metadataManager.hasEnabledCartridges) {
+      return const CartridgeDisabledState(message: 'No metadata cartridge is enabled.');
     }
 
     final user = _user;

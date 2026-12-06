@@ -24,7 +24,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/shared/widgets/artwork/liked_songs_art.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'adaptive_context_menu.dart';
 import 'playlist_folder_modals.dart';
 import 'inspect_dialog.dart';
@@ -52,7 +52,7 @@ class EntityContextMenus {
     );
     if (!context.mounted) return;
     if (url == null || url.isEmpty) {
-      context.showWarningAlert('Share URL is not supported by this provider');
+      context.showWarningAlert('Share URL is not supported by this cartridge');
       return;
     }
     await Clipboard.setData(ClipboardData(text: url));
@@ -68,7 +68,7 @@ class EntityContextMenus {
   }) => copyShareUrl(context, source: source, type: type, id: id);
 
   /// Builds a unified mobile context menu header with entity artwork,
-  /// title/subtitle metadata, and the source provider icon.
+  /// title/subtitle metadata, and the source cartridge icon.
   static Widget _buildMobilePreviewHeader(
     BuildContext context, {
     required String title,
@@ -129,8 +129,8 @@ class EntityContextMenus {
             ),
           ),
           const SizedBox(width: 10),
-          ProviderIcon(
-            providerId: source,
+          CartridgeIcon(
+            cartridgeId: source,
             type: 'metadata',
             size: 22,
             color: colors.textSecondary,
@@ -694,15 +694,15 @@ class EntityContextMenus {
 
           await player.onAudioAlternativeUpdated(
             track.id,
-            providerId: selection.providerId,
+            cartridgeId: selection.cartridgeID,
             mediaId: selection.mediaId,
           );
 
           if (!context.mounted) return;
           context.showSuccessAlert(
             selection.isClear
-                ? '${selection.providerId} mapping cleared'
-                : 'Alternative saved for ${selection.providerId}',
+                ? '${selection.cartridgeID} mapping cleared'
+                : 'Alternative saved for ${selection.cartridgeID}',
           );
         },
       ),
@@ -1122,7 +1122,7 @@ class EntityContextMenus {
           final metadataManager = context.read<MetadataManager>();
           if (!metadataManager.isAuthenticated) {
             if (!context.mounted) return;
-            context.showWarningAlert('Provider is not connected.');
+            context.showWarningAlert('Cartridge is not connected.');
             return;
           }
           try {
@@ -1312,7 +1312,7 @@ class EntityContextMenus {
           final metadataManager = context.read<MetadataManager>();
           if (!metadataManager.isAuthenticated) {
             if (!context.mounted) return;
-            context.showWarningAlert('Provider is not connected.');
+            context.showWarningAlert('Cartridge is not connected.');
             return;
           }
           try {

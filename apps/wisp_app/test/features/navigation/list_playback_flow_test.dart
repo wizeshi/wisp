@@ -201,18 +201,18 @@ class _RecordingPlaybackCoordinator extends ChangeNotifier
 
 class _FakeMetadataManager extends ChangeNotifier implements MetadataManager {
   @override
-  bool get hasEnabledProviders => true;
+  bool get hasEnabledCartridges => true;
 
   @override
-  bool isTrackLiked(String trackId, {String? providerId, String? source}) =>
+  bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) =>
       false;
 
   @override
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) => true;
 
   @override
   Future<void> ensureLikedTracksLoaded({
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {}
 

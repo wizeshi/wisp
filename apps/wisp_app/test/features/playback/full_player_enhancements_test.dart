@@ -11,7 +11,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
@@ -148,7 +148,7 @@ class _FakeCoverArtPaletteProvider extends Fake
   void dispose() {}
 }
 
-class _FakeLyricsProvider extends Fake implements LyricsProvider {
+class _FakeLyricsCartridge extends Fake implements LyricsCartridge {
   final Set<VoidCallback> _listeners = <VoidCallback>{};
   int getStateCalls = 0;
 
@@ -245,29 +245,29 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
   void dispose() {}
 
   @override
-  bool isTrackLiked(String trackId, {String? providerId, String? source}) =>
+  bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) =>
       false;
 
   @override
   Future<void> ensureLikedTracksLoaded({
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {}
 
   @override
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) => true;
 
   @override
   bool hasCapability(
     MetadataCapability capability, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) => capability == MetadataCapability.canvas && canvasSupported;
 
   @override
   Future<String?> getCanvasUrl(
     String trackId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async => canvasUrl;
 }
@@ -788,8 +788,8 @@ void main() {
                   canvasUrl: 'https://example.com/canvas.mp4',
                 ),
               ),
-              ChangeNotifierProvider<LyricsProvider>(
-                create: (_) => _FakeLyricsProvider(),
+              ChangeNotifierProvider<LyricsCartridge>(
+                create: (_) => _FakeLyricsCartridge(),
               ),
               ChangeNotifierProvider<ConnectSessionProvider>(
                 create: (_) => _FakeConnectSessionProvider(),
@@ -860,7 +860,7 @@ void main() {
     );
 
     testWidgets(
-      'AppleMusicDesktopFullScreenPlayer does not rebuild root canvas when LyricsProvider notifies',
+      'AppleMusicDesktopFullScreenPlayer does not rebuild root canvas when LyricsCartridge notifies',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 720);
         tester.view.devicePixelRatio = 1.0;
@@ -888,7 +888,7 @@ void main() {
 
         final prefs = PreferencesProvider();
         await prefs.setAnimatedCanvasEnabled(true);
-        final lyricsProvider = _FakeLyricsProvider();
+        final lyricsCartridge = _FakeLyricsCartridge();
         final audioHandler = _FakeQueueAudioHandler([track]);
         final coordinator = PlaybackCoordinator();
         addTearDown(coordinator.dispose);
@@ -909,8 +909,8 @@ void main() {
                   canvasUrl: 'https://example.com/canvas.mp4',
                 ),
               ),
-              ChangeNotifierProvider<LyricsProvider>.value(
-                value: lyricsProvider,
+              ChangeNotifierProvider<LyricsCartridge>.value(
+                value: lyricsCartridge,
               ),
               ChangeNotifierProvider<ConnectSessionProvider>(
                 create: (_) => _FakeConnectSessionProvider(),
@@ -932,7 +932,7 @@ void main() {
           find.byType(CanvasVideo),
         );
 
-        lyricsProvider.notifyTestListeners();
+        lyricsCartridge.notifyTestListeners();
         await tester.pump();
 
         final afterCanvasWidget = tester.widget<CanvasVideo>(
@@ -971,7 +971,7 @@ void main() {
         );
 
         final prefs = PreferencesProvider();
-        final lyricsProvider = _FakeLyricsProvider();
+        final lyricsCartridge = _FakeLyricsCartridge();
         final audioHandler = _FakeQueueAudioHandler([track]);
         final coordinator = PlaybackCoordinator();
         addTearDown(coordinator.dispose);
@@ -989,8 +989,8 @@ void main() {
               ChangeNotifierProvider<MetadataManager>(
                 create: (_) => _FakeMetadataManager(),
               ),
-              ChangeNotifierProvider<LyricsProvider>.value(
-                value: lyricsProvider,
+              ChangeNotifierProvider<LyricsCartridge>.value(
+                value: lyricsCartridge,
               ),
               ChangeNotifierProvider<ConnectSessionProvider>(
                 create: (_) => _FakeConnectSessionProvider(),

@@ -51,21 +51,21 @@ void main() {
     expect(legacyFile.existsSync(), isFalse);
     expect(
       AudioMappingStore.instance.findMediaId(
-        providerId: 'youtube',
+        cartridgeID: 'youtube',
         trackId: 'track_1',
       ),
       equals('yt_vid_1'),
     );
     expect(
       AudioMappingStore.instance.findMediaId(
-        providerId: 'youtube',
+        cartridgeID: 'youtube',
         trackId: 'track_2',
       ),
       equals('yt_vid_2'),
     );
     expect(
       AudioMappingStore.instance.findMediaId(
-        providerId: 'youtube',
+        cartridgeID: 'youtube',
         trackId: 'track_3',
       ),
       equals('yt_vid_3'),
@@ -74,8 +74,8 @@ void main() {
     expect(prefs.containsKey('youtube_video_id_cache'), isFalse);
   });
 
-  test('YouTubeProvider caches under proper title+artist canonical keys and trackId fallback', () async {
-    await YouTubeProvider.cacheVideoId(
+  test('YouTubeCartridge caches under proper title+artist canonical keys and trackId fallback', () async {
+    await YouTubeCartridge.cacheVideoId(
       'sp_track_1',
       'vid_canon',
       title: 'Let It Happen',
@@ -84,7 +84,7 @@ void main() {
 
     // Canonical lookup succeeds even under a different trackId
     expect(
-      YouTubeProvider.getCachedVideoId(
+      YouTubeCartridge.getCachedVideoId(
         'different_track_id',
         title: 'Let It Happen',
         artists: const ['Tame Impala'],
@@ -100,12 +100,12 @@ void main() {
     expect(AudioMappingStore.instance.contains(titleOnlyKey), isFalse);
 
     // TrackId-only caching without artists stores under trackId without title-only canonical pollution
-    await YouTubeProvider.cacheVideoId(
+    await YouTubeCartridge.cacheVideoId(
       'sp_track_2',
       'vid_id_only',
       title: 'Borderline',
     );
-    expect(YouTubeProvider.getCachedVideoId('sp_track_2'), equals('vid_id_only'));
+    expect(YouTubeCartridge.getCachedVideoId('sp_track_2'), equals('vid_id_only'));
     expect(
       AudioMappingStore.instance.contains(
         AudioMappingStore.canonicalKey(title: 'Borderline', artists: const []),
@@ -114,17 +114,17 @@ void main() {
     );
 
     expect(
-      YouTubeProvider.getVideoIdCacheSnapshot(),
+      YouTubeCartridge.getVideoIdCacheSnapshot(),
       containsPair('sp_track_2', 'vid_id_only'),
     );
 
-    await YouTubeProvider.removeCachedVideoId(
+    await YouTubeCartridge.removeCachedVideoId(
       'sp_track_1',
       title: 'Let It Happen',
       artists: const ['Tame Impala'],
     );
     expect(
-      YouTubeProvider.getCachedVideoId(
+      YouTubeCartridge.getCachedVideoId(
         'sp_track_1',
         title: 'Let It Happen',
         artists: const ['Tame Impala'],

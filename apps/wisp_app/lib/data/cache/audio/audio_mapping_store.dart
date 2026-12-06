@@ -9,22 +9,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 
-/// Single provider resolution entry within a track's audio mapping list.
+/// Single cartridge resolution entry within a track's audio mapping list.
 class AudioMappingItem {
-  final String providerID;
+  final String cartridgeID;
   final String mediaID;
   final bool manualOverride;
   final DateTime resolvedAt;
 
   AudioMappingItem({
-    required this.providerID,
+    required this.cartridgeID,
     required this.mediaID,
     this.manualOverride = false,
     DateTime? resolvedAt,
   }) : resolvedAt = resolvedAt ?? DateTime.now();
 
   Map<String, dynamic> toJson() => {
-        'providerID': providerID,
+        'cartridgeID': cartridgeID,
         'mediaID': mediaID,
         'manualOverride': manualOverride,
         'resolvedAt': resolvedAt.toUtc().toIso8601String(),
@@ -32,7 +32,7 @@ class AudioMappingItem {
 
   factory AudioMappingItem.fromJson(Map<String, dynamic> json) {
     return AudioMappingItem(
-      providerID: json['providerID'] as String? ?? 'youtube',
+      cartridgeID: json['cartridgeID'] as String? ?? 'youtube',
       mediaID: json['mediaID'] as String? ?? '',
       manualOverride: json['manualOverride'] as bool? ?? false,
       resolvedAt: json['resolvedAt'] != null
@@ -43,11 +43,11 @@ class AudioMappingItem {
   }
 }
 
-/// Standalone persistent store for canonical track metadata -> provider audio media IDs.
+/// Standalone persistent store for canonical track metadata -> cartridge audio media IDs.
 ///
 /// Keys are canonical, alphabetically-sorted lowercase word tokens extracted from track
 /// title and artist list (e.g. "Let It Happen - Tame Impala" -> "happen_impala_it_let_tame").
-/// This ensures that even if two different metadata providers (Spotify, local files, etc.)
+/// This ensures that even if two different metadata cartridges (Spotify, local files, etc.)
 /// query the same track, the audio resolution is preserved without re-querying.
 class AudioMappingStore {
   static final AudioMappingStore instance = AudioMappingStore._();
@@ -188,7 +188,7 @@ class AudioMappingStore {
         if (videoId.isEmpty) continue;
 
         final item = AudioMappingItem(
-          providerID: 'youtube',
+          cartridgeID: 'youtube',
           mediaID: videoId,
           manualOverride: isManual,
           resolvedAt: resolvedAt,
@@ -203,7 +203,7 @@ class AudioMappingStore {
 
         for (final key in candidateKeys) {
           final existing = List<AudioMappingItem>.from(_mappings[key] ?? const []);
-          final hasYt = existing.any((m) => m.providerID == 'youtube');
+          final hasYt = existing.any((m) => m.cartridgeID == 'youtube');
           if (!hasYt) {
             existing.add(item);
             _mappings[key] = existing;
@@ -240,8 +240,8 @@ class AudioMappingStore {
         final mediaId = entry.value.toString();
         if (mediaId.isEmpty) continue;
         final existing = List<AudioMappingItem>.from(_mappings[entry.key] ?? const []);
-        if (!existing.any((m) => m.providerID == 'youtube')) {
-          existing.add(AudioMappingItem(providerID: 'youtube', mediaID: mediaId));
+        if (!existing.any((m) => m.cartridgeID == 'youtube')) {
+          existing.add(AudioMappingItem(cartridgeID: 'youtube', mediaID: mediaId));
           _mappings[entry.key] = existing;
           migrated++;
         }
@@ -260,21 +260,21 @@ class AudioMappingStore {
     }
   }
 
-  /// Resolves the first cached media ID for [providerId], checking [canonicalKey]
+  /// Resolves the first cached media ID for [cartridgeID], checking [canonicalKey]
   /// first and falling back to [trackId] if provided.
   String? findMediaId({
-    required String providerId,
+    required String cartridgeID,
     String? canonicalKey,
     String? trackId,
   }) {
     if (canonicalKey != null && canonicalKey.isNotEmpty) {
-      final byCanonical = getMapping(canonicalKey, providerId);
+      final byCanonical = getMapping(canonicalKey, cartridgeID);
       if (byCanonical != null && byCanonical.mediaID.isNotEmpty) {
         return byCanonical.mediaID;
       }
     }
     if (trackId != null && trackId.isNotEmpty) {
-      final byTrackId = getMapping(trackId, providerId);
+      final byTrackId = getMapping(trackId, cartridgeID);
       if (byTrackId != null && byTrackId.mediaID.isNotEmpty) {
         return byTrackId.mediaID;
       }
@@ -282,14 +282,14 @@ class AudioMappingStore {
     return null;
   }
 
-  /// Gets the resolution entry for a specific provider under [canonicalKey].
-  AudioMappingItem? getMapping(String canonicalKey, String providerId) {
+  /// Gets the resolution entry for a specific cartridge under [canonicalKey].
+  AudioMappingItem? getMapping(String canonicalKey, String cartridgeID) {
     final list = _mappings[canonicalKey];
     if (list == null) return null;
-    return list.where((item) => item.providerID == providerId).firstOrNull;
+    return list.where((item) => item.cartridgeID == cartridgeID).firstOrNull;
   }
 
-  /// Gets all provider resolution entries for [canonicalKey].
+  /// Gets all cartridge resolution entries for [canonicalKey].
   List<AudioMappingItem> getMappings(String canonicalKey) {
     return List.unmodifiable(_mappings[canonicalKey] ?? const <AudioMappingItem>[]);
   }
@@ -297,10 +297,10 @@ class AudioMappingStore {
   /// Checks if any mappings exist for [canonicalKey].
   bool contains(String canonicalKey) => _mappings.containsKey(canonicalKey);
 
-  /// Caches or updates a provider mapping entry under [canonicalKey].
+  /// Caches or updates a cartridge mapping entry under [canonicalKey].
   Future<void> setMapping(String canonicalKey, AudioMappingItem item) async {
     final list = List<AudioMappingItem>.from(_mappings[canonicalKey] ?? const []);
-    final index = list.indexWhere((existing) => existing.providerID == item.providerID);
+    final index = list.indexWhere((existing) => existing.cartridgeID == item.cartridgeID);
 
     if (index >= 0) {
       list[index] = item;
@@ -312,9 +312,9 @@ class AudioMappingStore {
     _scheduleDebouncedFlush();
   }
 
-  /// Removes a mapping for a specific provider, or all mappings under [canonicalKey].
-  Future<void> removeMapping(String canonicalKey, {String? providerId}) async {
-    if (providerId == null) {
+  /// Removes a mapping for a specific cartridge, or all mappings under [canonicalKey].
+  Future<void> removeMapping(String canonicalKey, {String? cartridgeID}) async {
+    if (cartridgeID == null) {
       if (_mappings.remove(canonicalKey) != null) {
         _scheduleDebouncedFlush();
       }
@@ -324,7 +324,7 @@ class AudioMappingStore {
     final list = _mappings[canonicalKey];
     if (list == null) return;
 
-    final updated = list.where((item) => item.providerID != providerId).toList();
+    final updated = list.where((item) => item.cartridgeID != cartridgeID).toList();
     if (updated.isEmpty) {
       _mappings.remove(canonicalKey);
     } else {
@@ -361,7 +361,7 @@ class AudioMappingStore {
     for (final entry in map.entries) {
       final existing = List<AudioMappingItem>.from(_mappings[entry.key] ?? const []);
       for (final newItem in entry.value) {
-        final idx = existing.indexWhere((e) => e.providerID == newItem.providerID);
+        final idx = existing.indexWhere((e) => e.cartridgeID == newItem.cartridgeID);
         if (idx >= 0) {
           existing[idx] = newItem;
         } else {
@@ -381,12 +381,12 @@ class AudioMappingStore {
     });
   }
 
-  /// Returns a key -> mediaId snapshot for a single [providerId].
-  Map<String, String> getProviderSnapshot(String providerId) {
+  /// Returns a key -> mediaId snapshot for a single [cartridgeID].
+  Map<String, String> getCartridgeSnapshot(String cartridgeID) {
     final snapshot = <String, String>{};
     for (final entry in _mappings.entries) {
       for (final item in entry.value) {
-        if (item.providerID == providerId && item.mediaID.isNotEmpty) {
+        if (item.cartridgeID == cartridgeID && item.mediaID.isNotEmpty) {
           snapshot[entry.key] = item.mediaID;
           break;
         }
@@ -395,9 +395,9 @@ class AudioMappingStore {
     return snapshot;
   }
 
-  /// Merges `key -> mediaId` mappings for [providerId] into the cache.
-  Future<void> mergeProviderMappings(
-    String providerId,
+  /// Merges `key -> mediaId` mappings for [cartridgeID] into the cache.
+  Future<void> mergeCartridgeMappings(
+    String cartridgeID,
     Map<String, String> map,
   ) async {
     if (map.isEmpty) return;
@@ -405,10 +405,10 @@ class AudioMappingStore {
       if (entry.value.isEmpty) continue;
       final existing = List<AudioMappingItem>.from(_mappings[entry.key] ?? const []);
       final newItem = AudioMappingItem(
-        providerID: providerId,
+        cartridgeID: cartridgeID,
         mediaID: entry.value,
       );
-      final idx = existing.indexWhere((e) => e.providerID == providerId);
+      final idx = existing.indexWhere((e) => e.cartridgeID == cartridgeID);
       if (idx >= 0) {
         existing[idx] = newItem;
       } else {
@@ -419,11 +419,11 @@ class AudioMappingStore {
     _scheduleDebouncedFlush();
   }
 
-  /// Removes all mapping entries for [providerId] and flushes to disk.
-  Future<void> clearProvider(String providerId) async {
+  /// Removes all mapping entries for [cartridgeID] and flushes to disk.
+  Future<void> clearCartridge(String cartridgeID) async {
     final emptyKeys = <String>[];
     for (final entry in _mappings.entries) {
-      entry.value.removeWhere((item) => item.providerID == providerId);
+      entry.value.removeWhere((item) => item.cartridgeID == cartridgeID);
       if (entry.value.isEmpty) {
         emptyKeys.add(entry.key);
       }

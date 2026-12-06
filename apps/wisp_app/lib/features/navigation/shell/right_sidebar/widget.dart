@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 
@@ -17,7 +18,6 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -311,11 +311,11 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                 data.playbackContextType == PlaybackContextType.album ||
                 data.playbackContextType == PlaybackContextType.artist);
         final trackSource = track?.source ?? 'spotify';
-        final provider = metadataManager.getProviderForSource(trackSource);
+        final cartridge = metadataManager.getCartridgeForSource(trackSource);
         final canUseCanvas =
             useCanvas &&
-            provider != null &&
-            provider.supports(MetadataCapability.canvas);
+            cartridge != null &&
+            cartridge.supports(MetadataCapability.canvas);
 
         if (track?.id != _cachedTrackId ||
             trackSource != _cachedSource ||
@@ -1587,19 +1587,19 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
     final fgSecondary = fgPrimary.withValues(alpha: 0.72);
     final btnColor = primary;
 
-    return Consumer<LyricsProvider>(
-      builder: (context, lyricsProvider, child) {
-        final wordState = lyricsProvider.getState(track, LyricsSyncMode.word);
-        final lineState = lyricsProvider.getState(track, LyricsSyncMode.line);
+    return Consumer<LyricsCartridge>(
+      builder: (context, lyricsCartridge, child) {
+        final wordState = lyricsCartridge.getState(track, LyricsSyncMode.word);
+        final lineState = lyricsCartridge.getState(track, LyricsSyncMode.line);
         if (!wordState.isLoading &&
             wordState.lyrics == null &&
             wordState.error == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            lyricsProvider.ensureLyrics(track, LyricsSyncMode.word);
+            lyricsCartridge.ensureLyrics(track, LyricsSyncMode.word);
           });
         }
 
-        lyricsProvider.ensureDelayLoaded(track.id);
+        lyricsCartridge.ensureDelayLoaded(track.id);
 
         final wordLyrics = wordState.lyrics;
         final lyrics = wordLyrics?.isWordSynced == true
@@ -1613,7 +1613,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
             lineState.lyrics == null &&
             lineState.error == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            lyricsProvider.ensureLyrics(track, LyricsSyncMode.line);
+            lyricsCartridge.ensureLyrics(track, LyricsSyncMode.line);
           });
         }
 
@@ -1667,7 +1667,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                             )
                           else
                             RepaintBoundary(
-                              child: Selector<LyricsProvider, double>(
+                              child: Selector<LyricsCartridge, double>(
                                 selector: (context, p) =>
                                     p.getDelaySecondsCached(track.id),
                                 builder: (context, delaySeconds, _) {
@@ -1725,7 +1725,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                           Text(
                             lyrics == null
                                 ? ''
-                                : 'Lyrics provided by ${lyrics.providerLabel}',
+                                : 'Lyrics provided by ${lyrics.cartridgeLabel}',
                             style: TextStyle(color: fgSecondary, fontSize: 11),
                           ),
                         ],

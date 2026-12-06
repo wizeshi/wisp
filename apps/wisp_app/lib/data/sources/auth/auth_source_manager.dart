@@ -9,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_dependency_validator.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular authentication sources.
@@ -30,7 +32,7 @@ class AuthSourceManager extends ChangeNotifier {
     _explicitlyUninstalled.add(key);
     final source = _sources.remove(key);
     source?.dispose();
-    logger.i('[AuthSourceManager] Unregistered auth provider: $key');
+    logger.i('[AuthSourceManager] Unregistered auth cartridge: $key');
     notifyListeners();
   }
 
@@ -68,7 +70,7 @@ class AuthSourceManager extends ChangeNotifier {
     if (auth != null) {
       await auth.login();
     } else {
-      logger.w('[AuthSourceManager] No auth provider found for $serviceOrId');
+      logger.w('[AuthSourceManager] No auth cartridge found for $serviceOrId');
     }
   }
 
@@ -116,9 +118,9 @@ class AuthSourceManager extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<Directory> getProvidersDirectory() async {
+  Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(supportDir.path, 'providers', 'auth'));
+    final dir = Directory(p.join(supportDir.path, 'cartridges', 'auth'));
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
@@ -126,18 +128,18 @@ class AuthSourceManager extends ChangeNotifier {
   }
 
   Future<void> _doInitialize() async {
-    logger.i('[AuthSourceManager] Initializing auth sources...');
+    logger.i('[AuthSourceManager] Initializing auth cartridges...');
     try {
-      final userDir = await getProvidersDirectory();
+      final userDir = await getCartridgesDirectory();
       await _loadDirectory(userDir);
 
       final autoRegisterDev =
-          await PreferencesProvider.isAutoRegisterLocalProvidersEnabledStatic();
+          await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
       if (autoRegisterDev) {
         final devPaths = [
-          p.join(Directory.current.path, 'providers', 'auth'),
-          p.join(Directory.current.path, '..', '..', 'providers', 'auth'),
-          p.join(Directory.current.path, '..', 'providers', 'auth'),
+          p.join(Directory.current.path, 'cartridges', 'auth'),
+          p.join(Directory.current.path, '..', '..', 'cartridges', 'auth'),
+          p.join(Directory.current.path, '..', 'cartridges', 'auth'),
         ];
         for (final dp in devPaths) {
           final d = Directory(dp);
@@ -174,7 +176,17 @@ class AuthSourceManager extends ChangeNotifier {
           if (_explicitlyUninstalled.contains(key)) continue;
           if (_sources.containsKey(key)) {
             logger.d(
-              '[AuthSourceManager] Provider $key already registered from higher-priority directory, skipping',
+              '[AuthSourceManager] Cartridge $key already registered from higher-priority directory, skipping',
+            );
+            continue;
+          }
+
+          final minAppVer =
+              (manifest['minAppVersion'] ?? manifest['min_app_version'])
+                  ?.toString();
+          if (!AppVersionUtils.isAppVersionCompatible(minAppVer)) {
+            logger.w(
+              '[AuthSourceManager] Skipping cartridge "$id": requires wisp v$minAppVer',
             );
             continue;
           }
@@ -188,19 +200,27 @@ class AuthSourceManager extends ChangeNotifier {
 
           final name = manifest['name'] as String? ?? id;
           final serviceId = manifest['service'] as String? ?? id;
+          final deps = CartridgeDependency.parseList(manifest['dependencies']);
+          final allowedServices =
+              CartridgeDependencyValidator.resolveAllowedServices(
+                id: id,
+                service: serviceId,
+                dependencies: deps,
+              );
           final script = await scriptFile.readAsString();
 
           final source = JsAuthSource(
             id: id,
             name: name,
             serviceId: serviceId,
+            allowedServices: allowedServices,
             script: script,
           );
           await source.initialize();
           _sources[key] = source;
         } catch (e) {
           logger.e(
-            '[AuthSourceManager] Failed loading auth provider at ${entity.path}: $e',
+            '[AuthSourceManager] Failed loading auth cartridge at ${entity.path}: $e',
           );
         }
       }

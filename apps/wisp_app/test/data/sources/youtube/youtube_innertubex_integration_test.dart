@@ -10,8 +10,8 @@ void main() {
 
   group('YouTube InnerTubeX Integration Tests', () {
     test('preferredEngineOrder has InnerTubeX in correct priority', () {
-      final provider = YouTubeProvider();
-      expect(provider.preferredEngineOrder, [
+      final cartridge = YouTubeCartridge();
+      expect(cartridge.preferredEngineOrder, [
         YouTubeEngine.YouTubeKit,
         YouTubeEngine.NewPipeExtractor,
         YouTubeEngine.InnerTubeX,
@@ -20,8 +20,8 @@ void main() {
       ]);
     });
 
-    test('YouTubeMetadataProvider has InnerTubeX capabilities and auth support', () {
-      final meta = YouTubeMetadataProvider();
+    test('YouTubeMetadataCartridge has InnerTubeX capabilities and auth support', () {
+      final meta = YouTubeMetadataCartridge();
       expect(meta.name, 'youtube');
       expect(meta.displayName, 'YouTube');
       expect(meta.supportsAuth, true);
@@ -129,7 +129,7 @@ void main() {
 
     test('parseCookieString parses both header format and multi-line formats', () {
       const headerCookie = 'SAPISID=test_sapi; SID=test_sid; LOGIN_INFO=test_login';
-      final parsedHeader = YouTubeMetadataProvider.parseCookieString(headerCookie);
+      final parsedHeader = YouTubeMetadataCartridge.parseCookieString(headerCookie);
       expect(parsedHeader['SAPISID'], 'test_sapi');
       expect(parsedHeader['SID'], 'test_sid');
       expect(parsedHeader['LOGIN_INFO'], 'test_login');
@@ -139,7 +139,7 @@ SAPISID: test_sapi_2
 SID: test_sid_2
 LOGIN_INFO: test_login_2
 ''';
-      final parsedMultiline = YouTubeMetadataProvider.parseCookieString(multilineCookie);
+      final parsedMultiline = YouTubeMetadataCartridge.parseCookieString(multilineCookie);
       expect(parsedMultiline['SAPISID'], 'test_sapi_2');
       expect(parsedMultiline['SID'], 'test_sid_2');
       expect(parsedMultiline['LOGIN_INFO'], 'test_login_2');

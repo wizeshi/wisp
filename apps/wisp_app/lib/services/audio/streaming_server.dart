@@ -12,7 +12,7 @@ import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
-import 'package:wisp/data/sources/providers/jumo_crypto_utils.dart';
+import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 
 /// Local loopback streaming proxy that feeds MediaKit while simultaneously
@@ -132,8 +132,8 @@ class AudioStreamingProxy {
     required String artistName,
     required String targetUrl,
     Map<String, String>? headers,
-    String? providerId,
-    String? providerName,
+    String? cartridgeId,
+    String? cartridgeName,
     ActiveTrackQualityInfo? qualityInfo,
     SegmentedAudioDescriptor? segmentedDescriptor,
     Map<String, dynamic>? customData,
@@ -145,8 +145,8 @@ class AudioStreamingProxy {
       'title': trackTitle,
       'artist': artistName,
       'url': targetUrl,
-      'providerId': ?providerId,
-      'providerName': ?providerName,
+      'cartridgeId': ?cartridgeId,
+      'cartridgeName': ?cartridgeName,
       if (!spool) 'spool': '0',
       if (qualityInfo != null)
         'qualityInfo':
@@ -178,7 +178,7 @@ class AudioStreamingProxy {
     final videoId = request.url.queryParameters['videoId'] ?? '';
     final trackTitle = request.url.queryParameters['title'] ?? 'Unknown Track';
     final artistName = request.url.queryParameters['artist'] ?? 'Unknown Artist';
-    final providerId = request.url.queryParameters['providerId'] ?? 'unknown';
+    final cartridgeId = request.url.queryParameters['cartridgeId'] ?? 'unknown';
     final rawHeadersParam = request.url.queryParameters['headers'];
     final rawSegmentedParam = request.url.queryParameters['segmented'];
     final rawCustomDataParam = request.url.queryParameters['customData'];
@@ -275,10 +275,10 @@ class AudioStreamingProxy {
         } catch (_) {}
       }
 
-      if (providerId == 'youtube') {
+      if (cartridgeId == 'youtube') {
         requestHeaders.putIfAbsent(
           'user-agent',
-          () => YouTubeProvider.userAgentForPlatform(),
+          () => YouTubeCartridge.userAgentForPlatform(),
         );
         requestHeaders.putIfAbsent('referer', () => 'https://www.youtube.com/');
         requestHeaders.putIfAbsent('origin', () => 'https://www.youtube.com');

@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
-import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
 import 'package:wisp_installer/main.dart';
 
 void main() {
@@ -12,7 +12,7 @@ void main() {
       installedComponents: {
         InstallationComponent.JavaRuntime: true,
       },
-      installedProviderKeys: {},
+      installedCartridgeKeys: {},
       isWispRunning: false,
       isElevated: false,
       defaultUserInstallDir: r'C:\Users\Test\AppData\Local\Programs\wisp',
@@ -20,26 +20,26 @@ void main() {
     );
   }
 
-  ProviderCatalogResult buildSampleCatalog() {
-    return ProviderCatalogResult(
-      providers: [
-        InstallerProviderItem(
+  CartridgeCatalogResult buildSampleCatalog() {
+    return CartridgeCatalogResult(
+      cartridges: [
+        InstallerCartridgeItem(
           id: 'spotify',
           name: 'Spotify Auth',
           type: 'auth',
           version: '1.0.0',
-          description: 'Spotify authentication provider',
+          description: 'Spotify authentication cartridge',
           author: 'wizeshi',
           path: 'auth/spotify',
           files: const ['manifest.json', 'index.js'],
           capabilities: const [],
         ),
-        InstallerProviderItem(
+        InstallerCartridgeItem(
           id: 'spotify',
           name: 'Spotify',
           type: 'metadata',
           version: '1.3.2',
-          description: 'Spotify metadata provider',
+          description: 'Spotify metadata cartridge',
           author: 'wizeshi',
           path: 'metadata/spotify',
           files: const ['manifest.json', 'index.js'],
@@ -92,7 +92,7 @@ void main() {
     expect(find.text('GNU General Public License v3'), findsNothing);
   });
 
-  testWidgets('navigates Custom Setup -> Components -> Providers', (
+  testWidgets('navigates Custom Setup -> Components -> Cartridges', (
     tester,
   ) async {
     await pumpInstaller(tester);
@@ -102,9 +102,13 @@ void main() {
     expect(find.text('Components & Install Options'), findsOneWidget);
     expect(find.text('InnerTubeX'), findsOneWidget);
 
-    await tester.tap(find.text('Next: Providers'));
+    await tester.tap(find.text('Next: Cartridges'));
     await tester.pumpAndSettle();
-    expect(find.text('Modular Providers'), findsOneWidget);
+    expect(find.text('Modular Cartridges'), findsOneWidget);
+    expect(
+      find.textContaining('Cartridges execute JavaScript code inside wisp'),
+      findsOneWidget,
+    );
     expect(find.text('Spotify Auth'), findsOneWidget);
     expect(find.text('Spotify'), findsOneWidget);
   });

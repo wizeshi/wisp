@@ -28,8 +28,8 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
-import 'package:wisp/shared/widgets/display/provider_disabled_state.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 
@@ -204,8 +204,8 @@ class _SearchViewState extends State<SearchView> {
   }
 
   List<String> _availableSources(MetadataManager metadataManager) {
-    return metadataManager.availableProviders
-        .map((p) => p.providerId.toLowerCase())
+    return metadataManager.availableCartridges
+        .map((p) => p.cartridgeId.toLowerCase())
         .toList();
   }
 
@@ -222,7 +222,7 @@ class _SearchViewState extends State<SearchView> {
         _albums = [];
         _playlists = [];
         _bestMatch = null;
-        _error = 'All metadata providers are disabled in Preferences.';
+        _error = 'All metadata cartridges are disabled in Preferences.';
       });
       return;
     }
@@ -249,7 +249,7 @@ class _SearchViewState extends State<SearchView> {
     try {
       results = await metadataManager.search(
         query,
-        providerId: selectedSource,
+        cartridgeId: selectedSource,
         limit: 20,
       );
     } catch (e) {
@@ -310,7 +310,7 @@ class _SearchViewState extends State<SearchView> {
       (state) => state.selectedSource,
     );
     if (availableSources.isEmpty) {
-      return const ProviderDisabledState();
+      return const CartridgeDisabledState();
     }
 
     final effectiveSource = availableSources.contains(selectedSource)
@@ -927,8 +927,8 @@ class _SearchViewState extends State<SearchView> {
           iconEnabledColor: colors.textSecondary,
           selectedItemBuilder: (_) => availableSources
               .map(
-                (source) => ProviderIcon(
-                  providerId: source,
+                (source) => CartridgeIcon(
+                  cartridgeId: source,
                   type: 'metadata',
                   size: 18,
                   fallbackIcon: Icons.music_note,
@@ -939,8 +939,8 @@ class _SearchViewState extends State<SearchView> {
               .map(
                 (source) => DropdownMenuItem<String>(
                   value: source,
-                  child: ProviderIcon(
-                    providerId: source,
+                  child: CartridgeIcon(
+                    cartridgeId: source,
                     type: 'metadata',
                     size: 18,
                     fallbackIcon: Icons.music_note,
@@ -1239,7 +1239,7 @@ class _SearchViewState extends State<SearchView> {
     try {
       final album = await metadataManager.getAlbumInfo(
         albumId,
-        providerId: _searchState.selectedSource,
+        cartridgeId: _searchState.selectedSource,
       );
       final tracks = album.songs ?? [];
       if (tracks.isEmpty) return;
@@ -1269,7 +1269,7 @@ class _SearchViewState extends State<SearchView> {
     try {
       final playlist = await metadataManager.getPlaylistInfo(
         playlistId,
-        providerId: _searchState.selectedSource,
+        cartridgeId: _searchState.selectedSource,
       );
       final items = playlist.songs ?? [];
       if (items.isEmpty) return;
@@ -1318,7 +1318,7 @@ class _SearchViewState extends State<SearchView> {
     try {
       final artist = await metadataManager.getArtistInfo(
         artistId,
-        providerId: _searchState.selectedSource,
+        cartridgeId: _searchState.selectedSource,
       );
       final tracks = artist.topSongs;
       if (tracks.isEmpty) return;

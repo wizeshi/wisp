@@ -83,14 +83,14 @@ void main() {
       final provider = PreferencesProvider();
       await _waitUntilLoaded(provider);
 
-      await provider.setProviderOrder('audio', ['qobuz', 'spotify', 'youtube']);
-      expect(provider.getProviderOrder('audio'), ['qobuz', 'spotify', 'youtube']);
+      await provider.setCartridgeOrder('audio', ['qobuz', 'spotify', 'youtube']);
+      expect(provider.getCartridgeOrder('audio'), ['qobuz', 'spotify', 'youtube']);
 
       final reloaded = PreferencesProvider();
       await _waitUntilLoaded(reloaded);
-      expect(reloaded.getProviderOrder('audio'), ['qobuz', 'spotify', 'youtube']);
+      expect(reloaded.getCartridgeOrder('audio'), ['qobuz', 'spotify', 'youtube']);
       expect(
-        await PreferencesProvider.getProviderOrderStatic('audio'),
+        await PreferencesProvider.getCartridgeOrderStatic('audio'),
         ['qobuz', 'spotify', 'youtube'],
       );
     });
@@ -106,11 +106,11 @@ void main() {
       await _waitUntilLoaded(provider);
 
       expect(provider.audioYouTubeEnabled, isFalse);
-      expect(provider.isProviderEnabled('youtube', type: 'audio'), isFalse);
+      expect(provider.isCartridgeEnabled('youtube', type: 'audio'), isFalse);
       expect(provider.lyricsLrclibEnabled, isFalse);
-      expect(provider.isProviderEnabled('lrclib', type: 'lyrics'), isFalse);
+      expect(provider.isCartridgeEnabled('lrclib', type: 'lyrics'), isFalse);
       expect(provider.lyricsSpotifyEnabled, isTrue);
-      expect(provider.isProviderEnabled('spotify', type: 'lyrics'), isTrue);
+      expect(provider.isCartridgeEnabled('spotify', type: 'lyrics'), isTrue);
 
       await provider.setLyricsSpotifyEnabled(false);
       await provider.setLyricsLrclibEnabled(true);

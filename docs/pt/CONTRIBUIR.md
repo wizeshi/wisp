@@ -51,7 +51,7 @@ O projeto tem uma pequena lista de regras que deves seguir, começando por umas 
 
 Vamos entrar nas mais técnicas:
 3. Tenta adicionar logs, mas não demasiadas. Não precisas de fazer log em tudo a acontecer na app, mas também deves conseguir ver o que está mal sem mudar muita coisa. No caso de fazeres um sistema demasiado complicado, no qual logs não são o suficiente, podes sempre criar uma nova aba na página de depuração.
-4. Continuando, deves preferir logs com indicações claras. Por exemplo, num ficheiro chamado exemplo.dart, na pasta providers/metadata, as logs devem ser "[Metadata/Exemplo]" ou "[Providers/Metadata/Exemplo]". Tenta sempre fazer duas camadas (ou seja, o primeiro exemplo), a não ser que já exista uma log parecida e não relacionada noutro ficheiro. Por exemplo, pesquisa no código por "[Metadata/" para veres exemplos.
+4. Continuando, deves preferir logs com indicações claras. Por exemplo, num ficheiro chamado exemplo.dart, na pasta cartridges/metadata, as logs devem ser "[Metadata/Exemplo]" ou "[Cartridges/Metadata/Exemplo]". Tenta sempre fazer duas camadas (ou seja, o primeiro exemplo), a não ser que já exista uma log parecida e não relacionada noutro ficheiro. Por exemplo, pesquisa no código por "[Metadata/" para veres exemplos.
 5. Tenta reutilizar código, mas sem exageros. Por exemplo, se estiveres a implementar uma tela que usa uma linhas de música, tenta usar widgets que já o representem em vez de refazer. Mas, se precisares de um layout muito específico, e não existe nenhum widget com ele, é melhor fazeres um novo em vez de tentares mudar tudo do zero e enfiar nos layouts existentes. 
 
 É tudo por agora!

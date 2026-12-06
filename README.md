@@ -7,14 +7,14 @@ wisp is a Flutter-based music player, with modular support (coming soon) for mul
 * Easy to use UI, with styles to ensure you feel right at home, no matter the service you're coming from. 
 * Great, almost-native, performance
 * Multiple self-updating YouTube audio extractors.
-* Modular provider support. Currently, you can build providers using JS for Authentication, and Lyrics and Metadata extraction. These here are official and have direct developer support:
+* Modular source support. Currently, you can build cartridges using JS for Authentication, and Lyrics and Metadata extraction. These here are official and have direct developer support:
     * Spotify - Auth, Lyrics, Metadata
     * SpicyLyrics - Auth, Lyrics
     * LRCLib - Lyrics
     * BetterLyrics - Lyrics
 * Cache support for everything, guaranteeing full offline support.
 
-If you want support for any other providers, you can add them yourself, or ask nicely!
+If you want support for any other sources, you can add them yourself, or ask nicely!
 
 ## Installation
 
@@ -51,9 +51,9 @@ YT-DLP, librespot, Spotube, Meld, NewPipeExtractor, YouTube.js
 
 ## Contributing
 
-Want to make your own provider? Check out the spec [here](https://github.com/wizeshi/wisp/blob/main/providers/README.md)
+Want to make your own cartridge? Check out the spec [here](https://github.com/wizeshi/wisp/blob/main/cartridges/README.md)
 
-If you wanna to the app itself, check [this](https://github.com/wizeshi/wisp/blob/main/docs/en/CONTRIBUTING.md) out
+If you wanna contribute to the app itself, check [this](https://github.com/wizeshi/wisp/blob/main/docs/en/CONTRIBUTING.md) out
 
 ## License
 

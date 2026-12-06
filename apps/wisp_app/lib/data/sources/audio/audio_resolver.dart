@@ -13,15 +13,15 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Successful resolution bundle linking track canonical key to active audio stream.
 class AudioResolvedStream {
-  final String providerId;
-  final String providerName;
+  final String cartridgeId;
+  final String cartridgeName;
   final String mediaId;
   final AudioStreamResult stream;
   final String canonicalKey;
 
   AudioResolvedStream({
-    required this.providerId,
-    required this.providerName,
+    required this.cartridgeId,
+    required this.cartridgeName,
     required this.mediaId,
     required this.stream,
     required this.canonicalKey,
@@ -57,12 +57,12 @@ class AudioResolver {
   final List<AudioSource> Function(PreferencesProvider?) _orderedSourcesResolver;
   final Future<String?> Function(String trackId)? _isrcLookup;
 
-  /// Resolves an audio stream for [track] across registered audio providers.
+  /// Resolves an audio stream for [track] across registered audio cartridges.
   ///
   /// Cascade priority:
-  /// 1. If a manual override mapping exists for any enabled provider, attempts that first.
-  /// 2. If existing mapped providers exist in [AudioMappingStore], attempts them in priority order.
-  /// 3. Searches enabled providers in user priority order, selecting the highest-confidence candidate.
+  /// 1. If a manual override mapping exists for any enabled cartridge, attempts that first.
+  /// 2. If existing mapped cartridges exist in [AudioMappingStore], attempts them in priority order.
+  /// 3. Searches enabled cartridges in user priority order, selecting the highest-confidence candidate.
   Future<AudioResolvedStream?> resolveTrack(
     GenericSong track, {
     PreferencesProvider? preferences,
@@ -79,7 +79,7 @@ class AudioResolver {
 
     final orderedSources = _orderedSourcesResolver(preferences);
     if (orderedSources.isEmpty) {
-      logger.w('[AudioResolver] No audio providers currently enabled');
+      logger.w('[AudioResolver] No audio cartridges currently enabled');
       return null;
     }
 
@@ -89,7 +89,7 @@ class AudioResolver {
     final manualOverride = mappings.where((m) => m.manualOverride).firstOrNull;
     if (manualOverride != null) {
       final overrideSource = orderedSources
-          .where((s) => s.id == manualOverride.providerID)
+          .where((s) => s.id == manualOverride.cartridgeID)
           .firstOrNull;
       if (overrideSource != null) {
         try {
@@ -101,8 +101,8 @@ class AudioResolver {
             preferredQuality: effectiveQuality,
           );
           return AudioResolvedStream(
-            providerId: overrideSource.id,
-            providerName: overrideSource.name,
+            cartridgeId: overrideSource.id,
+            cartridgeName: overrideSource.name,
             mediaId: manualOverride.mediaID,
             stream: stream,
             canonicalKey: canonicalKey,
@@ -147,11 +147,11 @@ class AudioResolver {
       return trackIsrc;
     }
 
-    // 2. Cascade through providers according to priority order
+    // 2. Cascade through cartridges according to priority order
     for (final source in orderedSources) {
-      // Check if we already have a cached mapping for this provider
+      // Check if we already have a cached mapping for this cartridge
       final existingMapping = mappings
-          .where((m) => m.providerID == source.id)
+          .where((m) => m.cartridgeID == source.id)
           .firstOrNull;
 
       if (existingMapping != null && existingMapping.mediaID.isNotEmpty) {
@@ -164,8 +164,8 @@ class AudioResolver {
             preferredQuality: effectiveQuality,
           );
           return AudioResolvedStream(
-            providerId: source.id,
-            providerName: source.name,
+            cartridgeId: source.id,
+            cartridgeName: source.name,
             mediaId: existingMapping.mediaID,
             stream: stream,
             canonicalKey: canonicalKey,
@@ -180,14 +180,14 @@ class AudioResolver {
               errStr.contains('unavailable')) {
             await _mappingStore.removeMapping(
               canonicalKey,
-              providerId: source.id,
+              cartridgeID: source.id,
             );
           }
-          // Fall through to re-search or try next provider
+          // Fall through to re-search or try next cartridge
         }
       }
 
-      // Query the provider catalog
+      // Query the cartridge catalog
       try {
         final resolvedIsrc =
             source.supportsIsrcSearch ? await resolveIsrcIfNeeded() : null;
@@ -219,26 +219,26 @@ class AudioResolver {
         await _mappingStore.setMapping(
           canonicalKey,
           AudioMappingItem(
-            providerID: source.id,
+            cartridgeID: source.id,
             mediaID: bestMatch.mediaId,
             manualOverride: false,
           ),
         );
 
         return AudioResolvedStream(
-          providerId: source.id,
-          providerName: bestMatch.providerName ?? source.name,
+          cartridgeId: source.id,
+          cartridgeName: bestMatch.cartridgeName ?? source.name,
           mediaId: bestMatch.mediaId,
           stream: stream,
           canonicalKey: canonicalKey,
         );
       } catch (e) {
-        logger.w('[AudioResolver] Provider ${source.id} resolution failed: $e');
+        logger.w('[AudioResolver] Cartridge ${source.id} resolution failed: $e');
         continue;
       }
     }
 
-    logger.w('[AudioResolver] All audio providers failed for "${track.title}"');
+    logger.w('[AudioResolver] All audio cartridges failed for "${track.title}"');
     return null;
   }
 }

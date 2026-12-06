@@ -3,17 +3,17 @@
 import 'dart:async' show Timer, unawaited;
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 
 class InlineDelayEditor extends StatefulWidget {
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final String trackId;
   final bool visible;
   final bool liquidGlass;
 
   const InlineDelayEditor({
     super.key,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     required this.trackId,
     required this.visible,
     this.liquidGlass = false,
@@ -31,7 +31,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
   @override
   void initState() {
     super.initState();
-    final initial = widget.lyricsProvider.getDelaySecondsCached(widget.trackId);
+    final initial = widget.lyricsCartridge.getDelaySecondsCached(widget.trackId);
     _controller = TextEditingController(text: initial.toStringAsFixed(2));
     _focusNode = FocusNode();
     _focusNode.addListener(_handleFocusChanged);
@@ -45,7 +45,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
         _debounceTimer?.cancel();
         unawaited(_commit(trackId: oldWidget.trackId));
       }
-      final updated = widget.lyricsProvider.getDelaySecondsCached(widget.trackId);
+      final updated = widget.lyricsCartridge.getDelaySecondsCached(widget.trackId);
       _controller.text = updated.toStringAsFixed(2);
     }
   }
@@ -66,7 +66,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
     final targetTrackId = trackId ?? widget.trackId;
     final parsed = double.tryParse(_controller.text.trim());
     if (parsed == null) return;
-    await widget.lyricsProvider.setDelaySeconds(targetTrackId, parsed);
+    await widget.lyricsCartridge.setDelaySeconds(targetTrackId, parsed);
     if (!mounted) return;
     if (formatText) {
       setState(() {

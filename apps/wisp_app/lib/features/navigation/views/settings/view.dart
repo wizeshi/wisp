@@ -24,7 +24,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
-import 'package:wisp/data/sources/providers/providers_repository_service.dart';
+import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/features/settings/widgets/settings_content.dart';
 import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
@@ -32,7 +32,7 @@ import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/features/settings/widgets/update_widget.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -56,7 +56,7 @@ class _SettingsPageState extends State<SettingsPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final prefs = context.read<PreferencesProvider>();
-        ProvidersRepositoryService.instance.checkForUpdates(preferences: prefs);
+        CartridgesRepositoryService.instance.checkForUpdates(preferences: prefs);
       }
     });
   }
@@ -91,7 +91,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _handleYouTubeLogin(YouTubeMetadataProvider yt) async {
+  Future<void> _handleYouTubeLogin(YouTubeMetadataCartridge yt) async {
     final option = await showDialog<String>(
       context: context,
       builder: (ctx) {
@@ -199,7 +199,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
 
       if (ok == true) {
-        final cookies = YouTubeMetadataProvider.parseCookieString(
+        final cookies = YouTubeMetadataCartridge.parseCookieString(
           controller.text,
         );
         if (cookies.isEmpty) {
@@ -222,7 +222,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _handleYouTubeLogout(YouTubeMetadataProvider yt) async {
+  Future<void> _handleYouTubeLogout(YouTubeMetadataCartridge yt) async {
     try {
       await yt.logout();
       if (mounted) {
@@ -311,7 +311,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final content = SettingsContent(
       initialSection: widget.initialSection,
       buildYouTubeCard: _buildYouTubeCard,
-      buildProviderCard: _buildProviderCard,
+      buildCartridgeCard: _buildCartridgeCard,
       buildCacheSettingsCard: _buildCacheSettingsCard,
       buildStylePreferenceRow: _buildStylePreferenceRow,
       buildThemePreferenceRow: _buildThemePreferenceRow,
@@ -818,7 +818,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildProviderCard(
+  Widget _buildCartridgeCard(
     BuildContext context,
     JsAuthSource auth,
     String name,
@@ -842,8 +842,8 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               Row(
                 children: [
-                  ProviderIcon(
-                    providerId: auth.id,
+                  CartridgeIcon(
+                    cartridgeId: auth.id,
                     type: 'auth',
                     size: 32,
                     fallbackIcon: icon,
@@ -912,7 +912,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildYouTubeCard(BuildContext context) {
-    return Consumer<YouTubeMetadataProvider?>(
+    return Consumer<YouTubeMetadataCartridge?>(
       builder: (context, yt, _) {
         if (yt == null) return const SizedBox.shrink();
 
@@ -2167,9 +2167,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final colors = context.colors;
     return Selector<PreferencesProvider, (bool, bool)>(
       selector: (context, prefs) =>
-          (prefs.debugModeEnabled, prefs.autoRegisterLocalProviders),
+          (prefs.debugModeEnabled, prefs.autoRegisterLocalCartridges),
       builder: (context, state, child) {
-        final (debugModeEnabled, autoRegisterLocalProviders) = state;
+        final (debugModeEnabled, autoRegisterLocalCartridges) = state;
         if (_isDesktop && !debugModeEnabled) {
           return const SizedBox.shrink();
         }
@@ -2209,13 +2209,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   if ((!_isDesktop && debugModeEnabled) || _isDesktop) ...[
                     Divider(color: colors.borderSubtle, height: 24),
                     _buildToggleSetting(
-                      'Enable automatic provider registration',
-                      'Registers all providers found from the local repo. When disabled, they are only shown as available for install.',
-                      autoRegisterLocalProviders,
+                      'Enable automatic cartridge registration',
+                      'Registers all cartridges found from the local repo. When disabled, they are only shown as available for install.',
+                      autoRegisterLocalCartridges,
                       (value) {
                         context
                             .read<PreferencesProvider>()
-                            .setAutoRegisterLocalProviders(value);
+                            .setAutoRegisterLocalCartridges(value);
                       },
                     ),
                   ],

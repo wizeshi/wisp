@@ -10,7 +10,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/lyrics_view.dart';
@@ -719,10 +719,10 @@ class _OriginalDesktopFullScreenPlayerState
         );
 
       case OriginalDesktopMode.lyrics:
-        final lyricsProvider = context.read<LyricsProvider>();
+        final lyricsCartridge = context.read<LyricsCartridge>();
         return _OriginalLyricsContainer(
           trackId: track?.id,
-          lyricsProvider: lyricsProvider,
+          lyricsCartridge: lyricsCartridge,
         );
     }
   }
@@ -731,11 +731,11 @@ class _OriginalDesktopFullScreenPlayerState
 /// Container for lyrics mode with hoverable inline delay editor.
 class _OriginalLyricsContainer extends StatefulWidget {
   final String? trackId;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
 
   const _OriginalLyricsContainer({
     required this.trackId,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
   });
 
   @override
@@ -763,7 +763,7 @@ class _OriginalLyricsContainerState extends State<_OriginalLyricsContainer> {
               top: 8,
               right: 16,
               child: InlineDelayEditor(
-                lyricsProvider: widget.lyricsProvider,
+                lyricsCartridge: widget.lyricsCartridge,
                 trackId: widget.trackId!,
                 visible: _isHovered,
                 liquidGlass: true,

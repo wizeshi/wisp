@@ -170,7 +170,7 @@ class _QualityInfoBubble extends StatelessWidget {
         final sourceBitDepth = quality?.bitDepth;
         final sourceSampleRate = quality?.sampleRate;
         final sourceFormat = quality?.format ?? 'M4A / AAC';
-        final providerName = quality?.providerName ?? 'Audio Source';
+        final cartridgeName = quality?.cartridgeName ?? 'Audio Source';
 
         // Format source kHz string
         String? sourceKHz;
@@ -252,7 +252,7 @@ class _QualityInfoBubble extends StatelessWidget {
 
               // Source Stream Section
               Text(
-                'Source Stream ($providerName)',
+                'Source Stream ($cartridgeName)',
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 12,
@@ -433,7 +433,7 @@ class QualityInfoSheet extends StatelessWidget {
         final sourceBitDepth = quality?.bitDepth;
         final sourceSampleRate = quality?.sampleRate;
         final sourceFormat = quality?.format ?? 'M4A / AAC';
-        final providerName = quality?.providerName ?? 'Audio Source';
+        final cartridgeName = quality?.cartridgeName ?? 'Audio Source';
 
         // Format source kHz string
         String? sourceKHz;
@@ -515,7 +515,7 @@ class QualityInfoSheet extends StatelessWidget {
 
                 // Source Stream Section
                 Text(
-                  'Source Stream ($providerName)',
+                  'Source Stream ($cartridgeName)',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 13,

@@ -19,12 +19,12 @@ import 'package:wisp/data/cache/folder_thumbnail_store.dart';
 class LocalPlaylistState extends ChangeNotifier {
   static const String _prefsKey = 'local_playlists';
   static const String _prefsTrashKey = 'local_playlists_trash';
-  static const String _prefsHiddenKey = 'local_hidden_provider_playlists';
+  static const String _prefsHiddenKey = 'local_hidden_cartridge_playlists';
 
   final Directory? _testingStorageDir;
   final List<LocalPlaylist> _playlists = [];
   final List<LocalPlaylist> _trashed = [];
-  final Set<String> _hiddenProviderPlaylistIds = {};
+  final Set<String> _hiddenCartridgePlaylistIds = {};
   LocalPlaylist? _lastDeleted;
   bool _initialized = false;
   File? _playlistsFile;
@@ -41,8 +41,8 @@ class LocalPlaylistState extends ChangeNotifier {
   }
 
   List<LocalPlaylist> get playlists => List.unmodifiable(_playlists);
-  Set<String> get hiddenProviderPlaylistIds =>
-      Set.unmodifiable(_hiddenProviderPlaylistIds);
+  Set<String> get hiddenCartridgePlaylistIds =>
+      Set.unmodifiable(_hiddenCartridgePlaylistIds);
 
   List<GenericPlaylist> get genericPlaylists =>
       _playlists.map(_toGenericPlaylist).toList();
@@ -143,7 +143,7 @@ class LocalPlaylistState extends ChangeNotifier {
     final hiddenRaw = prefs.getString(_prefsHiddenKey);
     if (hiddenRaw != null) {
       final list = json.decode(hiddenRaw) as List;
-      _hiddenProviderPlaylistIds
+      _hiddenCartridgePlaylistIds
         ..clear()
         ..addAll(list.map((e) => e.toString()));
     }
@@ -212,7 +212,7 @@ class LocalPlaylistState extends ChangeNotifier {
         if (doHidden) {
           await prefs.setString(
             _prefsHiddenKey,
-            json.encode(_hiddenProviderPlaylistIds.toList()),
+            json.encode(_hiddenCartridgePlaylistIds.toList()),
           );
         }
       }
@@ -299,10 +299,10 @@ class LocalPlaylistState extends ChangeNotifier {
     final index = _playlists.indexWhere((p) => p.id == id);
     if (index < 0) return;
     final playlist = _playlists[index];
-    final hidProvider =
+    final hidCartridge =
         playlist.linkedId != null &&
         playlist.linkedId!.isNotEmpty &&
-        _hiddenProviderPlaylistIds.add(playlist.linkedId!);
+        _hiddenCartridgePlaylistIds.add(playlist.linkedId!);
     // Soft-delete: move to trash so it can be restored.
     _lastDeleted = playlist;
     _trashed.add(playlist);
@@ -310,7 +310,7 @@ class LocalPlaylistState extends ChangeNotifier {
     await _savePrefs(
       savePlaylists: true,
       saveTrash: true,
-      saveHidden: hidProvider,
+      saveHidden: hidCartridge,
     );
     notifyListeners();
   }
@@ -331,10 +331,10 @@ class LocalPlaylistState extends ChangeNotifier {
     final index = _trashed.indexWhere((p) => p.id == id);
     if (index < 0) return;
     final playlist = _trashed.removeAt(index);
-    // If it was linked to a provider, make sure it's not hidden anymore.
+    // If it was linked to a cartridge, make sure it's not hidden anymore.
     var unhid = false;
     if (playlist.linkedId != null && playlist.linkedId!.isNotEmpty) {
-      unhid = _hiddenProviderPlaylistIds.remove(playlist.linkedId!);
+      unhid = _hiddenCartridgePlaylistIds.remove(playlist.linkedId!);
     }
     _playlists.add(playlist);
     // If the restored playlist was the last deleted, clear the marker.
@@ -355,7 +355,7 @@ class LocalPlaylistState extends ChangeNotifier {
     _trashed.removeAt(index);
     var unhid = false;
     if (playlist.linkedId != null && playlist.linkedId!.isNotEmpty) {
-      unhid = _hiddenProviderPlaylistIds.remove(playlist.linkedId!);
+      unhid = _hiddenCartridgePlaylistIds.remove(playlist.linkedId!);
     }
     _playlists.add(playlist);
     _lastDeleted = null;
@@ -363,11 +363,11 @@ class LocalPlaylistState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Un-hide a provider playlist id that was previously hidden when deleting.
-  /// Call this with the provider's playlist id (e.g. a Spotify playlist id).
-  Future<void> unhideProviderPlaylist(String providerId) async {
-    if (providerId.isEmpty) return;
-    final removed = _hiddenProviderPlaylistIds.remove(providerId);
+  /// Un-hide a cartridge playlist id that was previously hidden when deleting.
+  /// Call this with the cartridge's playlist id (e.g. a Spotify playlist id).
+  Future<void> unhideCartridgePlaylist(String cartridgeId) async {
+    if (cartridgeId.isEmpty) return;
+    final removed = _hiddenCartridgePlaylistIds.remove(cartridgeId);
     if (!removed) return;
     await _savePrefs(savePlaylists: false, saveTrash: false, saveHidden: true);
     notifyListeners();
@@ -375,12 +375,12 @@ class LocalPlaylistState extends ChangeNotifier {
 
   List<LocalPlaylist> get trashedPlaylists => List.unmodifiable(_trashed);
 
-  Future<LocalPlaylist> ensureLinkedFromProvider(
+  Future<LocalPlaylist> ensureLinkedFromCartridge(
     GenericPlaylist playlist,
   ) async {
     final existing = getById(playlist.id);
     if (existing != null) return existing;
-    final unhid = _hiddenProviderPlaylistIds.remove(playlist.id);
+    final unhid = _hiddenCartridgePlaylistIds.remove(playlist.id);
     final now = DateTime.now();
     final local = LocalPlaylist(
       id: playlist.id,
@@ -398,23 +398,23 @@ class LocalPlaylistState extends ChangeNotifier {
     return local;
   }
 
-  Future<void> linkToProvider({
+  Future<void> linkToCartridge({
     required String id,
-    required String provider,
-    required String providerId,
+    required String cartridge,
+    required String cartridgeId,
   }) async {
     final index = _playlists.indexWhere((p) => p.id == id);
     if (index < 0) return;
     _playlists[index] = _playlists[index].copyWith(
-      linkedId: providerId,
-      linkedSource: provider,
+      linkedId: cartridgeId,
+      linkedSource: cartridge,
       updatedAt: DateTime.now(),
     );
     await _savePrefs(savePlaylists: true, saveTrash: false, saveHidden: false);
     notifyListeners();
   }
 
-  Future<void> detachFromProvider(String id) async {
+  Future<void> detachFromCartridge(String id) async {
     final index = _playlists.indexWhere((p) => p.id == id);
     if (index < 0) return;
     _playlists[index] = _playlists[index].copyWith(
@@ -502,9 +502,9 @@ class LocalPlaylistState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> syncFromProvider({
+  Future<void> syncFromCartridge({
     required String id,
-    required List<PlaylistItem> providerTracks,
+    required List<PlaylistItem> cartridgeTracks,
   }) async {
     final index = _playlists.indexWhere((p) => p.id == id);
     if (index < 0) return;
@@ -513,7 +513,7 @@ class LocalPlaylistState extends ChangeNotifier {
         .map((item) => '${item.source}:${item.id}')
         .toSet();
     final newTracks = <PlaylistItem>[];
-    for (final item in providerTracks) {
+    for (final item in cartridgeTracks) {
       final key = '${item.source}:${item.id}';
       if (!existingKeys.contains(key)) {
         newTracks.add(item);

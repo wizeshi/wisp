@@ -1,0 +1,14 @@
+{
+  "url": "https://cdn.example.com/streams/qobuz_12345.flac",
+  "headers": {
+    "User-Agent": "wisp/1.0"
+  },
+  "format": "flac",
+  "bitrate": 2450,
+  "sampleRate": 96000,
+  "bitDepth": 24,
+  "segmented": false,
+  "customData": {
+    "source": "qobuz"
+  }
+}

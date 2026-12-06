@@ -105,7 +105,7 @@ List<GenericPlaylist> _mergePlaylists(
   if (localPlaylistState == null) return library.playlists;
 
   final localPlaylists = localPlaylistState.genericPlaylists;
-  final hiddenIds = localPlaylistState.hiddenProviderPlaylistIds;
+  final hiddenIds = localPlaylistState.hiddenCartridgePlaylistIds;
   final localById = {for (final p in localPlaylists) p.id: p};
 
   final merged = <GenericPlaylist>[];
@@ -137,8 +137,8 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
   final sortMode = folderState.sortMode;
   final allOrganized = library.allOrganized;
 
-  // Track original provider order across any allOrganized entries so albums,
-  // artists, playlists, and folders retain provider recency/added order.
+  // Track original cartridge order across any allOrganized entries so albums,
+  // artists, playlists, and folders retain cartridge recency/added order.
   final originalOrder = <String, int>{};
   var nextOrderIndex = 0;
   if (allOrganized != null) {
@@ -200,7 +200,7 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
   final includeAlbumsAndArtists = view == LibraryView.all;
   final mergedPlaylists = _mergePlaylists(library, localPlaylistState);
   final hiddenIds =
-      localPlaylistState?.hiddenProviderPlaylistIds ?? const <String>{};
+      localPlaylistState?.hiddenCartridgePlaylistIds ?? const <String>{};
 
   final playlistById = <String, GenericPlaylist>{
     for (final p in mergedPlaylists) p.id: p,
@@ -545,7 +545,7 @@ List<LibraryDisplayEntry> buildExpandedLibraryEntries({
 
   final mergedPlaylists = _mergePlaylists(library, localPlaylistState);
   final hiddenIds =
-      localPlaylistState?.hiddenProviderPlaylistIds ?? const <String>{};
+      localPlaylistState?.hiddenCartridgePlaylistIds ?? const <String>{};
   final folderMap = <String, PlaylistFolder>{
     for (final f in folderState.folders) f.id: f,
   };

@@ -1,0 +1,20 @@
+{
+    "id": "spicylyrics",
+    "name": "Spicy Lyrics",
+    "version": "2.1.0",
+    "type": "lyrics",
+    "entry": "index.js",
+    "author": "wizeshi",
+    "description": "Word-synced, syllable-synced, and opposite-aligned lyrics using the SpicyLyrics Public v1 API",
+    "supportedSyncModes": [
+        "word",
+        "line",
+        "unsynced"
+    ],
+    "priority": 85,
+    "service": "spicylyrics",
+    "dependencies": [
+        "auth/spicylyrics"
+    ],
+    "homepage": "https://spicylyrics.org/"
+}

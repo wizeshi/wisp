@@ -1,6 +1,6 @@
 // Copyright © 2026 wizeshi
 
-/// YouTube audio streaming provider using youtube_explode_dart
+/// YouTube audio streaming cartridge
 library;
 
 import 'dart:async';
@@ -104,7 +104,7 @@ class NativeAndroidNewPipeDelegate implements NewPipeAndroidDelegate {
   }
 }
 
-class YouTubeProvider {
+class YouTubeCartridge {
   final YoutubeExplode _youtube = YoutubeExplode();
   static const _platform = MethodChannel('dev.wizeshi.wisp/youtube');
 
@@ -117,7 +117,7 @@ class YouTubeProvider {
   ];
 
   static void setEngineOrder(List<YouTubeEngine> newOrder) {
-    YouTubeProvider().preferredEngineOrder = newOrder;
+    YouTubeCartridge().preferredEngineOrder = newOrder;
   }
 
   /// Client identity used for both stream validation and actual playback.
@@ -153,7 +153,7 @@ class YouTubeProvider {
           )
         : null;
     return AudioMappingStore.instance.findMediaId(
-      providerId: 'youtube',
+      cartridgeID: 'youtube',
       canonicalKey: canonicalKey,
       trackId: trackId,
     );
@@ -180,7 +180,7 @@ class YouTubeProvider {
     await AudioMappingStore.instance.setMapping(
       key,
       AudioMappingItem(
-        providerID: 'youtube',
+        cartridgeID: 'youtube',
         mediaID: videoId,
         manualOverride: isManualOverride,
       ),
@@ -219,28 +219,28 @@ class YouTubeProvider {
       );
       await AudioMappingStore.instance.removeMapping(
         canonicalKey,
-        providerId: 'youtube',
+        cartridgeID: 'youtube',
       );
     }
     await AudioMappingStore.instance.removeMapping(
       trackId,
-      providerId: 'youtube',
+      cartridgeID: 'youtube',
     );
   }
 
   /// Clears all YouTube video ID mappings.
   static Future<void> clearVideoIdCache() async {
-    await AudioMappingStore.instance.clearProvider('youtube');
+    await AudioMappingStore.instance.clearCartridge('youtube');
   }
 
   /// Returns a copy of the cached track key -> YouTube video ID map.
   static Map<String, String> getVideoIdCacheSnapshot() {
-    return AudioMappingStore.instance.getProviderSnapshot('youtube');
+    return AudioMappingStore.instance.getCartridgeSnapshot('youtube');
   }
 
   /// Merges provided track -> YouTube video ID mappings into [AudioMappingStore].
   static Future<void> mergeVideoIdCache(Map<String, String> map) async {
-    await AudioMappingStore.instance.mergeProviderMappings('youtube', map);
+    await AudioMappingStore.instance.mergeCartridgeMappings('youtube', map);
   }
 
   /// Search YouTube for a track by artist and title
@@ -936,7 +936,7 @@ class YouTubeProvider {
 
   Map<String, dynamic> dumpJson() {
     logger.d("[Audio/YouTube] dumpJson not implemented.");
-    return {"error": "Provider not implemented"};
+    return {"error": "Cartridge not implemented"};
   }
 
   /// Dispose resources

@@ -6,7 +6,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
-import 'package:wisp_installer/installation/services/provider_catalog_service.dart';
+import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
 import 'package:wisp_installer/navigation/shell.dart';
 import 'package:wisp_installer/utils/logger.dart';
 import 'package:wisp_installer/utils/theme.dart';
@@ -82,7 +82,7 @@ class WispInstallerApp extends StatelessWidget {
   final InstallOptions? initialElevatedOptions;
   final PreflightReport? initialPreflight;
   final Future<PreflightReport> Function()? preflightLoader;
-  final Future<ProviderCatalogResult> Function()? catalogLoader;
+  final Future<CartridgeCatalogResult> Function()? catalogLoader;
   final ThemeMode themeMode;
 
   @override
@@ -90,7 +90,7 @@ class WispInstallerApp extends StatelessWidget {
     return MaterialApp(
       title: 'wisp Setup',
       theme: AppTheme.light(),
-      darkTheme: AppTheme.dark() as ThemeData,
+      darkTheme: AppTheme.dark(),
       themeMode: themeMode,
       debugShowCheckedModeBanner: false,
       home: AppShell(

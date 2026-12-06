@@ -114,12 +114,12 @@ class _FakeMetadataManager extends MetadataManager {
   int evictCount = 0;
 
   @override
-  bool get hasEnabledProviders => true;
+  bool get hasEnabledCartridges => true;
 
   @override
   bool hasCapability(
     MetadataCapability capability, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) =>
       true;
@@ -134,13 +134,13 @@ class _FakeMetadataManager extends MetadataManager {
   String? get userId => 'user_1';
 
   @override
-  Future<void> fetchUserProfile({String? providerId, String? source}) async {}
+  Future<void> fetchUserProfile({String? cartridgeId, String? source}) async {}
 
   @override
   Future<List<PlaylistItem>> getUserSavedTracks({
     int limit = 20,
     int offset = 0,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async =>
@@ -148,7 +148,7 @@ class _FakeMetadataManager extends MetadataManager {
 
   @override
   Future<GenericLibrary?> getUserLibrary({
-    String? providerId,
+    String? cartridgeId,
     String? source,
     LibrarySortMode sortMode = LibrarySortMode.recent,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
@@ -165,7 +165,7 @@ class _FakeMetadataManager extends MetadataManager {
   @override
   Future<GenericPlaylist?> getCachedFullPlaylist(
     String playlistId, {
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async =>
       null;
@@ -175,7 +175,7 @@ class _FakeMetadataManager extends MetadataManager {
     String playlistId, {
     int limit = 100,
     int offset = 0,
-    String? providerId,
+    String? cartridgeId,
     String? source,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
@@ -186,7 +186,7 @@ class _FakeMetadataManager extends MetadataManager {
   @override
   Future<void> pinLibraryItem({
     required String uri,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
     if (shouldFailPin) throw Exception('Pin error');
@@ -196,7 +196,7 @@ class _FakeMetadataManager extends MetadataManager {
   @override
   Future<void> unpinLibraryItem({
     required String uri,
-    String? providerId,
+    String? cartridgeId,
     String? source,
   }) async {
     if (shouldFailPin) throw Exception('Unpin error');
@@ -204,7 +204,7 @@ class _FakeMetadataManager extends MetadataManager {
   }
 
   @override
-  Future<void> evictLibraryCache({String? providerId, String? source}) async {
+  Future<void> evictLibraryCache({String? cartridgeId, String? source}) async {
     evictCount++;
   }
 }

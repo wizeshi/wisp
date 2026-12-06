@@ -1,0 +1,44 @@
+{
+  "id": "artist_daft",
+  "source": "spotify",
+  "name": "Daft Punk",
+  "thumbnail_url": "https://cdn.example.com/daft.jpg",
+  "monthly_listeners": 24000000,
+  "followers": 10500000,
+  "description": "French electronic music duo formed in 1993.",
+  "top_songs": [
+    {
+      "id": "track_001",
+      "source": "spotify",
+      "title": "Get Lucky",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "thumbnail_url": "https://cdn.example.com/ram.jpg",
+      "explicit": false,
+      "duration_secs": 369
+    }
+  ],
+  "albums": [
+    {
+      "id": "album_discovery",
+      "source": "spotify",
+      "title": "Discovery",
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "release_date": "2001-03-12T00:00:00.000Z"
+    }
+  ]
+}

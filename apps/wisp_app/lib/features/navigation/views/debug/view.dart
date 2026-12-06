@@ -39,7 +39,7 @@ enum DebugViewTab {
   // ignore: constant_identifier_names
   PlayerState,
   // ignore: constant_identifier_names
-  ProviderState,
+  CartridgeState,
   // ignore: constant_identifier_names
   Handoff,
   // ignore: constant_identifier_names
@@ -115,7 +115,7 @@ class _DebugViewState extends State<DebugView> {
                     const SizedBox(height: 6),
                     buildButton("Player", DebugViewTab.PlayerState),
                     const SizedBox(height: 6),
-                    buildButton("Providers", DebugViewTab.ProviderState),
+                    buildButton("Cartridges", DebugViewTab.CartridgeState),
                     const SizedBox(height: 6),
                     buildButton("Handoff", DebugViewTab.Handoff),
                     const SizedBox(height: 6),
@@ -213,7 +213,7 @@ class _DebugViewState extends State<DebugView> {
 
                             DebugViewTab.PlayerState => PlayerStateView(),
 
-                            DebugViewTab.ProviderState => ProviderStateView(),
+                            DebugViewTab.CartridgeState => CartridgeStateView(),
 
                             DebugViewTab.Handoff => HandoffView(),
 
@@ -1523,13 +1523,13 @@ class PlayerStateViewSection extends StatelessWidget {
   }
 }
 
-class ProviderStateView extends StatelessWidget {
-  const ProviderStateView({super.key});
+class CartridgeStateView extends StatelessWidget {
+  const CartridgeStateView({super.key});
 
   @override
   Widget build(BuildContext context) {
     final metadataManager = context.watch<MetadataManager>();
-    final providers = metadataManager.allProviders;
+    final cartridges = metadataManager.allCartridges;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1548,7 +1548,7 @@ class ProviderStateView extends StatelessWidget {
                       spacing: 8,
                       children: [
                         const Text(
-                          "Metadata Providers",
+                          "Metadata Cartridges",
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -1567,29 +1567,29 @@ class ProviderStateView extends StatelessWidget {
                       child: Column(
                         spacing: 24,
                         children: [
-                          for (final provider in providers)
-                            ProviderStateViewSection(
-                              providerName: provider.displayName,
-                              providerThumbnailUrl: provider.iconURL,
+                          for (final cartridge in cartridges)
+                            CartridgeStateViewSection(
+                              cartridgeName: cartridge.displayName,
+                              cartridgeThumbnailUrl: cartridge.iconURL,
                               children: [
                                 Row(
                                   spacing: 8,
                                   children: [
                                     Expanded(
                                       flex: 1,
-                                      child: ProviderStateViewRow(
-                                        label: "Provider ID",
-                                        value: provider.providerId,
+                                      child: CartridgeStateViewRow(
+                                        label: "Cartridge ID",
+                                        value: cartridge.cartridgeId,
                                       ),
                                     ),
                                     Expanded(
                                       flex: 1,
-                                      child: ProviderStateViewRow(
+                                      child: CartridgeStateViewRow(
                                         label: "Is Authenticated?",
                                         value: _uppercaseFirstLetter(
-                                          provider.isAuthenticated.toString(),
+                                          cartridge.isAuthenticated.toString(),
                                         ),
-                                        valueStyle: provider.isAuthenticated
+                                        valueStyle: cartridge.isAuthenticated
                                             ? const TextStyle(
                                                 color: Colors.green,
                                               )
@@ -1600,32 +1600,32 @@ class ProviderStateView extends StatelessWidget {
                                     ),
                                     Expanded(
                                       flex: 1,
-                                      child: ProviderStateViewRow(
+                                      child: CartridgeStateViewRow(
                                         label: "Is Loading?",
                                         value: _uppercaseFirstLetter(
-                                          provider.isLoading.toString(),
+                                          cartridge.isLoading.toString(),
                                         ),
                                       ),
                                     ),
                                   ],
                                 ),
-                                if (provider.errorMessage != null)
-                                  ProviderStateViewRow(
+                                if (cartridge.errorMessage != null)
+                                  CartridgeStateViewRow(
                                     label: "Error Message",
-                                    value: provider.errorMessage!,
+                                    value: cartridge.errorMessage!,
                                     valueStyle: const TextStyle(
                                       color: Colors.red,
                                     ),
                                   ),
-                                if (provider.userId != null)
-                                  ProviderStateViewRow(
+                                if (cartridge.userId != null)
+                                  CartridgeStateViewRow(
                                     label: "User ID",
-                                    value: provider.userId!,
+                                    value: cartridge.userId!,
                                   ),
-                                if (provider.userDisplayName != null)
-                                  ProviderStateViewRow(
+                                if (cartridge.userDisplayName != null)
+                                  CartridgeStateViewRow(
                                     label: "User Display Name",
-                                    value: provider.userDisplayName!,
+                                    value: cartridge.userDisplayName!,
                                   ),
                               ],
                             ),
@@ -1643,15 +1643,15 @@ class ProviderStateView extends StatelessWidget {
   }
 }
 
-class ProviderStateViewSection extends StatelessWidget {
-  final String providerName;
-  final String providerThumbnailUrl;
+class CartridgeStateViewSection extends StatelessWidget {
+  final String cartridgeName;
+  final String cartridgeThumbnailUrl;
   final List<Widget> children;
 
-  const ProviderStateViewSection({
+  const CartridgeStateViewSection({
     super.key,
-    required this.providerName,
-    required this.providerThumbnailUrl,
+    required this.cartridgeName,
+    required this.cartridgeThumbnailUrl,
     required this.children,
   });
 
@@ -1677,11 +1677,11 @@ class ProviderStateViewSection extends StatelessWidget {
                   SizedBox(
                     width: 32,
                     height: 32,
-                    child: SvgPicture.network(providerThumbnailUrl),
+                    child: SvgPicture.network(cartridgeThumbnailUrl),
                   ),
 
                   Text(
-                    providerName,
+                    cartridgeName,
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
@@ -1703,14 +1703,14 @@ class ProviderStateViewSection extends StatelessWidget {
   }
 }
 
-class ProviderStateViewRow extends StatelessWidget {
+class CartridgeStateViewRow extends StatelessWidget {
   final String label;
   final String value;
   final TextStyle? labelStyle;
   final TextStyle? valueStyle;
   final Widget? overrideWidget;
 
-  const ProviderStateViewRow({
+  const CartridgeStateViewRow({
     super.key,
     required this.label,
     required this.value,
@@ -1751,7 +1751,7 @@ class ProviderStateViewRow extends StatelessWidget {
   }
 }
 
-class ProviderStateViewElement extends StatelessWidget {
+class CartridgeStateViewElement extends StatelessWidget {
   final String label;
   final String value;
   final TextStyle? labelStyle;
@@ -1759,7 +1759,7 @@ class ProviderStateViewElement extends StatelessWidget {
   final Widget? overrideWidget;
   final int flex;
 
-  const ProviderStateViewElement({
+  const CartridgeStateViewElement({
     super.key,
     required this.label,
     required this.value,

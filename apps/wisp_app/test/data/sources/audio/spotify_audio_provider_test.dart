@@ -8,8 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/cache/audio/audio_storage_service.dart';
-import 'package:wisp/data/sources/providers/ap_key_resolver.dart';
-import 'package:wisp/data/sources/providers/jumo_crypto_utils.dart';
+import 'package:wisp/data/sources/cartridges/ap_key_resolver.dart';
+import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 
 void main() {
@@ -202,7 +202,7 @@ void main() {
     });
   });
 
-  File resolveProviderFile(String relPath) {
+  File resolveCartridgeFile(String relPath) {
     final f1 = File(relPath);
     if (f1.existsSync()) return f1;
     final f2 = File('../../$relPath');
@@ -210,9 +210,9 @@ void main() {
     return f1;
   }
 
-  group('Spotify Audio Provider Manifest & Spec Tests', () {
-    test('manifest.json conforms to audio provider specification', () {
-      final manifestFile = resolveProviderFile('providers/audio/spotify/manifest.json');
+  group('Spotify Audio Cartridge Manifest & Spec Tests', () {
+    test('manifest.json conforms to audio cartridge specification', () {
+      final manifestFile = resolveCartridgeFile('cartridges/audio/spotify/manifest.json');
       expect(manifestFile.existsSync(), isTrue, reason: 'manifest.json must exist');
 
       final json = jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
@@ -226,9 +226,9 @@ void main() {
       expect(json['supportedQualities'], containsAll(['standard', 'high']));
     });
 
-    test('icon.svg and index.js exist in provider directory', () {
-      final iconFile = resolveProviderFile('providers/audio/spotify/icon.svg');
-      final indexFile = resolveProviderFile('providers/audio/spotify/index.js');
+    test('icon.svg and index.js exist in cartridge directory', () {
+      final iconFile = resolveCartridgeFile('cartridges/audio/spotify/icon.svg');
+      final indexFile = resolveCartridgeFile('cartridges/audio/spotify/index.js');
       expect(iconFile.existsSync(), isTrue);
       expect(indexFile.existsSync(), isTrue);
 

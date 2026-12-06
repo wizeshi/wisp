@@ -5,14 +5,15 @@ library;
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:wisp/core/utils/logger.dart';
-import 'package:wisp/data/sources/providers/service_session_manager.dart';
-import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
+import 'package:wisp/data/sources/cartridges/service_session_manager.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 
-/// Modular authentication provider powered by the shared JavaScript runtime.
+/// Modular authentication cartridge powered by the shared JavaScript runtime.
 class JsAuthSource extends ChangeNotifier {
   final String id;
   final String name;
   final String serviceId;
+  final Set<String> allowedServices;
   String? script;
   final String? scriptPath;
   bool _isAuthenticated = false;
@@ -28,6 +29,7 @@ class JsAuthSource extends ChangeNotifier {
     required this.id,
     required this.name,
     required this.serviceId,
+    this.allowedServices = const {},
     required this.script,
     this.scriptPath,
   }) {
@@ -60,12 +62,13 @@ class JsAuthSource extends ChangeNotifier {
   Future<void> _ensureLoaded() async {
     final code = script;
     if (code == null) return;
-    await SharedJsRuntime.instance.loadProvider(
+    await SharedJsRuntime.instance.loadCartridge(
       id: id,
       name: name,
       script: code,
       serviceId: serviceId,
       type: 'auth',
+      allowedServices: allowedServices,
     );
     script = null;
   }
@@ -125,7 +128,7 @@ class JsAuthSource extends ChangeNotifier {
   @override
   void dispose() {
     ServiceSessionManager.instance.removeListener(serviceId, _onSessionChanged);
-    SharedJsRuntime.instance.unloadProvider(id, type: 'auth');
+    SharedJsRuntime.instance.unloadCartridge(id, type: 'auth');
     _isInitialized = false;
     super.dispose();
   }

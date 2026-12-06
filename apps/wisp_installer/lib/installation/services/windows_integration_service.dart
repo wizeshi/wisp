@@ -181,7 +181,7 @@ if (-not \$Silent) {
   if (\$confirm -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }
 
   \$dataConfirm = [System.Windows.Forms.MessageBox]::Show(
-    "Do you also want to remove user data, downloaded runtimes (Java, YT-DLP), and providers?`n`nPath: \$supportDir",
+    "Do you also want to remove user data, downloaded runtimes (Java, YT-DLP), and cartridges?`n`nPath: \$supportDir",
     "Remove user data?",
     [System.Windows.Forms.MessageBoxButtons]::YesNo,
     [System.Windows.Forms.MessageBoxIcon]::Question,

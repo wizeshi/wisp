@@ -16,7 +16,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -545,10 +545,10 @@ class _LyricsViewState extends State<LyricsView>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final player = context.read<WispAudioHandler>();
-        final provider = context.read<LyricsProvider>();
+        final cartridge = context.read<LyricsCartridge>();
         final track = player.currentTrack;
         if (track == null) return;
-        final syncedState = provider.getState(track, mode);
+        final syncedState = cartridge.getState(track, mode);
         final syncedLyrics = syncedState.lyrics;
         if (syncedLyrics == null ||
             syncedLyrics.syncMode == LyricsSyncMode.unsynced) {
@@ -608,11 +608,11 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   Future<void> _loadLyricsDelay(
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     String trackId,
   ) async {
     try {
-      final delay = await lyricsProvider.getDelaySeconds(trackId);
+      final delay = await lyricsCartridge.getDelaySeconds(trackId);
       if (!mounted) return;
       setState(() {
         _lyricsDelaySeconds = delay;
@@ -623,21 +623,21 @@ class _LyricsViewState extends State<LyricsView>
     }
   }
 
-  void _syncExternalDelay(LyricsProvider lyricsProvider, String trackId) {
-    final providerDelay = lyricsProvider.getDelaySecondsCached(trackId);
-    if (_delaySyncTrackId == trackId && _delaySyncValue == providerDelay) {
+  void _syncExternalDelay(LyricsCartridge lyricsCartridge, String trackId) {
+    final cartridgeDelay = lyricsCartridge.getDelaySecondsCached(trackId);
+    if (_delaySyncTrackId == trackId && _delaySyncValue == cartridgeDelay) {
       return;
     }
     _delaySyncTrackId = trackId;
-    _delaySyncValue = providerDelay;
-    if (_lyricsDelaySeconds == providerDelay) {
+    _delaySyncValue = cartridgeDelay;
+    if (_lyricsDelaySeconds == cartridgeDelay) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _trackId != trackId) return;
       setState(() {
-        _lyricsDelaySeconds = providerDelay;
-        _delayController.text = providerDelay.toStringAsFixed(1);
+        _lyricsDelaySeconds = cartridgeDelay;
+        _delayController.text = cartridgeDelay.toStringAsFixed(1);
       });
     });
   }
@@ -645,12 +645,12 @@ class _LyricsViewState extends State<LyricsView>
   Future<void> _saveLyricsDelay() async {
     final trackId = _trackId;
     if (trackId == null) return;
-    final provider = context.read<LyricsProvider>();
-    await provider.setDelaySeconds(trackId, _lyricsDelaySeconds);
+    final cartridge = context.read<LyricsCartridge>();
+    await cartridge.setDelaySeconds(trackId, _lyricsDelaySeconds);
   }
 
   Future<void> _handleImportTtmlLyrics(
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     GenericSong track,
   ) async {
     try {
@@ -678,7 +678,7 @@ class _LyricsViewState extends State<LyricsView>
         return;
       }
 
-      final imported = await lyricsProvider.importCustomLyrics(track, content);
+      final imported = await lyricsCartridge.importCustomLyrics(track, content);
       if (!mounted) return;
 
       final syncLabel = imported.isWordSynced
@@ -701,11 +701,11 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   Future<void> _handleRemoveCustomLyrics(
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     GenericSong track,
   ) async {
     try {
-      await lyricsProvider.removeCustomLyrics(track);
+      await lyricsCartridge.removeCustomLyrics(track);
       if (!mounted) return;
       context.showSuccessAlert('Reverted to online lyrics for "${track.title}"');
     } catch (e) {
@@ -786,10 +786,10 @@ class _LyricsViewState extends State<LyricsView>
                           if (!widget.hideHeader)
                             Padding(
                               padding: const EdgeInsets.only(right: 12),
-                              child: Consumer<LyricsProvider>(
-                                builder: (context, lyricsProvider, _) =>
+                              child: Consumer<LyricsCartridge>(
+                                builder: (context, lyricsCartridge, _) =>
                                     _buildLyricsControls(
-                                  lyricsProvider,
+                                  lyricsCartridge,
                                   track,
                                   isCompact: true,
                                   ink: appBarInk,
@@ -839,7 +839,7 @@ class _LyricsViewState extends State<LyricsView>
       selector: (context, player) => player.currentTrack,
       builder: (context, track, child) {
         final player = context.read<WispAudioHandler>();
-        final lyricsProvider = context.watch<LyricsProvider>();
+        final lyricsCartridge = context.watch<LyricsCartridge>();
         if (track == null) {
           _stopPositionTimer();
           return Center(
@@ -859,8 +859,8 @@ class _LyricsViewState extends State<LyricsView>
           _syncedLyricsAvailable = true;
           _didInitialCenter = false;
           _clearLineAllocations();
-          lyricsProvider.ensureDelayLoaded(track.id);
-          _loadLyricsDelay(lyricsProvider, track.id);
+          lyricsCartridge.ensureDelayLoaded(track.id);
+          _loadLyricsDelay(lyricsCartridge, track.id);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_scrollController.hasClients) {
               _scrollController.jumpTo(0);
@@ -868,20 +868,20 @@ class _LyricsViewState extends State<LyricsView>
           });
         }
 
-        _syncExternalDelay(lyricsProvider, track.id);
+        _syncExternalDelay(lyricsCartridge, track.id);
 
-        final state = lyricsProvider.getState(track, _syncMode);
+        final state = lyricsCartridge.getState(track, _syncMode);
         if (!state.isLoading && state.lyrics == null && state.error == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            lyricsProvider.ensureLyrics(track, _syncMode);
+            lyricsCartridge.ensureLyrics(track, _syncMode);
           });
         }
 
-        if (lyricsProvider.isInitialized && !lyricsProvider.hasSources) {
+        if (lyricsCartridge.isInitialized && !lyricsCartridge.hasSources) {
           _stopPositionTimer();
           return Center(
             child: Text(
-              'No lyrics providers available.\nAdd some in the settings!',
+              'No lyrics cartridges available.\nAdd some in the settings!',
               textAlign: TextAlign.center,
               style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
             ),
@@ -896,11 +896,11 @@ class _LyricsViewState extends State<LyricsView>
         final rawLyrics = state.lyrics;
         if (rawLyrics == null || rawLyrics.lines.isEmpty) {
           _stopPositionTimer();
-          final noProviders = !lyricsProvider.hasSources;
+          final noCartridges = !lyricsCartridge.hasSources;
           return Center(
             child: Text(
-              noProviders
-                  ? 'No lyrics providers available.\nAdd some in the settings!'
+              noCartridges
+                  ? 'No lyrics cartridges available.\nAdd some in the settings!'
                   : 'No lyrics found',
               textAlign: TextAlign.center,
               style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
@@ -911,11 +911,11 @@ class _LyricsViewState extends State<LyricsView>
         final lyrics = removeEmptyLyricsLines(rawLyrics);
         if (lyrics.lines.isEmpty) {
           _stopPositionTimer();
-          final noProviders = !lyricsProvider.hasSources;
+          final noCartridges = !lyricsCartridge.hasSources;
           return Center(
             child: Text(
-              noProviders
-                  ? 'No lyrics providers available.\nAdd some in the settings!'
+              noCartridges
+                  ? 'No lyrics cartridges available.\nAdd some in the settings!'
                   : 'No lyrics found',
               textAlign: TextAlign.center,
               style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
@@ -1000,7 +1000,7 @@ class _LyricsViewState extends State<LyricsView>
                         letterSpacing: -0.3,
                       ),
                     ),
-                    _buildLyricsControls(lyricsProvider, track, ink: ink),
+                    _buildLyricsControls(lyricsCartridge, track, ink: ink),
                   ],
                 ),
               ),
@@ -1128,7 +1128,7 @@ class _LyricsViewState extends State<LyricsView>
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'Lyrics provided by ${lyrics.providerLabel}',
+                                            'Lyrics provided by ${lyrics.cartridgeLabel}',
                                             style: TextStyle(
                                               color: ink.withValues(
                                                 alpha: 0.65,
@@ -1248,7 +1248,7 @@ class _LyricsViewState extends State<LyricsView>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Lyrics provided by ${lyrics.providerLabel}',
+                            'Lyrics provided by ${lyrics.cartridgeLabel}',
                             style: TextStyle(
                               color: ink.withValues(alpha: 0.6),
                               fontSize: 11,
@@ -1380,14 +1380,14 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   Widget _buildLyricsControls(
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     GenericSong track, {
     bool isCompact = false,
     required Color ink,
   }) {
     if (widget.hideHeader) return const SizedBox.shrink();
-    final wordState = lyricsProvider.getState(track, LyricsSyncMode.word);
-    final lineState = lyricsProvider.getState(track, LyricsSyncMode.line);
+    final wordState = lyricsCartridge.getState(track, LyricsSyncMode.word);
+    final lineState = lyricsCartridge.getState(track, LyricsSyncMode.line);
     final wordAvailable =
         !wordState.hasFetched || wordState.lyrics?.isWordSynced == true;
     final lineAvailable =
@@ -1397,7 +1397,7 @@ class _LyricsViewState extends State<LyricsView>
 
     final btnMinSize = isCompact ? 34.0 : 28.0;
     final iconSize = isCompact ? 18.0 : 16.0;
-    final hasCustom = lyricsProvider.hasCustomLyrics(track);
+    final hasCustom = lyricsCartridge.hasCustomLyrics(track);
 
     return Material(
       color: Colors.transparent,
@@ -1442,7 +1442,7 @@ class _LyricsViewState extends State<LyricsView>
                   minHeight: btnMinSize,
                 ),
                 onPressed: () =>
-                    _handleRemoveCustomLyrics(lyricsProvider, track),
+                    _handleRemoveCustomLyrics(lyricsCartridge, track),
               ),
               const SizedBox(width: 2),
             ],
@@ -1465,7 +1465,7 @@ class _LyricsViewState extends State<LyricsView>
                 minHeight: btnMinSize,
               ),
               onPressed: () =>
-                  _handleImportTtmlLyrics(lyricsProvider, track),
+                  _handleImportTtmlLyrics(lyricsCartridge, track),
             ),
           ],
         ],

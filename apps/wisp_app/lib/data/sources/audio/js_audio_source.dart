@@ -5,7 +5,7 @@ library;
 import 'dart:async';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
-import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 
 /// A modular audio source running inside the shared sandboxed JavaScript runtime.
 class JsAudioSource extends AudioSource {
@@ -31,6 +31,7 @@ class JsAudioSource extends AudioSource {
   bool get supportsIsrcSearch => true;
 
   final String? serviceId;
+  final Set<String> allowedServices;
   String? script;
   final String? scriptPath;
   bool _isInitialized = false;
@@ -47,6 +48,7 @@ class JsAudioSource extends AudioSource {
     },
     this.priority = 0,
     this.serviceId,
+    this.allowedServices = const {},
     required this.script,
     this.scriptPath,
   });
@@ -60,12 +62,13 @@ class JsAudioSource extends AudioSource {
   Future<void> _ensureLoaded() async {
     final code = script;
     if (code == null) return;
-    await SharedJsRuntime.instance.loadProvider(
+    await SharedJsRuntime.instance.loadCartridge(
       id: id,
       name: name,
       script: code,
       serviceId: serviceId,
       type: 'audio',
+      allowedServices: allowedServices,
     );
     script = null;
   }
@@ -98,7 +101,7 @@ class JsAudioSource extends AudioSource {
                 (durationMs != null ? durationMs ~/ 1000 : 0);
             return AudioTrackCandidate(
               mediaId: m['id']?.toString() ?? m['mediaId']?.toString() ?? '',
-              providerId: id,
+              cartridgeId: id,
               title: m['title']?.toString() ?? '',
               artist: m['artist']?.toString() ?? '',
               album: m['album']?.toString(),
@@ -152,7 +155,7 @@ class JsAudioSource extends AudioSource {
           customData: (res['customData'] as Map?)?.cast<String, dynamic>(),
         );
       }
-      throw Exception('No stream result returned from provider $id');
+      throw Exception('No stream result returned from cartridge $id');
     } catch (e) {
       logger.e('[JsAudioSource/$id] Stream resolution error: $e');
       rethrow;
@@ -161,7 +164,7 @@ class JsAudioSource extends AudioSource {
 
   @override
   void dispose() {
-    SharedJsRuntime.instance.unloadProvider(id, type: 'audio');
+    SharedJsRuntime.instance.unloadCartridge(id, type: 'audio');
     _isInitialized = false;
   }
 }

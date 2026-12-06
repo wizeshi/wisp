@@ -12,7 +12,7 @@ import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
@@ -341,7 +341,7 @@ class _OriginalMobileFullScreenPlayerState
     required String imageUrl,
     required bool hideNowPlayingCover,
     required double maxCoverSize,
-    required LyricsProvider lyricsProvider,
+    required LyricsCartridge lyricsCartridge,
   }) {
     final isPlayerMode = _mode == OriginalMobilePlayerMode.player;
     const compactSize = 56.0;
@@ -447,7 +447,7 @@ class _OriginalMobileFullScreenPlayerState
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: InlineDelayEditor(
-                            lyricsProvider: lyricsProvider,
+                            lyricsCartridge: lyricsCartridge,
                             trackId: currentTrack.id,
                             visible: true,
                             liquidGlass: true,
@@ -477,18 +477,18 @@ class _OriginalMobileFullScreenPlayerState
   Widget _buildSingleLyricsLine(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
     if (currentTrack == null) {
       return const SizedBox.shrink();
     }
 
-    final wordState = lyricsProvider.getState(
+    final wordState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.word,
     );
-    final lineState = lyricsProvider.getState(
+    final lineState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.line,
     );
@@ -496,11 +496,11 @@ class _OriginalMobileFullScreenPlayerState
         wordState.lyrics == null &&
         wordState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.word);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
 
-    lyricsProvider.ensureDelayLoaded(currentTrack.id);
+    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = wordState.lyrics;
     final lyrics = wordLyrics?.isWordSynced == true
@@ -514,7 +514,7 @@ class _OriginalMobileFullScreenPlayerState
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.line);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
 
@@ -527,7 +527,7 @@ class _OriginalMobileFullScreenPlayerState
       return const SizedBox.shrink();
     }
     final delayMs =
-        (lyricsProvider.getDelaySecondsCached(currentTrack.id) * 1000).round();
+        (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000).round();
     final pauseLyricsWhenUnfocused = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
         PausedBackgroundWidget.lyricsFullscreen,
@@ -648,14 +648,14 @@ class _OriginalMobileFullScreenPlayerState
   Widget _buildModeContent(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
   ) {
     switch (_mode) {
       case OriginalMobilePlayerMode.lyrics:
         return SizedBox.expand(
           child: FullPlayerLyricsSection(
             player: player,
-            lyricsProvider: lyricsProvider,
+            lyricsCartridge: lyricsCartridge,
             activeFontSize: 28.0,
             inactiveFontSize: 23.0,
             waitingDotColor: Theme.of(context).colorScheme.primary,
@@ -1186,18 +1186,17 @@ class _OriginalMobileFullScreenPlayerState
                                         imageUrl: imageUrl,
                                         hideNowPlayingCover: useCanvasBg,
                                         maxCoverSize: maxCoverSize,
-                                        lyricsProvider:
-                                            context.read<LyricsProvider>(),
+                                        lyricsCartridge:
+                                            context.read<LyricsCartridge>(),
                                       ),
                                     ),
                                     if (isPlayerMode) ...[
                                       const Spacer(),
-                                      Consumer<LyricsProvider>(
-                                        builder: (ctx, lyricsProvider, _) =>
+                                      Consumer<LyricsCartridge>(
+                                        builder: (ctx, lyricsCartridge, _) =>
                                             _buildSingleLyricsLine(
                                               ctx,
-                                              player,
-                                              lyricsProvider,
+                                              player, lyricsCartridge,
                                             ),
                                       ),
                                       const SizedBox(height: 12),
@@ -1218,7 +1217,7 @@ class _OriginalMobileFullScreenPlayerState
                                             child: _buildModeContent(
                                               context,
                                               player,
-                                              context.read<LyricsProvider>(),
+                                              context.read<LyricsCartridge>(),
                                             ),
                                           ),
                                         ),

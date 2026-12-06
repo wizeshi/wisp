@@ -1,0 +1,220 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('SharedJsRuntime Tests', () {
+    final runtime = SharedJsRuntime.instance;
+
+    test('Initializes lazily and loads cartridge on demand', () async {
+      expect(runtime.isCartridgeLoaded('mock_test_audio'), isFalse);
+
+      const mockScript = '''
+        function searchAudio(query) {
+          return [
+            {
+              mediaId: 'test_123',
+              title: 'Test Song ' + (query.title || ''),
+              artist: 'Test Artist',
+              durationSecs: 180
+            }
+          ];
+        }
+        function getStreamUrl(mediaId, options) {
+          return {
+            url: 'https://cdn.example.com/' + mediaId + '.mp3',
+            format: 'mp3',
+            bitrate: 320
+          };
+        }
+        module.exports = { searchAudio: searchAudio, getStreamUrl: getStreamUrl };
+      ''';
+
+      await runtime.loadCartridge(
+        id: 'mock_test_audio',
+        name: 'Mock Audio',
+        script: mockScript,
+      );
+
+      expect(runtime.isCartridgeLoaded('mock_test_audio'), isTrue);
+
+      // Search audio via shared runtime
+      final searchResult = await runtime.searchAudio('mock_test_audio', {'title': 'Hello'});
+      expect(searchResult, isA<List>());
+      expect(searchResult.length, equals(1));
+      expect(searchResult[0]['mediaId'], equals('test_123'));
+      expect(searchResult[0]['title'], equals('Test Song Hello'));
+
+      // Resolve stream URL via shared runtime
+      final streamResult = await runtime.getStreamUrl('mock_test_audio', 'test_123', {'preferredQuality': 'high'});
+      expect(streamResult, isA<Map>());
+      expect(streamResult['url'], equals('https://cdn.example.com/test_123.mp3'));
+      expect(streamResult['format'], equals('mp3'));
+      expect(streamResult['bitrate'], equals(320));
+    });
+
+    test('Isolates multiple cartridges in the same runtime', () async {
+      const cartridgeAScript = '''
+        function getLyrics(query) {
+          return { cartridge: 'A', title: query.title };
+        }
+        module.exports = { getLyrics: getLyrics };
+      ''';
+
+      const cartridgeBScript = '''
+        function getLyrics(query) {
+          return { cartridge: 'B', title: query.title };
+        }
+        module.exports = { getLyrics: getLyrics };
+      ''';
+
+
+      await runtime.loadCartridge(id: 'lyrics_a', name: 'Cartridge A', script: cartridgeAScript);
+      await runtime.loadCartridge(id: 'lyrics_b', name: 'Cartridge B', script: cartridgeBScript);
+
+      final resA = await runtime.getLyrics('lyrics_a', {'title': 'Song 1'});
+      final resB = await runtime.getLyrics('lyrics_b', {'title': 'Song 2'});
+
+      expect(resA!['cartridge'], equals('A'));
+      expect(resA['title'], equals('Song 1'));
+      expect(resB!['cartridge'], equals('B'));
+      expect(resB['title'], equals('Song 2'));
+    });
+
+    test('Unloads cartridges cleanly', () {
+      expect(runtime.isCartridgeLoaded('lyrics_a', type: 'lyrics'), isTrue);
+      runtime.unloadCartridge('lyrics_a', type: 'lyrics');
+      expect(runtime.isCartridgeLoaded('lyrics_a', type: 'lyrics'), isFalse);
+    });
+
+    test('Allows identical cartridge IDs across different subsystems without collision', () async {
+      // Mock metadata cartridge with id 'spotify'
+      const mockMetadataScript = '''
+        function search(query) {
+          return { from: 'metadata_cartridge', query: query };
+        }
+        module.exports = { search: search };
+      ''';
+
+      // Mock auth cartridge with id 'spotify'
+      const mockAuthScript = '''
+        function getTokens(force) {
+          return { from: 'auth_cartridge', tokens: { accessToken: 'secret_tok' } };
+        }
+        module.exports = { getTokens: getTokens };
+      ''';
+
+      await runtime.loadCartridge(
+        id: 'spotify',
+        name: 'Spotify Metadata',
+        script: mockMetadataScript,
+        type: 'metadata',
+      );
+
+      await runtime.loadCartridge(
+        id: 'spotify',
+        name: 'Spotify Auth',
+        script: mockAuthScript,
+        type: 'auth',
+      );
+
+      expect(runtime.isCartridgeLoaded('spotify', type: 'metadata'), isTrue);
+      expect(runtime.isCartridgeLoaded('spotify', type: 'auth'), isTrue);
+
+      // Metadata call must reach metadata cartridge
+      final metaRes = await runtime.invokeMetadata('spotify', 'search', ['hello']);
+      expect(metaRes, isA<Map>());
+      expect(metaRes['from'], equals('metadata_cartridge'));
+
+      // Auth call must reach auth cartridge and resolve getTokens
+      final authRes = await runtime.invokeAuth('spotify', 'getTokens', [false]);
+      expect(authRes, isA<Map>());
+      expect(authRes['from'], equals('auth_cartridge'));
+      expect(authRes['tokens']['accessToken'], equals('secret_tok'));
+    });
+
+    test('Loads real Spotify auth cartridge and checks getTokens method', () async {
+      final file = File('../../cartridges/auth/spotify/index.js');
+      expect(file.existsSync(), isTrue);
+      final script = await file.readAsString();
+      await runtime.loadCartridge(
+        id: 'spotify_real',
+        name: 'Spotify Auth Real',
+        script: script,
+        serviceId: 'spotify',
+        type: 'auth',
+      );
+      expect(runtime.isCartridgeLoaded('spotify_real', type: 'auth'), isTrue);
+
+      // getTokens should execute cleanly without "not a function" error
+      final res = await runtime.invokeAuth('spotify_real', 'getTokens', [false]);
+      // If unauthenticated, it returns null or throws/logs not authenticated, but NOT "is not a function"
+      expect(res, anyOf(isNull, isA<Map>()));
+    });
+
+    test('Does not fall back to globalThis[method] on invokeMetadata or invokeAuth', () async {
+      const strictMetaScript = '''
+        globalThis.secretGlobalFn = function() { return 'leaked'; };
+        module.exports = {
+          search: function(q) { return { ok: true, q: q }; }
+        };
+      ''';
+      const strictAuthScript = '''
+        globalThis.leakedAuthFn = function() { return 'leaked_auth'; };
+        module.exports = {
+          isAuthenticated: function() { return false; }
+        };
+      ''';
+
+      await runtime.loadCartridge(
+        id: 'strict_meta',
+        name: 'Strict Meta',
+        script: strictMetaScript,
+        type: 'metadata',
+      );
+      await runtime.loadCartridge(
+        id: 'strict_auth',
+        name: 'Strict Auth',
+        script: strictAuthScript,
+        type: 'auth',
+      );
+
+      await expectLater(
+        runtime.invokeMetadata('strict_meta', 'secretGlobalFn', []),
+        throwsException,
+      );
+      await expectLater(
+        runtime.invokeAuth('strict_auth', 'leakedAuthFn', []),
+        throwsException,
+      );
+    });
+
+    test('Scoped wisp.fetch attaches cartridge metadata and scoped console emits cartridge logs', () async {
+      const scopedScript = '''
+        console.info('hello from scoped console', { ok: true });
+        module.exports = {
+          search: function() {
+            return {
+              hasScopedFetch: typeof wisp.fetch === 'function',
+              hasConsoleLog: typeof console.log === 'function'
+            };
+          }
+        };
+      ''';
+
+      await runtime.loadCartridge(
+        id: 'scoped_meta',
+        name: 'Scoped Meta Cartridge',
+        script: scopedScript,
+        type: 'metadata',
+      );
+
+      final res = await runtime.invokeMetadata('scoped_meta', 'search', []);
+      expect(res, equals({'hasScopedFetch': true, 'hasConsoleLog': true}));
+    });
+  });
+}
+
+

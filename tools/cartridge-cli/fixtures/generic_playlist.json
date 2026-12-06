@@ -1,0 +1,37 @@
+{
+  "id": "playlist_001",
+  "source": "spotify",
+  "title": "Night Drive",
+  "description": "Electronic classics",
+  "thumbnail_url": "https://cdn.example.com/nightdrive.jpg",
+  "author": {
+    "id": "user_alex",
+    "source": "spotify",
+    "display_name": "Alex",
+    "avatar_url": "https://cdn.example.com/alex.jpg"
+  },
+  "duration_secs": 301,
+  "total": 1,
+  "has_more": false,
+  "songs": [
+    {
+      "id": "track_001",
+      "uid": "uid_1",
+      "source": "spotify",
+      "title": "Digital Love",
+      "artists": [
+        {
+          "id": "artist_daft",
+          "source": "spotify",
+          "name": "Daft Punk",
+          "thumbnail_url": "https://cdn.example.com/daft.jpg"
+        }
+      ],
+      "thumbnail_url": "https://cdn.example.com/discovery.jpg",
+      "explicit": false,
+      "duration_secs": 301,
+      "track_number": 1,
+      "added_at": "2026-01-15T12:00:00.000Z"
+    }
+  ]
+}

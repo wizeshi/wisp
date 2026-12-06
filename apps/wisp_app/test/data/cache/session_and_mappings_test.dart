@@ -78,15 +78,15 @@ void main() {
       await store.initialize(supportDirectory: tempDir);
 
       // Verify migration
-      expect(YouTubeProvider.getCachedVideoId('track_1'), 'yt_vid_1');
-      expect(YouTubeProvider.getCachedVideoId('track_2'), 'yt_vid_2');
+      expect(YouTubeCartridge.getCachedVideoId('track_1'), 'yt_vid_1');
+      expect(YouTubeCartridge.getCachedVideoId('track_2'), 'yt_vid_2');
 
       // Verify legacy SharedPreferences key was removed to free space
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('youtube_video_id_cache'), isFalse);
 
       // Add a new track with rich metadata
-      await YouTubeProvider.cacheVideoId(
+      await YouTubeCartridge.cacheVideoId(
         'track_3',
         'yt_vid_3',
         title: 'Song Title',
@@ -106,15 +106,15 @@ void main() {
       expect(entry.manualOverride, isTrue);
 
       // Verify snapshot
-      final snapshot = YouTubeProvider.getVideoIdCacheSnapshot();
+      final snapshot = YouTubeCartridge.getVideoIdCacheSnapshot();
       expect(snapshot['track_1'], 'yt_vid_1');
       expect(snapshot[canonicalKey], 'yt_vid_3');
       expect(snapshot.length, 3);
 
       // Verify clear
-      await YouTubeProvider.clearVideoIdCache();
-      expect(YouTubeProvider.getVideoIdCacheSnapshot(), isEmpty);
-      expect(YouTubeProvider.getCachedVideoId('track_1'), isNull);
+      await YouTubeCartridge.clearVideoIdCache();
+      expect(YouTubeCartridge.getVideoIdCacheSnapshot(), isEmpty);
+      expect(YouTubeCartridge.getCachedVideoId('track_1'), isNull);
     });
   });
 

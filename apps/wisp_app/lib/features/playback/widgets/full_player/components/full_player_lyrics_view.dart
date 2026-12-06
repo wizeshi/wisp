@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/lyrics/lyrics_provider.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -22,10 +22,10 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 
 /// Dedicated full-player lyrics container that resolves synced/unsynced lyrics
-/// via [LyricsProvider] and displays them with [FullPlayerSyncedLyricsView].
+/// via [LyricsCartridge] and displays them with [FullPlayerSyncedLyricsView].
 class FullPlayerLyricsSection extends StatelessWidget {
   final global_audio_player.WispAudioHandler player;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final double activeFontSize;
   final double inactiveFontSize;
   final Color activeColor;
@@ -35,7 +35,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
   const FullPlayerLyricsSection({
     super.key,
     required this.player,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     this.activeFontSize = 34.0,
     this.inactiveFontSize = 30.0,
     this.activeColor = Colors.white,
@@ -55,12 +55,12 @@ class FullPlayerLyricsSection extends StatelessWidget {
       );
     }
 
-    final lyricsProvider = context.watch<LyricsProvider>();
-    final syncedState = lyricsProvider.getState(
+    final lyricsCartridge = context.watch<LyricsCartridge>();
+    final syncedState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.word,
     );
-    final lineState = lyricsProvider.getState(
+    final lineState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.line,
     );
@@ -68,11 +68,11 @@ class FullPlayerLyricsSection extends StatelessWidget {
         syncedState.lyrics == null &&
         syncedState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.word);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
 
-    lyricsProvider.ensureDelayLoaded(currentTrack.id);
+    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = syncedState.lyrics;
     final syncedLyrics = wordLyrics?.isWordSynced == true
@@ -85,10 +85,10 @@ class FullPlayerLyricsSection extends StatelessWidget {
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.line);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
-    final unsyncedState = lyricsProvider.getState(
+    final unsyncedState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.unsynced,
     );
@@ -97,7 +97,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
         unsyncedState.lyrics == null &&
         unsyncedState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        lyricsProvider.ensureLyrics(currentTrack, LyricsSyncMode.unsynced);
+        lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.unsynced);
       });
     }
 
@@ -108,10 +108,10 @@ class FullPlayerLyricsSection extends StatelessWidget {
             unsyncedState.isLoading) &&
         lyrics == null;
 
-    if (lyricsProvider.isInitialized && !lyricsProvider.hasSources) {
+    if (lyricsCartridge.isInitialized && !lyricsCartridge.hasSources) {
       return Center(
         child: Text(
-          'No lyrics providers available.\nAdd some in the settings!',
+          'No lyrics cartridges available.\nAdd some in the settings!',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
         ),
@@ -122,11 +122,11 @@ class FullPlayerLyricsSection extends StatelessWidget {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
     if (lyrics == null || lyrics.lines.isEmpty) {
-      final noProviders = !lyricsProvider.hasSources;
+      final noCartridges = !lyricsCartridge.hasSources;
       return Center(
         child: Text(
-          noProviders
-              ? 'No lyrics providers available.\nAdd some in the settings!'
+          noCartridges
+              ? 'No lyrics cartridges available.\nAdd some in the settings!'
               : 'No lyrics found',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
@@ -136,11 +136,11 @@ class FullPlayerLyricsSection extends StatelessWidget {
 
     final normalizedLyrics = removeEmptyLyricsLines(lyrics);
     if (normalizedLyrics.lines.isEmpty) {
-      final noProviders = !lyricsProvider.hasSources;
+      final noCartridges = !lyricsCartridge.hasSources;
       return Center(
         child: Text(
-          noProviders
-              ? 'No lyrics providers available.\nAdd some in the settings!'
+          noCartridges
+              ? 'No lyrics cartridges available.\nAdd some in the settings!'
               : 'No lyrics found',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
@@ -157,7 +157,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
       lyricsRenderMode: lyricsRenderMode,
       currentTrack: currentTrack,
       player: player,
-      lyricsProvider: lyricsProvider,
+      lyricsCartridge: lyricsCartridge,
       activeFontSize: activeFontSize,
       inactiveFontSize: inactiveFontSize,
       activeColor: activeColor,
@@ -172,7 +172,7 @@ class FullPlayerSyncedLyricsView extends StatefulWidget {
   final LyricsSyncMode lyricsRenderMode;
   final GenericSong currentTrack;
   final global_audio_player.WispAudioHandler player;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final double activeFontSize;
   final double inactiveFontSize;
   final Color activeColor;
@@ -185,7 +185,7 @@ class FullPlayerSyncedLyricsView extends StatefulWidget {
     required this.lyricsRenderMode,
     required this.currentTrack,
     required this.player,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     this.activeFontSize = 34.0,
     this.inactiveFontSize = 30.0,
     this.activeColor = Colors.white,
@@ -291,7 +291,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   void _initLines() {
     _lineKeys = List.generate(widget.lyrics.lines.length, (_) => GlobalKey());
     final delayMs =
-        (widget.lyricsProvider.getDelaySecondsCached(widget.currentTrack.id) *
+        (widget.lyricsCartridge.getDelaySecondsCached(widget.currentTrack.id) *
                 1000)
             .round();
     final initialPos = _effectivePositionMs(delayMs);
@@ -389,7 +389,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
 
   void _updateCurrentLine() {
     final delayMs =
-        (widget.lyricsProvider.getDelaySecondsCached(widget.currentTrack.id) *
+        (widget.lyricsCartridge.getDelaySecondsCached(widget.currentTrack.id) *
                 1000)
             .round();
     final effectivePosition = _effectivePositionMs(delayMs);
@@ -658,7 +658,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Lyrics provided by ${widget.lyrics.providerLabel}',
+                          'Lyrics provided by ${widget.lyrics.cartridgeLabel}',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.6),
                             fontSize: 12,

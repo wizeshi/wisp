@@ -13,7 +13,7 @@ class InstallManifest {
   final bool desktopShortcut;
   final bool startMenuShortcut;
   final List<String> installedComponents;
-  final List<String> installedProviders;
+  final List<String> installedCartridges;
 
   const InstallManifest({
     required this.version,
@@ -23,7 +23,7 @@ class InstallManifest {
     required this.desktopShortcut,
     required this.startMenuShortcut,
     required this.installedComponents,
-    required this.installedProviders,
+    required this.installedCartridges,
   });
 
   Map<String, dynamic> toJson() {
@@ -35,7 +35,7 @@ class InstallManifest {
       'desktopShortcut': desktopShortcut,
       'startMenuShortcut': startMenuShortcut,
       'installedComponents': installedComponents,
-      'installedProviders': installedProviders,
+      'installedCartridges': installedCartridges,
     };
   }
 
@@ -61,8 +61,8 @@ class InstallManifest {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
-      installedProviders:
-          (json['installedProviders'] as List<dynamic>?)
+      installedCartridges:
+          (json['installedCartridges'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],

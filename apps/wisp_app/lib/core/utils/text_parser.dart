@@ -34,7 +34,7 @@ class TextParser {
     'javascript',
     'data',
   };
-  static final RegExp _providerSchemeRegex = RegExp(
+  static final RegExp _cartridgeSchemeRegex = RegExp(
     r'^[a-zA-Z][a-zA-Z0-9_-]*$',
   );
 
@@ -66,10 +66,10 @@ class TextParser {
       final attributes = _parseAttributes(match.group(1) ?? '');
       final href = attributes['href'];
       final innerText = decodeHtmlEntities(match.group(2) ?? '');
-      final providerLink = _parseProviderLink(href);
+      final cartridgeLink = _parseCartridgeLink(href);
 
-      if (providerLink != null &&
-          _supportedContextTypes.contains(providerLink.type)) {
+      if (cartridgeLink != null &&
+          _supportedContextTypes.contains(cartridgeLink.type)) {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
@@ -77,10 +77,10 @@ class TextParser {
             child: HoverUnderline(
               onTap: () => AppNavigation.instance.openPlaybackContext(
                 context,
-                contextType: providerLink.type,
-                contextId: providerLink.id,
+                contextType: cartridgeLink.type,
+                contextId: cartridgeLink.id,
                 contextName: innerText,
-                source: providerLink.source,
+                source: cartridgeLink.source,
               ),
               builder: (isHovering) {
                 final baseStyle = style ?? DefaultTextStyle.of(context).style;
@@ -167,7 +167,7 @@ class TextParser {
     return attributes;
   }
 
-  static _ProviderContextLink? _parseProviderLink(String? href) {
+  static _CartridgeContextLink? _parseCartridgeLink(String? href) {
     if (href == null || href.isEmpty) {
       return null;
     }
@@ -178,7 +178,7 @@ class TextParser {
     }
 
     final source = parts.first.trim().toLowerCase();
-    if (!_providerSchemeRegex.hasMatch(source) ||
+    if (!_cartridgeSchemeRegex.hasMatch(source) ||
         _ignoredUriSchemes.contains(source)) {
       return null;
     }
@@ -192,7 +192,7 @@ class TextParser {
       return null;
     }
 
-    return _ProviderContextLink(type: type, id: id, source: source);
+    return _CartridgeContextLink(type: type, id: id, source: source);
   }
 
   static String decodeHtmlEntities(String input) {
@@ -249,12 +249,12 @@ class TextParser {
   }
 }
 
-class _ProviderContextLink {
+class _CartridgeContextLink {
   final PlaybackContextType type;
   final String id;
   final String source;
 
-  const _ProviderContextLink({
+  const _CartridgeContextLink({
     required this.type,
     required this.id,
     required this.source,

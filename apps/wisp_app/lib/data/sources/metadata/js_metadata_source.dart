@@ -10,18 +10,19 @@ import 'package:path_provider/path_provider.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/models/metadata_provider.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
-import 'package:wisp/data/sources/providers/service_session_manager.dart';
-import 'package:wisp/data/sources/providers/shared_js_runtime.dart';
+import 'package:wisp/data/sources/cartridges/service_session_manager.dart';
+import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 
-/// Modular metadata provider powered by QuickJS / JSC sandboxed runtime.
+/// Modular metadata cartridge powered by QuickJS / JSC sandboxed runtime.
 /// Intercepts all requests with [MetadataCacheStore] for robust L1 memory & L2 disk caching.
-class JsMetadataSource extends MetadataProvider {
+class JsMetadataSource extends MetadataCartridge {
   @override
-  final String providerId;
+  final String cartridgeId;
   final String serviceId;
+  final Set<String> allowedServices;
   String? customScript;
   final String? scriptPath;
   final String _name;
@@ -126,8 +127,9 @@ class JsMetadataSource extends MetadataProvider {
   }
 
   JsMetadataSource({
-    required this.providerId,
+    required this.cartridgeId,
     String? serviceId,
+    Set<String> allowedServices = const {},
     String? name,
     String? displayName,
     String? description,
@@ -137,16 +139,17 @@ class JsMetadataSource extends MetadataProvider {
     Set<MetadataCapability>? capabilities,
     this.customScript,
     this.scriptPath,
-  }) : serviceId = serviceId ?? providerId,
-       _name = name ?? providerId,
-       _displayName = displayName ?? name ?? providerId,
+  }) : serviceId = serviceId ?? cartridgeId,
+       allowedServices = allowedServices,
+       _name = name ?? cartridgeId,
+       _displayName = displayName ?? name ?? cartridgeId,
        _description =
-           description ?? 'Modular metadata provider powered by QuickJS.',
+           description ?? 'Modular metadata cartridge powered by QuickJS.',
        _logoURL = logoURL ?? '',
        _iconURL = iconURL ?? '',
        _supportsAuth = supportsAuth ?? true,
        _capabilities = capabilities ??
-           (providerId == 'spotify'
+           (cartridgeId == 'spotify'
                ? MetadataCapability.values.toSet()
                : const {MetadataCapability.search}) {
     _sessionManager.addListener(this.serviceId, _sessionListener);
@@ -202,29 +205,30 @@ class JsMetadataSource extends MetadataProvider {
     return id;
   }
 
-  /// Mark provider initialized (actual JS runtime evaluation is lazy via SharedJsRuntime).
+  /// Mark cartridge initialized (actual JS runtime evaluation is lazy via SharedJsRuntime).
   Future<void> initialize() async {
     _isInitialized = true;
   }
 
   Future<void> _ensureLoaded() async {
-    if (SharedJsRuntime.instance.isProviderLoaded(providerId, type: 'metadata')) return;
-    final script = customScript ?? await _loadProviderScript();
+    if (SharedJsRuntime.instance.isCartridgeLoaded(cartridgeId, type: 'metadata')) return;
+    final script = customScript ?? await _loadCartridgeScript();
     if (script == null || script.isEmpty) {
-      throw StateError('[JsMetadataSource/$providerId] Provider script not found');
+      throw StateError('[JsMetadataSource/$cartridgeId] Cartridge script not found');
     }
-    await SharedJsRuntime.instance.loadProvider(
-      id: providerId,
+    await SharedJsRuntime.instance.loadCartridge(
+      id: cartridgeId,
       name: displayName,
       script: script,
       serviceId: serviceId,
       type: 'metadata',
+      allowedServices: allowedServices,
     );
     customScript = null;
   }
 
 
-  Future<String?> _loadProviderScript() async {
+  Future<String?> _loadCartridgeScript() async {
     if (scriptPath != null) {
       final f = File(scriptPath!);
       if (f.existsSync()) return await f.readAsString();
@@ -234,26 +238,26 @@ class JsMetadataSource extends MetadataProvider {
     final devPaths = [
       p.join(
         Directory.current.path,
-        'providers',
+        'cartridges',
         'metadata',
-        providerId,
+        cartridgeId,
         'index.js',
       ),
       p.join(
         Directory.current.path,
         '..',
         '..',
-        'providers',
+        'cartridges',
         'metadata',
-        providerId,
+        cartridgeId,
         'index.js',
       ),
       p.join(
         Directory.current.path,
         '..',
-        'providers',
+        'cartridges',
         'metadata',
-        providerId,
+        cartridgeId,
         'index.js',
       ),
     ];
@@ -270,9 +274,9 @@ class JsMetadataSource extends MetadataProvider {
       final userFile = File(
         p.join(
           supportDir.path,
-          'providers',
+          'cartridges',
           'metadata',
-          providerId,
+          cartridgeId,
           'index.js',
         ),
       );
@@ -290,7 +294,7 @@ class JsMetadataSource extends MetadataProvider {
   ]) async {
     await _ensureLoaded();
     return await SharedJsRuntime.instance.invokeMetadata(
-      providerId,
+      cartridgeId,
       method,
       args,
     );
@@ -312,7 +316,7 @@ class JsMetadataSource extends MetadataProvider {
   }) async {
     if (policy != MetadataFetchPolicy.refreshAlways) {
       final cached = await _cache.readEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -327,7 +331,7 @@ class JsMetadataSource extends MetadataProvider {
     try {
       final raw = await fetcher();
       if (raw == null) {
-        throw Exception('Provider returned null for $type $id');
+        throw Exception('Cartridge returned null for $type $id');
       }
       final map = raw is Map<String, dynamic>
           ? raw
@@ -335,7 +339,7 @@ class JsMetadataSource extends MetadataProvider {
       final item = fromJson(map);
 
       await _cache.writeEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -346,14 +350,14 @@ class JsMetadataSource extends MetadataProvider {
     } catch (e) {
       // Fallback on cached entry even if expired when offline
       final cached = await _cache.readEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
       );
       if (cached != null) {
         logger.w(
-          '[JsMetadataSource/$providerId] Fetch failed ($e), serving cached $type $id',
+          '[JsMetadataSource/$cartridgeId] Fetch failed ($e), serving cached $type $id',
         );
         return fromJson(cached.payload);
       }
@@ -373,7 +377,7 @@ class JsMetadataSource extends MetadataProvider {
   }) async {
     if (policy != MetadataFetchPolicy.refreshAlways) {
       final cached = await _cache.readEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -406,7 +410,7 @@ class JsMetadataSource extends MetadataProvider {
           .toList();
 
       await _cache.writeEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -416,7 +420,7 @@ class JsMetadataSource extends MetadataProvider {
       return items;
     } catch (e) {
       final cached = await _cache.readEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: type,
         id: id,
         pageKey: pageKey,
@@ -425,7 +429,7 @@ class JsMetadataSource extends MetadataProvider {
         final items = cached.payload['items'] as List?;
         if (items != null) {
           logger.w(
-            '[JsMetadataSource/$providerId] List fetch failed ($e), serving cached $type',
+            '[JsMetadataSource/$cartridgeId] List fetch failed ($e), serving cached $type',
           );
           final parsed = items.whereType<Map<String, dynamic>>().map(fromJson).toList();
           if (type.startsWith('saved_tracks') &&
@@ -441,7 +445,7 @@ class JsMetadataSource extends MetadataProvider {
   }
 
   // ---------------------------------------------------------------------------
-  // MetadataProvider Implementation
+  // MetadataCartridge Implementation
   // ---------------------------------------------------------------------------
 
   @override
@@ -457,7 +461,7 @@ class JsMetadataSource extends MetadataProvider {
       _updateStateFromSession(session);
       await fetchUserProfile();
     } catch (e) {
-      logger.e('[JsMetadataSource/$providerId] Login error: $e');
+      logger.e('[JsMetadataSource/$cartridgeId] Login error: $e');
     }
   }
 
@@ -475,7 +479,7 @@ class JsMetadataSource extends MetadataProvider {
       _likedTracksLoaded = false;
       _updateStateFromSession(null);
     } catch (e) {
-      logger.e('[JsMetadataSource/$providerId] Logout error: $e');
+      logger.e('[JsMetadataSource/$cartridgeId] Logout error: $e');
     }
   }
 
@@ -490,7 +494,7 @@ class JsMetadataSource extends MetadataProvider {
         return result;
       }
     } catch (e) {
-      logger.w('[JsMetadataSource/$providerId] Failed getShareUrl: $e');
+      logger.w('[JsMetadataSource/$cartridgeId] Failed getShareUrl: $e');
     }
     return null;
   }
@@ -515,7 +519,7 @@ class JsMetadataSource extends MetadataProvider {
   Future<GenericSong?> getCachedTrackInfo(String trackId) async {
     final cleanId = _cleanId(trackId);
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'track',
       id: cleanId,
     );
@@ -548,7 +552,7 @@ class JsMetadataSource extends MetadataProvider {
               final song = GenericSong.fromJson(item.cast<String, dynamic>());
               fetchedBatch.add(song);
               _cache.writeEntry(
-                provider: providerId,
+                cartridge: cartridgeId,
                 type: 'track',
                 id: song.id,
                 payload: song.toJson(),
@@ -557,7 +561,7 @@ class JsMetadataSource extends MetadataProvider {
           }
         }
       } catch (e) {
-        logger.d('[JsMetadataSource/$providerId] getTracks batch invoke failed, falling back: $e');
+        logger.d('[JsMetadataSource/$cartridgeId] getTracks batch invoke failed, falling back: $e');
       }
 
       if (fetchedBatch != null && fetchedBatch.isNotEmpty) {
@@ -649,7 +653,7 @@ class JsMetadataSource extends MetadataProvider {
     final cleanId = _cleanId(albumId);
     final pageKey = 'offset_${offset}_limit_$limit';
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'album',
       id: cleanId,
       pageKey: pageKey,
@@ -707,7 +711,7 @@ class JsMetadataSource extends MetadataProvider {
     final cleanId = _cleanId(playlistId);
     final pageKey = 'offset_${offset}_limit_$limit';
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'playlist',
       id: cleanId,
       pageKey: pageKey,
@@ -753,7 +757,7 @@ class JsMetadataSource extends MetadataProvider {
   Future<GenericArtist?> getCachedArtistInfo(String artistId) async {
     final cleanId = _cleanId(artistId);
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'artist',
       id: cleanId,
     );
@@ -792,7 +796,7 @@ class JsMetadataSource extends MetadataProvider {
     }
 
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'canvas',
       id: cleanId,
     );
@@ -812,7 +816,7 @@ class JsMetadataSource extends MetadataProvider {
         _canvasMemoryCache.remove(_canvasMemoryCache.keys.first);
       }
       await _cache.writeEntry(
-        provider: providerId,
+        cartridge: cartridgeId,
         type: 'canvas',
         id: cleanId,
         payload: {'url': resolved ?? ''},
@@ -929,7 +933,7 @@ class JsMetadataSource extends MetadataProvider {
   @override
   Future<List<PlaylistItem>?> getCachedSavedTracksAll() async {
     final cached = await _cache.readEntry(
-      provider: providerId,
+      cartridge: cartridgeId,
       type: 'saved_tracks_all',
       id: 'all',
     );
@@ -1003,7 +1007,7 @@ class JsMetadataSource extends MetadataProvider {
         notifyListeners();
       }
     } catch (e) {
-      logger.w('[JsMetadataSource/$providerId] fetchUserProfile error: $e');
+      logger.w('[JsMetadataSource/$cartridgeId] fetchUserProfile error: $e');
     }
   }
 
@@ -1126,7 +1130,7 @@ class JsMetadataSource extends MetadataProvider {
       return null;
     } catch (e) {
       logger.w(
-        '[JsMetadataSource/$providerId] getSimilarTracks failed for $trackId',
+        '[JsMetadataSource/$cartridgeId] getSimilarTracks failed for $trackId',
         error: e,
       );
       return null;
@@ -1166,7 +1170,7 @@ class JsMetadataSource extends MetadataProvider {
       }
       return const [];
     } catch (e) {
-      logger.w('[JsMetadataSource/$providerId] getTrackGenres failed: $e');
+      logger.w('[JsMetadataSource/$cartridgeId] getTrackGenres failed: $e');
       return const [];
     }
   }
@@ -1298,7 +1302,7 @@ class JsMetadataSource extends MetadataProvider {
         return res.trim();
       }
     } catch (e) {
-      logger.w('[JsMetadataSource/$providerId] getTrackIsrc failed: $e');
+      logger.w('[JsMetadataSource/$cartridgeId] getTrackIsrc failed: $e');
     }
     return null;
   }
@@ -1323,7 +1327,7 @@ class JsMetadataSource extends MetadataProvider {
   Map<String, dynamic> dumpJson() {
     return {
       'name': name,
-      'providerId': providerId,
+      'cartridgeId': cartridgeId,
       'serviceId': serviceId,
       'isAuthenticated': isAuthenticated,
       'userId': userId,
@@ -1337,7 +1341,7 @@ class JsMetadataSource extends MetadataProvider {
     if (_disposed) return;
     _disposed = true;
     _sessionManager.removeListener(serviceId, _sessionListener);
-    SharedJsRuntime.instance.unloadProvider(providerId, type: 'metadata');
+    SharedJsRuntime.instance.unloadCartridge(cartridgeId, type: 'metadata');
     _isInitialized = false;
     super.dispose();
   }

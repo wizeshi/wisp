@@ -10,6 +10,7 @@ import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_repository_model.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
@@ -62,19 +63,20 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyCrossfadeDurationSeconds = 'crossfade_duration_seconds';
   static const _keyLyricsLrclibEnabled = 'lyrics_lrclib_enabled';
   static const _keyLyricsSpotifyEnabled = 'lyrics_spotify_enabled';
-  static const _keyDisabledProviderIds = 'disabled_provider_ids';
+  static const _keyDisabledCartridgeIds = 'disabled_cartridge_ids';
   static const _keyFirstBootCompleted = 'first_boot_completed';
   static const _keyHandoffSecurityLevel = 'handoff_security_level';
   static const _keyTrustedDevices = 'handoff_trusted_devices';
   static const _keyDebugModeEnabled = 'debug_mode_enabled';
-  static const _keyAutoRegisterLocalProviders =
-      'auto_register_local_providers';
+  static const _keyAutoRegisterLocalCartridges =
+      'auto_register_local_cartridges';
   static const _keyPausedBackgroundWidgetsEnabled =
       'paused_background_widgets_enabled';
   static const _keyKeepPositionBetweenRestarts =
       'keep_position_between_restarts';
-  static const _keyProviderPriorityOrderPrefix =
-      'provider_priority_order_';
+  static const _keyCartridgePriorityOrderPrefix =
+      'cartridge_priority_order_';
+  static const _keyCartridgeRepositories = 'cartridge_repositories_v1';
   static const _keyPreferredAudioQuality = 'preferred_audio_quality';
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
   static const _keyUiScalePercent = 'ui_scale_percent';
@@ -92,7 +94,7 @@ class PreferencesProvider extends ChangeNotifier {
   _defaultPausedBackgroundWidgetsEnabled = PausedBackgroundWidget.values;
   static const ThemeMode _defaultThemeMode = ThemeMode.dark;
   static const bool _defaultDebugModeEnabled = false;
-  static const bool _defaultAutoRegisterLocalProviders = false;
+  static const bool _defaultAutoRegisterLocalCartridges = false;
 
   AppStyle _style = AppStyle.platformDefault;
   AppStyle get style => _style;
@@ -106,7 +108,7 @@ class PreferencesProvider extends ChangeNotifier {
   bool _allowWriting = _defaultAllowWriting;
   bool get allowWriting => _allowWriting;
 
-  bool get audioYouTubeEnabled => isProviderEnabled('youtube', type: 'audio');
+  bool get audioYouTubeEnabled => isCartridgeEnabled('youtube', type: 'audio');
 
   AudioQuality _preferredAudioQuality = _defaultPreferredAudioQuality;
   AudioQuality get preferredAudioQuality => _preferredAudioQuality;
@@ -123,9 +125,9 @@ class PreferencesProvider extends ChangeNotifier {
   bool _keepPositionBetweenRestarts = _defaultKeepPositionBetweenRestarts;
   bool get keepPositionBetweenRestarts => _keepPositionBetweenRestarts;
 
-  bool get lyricsLrclibEnabled => isProviderEnabled('lrclib', type: 'lyrics');
+  bool get lyricsLrclibEnabled => isCartridgeEnabled('lrclib', type: 'lyrics');
 
-  bool get lyricsSpotifyEnabled => isProviderEnabled('spotify', type: 'lyrics');
+  bool get lyricsSpotifyEnabled => isCartridgeEnabled('spotify', type: 'lyrics');
 
   HandoffSecurityLevel _handoffSecurityLevel = _defaultHandoffSecurityLevel;
   HandoffSecurityLevel get handoffSecurityLevel => _handoffSecurityLevel;
@@ -141,8 +143,8 @@ class PreferencesProvider extends ChangeNotifier {
   bool _debugModeEnabled = _defaultDebugModeEnabled;
   bool get debugModeEnabled => _debugModeEnabled;
 
-  bool _autoRegisterLocalProviders = _defaultAutoRegisterLocalProviders;
-  bool get autoRegisterLocalProviders => _autoRegisterLocalProviders;
+  bool _autoRegisterLocalCartridges = _defaultAutoRegisterLocalCartridges;
+  bool get autoRegisterLocalCartridges => _autoRegisterLocalCartridges;
 
   bool _lanConnectEnabled = _defaultLanConnectEnabled;
   bool get lanConnectEnabled => _lanConnectEnabled;
@@ -156,37 +158,52 @@ class PreferencesProvider extends ChangeNotifier {
   bool _firstBootCompleted = false;
   bool get isFirstBootCompleted => _firstBootCompleted;
 
-  List<String> _disabledProviderIds = <String>[];
-  List<String> get disabledProviderIds => List.unmodifiable(_disabledProviderIds);
+  List<String> _disabledCartridgeIds = <String>[];
+  List<String> get disabledCartridgeIds =>
+      List.unmodifiable(_disabledCartridgeIds);
 
-  bool isProviderEnabled(String id, {String? type}) {
+  List<CartridgeRepository> _customRepositories = <CartridgeRepository>[];
+  List<CartridgeRepository> get cartridgeRepositories =>
+      List.unmodifiable([CartridgeRepository.official, ..._customRepositories]);
+
+  CartridgeRepository? getRepositoryById(String repoId) {
+    if (repoId == CartridgeRepository.officialRepoId) {
+      return CartridgeRepository.official;
+    }
+    for (final repo in _customRepositories) {
+      if (repo.id == repoId) return repo;
+    }
+    return null;
+  }
+
+  bool isCartridgeEnabled(String id, {String? type}) {
     final lower = id.toLowerCase();
     if (type != null) {
       final scopedKey = '${type.toLowerCase()}:$lower';
-      if (_disabledProviderIds.contains(scopedKey)) return false;
+      if (_disabledCartridgeIds.contains(scopedKey)) return false;
     }
-    return !_disabledProviderIds.contains(lower);
+    return !_disabledCartridgeIds.contains(lower);
   }
 
-  bool get hasMetadataProviderEnabled {
+  bool get hasMetadataCartridgeEnabled {
     final ids = <String>{
       ...MetadataSourceManager.instance.sources.keys,
       'youtube',
     };
-    return ids.any((id) => isProviderEnabled(id, type: 'metadata'));
+    return ids.any((id) => isCartridgeEnabled(id, type: 'metadata'));
   }
 
-  bool get hasLyricsProviderEnabled {
+  bool get hasLyricsCartridgeEnabled {
     final ids = LyricsSourceManager.instance.sources.keys;
-    return ids.any((id) => isProviderEnabled(id, type: 'lyrics'));
+    return ids.any((id) => isCartridgeEnabled(id, type: 'lyrics'));
   }
 
-  bool get hasAudioProviderEnabled {
+  bool get hasAudioCartridgeEnabled {
     final ids = <String>{
       ...AudioSourceManager.instance.sources.keys,
       'youtube',
     };
-    return ids.any((id) => isProviderEnabled(id, type: 'audio'));
+    return ids.any((id) => isCartridgeEnabled(id, type: 'audio'));
   }
 
   PreferencesProvider() {
@@ -220,9 +237,9 @@ class PreferencesProvider extends ChangeNotifier {
       );
       _debugModeEnabled =
           prefs.getBool(_keyDebugModeEnabled) ?? _defaultDebugModeEnabled;
-      _autoRegisterLocalProviders =
-          prefs.getBool(_keyAutoRegisterLocalProviders) ??
-          _defaultAutoRegisterLocalProviders;
+      _autoRegisterLocalCartridges =
+          prefs.getBool(_keyAutoRegisterLocalCartridges) ??
+          _defaultAutoRegisterLocalCartridges;
       _lanConnectEnabled =
           prefs.getBool(_keyLanConnectEnabled) ?? _defaultLanConnectEnabled;
       _uiScalePercent = normalizeUiScalePercent(
@@ -247,8 +264,11 @@ class PreferencesProvider extends ChangeNotifier {
             .toList(growable: false);
       }
       _firstBootCompleted = prefs.getBool(_keyFirstBootCompleted) ?? false;
-      _disabledProviderIds = List<String>.from(
-        prefs.getStringList(_keyDisabledProviderIds) ?? <String>[],
+      _disabledCartridgeIds = List<String>.from(
+        prefs.getStringList(_keyDisabledCartridgeIds) ?? <String>[],
+      );
+      _customRepositories = _decodeCartridgeRepositories(
+        prefs.getString(_keyCartridgeRepositories),
       );
 
       bool needsSave = false;
@@ -262,8 +282,8 @@ class PreferencesProvider extends ChangeNotifier {
       for (final entry in legacyEnableKeys.entries) {
         if (prefs.containsKey(entry.key)) {
           if (prefs.getBool(entry.key) == false &&
-              !_disabledProviderIds.contains(entry.value)) {
-            _disabledProviderIds.add(entry.value);
+              !_disabledCartridgeIds.contains(entry.value)) {
+            _disabledCartridgeIds.add(entry.value);
           }
           await prefs.remove(entry.key);
           needsSave = true;
@@ -271,16 +291,16 @@ class PreferencesProvider extends ChangeNotifier {
       }
       if (needsSave) {
         await prefs.setStringList(
-          _keyDisabledProviderIds,
-          _disabledProviderIds,
+          _keyDisabledCartridgeIds,
+          _disabledCartridgeIds,
         );
       }
       for (final type in ['metadata', 'audio', 'lyrics', 'auth']) {
         final list = prefs.getStringList(
-          '$_keyProviderPriorityOrderPrefix$type',
+          '$_keyCartridgePriorityOrderPrefix$type',
         );
         if (list != null) {
-          _providerOrders[type] = List.unmodifiable(list);
+          _cartridgeOrders[type] = List.unmodifiable(list);
         }
       }
       _isLoaded = true;
@@ -292,51 +312,173 @@ class PreferencesProvider extends ChangeNotifier {
     }
   }
 
-  final Map<String, List<String>> _providerOrders = {};
+  final Map<String, List<String>> _cartridgeOrders = {};
 
-  List<String> getProviderOrder(String type) {
-    final list = _providerOrders[type.toLowerCase()];
+  List<String> getCartridgeOrder(String type) {
+    final list = _cartridgeOrders[type.toLowerCase()];
     if (list != null) return list;
     return const [];
   }
 
-  Future<void> setProviderOrder(String type, List<String> order) async {
+  Future<void> setCartridgeOrder(String type, List<String> order) async {
     final key = type.toLowerCase();
-    _providerOrders[key] = List.unmodifiable(order);
+    _cartridgeOrders[key] = List.unmodifiable(order);
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList('$_keyProviderPriorityOrderPrefix$key', order);
+      await prefs.setStringList('$_keyCartridgePriorityOrderPrefix$key', order);
     } catch (_) {}
   }
 
-  Future<void> resetProviderOrder(String type) async {
+  Future<void> resetCartridgeOrder(String type) async {
     final key = type.toLowerCase();
-    _providerOrders.remove(key);
+    _cartridgeOrders.remove(key);
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('$_keyProviderPriorityOrderPrefix$key');
+      await prefs.remove('$_keyCartridgePriorityOrderPrefix$key');
     } catch (_) {}
   }
 
-  static Future<List<String>> getProviderOrderStatic(String type) async {
+  static Future<List<String>> getCartridgeOrderStatic(String type) async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getStringList(
-          '$_keyProviderPriorityOrderPrefix${type.toLowerCase()}',
+          '$_keyCartridgePriorityOrderPrefix${type.toLowerCase()}',
         ) ??
         const [];
   }
 
-  static Future<bool> isProviderEnabledStatic(String id, {String? type}) async {
+  static Future<bool> isCartridgeEnabledStatic(
+    String id, {
+    String? type,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    final disabled = prefs.getStringList(_keyDisabledProviderIds) ?? <String>[];
+    final disabled =
+        prefs.getStringList(_keyDisabledCartridgeIds) ?? <String>[];
     final lower = id.toLowerCase();
     if (type != null) {
       final scopedKey = '${type.toLowerCase()}:$lower';
       if (disabled.contains(scopedKey)) return false;
     }
     return !disabled.contains(lower);
+  }
+
+  static Future<List<CartridgeRepository>>
+  getCartridgeRepositoriesStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final custom = _decodeCartridgeRepositories(
+        prefs.getString(_keyCartridgeRepositories),
+      );
+      return [CartridgeRepository.official, ...custom];
+    } catch (_) {
+      return const [CartridgeRepository.official];
+    }
+  }
+
+  Future<bool> addCartridgeRepository(CartridgeRepository repo) async {
+    if (repo.isOfficial ||
+        repo.id == CartridgeRepository.officialRepoId ||
+        _customRepositories.any((r) => r.id == repo.id)) {
+      return false;
+    }
+    _customRepositories = [..._customRepositories, repo];
+    notifyListeners();
+    await _saveCartridgeRepositories();
+    return true;
+  }
+
+  Future<bool> removeCartridgeRepository(String repoId) async {
+    if (repoId == CartridgeRepository.officialRepoId) return false;
+    final next = _customRepositories.where((r) => r.id != repoId).toList();
+    if (next.length == _customRepositories.length) return false;
+    _customRepositories = next;
+    notifyListeners();
+    await _saveCartridgeRepositories();
+    return true;
+  }
+
+  Future<void> setCartridgeRepositoryEnabled(
+    String repoId,
+    bool enabled,
+  ) async {
+    if (repoId == CartridgeRepository.officialRepoId) return;
+    _customRepositories = [
+      for (final repo in _customRepositories)
+        if (repo.id == repoId) repo.copyWith(isEnabled: enabled) else repo,
+    ];
+    notifyListeners();
+    await _saveCartridgeRepositories();
+  }
+
+  Future<void> setCartridgeRepositoryTrusted(
+    String repoId,
+    bool trusted,
+  ) async {
+    if (repoId == CartridgeRepository.officialRepoId) return;
+    _customRepositories = [
+      for (final repo in _customRepositories)
+        if (repo.id == repoId) repo.copyWith(isTrusted: trusted) else repo,
+    ];
+    notifyListeners();
+    await _saveCartridgeRepositories();
+  }
+
+  Future<void> updateCartridgeRepositoryMetadata(
+    String repoId, {
+    String? name,
+    String? description,
+  }) async {
+    if (repoId == CartridgeRepository.officialRepoId) return;
+    var changed = false;
+    final updated = <CartridgeRepository>[];
+    for (final repo in _customRepositories) {
+      if (repo.id == repoId) {
+        final nextName = (name != null && name.trim().isNotEmpty)
+            ? name.trim()
+            : repo.name;
+        final nextDesc = (description != null && description.trim().isNotEmpty)
+            ? description.trim()
+            : repo.description;
+        if (nextName != repo.name || nextDesc != repo.description) {
+          changed = true;
+          updated.add(repo.copyWith(name: nextName, description: nextDesc));
+        } else {
+          updated.add(repo);
+        }
+      } else {
+        updated.add(repo);
+      }
+    }
+    if (!changed) return;
+    _customRepositories = updated;
+    notifyListeners();
+    await _saveCartridgeRepositories();
+  }
+
+  Future<void> _saveCartridgeRepositories() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _keyCartridgeRepositories,
+        json.encode(_customRepositories.map((r) => r.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  static List<CartridgeRepository> _decodeCartridgeRepositories(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => CartridgeRepository.fromJson(m.cast<String, dynamic>()))
+          .where((r) => r.id.isNotEmpty && !r.isOfficial)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
   }
 
   static Future<bool> isFirstBootCompletedStatic() async {
@@ -355,7 +497,7 @@ class PreferencesProvider extends ChangeNotifier {
         prefs.getBool(_keyAudioYouTubeEnabled) == false) {
       return false;
     }
-    return isProviderEnabledStatic('youtube', type: 'audio');
+    return isCartridgeEnabledStatic('youtube', type: 'audio');
   }
 
   static Future<bool> isGaplessPlaybackEnabled() async {
@@ -396,7 +538,7 @@ class PreferencesProvider extends ChangeNotifier {
         prefs.getBool(_keyLyricsLrclibEnabled) == false) {
       return false;
     }
-    return isProviderEnabledStatic('lrclib', type: 'lyrics');
+    return isCartridgeEnabledStatic('lrclib', type: 'lyrics');
   }
 
   static Future<bool> isLyricsSpotifyEnabled() async {
@@ -405,7 +547,7 @@ class PreferencesProvider extends ChangeNotifier {
         prefs.getBool(_keyLyricsSpotifyEnabled) == false) {
       return false;
     }
-    return isProviderEnabledStatic('spotify', type: 'lyrics');
+    return isCartridgeEnabledStatic('spotify', type: 'lyrics');
   }
 
   static Future<bool> isDebugModeEnabled() async {
@@ -435,23 +577,23 @@ class PreferencesProvider extends ChangeNotifier {
     }
   }
 
-  static Future<bool> isAutoRegisterLocalProvidersEnabledStatic() async {
+  static Future<bool> isAutoRegisterLocalCartridgesEnabledStatic() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_keyAutoRegisterLocalProviders) ??
-          _defaultAutoRegisterLocalProviders;
+      return prefs.getBool(_keyAutoRegisterLocalCartridges) ??
+          _defaultAutoRegisterLocalCartridges;
     } catch (_) {
-      return _defaultAutoRegisterLocalProviders;
+      return _defaultAutoRegisterLocalCartridges;
     }
   }
 
-  Future<bool> setAutoRegisterLocalProviders(bool enabled) async {
-    if (enabled == _autoRegisterLocalProviders) return false;
-    _autoRegisterLocalProviders = enabled;
+  Future<bool> setAutoRegisterLocalCartridges(bool enabled) async {
+    if (enabled == _autoRegisterLocalCartridges) return false;
+    _autoRegisterLocalCartridges = enabled;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_keyAutoRegisterLocalProviders, enabled);
+      await prefs.setBool(_keyAutoRegisterLocalCartridges, enabled);
       await Future.wait([
         AuthSourceManager.instance.reload(),
         AudioSourceManager.instance.reload(),
@@ -555,7 +697,7 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   Future<void> setAudioYouTubeEnabled(bool enabled) async {
-    await setProviderEnabled('youtube', enabled, type: 'audio');
+    await setCartridgeEnabled('youtube', enabled, type: 'audio');
   }
 
   Future<void> setGaplessPlaybackEnabled(bool enabled) async {
@@ -635,10 +777,10 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> setProviderEnabled(String id, bool enabled, {String? type}) async {
+  Future<void> setCartridgeEnabled(String id, bool enabled, {String? type}) async {
     final lower = id.toLowerCase();
     final scopedKey = type != null ? '${type.toLowerCase()}:$lower' : null;
-    final updated = List<String>.from(_disabledProviderIds);
+    final updated = List<String>.from(_disabledCartridgeIds);
     if (enabled) {
       if (scopedKey != null) {
         updated.remove(scopedKey);
@@ -650,20 +792,20 @@ class PreferencesProvider extends ChangeNotifier {
         updated.add(keyToAdd);
       }
     }
-    _disabledProviderIds = updated;
+    _disabledCartridgeIds = updated;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_keyDisabledProviderIds, updated);
+      await prefs.setStringList(_keyDisabledCartridgeIds, updated);
     } catch (_) {}
   }
 
   Future<void> setLyricsLrclibEnabled(bool enabled) async {
-    await setProviderEnabled('lrclib', enabled, type: 'lyrics');
+    await setCartridgeEnabled('lrclib', enabled, type: 'lyrics');
   }
 
   Future<void> setLyricsSpotifyEnabled(bool enabled) async {
-    await setProviderEnabled('spotify', enabled, type: 'lyrics');
+    await setCartridgeEnabled('spotify', enabled, type: 'lyrics');
   }
 
   Future<void> setHandoffSecurityLevel(HandoffSecurityLevel level) async {

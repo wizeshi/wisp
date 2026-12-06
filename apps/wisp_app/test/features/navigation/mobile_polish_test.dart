@@ -9,8 +9,8 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
-import 'package:wisp/data/models/metadata_provider.dart';
-import 'package:wisp/data/sources/providers/provider_package_model.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_package_model.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/navigation/views/list/mobile/mobile_sort_header.dart';
@@ -18,8 +18,8 @@ import 'package:wisp/features/navigation/views/list/view.dart'
     show ListSortMethod, SharedListType;
 import 'package:wisp/features/playback/widgets/player_bar/components/mobile_swipe_track_switcher.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/settings/views/providers_marketplace_view.dart';
-import 'package:wisp/shared/widgets/display/provider_icon.dart';
+import 'package:wisp/features/settings/views/marketplace_view.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/menus/adaptive_context_menu.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 
@@ -68,10 +68,10 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
   void dispose() {}
 
   @override
-  List<MetadataProvider> get allProviders => const [];
+  List<MetadataCartridge> get allCartridges => const [];
 
   @override
-  bool hasLoadedLikedTracksFor({String? providerId, String? source}) => true;
+  bool hasLoadedLikedTracksFor({String? cartridgeId, String? source}) => true;
 }
 
 GenericSong _makeSong(String id, String title, String artist) {
@@ -203,7 +203,7 @@ void main() {
     });
 
     testWidgets(
-      'playlist, album, and artist menus render mobile preview headers with ProviderIcon',
+      'playlist, album, and artist menus render mobile preview headers with CartridgeIcon',
       (tester) async {
         debugForceMobileContextMenu = true;
         addTearDown(() => debugForceMobileContextMenu = null);
@@ -300,7 +300,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Road Trip Mix'), findsOneWidget);
         expect(find.text('Alex • 12 songs'), findsOneWidget);
-        expect(find.byType(ProviderIcon), findsOneWidget);
+        expect(find.byType(CartridgeIcon), findsOneWidget);
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
 
@@ -309,7 +309,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Discovery'), findsOneWidget);
         expect(find.text('Daft Punk • Album • 2001'), findsOneWidget);
-        expect(find.byType(ProviderIcon), findsOneWidget);
+        expect(find.byType(CartridgeIcon), findsOneWidget);
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
 
@@ -319,7 +319,7 @@ void main() {
         expect(find.text('Daft Punk'), findsOneWidget);
         expect(find.text('Artist'), findsOneWidget);
         expect(find.byType(ClipOval), findsOneWidget);
-        expect(find.byType(ProviderIcon), findsOneWidget);
+        expect(find.byType(CartridgeIcon), findsOneWidget);
       },
     );
   });
@@ -417,7 +417,7 @@ void main() {
 
         final prefs = PreferencesProvider();
         final packages = [
-          const ProviderPackage(
+          const CartridgePackage(
             id: 'spotify',
             name: 'Spotify Metadata',
             version: '1.2.0',
@@ -429,19 +429,19 @@ void main() {
             isInstalled: true,
             installedVersion: '1.0.0',
           ),
-          const ProviderPackage(
+          const CartridgePackage(
             id: 'qobuz',
             name: 'Qobuz Lossless Audio',
             version: '2.0.0',
             type: 'audio',
             author: 'wisp',
-            description: 'Hi-Res FLAC playback provider.',
+            description: 'Hi-Res FLAC playback cartridge.',
             priority: 90,
             path: 'audio/qobuz',
             isInstalled: true,
             installedVersion: '2.0.0',
           ),
-          const ProviderPackage(
+          const CartridgePackage(
             id: 'lrclib',
             name: 'LRCLIB Synced Lyrics',
             version: '1.0.5',
@@ -465,26 +465,31 @@ void main() {
             ],
             child: MaterialApp(
               theme: AppTheme.dark(),
-              home: ProvidersMarketplaceView(initialPackages: packages),
+              home: MarketplaceView(initialPackages: packages),
             ),
           ),
         );
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.text('1 provider update available'), findsOneWidget);
+        expect(find.text('1 cartridge update available'), findsOneWidget);
         expect(find.text('Update All'), findsOneWidget);
         expect(find.text('Spotify Metadata'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Qobuz Lossless Audio'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
         expect(find.text('Qobuz Lossless Audio'), findsOneWidget);
 
         // Open priority dialog and verify compact mobile tabs without overflow.
-        await tester.tap(find.byTooltip('Provider Priority Order'));
+        await tester.tap(find.byTooltip('Cartridge Priority Order'));
         await tester.pump(const Duration(milliseconds: 250));
 
         final dialogFinder = find.byType(Dialog);
         expect(
           find.descendant(
             of: dialogFinder,
-            matching: find.text('Provider Priority & Fallbacks'),
+            matching: find.text('Cartridge Priority & Fallbacks'),
           ),
           findsOneWidget,
         );

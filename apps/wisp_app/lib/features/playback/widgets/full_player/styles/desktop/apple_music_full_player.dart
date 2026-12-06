@@ -23,7 +23,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
       selector: (context, player) => player.currentTrack,
       builder: (context, currentTrack, child) {
         final player = context.read<global_audio_player.WispAudioHandler>();
-        final lyricsProvider = context.read<LyricsProvider>();
+        final lyricsCartridge = context.read<LyricsCartridge>();
         final useCanvas = context.select<PreferencesProvider, bool>(
           (prefs) => prefs.animatedCanvasEnabled,
         );
@@ -133,8 +133,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                                 ),
                                 child: _buildDesktopBodyLayout(
                                   context,
-                                  player,
-                                  lyricsProvider,
+                                  player, lyricsCartridge,
                                   currentTrack,
                                   imageUrl,
                                   mode,
@@ -214,7 +213,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
   Widget _buildDesktopBodyLayout(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
-    LyricsProvider lyricsProvider,
+    LyricsCartridge lyricsCartridge,
     dynamic currentTrack,
     String imageUrl,
     _ApplePlayerViewMode mode,
@@ -280,8 +279,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
             child: _buildModeContent(
               context,
               mode,
-              player,
-              lyricsProvider,
+              player, lyricsCartridge,
               false,
             ),
           ),
@@ -289,7 +287,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
         Widget modePanel = _AppleDesktopModePanel(
           showDelay:
               mode == _ApplePlayerViewMode.lyrics && currentTrack != null,
-          lyricsProvider: lyricsProvider,
+          lyricsCartridge: lyricsCartridge,
           trackId: currentTrack?.id,
           child: modeContent,
         );
@@ -357,13 +355,13 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
 class _AppleDesktopModePanel extends StatefulWidget {
   final Widget child;
   final bool showDelay;
-  final LyricsProvider lyricsProvider;
+  final LyricsCartridge lyricsCartridge;
   final String? trackId;
 
   const _AppleDesktopModePanel({
     required this.child,
     required this.showDelay,
-    required this.lyricsProvider,
+    required this.lyricsCartridge,
     required this.trackId,
   });
 
@@ -389,7 +387,7 @@ class _AppleDesktopModePanelState extends State<_AppleDesktopModePanel> {
               // Just enough to avoid overlapping the lyrics scroll bar
               right: 16,
               child: InlineDelayEditor(
-                lyricsProvider: widget.lyricsProvider,
+                lyricsCartridge: widget.lyricsCartridge,
                 trackId: widget.trackId!,
                 visible: _hovered,
                 liquidGlass: true,
