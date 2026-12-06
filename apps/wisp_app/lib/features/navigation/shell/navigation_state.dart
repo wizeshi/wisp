@@ -17,6 +17,7 @@ class NavigationState extends ChangeNotifier {
   RightSidebarContent _rightSidebarContent = RightSidebarContent.library;
   bool _desktopImmersiveMode = false;
   bool? _rightSidebarVisibleBeforeImmersive;
+  bool _leftSidebarExpanded = false;
   double _rightSidebarWidth = 320;
   double _leftSidebarWidth = 240;
   Timer? _saveDebounceTimer;
@@ -31,15 +32,36 @@ class NavigationState extends ChangeNotifier {
   bool get rightSidebarVisible => _rightSidebarVisible;
   RightSidebarContent get rightSidebarContent => _rightSidebarContent;
   bool get desktopImmersiveMode => _desktopImmersiveMode;
+  bool get leftSidebarExpanded => _leftSidebarExpanded;
   double get rightSidebarWidth => _rightSidebarWidth;
   double get leftSidebarWidth => _leftSidebarWidth;
 
   void setNavIndex(int index) {
-    if (index == _selectedNavIndex) return;
+    final collapsedSidebar = _leftSidebarExpanded;
+    if (collapsedSidebar) {
+      _leftSidebarExpanded = false;
+    }
+    if (index == _selectedNavIndex) {
+      if (collapsedSidebar) {
+        notifyListeners();
+      }
+      return;
+    }
     if (index != 3) {
       _lastNonSettingsNavIndex = index;
     }
     _selectedNavIndex = index;
+    notifyListeners();
+  }
+
+  void setLeftSidebarExpanded(bool expanded) {
+    if (_leftSidebarExpanded == expanded) return;
+    _leftSidebarExpanded = expanded;
+    notifyListeners();
+  }
+
+  void toggleLeftSidebarExpanded() {
+    _leftSidebarExpanded = !_leftSidebarExpanded;
     notifyListeners();
   }
 
@@ -78,6 +100,7 @@ class NavigationState extends ChangeNotifier {
     _rightSidebarVisibleBeforeImmersive = _rightSidebarVisible;
     _desktopImmersiveMode = true;
     _rightSidebarVisible = false;
+    _leftSidebarExpanded = false;
     notifyListeners();
   }
 

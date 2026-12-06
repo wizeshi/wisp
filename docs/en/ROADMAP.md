@@ -4,11 +4,11 @@ TODOs for version v26.12:
   - [ ] Qobuz lossless streams are not seekable according to media_kit (files are tho)
   - [x] Fix spacing between progress bar and song info in full player
   - [ ] Fix lyrics highlighting when lines overflow
-  - [ ] Fix library view:
-    - [ ] Pinning an item does not correctly update the UI
-    - [ ] Folders are showing before playlists, regardless of pinned status.
-    - [ ] Show all items by default: pills should be optional
-    - [ ] Remove the enable drag button: make draggable default 
+  - [x] Fix library view:
+    - [x] Pinning an item does not correctly update the UI
+    - [x] Folders are showing before playlists, regardless of pinned status.
+    - [x] Show all items by default: pills should be optional
+    - [x] Remove the enable drag button (drag kept on desktop only; mobile uses context menu)
   - [ ] Previous lyrics lines only get grayed out if they played while the app was focused
   - [ ] Adding track to playlist resets current track position
   - [ ] AM full player's lyrics autoscrolls past active lyrics lines if there are multiple 
@@ -32,7 +32,7 @@ TODOs for version v26.12:
   - [ ] Audio compressor utility. Since the app now supports multiple file types, we should, at some point, consider having a utility in the settings to compress audio into a standard format.
   - [ ] Finish styles integration
     - [ ] Improve user view style
-    - [ ] Add cached metadata preview + refresh to library view
+    - [x] Add cached metadata preview + refresh to library view
     - [x] Spotify
     - [ ] Apple Music
       - [ ] Mobile Library

@@ -1086,12 +1086,33 @@ class EntityContextMenus {
     Offset? globalPosition,
     Rect? anchorRect,
   }) async {
-    final resolvedAlbum = albumFrom(album);
+    final parsedAlbum = albumFrom(album);
     final libraryState = context.read<LibraryState>();
-    final isSaved = libraryState.isAlbumSaved(resolvedAlbum.id);
+    final isSaved = libraryState.isAlbumSaved(parsedAlbum.id);
+    final resolvedAlbum = isSaved
+        ? (libraryState.albums.where((a) => a.id == parsedAlbum.id).firstOrNull ??
+              parsedAlbum)
+        : parsedAlbum;
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
     final actions = <ContextMenuAction>[
+      if (isSaved || resolvedAlbum.isPinned)
+        ContextMenuAction(
+          id: 'toggle-pin',
+          label: resolvedAlbum.isPinned
+              ? 'Unpin from your library'
+              : 'Pin to your library',
+          icon: resolvedAlbum.isPinned
+              ? Icons.push_pin_outlined
+              : Icons.push_pin,
+          onSelected: (_) async {
+            final success = await libraryState.toggleAlbumPin(resolvedAlbum);
+            if (!context.mounted) return;
+            if (!success) {
+              context.showErrorAlert('Failed to update pinned status on Spotify');
+            }
+          },
+        ),
       ContextMenuAction(
         id: 'toggle-library',
         label: isSaved ? 'Remove from Library' : 'Add to Library',
@@ -1258,9 +1279,30 @@ class EntityContextMenus {
   }) async {
     final libraryState = context.read<LibraryState>();
     final isFollowed = libraryState.isArtistFollowed(artist.id);
+    final resolvedArtist = isFollowed
+        ? (libraryState.artists.where((a) => a.id == artist.id).firstOrNull ??
+              artist)
+        : artist;
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
     final actions = <ContextMenuAction>[
+      if (isFollowed || resolvedArtist.isPinned)
+        ContextMenuAction(
+          id: 'toggle-pin',
+          label: resolvedArtist.isPinned
+              ? 'Unpin from your library'
+              : 'Pin to your library',
+          icon: resolvedArtist.isPinned
+              ? Icons.push_pin_outlined
+              : Icons.push_pin,
+          onSelected: (_) async {
+            final success = await libraryState.toggleArtistPin(resolvedArtist);
+            if (!context.mounted) return;
+            if (!success) {
+              context.showErrorAlert('Failed to update pinned status on Spotify');
+            }
+          },
+        ),
       ContextMenuAction(
         id: 'follow-toggle',
         label: isFollowed ? 'Unfollow' : 'Follow',

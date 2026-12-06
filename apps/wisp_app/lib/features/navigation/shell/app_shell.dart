@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +22,7 @@ import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
 import 'package:wisp/features/navigation/shell/navigation_bar/widget.dart';
+import 'package:wisp/features/navigation/shell/navigation_bar/expanded_library_view.dart';
 import 'package:wisp/features/playback/widgets/player_bar.dart';
 import 'package:wisp/features/navigation/shell/right_sidebar/widget.dart';
 import 'package:wisp/features/navigation/shell/title_bar/widget.dart';
@@ -106,6 +108,10 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (logicalKey == LogicalKeyboardKey.escape) {
+      if (_isDesktop && context.read<NavigationState>().leftSidebarExpanded) {
+        context.read<NavigationState>().setLeftSidebarExpanded(false);
+        return true;
+      }
       unawaited(AppNavigation.instance.closeFullPlayer());
       return true;
     }
@@ -194,6 +200,7 @@ class _AppShellState extends State<AppShell> {
 
   void _pushTab(int index) {
     final navState = context.read<NavigationState>();
+    navState.setLeftSidebarExpanded(false);
     navState.setNavIndex(index);
     AppNavigation.instance.pushTab(index);
   }
@@ -290,6 +297,9 @@ class _AppShellState extends State<AppShell> {
     final desktopImmersiveMode = context.select<NavigationState, bool>(
       (s) => s.desktopImmersiveMode,
     );
+    final leftSidebarExpanded = context.select<NavigationState, bool>(
+      (s) => s.leftSidebarExpanded,
+    );
     final rightSidebarVisible = context.select<NavigationState, bool>(
       (s) => s.rightSidebarVisible,
     );
@@ -366,24 +376,48 @@ class _AppShellState extends State<AppShell> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!isDesktopImmersive)
-                  RepaintBoundary(
-                    child: WispNavigation(
-                      selectedView: selectedLibraryView,
-                      onViewChanged: navState.setLibraryView,
-                      selectedIndex: selectedNavIndex,
-                      onDestinationSelected: (index) {
-                        _pushTab(index);
-                      },
-                      onLibraryItemSelected: _handleLibraryItemSelected,
-                      expandedWidth: leftSidebarWidth,
+                if (isDesktopImmersive)
+                  Expanded(
+                    child: RepaintBoundary(child: contentWidget),
+                  )
+                else
+                  Expanded(
+                    child: DesktopLibraryExpandHost(
+                      isExpanded: leftSidebarExpanded,
+                      leftSidebarWidth: leftSidebarWidth,
+                      normalChild: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          RepaintBoundary(
+                            child: WispNavigation(
+                              selectedView: selectedLibraryView,
+                              onViewChanged: navState.setLibraryView,
+                              selectedIndex: selectedNavIndex,
+                              onDestinationSelected: (index) {
+                                _pushTab(index);
+                              },
+                              onLibraryItemSelected: _handleLibraryItemSelected,
+                              expandedWidth: leftSidebarWidth,
+                              onToggleExpanded:
+                                  navState.toggleLeftSidebarExpanded,
+                            ),
+                          ),
+                          _LeftResizeHandle(
+                            onResize: navState.adjustLeftSidebarWidth,
+                          ),
+                          Expanded(
+                            child: RepaintBoundary(child: contentWidget),
+                          ),
+                        ],
+                      ),
+                      expandedBuilder: (_) => ExpandedLibraryView(
+                        selectedView: selectedLibraryView,
+                        onViewChanged: navState.setLibraryView,
+                        onCollapse: () =>
+                            navState.setLeftSidebarExpanded(false),
+                      ),
                     ),
                   ),
-                if (!isDesktopImmersive)
-                  _LeftResizeHandle(onResize: navState.adjustLeftSidebarWidth),
-                Expanded(
-                  child: RepaintBoundary(child: contentWidget),
-                ),
                 if (!isDesktopImmersive && rightSidebarVisible)
                   RightSidebar(
                     width: rightSidebarWidth,
@@ -524,6 +558,151 @@ class _LeftResizeHandle extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Smoothly animates the desktop library between the normal sidebar + content
+/// split layout and the full-width expanded grid library view.
+class DesktopLibraryExpandHost extends StatefulWidget {
+  final bool isExpanded;
+  final double leftSidebarWidth;
+  final Widget normalChild;
+  final WidgetBuilder expandedBuilder;
+
+  const DesktopLibraryExpandHost({
+    super.key,
+    required this.isExpanded,
+    required this.leftSidebarWidth,
+    required this.normalChild,
+    required this.expandedBuilder,
+  });
+
+  @override
+  State<DesktopLibraryExpandHost> createState() =>
+      _DesktopLibraryExpandHostState();
+}
+
+class _DesktopLibraryExpandHostState extends State<DesktopLibraryExpandHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      reverseDuration: const Duration(milliseconds: 220),
+      value: widget.isExpanded ? 1.0 : 0.0,
+    );
+    _animation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopLibraryExpandHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isExpanded != oldWidget.isExpanded) {
+      if (widget.isExpanded) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final maxHeight = constraints.maxHeight;
+        final startWidth = widget.leftSidebarWidth.clamp(0.0, maxWidth);
+
+        return AnimatedBuilder(
+          animation: _controller,
+          child: widget.normalChild,
+          builder: (context, child) {
+            final t = _animation.value;
+            final panelWidth = lerpDouble(startWidth, maxWidth, t)!;
+
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Offstage(
+                  offstage: _controller.isCompleted,
+                  child: IgnorePointer(
+                    ignoring: t > 0.01,
+                    child: child,
+                  ),
+                ),
+                if (t > 0.0 && !_controller.isCompleted)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.25 * t),
+                      ),
+                    ),
+                  ),
+                if (_controller.value > 0.0)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: panelWidth,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color.lerp(colors.sidebar, colors.canvas, t),
+                        boxShadow: t < 0.99
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: 0.28 * (1 - t * 0.5),
+                                  ),
+                                  blurRadius: 18,
+                                  offset: const Offset(4, 0),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          minWidth: maxWidth,
+                          maxWidth: maxWidth,
+                          minHeight: maxHeight,
+                          maxHeight: maxHeight,
+                          child: Opacity(
+                            opacity: ((t - 0.12) / 0.88).clamp(0.0, 1.0),
+                            child: Transform.translate(
+                              offset: Offset((1 - t) * -14, 0),
+                              child: RepaintBoundary(
+                                child: widget.expandedBuilder(context),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

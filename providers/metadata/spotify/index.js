@@ -944,9 +944,11 @@ function simplifiedAlbumToGeneric(data) {
       thumbnail_url: ''
     })),
     thumbnail_url: extractImageUrl(data.coverArt),
-    release_date: extractReleaseDate(data.date, ''),
+    label: data.label || '',
+    release_date: extractReleaseDate(data.date),
     total_tracks: (data.tracks && data.tracks.totalCount) || 0,
-    type: data.type || 'album'
+    type: data.type || 'album',
+    is_pinned: false
   };
 }
 
@@ -957,7 +959,8 @@ function simplifiedArtistToGeneric(data) {
     id: cleanId,
     source: 'spotify',
     name: profile.name || data.name || '',
-    thumbnail_url: extractImageUrl(data.visuals)
+    thumbnail_url: extractImageUrl(data.visuals),
+    is_pinned: false
   };
 }
 
@@ -1577,20 +1580,28 @@ async function getUserLibrary(options = {}) {
 
     if (typename === 'Playlist' || typename === 'PlaylistResponseWrapper') {
       const pl = fullPlaylistToGeneric(itemData);
-      if (typeof wrapper.pinned === 'boolean') {
-        pl.is_pinned = wrapper.pinned;
-      }
+      pl.is_pinned = wrapper.pinned === true;
       savedPlaylists.push(pl);
-      allOrganized.push(pl);
+      allOrganized.push({ __wispType: 'GenericPlaylist', data: pl });
       if (folderStack.length > 0) {
         folderAssignments[pl.id] = folderStack[folderStack.length - 1].uri;
       }
     } else if (typename === 'Album' || typename === 'AlbumResponseWrapper') {
-      savedAlbums.push(fullAlbumToGeneric(itemData));
-      allOrganized.push(simplifiedAlbumToGeneric(itemData));
+      const isPinned = wrapper.pinned === true;
+      const alb = fullAlbumToGeneric(itemData);
+      alb.is_pinned = isPinned;
+      savedAlbums.push(alb);
+      const simpleAlb = simplifiedAlbumToGeneric(itemData);
+      simpleAlb.is_pinned = isPinned;
+      allOrganized.push({ __wispType: 'GenericSimpleAlbum', data: simpleAlb });
     } else if (typename === 'Artist' || typename === 'ArtistResponseWrapper') {
-      savedArtists.push(await fullArtistToGeneric(itemData));
-      allOrganized.push(simplifiedArtistToGeneric(itemData));
+      const isPinned = wrapper.pinned === true;
+      const art = await fullArtistToGeneric(itemData);
+      art.is_pinned = isPinned;
+      savedArtists.push(art);
+      const simpleArt = simplifiedArtistToGeneric(itemData);
+      simpleArt.is_pinned = isPinned;
+      allOrganized.push({ __wispType: 'GenericSimpleArtist', data: simpleArt });
     } else if (typename === 'Folder') {
       const uri = itemData.uri || itemData._uri || '';
       folderStack.push({ depth: depth, uri: uri });
@@ -1600,7 +1611,7 @@ async function getUserLibrary(options = {}) {
         id: uri,
         name: itemData.name || '',
         playlistCount: itemData.playlistCount || 0,
-        is_pinned: !!wrapper.pinned
+        is_pinned: wrapper.pinned === true
       });
     }
   }

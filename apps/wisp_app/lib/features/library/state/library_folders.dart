@@ -514,6 +514,7 @@ class LibraryFolderState extends ChangeNotifier {
         } else {
           await metadataManager.unpinLibraryItem(uri: uri);
         }
+        await metadataManager.evictLibraryCache();
       } catch (_) {
         final revertIndex = _folders.indexWhere((f) => f.id == folderId);
         if (revertIndex >= 0) {

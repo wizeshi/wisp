@@ -115,6 +115,7 @@ class AlbumCard extends StatelessWidget {
         semanticLabel: 'Artwork for ${album.title}',
       ),
       isPlaying: isPlaying,
+      isPinned: album.isPinned,
       onTap: () => AppNavigation.instance.openSharedList(
         context,
         id: album.id,

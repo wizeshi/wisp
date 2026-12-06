@@ -153,19 +153,38 @@ class GenericSimpleArtist {
   final String source;
   final String name;
   final String thumbnailUrl;
+  final bool isPinned;
 
   GenericSimpleArtist({
     required this.id,
     required this.source,
     required this.name,
     required this.thumbnailUrl,
+    this.isPinned = false,
   });
+
+  GenericSimpleArtist copyWith({
+    String? id,
+    String? source,
+    String? name,
+    String? thumbnailUrl,
+    bool? isPinned,
+  }) {
+    return GenericSimpleArtist(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      name: name ?? this.name,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'source': source,
     'name': name,
     'thumbnail_url': thumbnailUrl,
+    'is_pinned': isPinned,
   };
 
   factory GenericSimpleArtist.fromJson(Map<String, dynamic> json) {
@@ -173,7 +192,8 @@ class GenericSimpleArtist {
       id: json['id'] as String,
       source: normalizeSource(json['source']),
       name: json['name'] as String,
-      thumbnailUrl: json['thumbnail_url'] as String,
+      thumbnailUrl: json['thumbnail_url'] as String? ?? '',
+      isPinned: json['is_pinned'] as bool? ?? false,
     );
   }
 
@@ -200,6 +220,7 @@ class GenericSimpleAlbum {
   final List<GenericSimpleArtist> artists;
   final String label;
   final DateTime releaseDate;
+  final bool isPinned;
 
   GenericSimpleAlbum({
     required this.id,
@@ -209,7 +230,30 @@ class GenericSimpleAlbum {
     required this.artists,
     required this.label,
     required this.releaseDate,
+    this.isPinned = false,
   });
+
+  GenericSimpleAlbum copyWith({
+    String? id,
+    String? source,
+    String? title,
+    String? thumbnailUrl,
+    List<GenericSimpleArtist>? artists,
+    String? label,
+    DateTime? releaseDate,
+    bool? isPinned,
+  }) {
+    return GenericSimpleAlbum(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      title: title ?? this.title,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      artists: artists ?? this.artists,
+      label: label ?? this.label,
+      releaseDate: releaseDate ?? this.releaseDate,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -219,6 +263,7 @@ class GenericSimpleAlbum {
     'artists': artists.map((a) => a.toJson()).toList(),
     'label': label,
     'release_date': releaseDate.toIso8601String(),
+    'is_pinned': isPinned,
   };
 
   factory GenericSimpleAlbum.fromJson(Map<String, dynamic> json) {
@@ -226,12 +271,16 @@ class GenericSimpleAlbum {
       id: json['id'] as String,
       source: normalizeSource(json['source']),
       title: json['title'] as String,
-      thumbnailUrl: json['thumbnail_url'] as String,
-      artists: (json['artists'] as List)
-          .map((a) => GenericSimpleArtist.fromJson(a as Map<String, dynamic>))
+      thumbnailUrl: json['thumbnail_url'] as String? ?? '',
+      artists: (json['artists'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleArtist.fromJson)
           .toList(),
-      label: json['label'] as String,
-      releaseDate: DateTime.parse(json['release_date'] as String),
+      label: json['label'] as String? ?? '',
+      releaseDate:
+          DateTime.tryParse(json['release_date'] as String? ?? '') ??
+          DateTime(1970),
+      isPinned: json['is_pinned'] as bool? ?? false,
     );
   }
 
@@ -246,6 +295,7 @@ class GenericSimpleAlbum {
       releaseDate: releaseDate,
       explicit: false,
       durationSecs: 0,
+      isPinned: isPinned,
     );
   }
 
@@ -342,6 +392,7 @@ class GenericAlbum {
   final int durationSecs;
   final int? total;
   final bool? hasMore;
+  final bool isPinned;
 
   GenericAlbum({
     required this.id,
@@ -356,7 +407,40 @@ class GenericAlbum {
     required this.durationSecs,
     this.total,
     this.hasMore,
+    this.isPinned = false,
   });
+
+  GenericAlbum copyWith({
+    String? id,
+    String? source,
+    String? title,
+    String? thumbnailUrl,
+    List<GenericSimpleArtist>? artists,
+    String? label,
+    DateTime? releaseDate,
+    bool? explicit,
+    List<GenericSong>? songs,
+    int? durationSecs,
+    int? total,
+    bool? hasMore,
+    bool? isPinned,
+  }) {
+    return GenericAlbum(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      title: title ?? this.title,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      artists: artists ?? this.artists,
+      label: label ?? this.label,
+      releaseDate: releaseDate ?? this.releaseDate,
+      explicit: explicit ?? this.explicit,
+      songs: songs ?? this.songs,
+      durationSecs: durationSecs ?? this.durationSecs,
+      total: total ?? this.total,
+      hasMore: hasMore ?? this.hasMore,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -371,6 +455,7 @@ class GenericAlbum {
     'duration_secs': durationSecs,
     'total': total,
     'has_more': hasMore,
+    'is_pinned': isPinned,
   };
 
   factory GenericAlbum.fromJson(Map<String, dynamic> json) {
@@ -378,21 +463,25 @@ class GenericAlbum {
       id: json['id'] as String,
       source: normalizeSource(json['source']),
       title: json['title'] as String,
-      thumbnailUrl: json['thumbnail_url'] as String,
-      artists: (json['artists'] as List)
-          .map((a) => GenericSimpleArtist.fromJson(a as Map<String, dynamic>))
+      thumbnailUrl: json['thumbnail_url'] as String? ?? '',
+      artists: (json['artists'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleArtist.fromJson)
           .toList(),
-      label: json['label'] as String,
-      releaseDate: DateTime.parse(json['release_date'] as String),
-      explicit: json['explicit'] as bool,
+      label: json['label'] as String? ?? '',
+      releaseDate:
+          DateTime.tryParse(json['release_date'] as String? ?? '') ??
+          DateTime(1970),
+      explicit: json['explicit'] as bool? ?? false,
       songs: json['songs'] != null
           ? (json['songs'] as List)
                 .map((s) => GenericSong.fromJson(s as Map<String, dynamic>))
                 .toList()
           : null,
-      durationSecs: json['duration_secs'] as int,
+      durationSecs: (json['duration_secs'] as num?)?.toInt() ?? 0,
       total: json['total'] as int?,
       hasMore: json['has_more'] as bool?,
+      isPinned: json['is_pinned'] as bool? ?? false,
     );
   }
 }
@@ -791,6 +880,7 @@ class GenericArtist {
   final int? monthlyListeners;
   final List<GenericSong> topSongs;
   final List<GenericSimpleAlbum> albums;
+  final bool isPinned;
 
   GenericArtist({
     required this.id,
@@ -802,7 +892,34 @@ class GenericArtist {
     required this.albums,
     this.description,
     this.monthlyListeners,
+    this.isPinned = false,
   });
+
+  GenericArtist copyWith({
+    String? id,
+    String? source,
+    String? name,
+    String? description,
+    String? thumbnailUrl,
+    int? followers,
+    int? monthlyListeners,
+    List<GenericSong>? topSongs,
+    List<GenericSimpleAlbum>? albums,
+    bool? isPinned,
+  }) {
+    return GenericArtist(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      followers: followers ?? this.followers,
+      monthlyListeners: monthlyListeners ?? this.monthlyListeners,
+      topSongs: topSongs ?? this.topSongs,
+      albums: albums ?? this.albums,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -814,6 +931,7 @@ class GenericArtist {
     'albums': albums.map((a) => a.toJson()).toList(),
     'description': description,
     'followers': followers,
+    'is_pinned': isPinned,
   };
 
   factory GenericArtist.fromJson(Map<String, dynamic> json) {
@@ -821,16 +939,19 @@ class GenericArtist {
       id: json['id'] as String,
       source: normalizeSource(json['source']),
       name: json['name'] as String,
-      thumbnailUrl: json['thumbnail_url'] as String,
+      thumbnailUrl: json['thumbnail_url'] as String? ?? '',
       monthlyListeners: json['monthly_listeners'] as int?,
-      followers: json['followers'] as int,
-      topSongs: (json['top_songs'] as List)
-          .map((s) => GenericSong.fromJson(s as Map<String, dynamic>))
+      followers: (json['followers'] as num?)?.toInt() ?? 0,
+      topSongs: (json['top_songs'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSong.fromJson)
           .toList(),
-      albums: (json['albums'] as List)
-          .map((a) => GenericSimpleAlbum.fromJson(a as Map<String, dynamic>))
+      albums: (json['albums'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleAlbum.fromJson)
           .toList(),
       description: json['description'] as String?,
+      isPinned: json['is_pinned'] as bool? ?? false,
     );
   }
 }
@@ -1168,23 +1289,37 @@ class GenericLibrary {
     if (item is! Map<String, dynamic>) return item;
     final type = item['__wispType'] as String?;
     final data = item['data'] as Map<String, dynamic>?;
-    if (type == null || data == null) return item;
-    switch (type) {
-      case 'GenericAlbum':
-        return GenericAlbum.fromJson(data);
-      case 'GenericPlaylist':
-        return GenericPlaylist.fromJson(data);
-      case 'GenericArtist':
-        return GenericArtist.fromJson(data);
-      case 'GenericSimpleAlbum':
-        return GenericSimpleAlbum.fromJson(data);
-      case 'GenericSimpleArtist':
-        return GenericSimpleArtist.fromJson(data);
-      case 'GenericSong':
-        return GenericSong.fromJson(data);
-      default:
-        return item;
+    if (type != null && data != null) {
+      switch (type) {
+        case 'GenericAlbum':
+          return GenericAlbum.fromJson(data);
+        case 'GenericPlaylist':
+          return GenericPlaylist.fromJson(data);
+        case 'GenericArtist':
+          return GenericArtist.fromJson(data);
+        case 'GenericSimpleAlbum':
+          return GenericSimpleAlbum.fromJson(data);
+        case 'GenericSimpleArtist':
+          return GenericSimpleArtist.fromJson(data);
+        case 'GenericSong':
+          return GenericSong.fromJson(data);
+        default:
+          return item;
+      }
     }
+    if (item['__typename'] == 'Folder') {
+      return item;
+    }
+    if (item.containsKey('author') && item.containsKey('title')) {
+      return GenericPlaylist.fromJson(item);
+    }
+    if (item.containsKey('artists') && item.containsKey('title')) {
+      return GenericSimpleAlbum.fromJson(item);
+    }
+    if (item.containsKey('name') && !item.containsKey('title')) {
+      return GenericSimpleArtist.fromJson(item);
+    }
+    return item;
   }
 
   factory GenericLibrary.fromJson(Map<String, dynamic> json) {

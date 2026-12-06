@@ -101,6 +101,7 @@ class ArtistCard extends StatelessWidget {
         semanticLabel: 'Photo of ${artist.name}',
       ),
       isPlaying: isPlaying,
+      isPinned: artist.isPinned,
       onTap: () => AppNavigation.instance.openArtist(
         context,
         artistId: artist.id,

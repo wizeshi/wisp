@@ -1000,11 +1000,12 @@ class MetadataManager extends ChangeNotifier {
   Future<GenericLibrary?> getUserLibrary({
     String? providerId,
     String? source,
+    LibrarySortMode sortMode = LibrarySortMode.recent,
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     final provider = _resolveProvider(providerId: providerId, source: source);
     if (provider is JsMetadataSource) {
-      return provider.getUserLibrary(policy: policy);
+      return provider.getUserLibrary(sortMode: sortMode, policy: policy);
     }
     final playlists = await provider.getUserPlaylists(policy: policy);
     final albums = await provider.getUserAlbums(policy: policy);
@@ -1024,6 +1025,23 @@ class MetadataManager extends ChangeNotifier {
               ))
           .toList(),
     );
+  }
+
+  /// Evicts cached library entries across sort modes so subsequent reads
+  /// reflect pin/folder mutations immediately.
+  Future<void> evictLibraryCache({String? providerId, String? source}) async {
+    final provider = providerId ?? source ?? activeCatalogProvider?.providerId;
+    for (final sortId in const [
+      'user_library_recent',
+      'user_library_recentlyAdded',
+      'user_library_alphabetical',
+    ]) {
+      await MetadataCacheStore.instance.evictEntity(
+        provider: provider,
+        type: 'library',
+        id: sortId,
+      );
+    }
   }
 
   Future<List<GenericAlbum>> getUserAlbums({

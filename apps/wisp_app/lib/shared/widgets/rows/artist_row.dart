@@ -110,6 +110,7 @@ class ArtistRow extends StatelessWidget {
       backgroundColor: backgroundColor,
       showSubtitle: showSubtitle,
       isCollapsed: isCollapsed,
+      isPinned: artist.isPinned,
       title: artist.name,
       subtitle: subtitle ?? 'Artist',
       artwork: ArtworkThumbnail(

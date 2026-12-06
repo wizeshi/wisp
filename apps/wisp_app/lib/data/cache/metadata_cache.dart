@@ -378,6 +378,49 @@ class MetadataCacheStore {
     );
   }
 
+  /// Evicts an entity from both L1 memory cache and L2 disk cache.
+  Future<void> evictEntity({
+    String? provider,
+    required String type,
+    required String id,
+    String? pageKey,
+  }) async {
+    evictL1Entity(provider: provider, type: type, id: id);
+    await _ensureInitialized();
+    final baseDir = _baseDir;
+    if (baseDir == null || !await baseDir.exists()) return;
+
+    Future<void> deleteForProvider(String providerName) async {
+      final key = buildKey(
+        provider: providerName,
+        type: type,
+        id: id,
+        pageKey: pageKey,
+      );
+      final hashed = sha1.convert(utf8.encode(key)).toString();
+      final file = File('${baseDir.path}/$providerName/$type/$hashed.json');
+      if (await file.exists()) {
+        await file.delete();
+      }
+    }
+
+    try {
+      if (provider != null && provider.isNotEmpty) {
+        await deleteForProvider(provider);
+      } else {
+        await for (final entity in baseDir.list(followLinks: false)) {
+          if (entity is Directory) {
+            final segments = entity.uri.pathSegments.where((s) => s.isNotEmpty);
+            if (segments.isEmpty) continue;
+            await deleteForProvider(segments.last);
+          }
+        }
+      }
+    } catch (e) {
+      logger.w('[Services/MetadataCache] Failed to evict entity', error: e);
+    }
+  }
+
   /// Calculates total size of metadata files on disk in bytes.
   Future<int> getDiskSizeBytes() async {
     await _ensureInitialized();

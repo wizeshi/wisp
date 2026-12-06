@@ -24,6 +24,7 @@ class GenericCard extends StatelessWidget {
   final GestureTapDownCallback? onSecondaryTapDown;
 
   final double? width;
+  final bool isPinned;
 
   const GenericCard({
     super.key,
@@ -37,6 +38,7 @@ class GenericCard extends StatelessWidget {
     this.onLongPress,
     this.onSecondaryTapDown,
     this.width,
+    this.isPinned = false,
   });
 
   @override
@@ -69,31 +71,7 @@ class GenericCard extends StatelessWidget {
             height: _kSubtitleLineHeight,
             child: subtitle == null
                 ? null
-                : TextParser.needsParsing(subtitle!)
-                ? buildParsedText(
-                    context,
-                    subtitle!,
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 13,
-                    ),
-                    linkStyle: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 13,
-                      decoration: TextDecoration.underline,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )
-                : Text(
-                    subtitle!,
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 13,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                : _buildSubtitle(context),
           ),
         ],
       ),
@@ -145,5 +123,53 @@ class GenericCard extends StatelessWidget {
       return SizedBox(width: width, child: content);
     }
     return content;
+  }
+
+  Widget _buildSubtitle(BuildContext context) {
+    final text = subtitle!;
+    final textWidget = TextParser.needsParsing(text)
+        ? buildParsedText(
+            context,
+            text,
+            style: TextStyle(
+              color: context.colors.textSecondary,
+              fontSize: 13,
+            ),
+            linkStyle: TextStyle(
+              color: context.colors.textSecondary,
+              fontSize: 13,
+              decoration: TextDecoration.underline,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          )
+        : Text(
+            text,
+            style: TextStyle(
+              color: context.colors.textSecondary,
+              fontSize: 13,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+
+    if (!isPinned) {
+      return textWidget;
+    }
+
+    return Row(
+      children: [
+        Transform.rotate(
+          angle: 0.5,
+          child: Icon(
+            Icons.push_pin,
+            size: 11,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(child: textWidget),
+      ],
+    );
   }
 }

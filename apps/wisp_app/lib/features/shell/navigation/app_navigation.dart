@@ -64,6 +64,16 @@ class AppNavigation {
     }
   }
 
+  void _collapseExpandedLibrary([BuildContext? context]) {
+    NavigationState? resolved;
+    if (context != null) {
+      try {
+        resolved = context.read<NavigationState>();
+      } catch (_) {}
+    }
+    (resolved ?? _navState)?.setLeftSidebarExpanded(false);
+  }
+
   Future<void> _setWindowFullscreen(bool enabled) async {
     if (!_isDesktop) return;
     try {
@@ -95,13 +105,20 @@ class AppNavigation {
 
   void pop<T>([T? result]) => NavigationService.instance.pop<T>(result);
 
-  void goHome() => NavigationService.instance.goHome();
+  void goHome() {
+    _collapseExpandedLibrary();
+    NavigationService.instance.goHome();
+  }
 
-  void goSearch({String? query, String? source}) =>
-      NavigationService.instance.goSearch(query: query, source: source);
+  void goSearch({String? query, String? source}) {
+    _collapseExpandedLibrary();
+    NavigationService.instance.goSearch(query: query, source: source);
+  }
 
-  void goLibrary({String? filter, String? folderId}) =>
-      NavigationService.instance.goLibrary(filter: filter, folderId: folderId);
+  void goLibrary({String? filter, String? folderId}) {
+    _collapseExpandedLibrary();
+    NavigationService.instance.goLibrary(filter: filter, folderId: folderId);
+  }
 
   Future<bool> maybePopShell() async {
     if (NavigationService.instance.canPop()) {
@@ -133,14 +150,17 @@ class AppNavigation {
   }
 
   void openSettings({String? section}) {
+    _collapseExpandedLibrary();
     NavigationService.instance.pushSettings(section: section);
   }
 
   Future<void> openDownloads() {
+    _collapseExpandedLibrary();
     return NavigationService.instance.pushSettingsDownloads<void>();
   }
 
   Future<void> openProvidersMarketplace() {
+    _collapseExpandedLibrary();
     return NavigationService.instance.pushSettingsMarketplace<void>();
   }
 
@@ -151,6 +171,7 @@ class AppNavigation {
   }
 
   void openLibraryItem(BuildContext context, dynamic item) {
+    _collapseExpandedLibrary(context);
     if (item is GenericPlaylist) {
       NavigationService.instance.pushList(
         id: item.id,
@@ -180,6 +201,7 @@ class AppNavigation {
   }
 
   void navigateToDJView(BuildContext context) {
+    _collapseExpandedLibrary(context);
     NavigationService.instance.pushDJ();
   }
 
@@ -191,6 +213,7 @@ class AppNavigation {
     String? initialThumbnailUrl,
     String? source,
   }) {
+    _collapseExpandedLibrary(context);
     NavigationService.instance.pushList(
       id: id,
       type: type == SharedListType.album ? 'album' : 'playlist',
@@ -209,6 +232,7 @@ class AppNavigation {
     String? fallbackName,
     String? source,
   }) {
+    _collapseExpandedLibrary(context);
     NavigationService.instance.pushArtist(
       id: artistId,
       source: source,
@@ -222,6 +246,7 @@ class AppNavigation {
     AppStyle? style,
     String? source,
   }) {
+    _collapseExpandedLibrary(context);
     NavigationService.instance.pushUser(
       id: userId,
       source: source ?? initialUser?.source,

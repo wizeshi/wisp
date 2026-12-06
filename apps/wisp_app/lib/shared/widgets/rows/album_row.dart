@@ -132,6 +132,7 @@ class AlbumRow extends StatelessWidget {
       backgroundColor: backgroundColor,
       showSubtitle: showSubtitle,
       isCollapsed: isCollapsed,
+      isPinned: album.isPinned,
       title: album.title,
       subtitle: album.artists.map((artist) => artist.name).join(', '),
       artwork: ArtworkThumbnail(

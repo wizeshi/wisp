@@ -189,10 +189,13 @@ class LibraryState extends ChangeNotifier {
         return;
       }
 
+      final sortMode = _folderState?.sortMode ?? LibrarySortMode.recent;
+
       // Quick offline/cache-first check if state is currently empty
       if (!hasData) {
         try {
           final cachedLib = await manager.getUserLibrary(
+            sortMode: sortMode,
             policy: MetadataFetchPolicy.cacheFirst,
           );
           if (cachedLib != null) {
@@ -217,6 +220,7 @@ class LibraryState extends ChangeNotifier {
                     source: a.source,
                     name: a.name,
                     thumbnailUrl: a.thumbnailUrl,
+                    isPinned: a.isPinned,
                   ),
                 )
                 .toList();
@@ -230,6 +234,7 @@ class LibraryState extends ChangeNotifier {
                   [],
             ];
             _isLoading = false;
+            _isRefreshing = true;
             notifyListeners();
           }
         } catch (_) {}
@@ -271,6 +276,7 @@ class LibraryState extends ChangeNotifier {
       );
 
       final userLibrary = await manager.getUserLibrary(
+            sortMode: sortMode,
             policy: MetadataFetchPolicy.refreshAlways,
           ) ??
           const GenericLibrary(
@@ -348,6 +354,7 @@ class LibraryState extends ChangeNotifier {
               source: a.source,
               name: a.name,
               thumbnailUrl: a.thumbnailUrl,
+              isPinned: a.isPinned,
             ),
           )
           .toList();
@@ -382,10 +389,22 @@ class LibraryState extends ChangeNotifier {
     _remotePlaylists = playlists.map(_indexAndStripSongs).toList();
     _albums = albums;
     _artists = artists;
-    _allOrganized = allOrganized
-        ?.map((item) => item is GenericPlaylist ? _indexAndStripSongs(item) : item)
-        .toList();
+    if (allOrganized != null) {
+      _allOrganized = allOrganized
+          .map((item) => item is GenericPlaylist ? _indexAndStripSongs(item) : item)
+          .toList();
+    }
     notifyListeners();
+  }
+
+  /// Updates sort mode and refreshes library items from provider while keeping
+  /// existing items visible during background revalidation.
+  Future<void> setSortModeAndReload(LibrarySortMode mode) async {
+    final folderState = _folderState;
+    if (folderState != null) {
+      await folderState.setSortMode(mode);
+    }
+    await loadLibrary(policy: MetadataFetchPolicy.refreshAlways);
   }
 
   void setLocalPlaylists(List<GenericPlaylist> playlists) {
@@ -584,8 +603,27 @@ class LibraryState extends ChangeNotifier {
     }
   }
 
-  void _updatePlaylistInState(GenericPlaylist updated) {
-    final stripped = _indexAndStripSongs(updated);
+  void _updatePlaylistInState(
+    GenericPlaylist updated, {
+    bool preservePinned = false,
+  }) {
+    var target = updated;
+    if (preservePinned) {
+      final rExisting = _remotePlaylists.indexWhere((p) => p.id == updated.id);
+      var wasPinned = rExisting != -1 && _remotePlaylists[rExisting].isPinned;
+      if (!wasPinned && _allOrganized != null) {
+        for (final item in _allOrganized!) {
+          if (item is GenericPlaylist && item.id == updated.id && item.isPinned) {
+            wasPinned = true;
+            break;
+          }
+        }
+      }
+      if (wasPinned && !target.isPinned) {
+        target = target.copyWith(isPinned: true);
+      }
+    }
+    final stripped = _indexAndStripSongs(target);
     bool changed = false;
     final rIdx = _remotePlaylists.indexWhere((p) => p.id == stripped.id);
     if (rIdx != -1) {
@@ -626,7 +664,7 @@ class LibraryState extends ChangeNotifier {
       final existingIndex = _playlistTrackIndex[pl.id];
       if (existingIndex != null && existingIndex.tracks.isNotEmpty) continue;
       if (pl.songs != null && pl.songs!.isNotEmpty) {
-        _updatePlaylistInState(pl);
+        _updatePlaylistInState(pl, preservePinned: true);
         continue;
       }
       try {
@@ -635,7 +673,7 @@ class LibraryState extends ChangeNotifier {
         if (cached != null &&
             cached.songs != null &&
             cached.songs!.isNotEmpty) {
-          _updatePlaylistInState(cached);
+          _updatePlaylistInState(cached, preservePinned: true);
           MetadataCacheStore.instance.evictL1Entity(
             provider: pl.source,
             type: 'full_playlist',
@@ -651,7 +689,7 @@ class LibraryState extends ChangeNotifier {
           policy: MetadataFetchPolicy.refreshIfExpired,
         );
         if (fetched.songs != null && fetched.songs!.isNotEmpty) {
-          _updatePlaylistInState(fetched);
+          _updatePlaylistInState(fetched, preservePinned: true);
           MetadataCacheStore.instance.evictL1Entity(
             provider: pl.source,
             type: 'playlist',
@@ -677,6 +715,34 @@ class LibraryState extends ChangeNotifier {
     AudioCacheManager.instance.pruneInactiveDownloadNotifiers();
   }
 
+  void _setPlaylistPinnedLocally(String playlistId, bool targetPinned) {
+    final plIndex = _remotePlaylists.indexWhere((p) => p.id == playlistId);
+    if (plIndex >= 0) {
+      _remotePlaylists[plIndex] =
+          _remotePlaylists[plIndex].copyWith(isPinned: targetPinned);
+    }
+    final localIndex = _localPlaylists.indexWhere((p) => p.id == playlistId);
+    if (localIndex >= 0) {
+      _localPlaylists[localIndex] =
+          _localPlaylists[localIndex].copyWith(isPinned: targetPinned);
+    }
+
+    if (_allOrganized != null) {
+      for (var i = 0; i < _allOrganized!.length; i++) {
+        final item = _allOrganized![i];
+        if (item is GenericPlaylist && item.id == playlistId) {
+          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
+        } else if (item is Map<String, dynamic> &&
+            (item['id'] == playlistId ||
+                item['uri']?.toString().contains(playlistId) == true)) {
+          final updated = Map<String, dynamic>.from(item);
+          updated['is_pinned'] = targetPinned;
+          _allOrganized![i] = updated;
+        }
+      }
+    }
+  }
+
   /// Toggle or set playlist pinned state. Optimistically updates locally and
   /// calls Spotify API, reverting on failure.
   Future<bool> togglePlaylistPin(
@@ -684,30 +750,11 @@ class LibraryState extends ChangeNotifier {
     bool? pinned,
   }) async {
     final manager = _metadataManager;
-    final targetPinned = pinned ?? !playlist.isPinned;
-    if (targetPinned == playlist.isPinned) return true;
+    final previousPinned = playlist.isPinned;
+    final targetPinned = pinned ?? !previousPinned;
+    if (targetPinned == previousPinned) return true;
 
-    final plIndex = _remotePlaylists.indexWhere((p) => p.id == playlist.id);
-    if (plIndex >= 0) {
-      _remotePlaylists[plIndex] =
-          _remotePlaylists[plIndex].copyWith(isPinned: targetPinned);
-    }
-
-    if (_allOrganized != null) {
-      for (var i = 0; i < _allOrganized!.length; i++) {
-        final item = _allOrganized![i];
-        if (item is GenericPlaylist && item.id == playlist.id) {
-          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
-        } else if (item is Map<String, dynamic> &&
-            (item['id'] == playlist.id ||
-                item['uri']?.toString().contains(playlist.id) == true)) {
-          final updated = Map<String, dynamic>.from(item);
-          updated['is_pinned'] = targetPinned;
-          _allOrganized![i] = updated;
-        }
-      }
-    }
-
+    _setPlaylistPinnedLocally(playlist.id, targetPinned);
     notifyListeners();
 
     if (manager != null && manager.isAuthenticated) {
@@ -720,19 +767,127 @@ class LibraryState extends ChangeNotifier {
         } else {
           await manager.unpinLibraryItem(uri: uri);
         }
+        await manager.evictLibraryCache(source: playlist.source);
       } catch (_) {
-        if (plIndex >= 0) {
-          _remotePlaylists[plIndex] =
-              _remotePlaylists[plIndex].copyWith(isPinned: playlist.isPinned);
+        _setPlaylistPinnedLocally(playlist.id, previousPinned);
+        notifyListeners();
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  void _setAlbumPinnedLocally(String albumId, bool targetPinned) {
+    final albumIndex = _albums.indexWhere((a) => a.id == albumId);
+    if (albumIndex >= 0) {
+      _albums[albumIndex] =
+          _albums[albumIndex].copyWith(isPinned: targetPinned);
+    }
+    if (_allOrganized != null) {
+      for (var i = 0; i < _allOrganized!.length; i++) {
+        final item = _allOrganized![i];
+        if (item is GenericAlbum && item.id == albumId) {
+          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
+        } else if (item is GenericSimpleAlbum && item.id == albumId) {
+          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
+        } else if (item is Map<String, dynamic> &&
+            (item['id'] == albumId ||
+                item['uri']?.toString().contains(albumId) == true)) {
+          final updated = Map<String, dynamic>.from(item);
+          updated['is_pinned'] = targetPinned;
+          _allOrganized![i] = updated;
         }
-        if (_allOrganized != null) {
-          for (var i = 0; i < _allOrganized!.length; i++) {
-            final item = _allOrganized![i];
-            if (item is GenericPlaylist && item.id == playlist.id) {
-              _allOrganized![i] = item.copyWith(isPinned: playlist.isPinned);
-            }
-          }
+      }
+    }
+  }
+
+  /// Toggle or set album pinned state. Optimistically updates locally and
+  /// calls provider API, reverting on failure.
+  Future<bool> toggleAlbumPin(
+    GenericAlbum album, {
+    bool? pinned,
+  }) async {
+    final manager = _metadataManager;
+    final previousPinned = album.isPinned;
+    final targetPinned = pinned ?? !previousPinned;
+    if (targetPinned == previousPinned) return true;
+
+    _setAlbumPinnedLocally(album.id, targetPinned);
+    notifyListeners();
+
+    if (manager != null && manager.isAuthenticated) {
+      try {
+        final uri = album.id.startsWith('spotify:')
+            ? album.id
+            : 'spotify:album:${album.id}';
+        if (targetPinned) {
+          await manager.pinLibraryItem(uri: uri);
+        } else {
+          await manager.unpinLibraryItem(uri: uri);
         }
+        await manager.evictLibraryCache(source: album.source);
+      } catch (_) {
+        _setAlbumPinnedLocally(album.id, previousPinned);
+        notifyListeners();
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  void _setArtistPinnedLocally(String artistId, bool targetPinned) {
+    final artistIndex = _artists.indexWhere((a) => a.id == artistId);
+    if (artistIndex >= 0) {
+      _artists[artistIndex] =
+          _artists[artistIndex].copyWith(isPinned: targetPinned);
+    }
+    if (_allOrganized != null) {
+      for (var i = 0; i < _allOrganized!.length; i++) {
+        final item = _allOrganized![i];
+        if (item is GenericSimpleArtist && item.id == artistId) {
+          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
+        } else if (item is GenericArtist && item.id == artistId) {
+          _allOrganized![i] = item.copyWith(isPinned: targetPinned);
+        } else if (item is Map<String, dynamic> &&
+            (item['id'] == artistId ||
+                item['uri']?.toString().contains(artistId) == true)) {
+          final updated = Map<String, dynamic>.from(item);
+          updated['is_pinned'] = targetPinned;
+          _allOrganized![i] = updated;
+        }
+      }
+    }
+  }
+
+  /// Toggle or set artist pinned state. Optimistically updates locally and
+  /// calls provider API, reverting on failure.
+  Future<bool> toggleArtistPin(
+    GenericSimpleArtist artist, {
+    bool? pinned,
+  }) async {
+    final manager = _metadataManager;
+    final previousPinned = artist.isPinned;
+    final targetPinned = pinned ?? !previousPinned;
+    if (targetPinned == previousPinned) return true;
+
+    _setArtistPinnedLocally(artist.id, targetPinned);
+    notifyListeners();
+
+    if (manager != null && manager.isAuthenticated) {
+      try {
+        final uri = artist.id.startsWith('spotify:')
+            ? artist.id
+            : 'spotify:artist:${artist.id}';
+        if (targetPinned) {
+          await manager.pinLibraryItem(uri: uri);
+        } else {
+          await manager.unpinLibraryItem(uri: uri);
+        }
+        await manager.evictLibraryCache(source: artist.source);
+      } catch (_) {
+        _setArtistPinnedLocally(artist.id, previousPinned);
         notifyListeners();
         return false;
       }

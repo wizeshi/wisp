@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +15,9 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
+import 'package:wisp/features/library/state/library_item_builder.dart';
 import 'package:wisp/features/library/state/library_state.dart';
+import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -27,22 +30,11 @@ import 'mobile/spotify.dart';
 import 'mobile/original.dart';
 import 'mobile/apple_music.dart';
 
-enum LibrarySidebarEntryType { item }
-
 Widget widgetForThumbnail(Widget child, bool isArtist) {
   if (isArtist) {
     return ClipOval(child: child);
   }
   return ClipRRect(borderRadius: BorderRadius.circular(4), child: child);
-}
-
-class LibrarySidebarEntry {
-  final LibrarySidebarEntryType type;
-  final dynamic item;
-  final String? folderId;
-
-  const LibrarySidebarEntry.item(this.item, {this.folderId})
-    : type = LibrarySidebarEntryType.item;
 }
 
 class WispNavigation extends StatefulWidget {
@@ -54,6 +46,7 @@ class WispNavigation extends StatefulWidget {
   final ValueChanged<dynamic> onLibraryItemSelected;
   final double expandedWidth;
   final double collapsedWidth;
+  final VoidCallback? onToggleExpanded;
 
   const WispNavigation({
     super.key,
@@ -65,6 +58,7 @@ class WispNavigation extends StatefulWidget {
     required this.onLibraryItemSelected,
     this.expandedWidth = 240,
     this.collapsedWidth = 88,
+    this.onToggleExpanded,
   });
 
   @override
@@ -77,7 +71,8 @@ class _WispNavigationState extends State<WispNavigation> {
   bool _layoutCollapsed = false;
   LibraryState? _observedLibraryState;
   LibraryFolderState? _observedFolderState;
-  List<dynamic>? _cachedLibraryItems;
+  LocalPlaylistState? _observedLocalPlaylistState;
+  List<LibraryDisplayEntry>? _cachedLibraryItems;
   LibraryView? _cachedLibraryView;
 
   @override
@@ -101,12 +96,22 @@ class _WispNavigationState extends State<WispNavigation> {
         _cachedLibraryItems = null;
       }
     } catch (_) {}
+    try {
+      final localPlaylists = context.read<LocalPlaylistState>();
+      if (!identical(_observedLocalPlaylistState, localPlaylists)) {
+        _observedLocalPlaylistState?.removeListener(_invalidateLibraryCache);
+        _observedLocalPlaylistState = localPlaylists;
+        _observedLocalPlaylistState?.addListener(_invalidateLibraryCache);
+        _cachedLibraryItems = null;
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _observedLibraryState?.removeListener(_invalidateLibraryCache);
     _observedFolderState?.removeListener(_invalidateLibraryCache);
+    _observedLocalPlaylistState?.removeListener(_invalidateLibraryCache);
     super.dispose();
   }
 
@@ -114,16 +119,22 @@ class _WispNavigationState extends State<WispNavigation> {
     _cachedLibraryItems = null;
   }
 
-  List<dynamic> _getMemoizedLibraryItems(
+  List<LibraryDisplayEntry> _getMemoizedLibraryItems(
     LibraryState library,
     LibraryFolderState folderState,
+    LocalPlaylistState? localPlaylistState,
     LibraryView view,
   ) {
     if (_cachedLibraryItems != null && _cachedLibraryView == view) {
       return _cachedLibraryItems!;
     }
     _cachedLibraryView = view;
-    _cachedLibraryItems = _computeLibraryItems(library, folderState, view);
+    _cachedLibraryItems = buildLibraryDisplayEntries(
+      library: library,
+      folderState: folderState,
+      localPlaylistState: localPlaylistState,
+      view: view,
+    );
     return _cachedLibraryItems!;
   }
 
@@ -131,394 +142,11 @@ class _WispNavigationState extends State<WispNavigation> {
     return isDesktopPlatform;
   }
 
-  String _itemTitle(dynamic item) {
-    if (item is PlaylistFolder) return item.title;
-    if (item is GenericPlaylist) return item.title;
-    if (item is GenericSong) return item.title;
-    if (item is GenericAlbum || item is GenericSimpleAlbum) {
-      try {
-        return (item as dynamic).title as String? ?? '';
-      } catch (_) {
-        return '';
-      }
-    }
-    if (item is GenericSimpleArtist || item is GenericArtist) {
-      try {
-        return (item as dynamic).name as String? ?? '';
-      } catch (_) {
-        return '';
-      }
-    }
-    return '';
-  }
-
-  String? _itemId(dynamic item) {
-    if (item is PlaylistFolder) return item.id;
-    if (item is GenericPlaylist) return item.id;
-    if (item is GenericSong) return item.id;
+  LocalPlaylistState? _maybeWatchLocalPlaylists(BuildContext context) {
     try {
-      return (item as dynamic).id as String?;
+      return context.watch<LocalPlaylistState>();
     } catch (_) {
       return null;
-    }
-  }
-
-  bool _isPinned(dynamic item) {
-    if (item is PlaylistFolder) return item.isPinned;
-    if (item is GenericPlaylist) return item.isPinned;
-    if (item is Map<String, dynamic>) {
-      return item['is_pinned'] == true;
-    }
-    return false;
-  }
-
-  GenericAlbum? _libraryAlbumById(LibraryState library, String id) {
-    for (final album in library.albums) {
-      if (album.id == id) return album;
-    }
-    return null;
-  }
-
-  dynamic _resolveLibraryAlbum(LibraryState library, dynamic raw) {
-    final id = _itemId(raw);
-    if (id == null) return raw;
-    return _libraryAlbumById(library, id) ?? raw;
-  }
-
-  List<dynamic> _computeLibraryItems(
-    LibraryState library,
-    LibraryFolderState folderState,
-    LibraryView view,
-  ) {
-    switch (view) {
-      case LibraryView.albums:
-        return library.albums;
-      case LibraryView.artists:
-        return library.artists;
-      case LibraryView.playlists:
-      case LibraryView.all:
-        final onlyPlaylistsAndFolders = (view == LibraryView.playlists);
-        GenericPlaylist? likedPlaylist;
-        final folderMap = <String, PlaylistFolder>{
-          for (final f in folderState.folders) f.id: f,
-        };
-        final topLevelItems = <dynamic>[];
-        final folderPlaylists = <String, List<GenericPlaylist>>{};
-        final seenPlaylistIds = <String>{};
-        final seenTopLevelIds = <String>{};
-
-        void processItem(dynamic raw) {
-          if (raw == null) return;
-          if (raw is LibrarySidebarEntry) {
-            processItem(raw.item);
-            return;
-          }
-
-          if (raw is PlaylistFolder) {
-            folderMap[raw.id] = raw;
-            if (seenTopLevelIds.add(raw.id)) {
-              topLevelItems.add(raw);
-            }
-            return;
-          }
-
-          if (raw is GenericPlaylist) {
-            if (isLikedSongsPlaylistId(raw.id)) {
-              likedPlaylist ??= raw;
-              return;
-            }
-            if (!seenPlaylistIds.add(raw.id)) return;
-
-            final folderId = folderState.folderIdForPlaylist(raw.id);
-            if (folderId != null && folderMap.containsKey(folderId)) {
-              folderPlaylists.putIfAbsent(folderId, () => []).add(raw);
-            } else {
-              if (seenTopLevelIds.add(raw.id)) {
-                topLevelItems.add(raw);
-              }
-            }
-            return;
-          }
-
-          if (onlyPlaylistsAndFolders) {
-            if (raw is Map<String, dynamic>) {
-              final t = raw['__typename'] as String? ?? raw['type'] as String?;
-              final uri = raw['uri'] as String? ?? raw['id'] as String? ?? '';
-              final id = uri.isNotEmpty ? uri : (raw['id'] as String? ?? '');
-
-              if (t == 'Folder' || t == 'folder') {
-                final folder =
-                    folderState.getFolderById(id) ??
-                    PlaylistFolder(
-                      id: id,
-                      title: raw['name'] as String? ?? 'Folder',
-                      isPinned: raw['is_pinned'] as bool? ?? false,
-                      createdAt: DateTime.now(),
-                    );
-                folderMap[folder.id] = folder;
-                if (seenTopLevelIds.add(folder.id)) {
-                  topLevelItems.add(folder);
-                }
-                return;
-              }
-
-              if (t == 'Playlist' ||
-                  t == 'playlist' ||
-                  uri.contains('playlist')) {
-                final p = GenericPlaylist(
-                  id: id,
-                  source: 'spotify',
-                  title: raw['name'] as String? ?? '',
-                  thumbnailUrl: raw['image']?['url'] as String? ?? '',
-                  author: GenericSimpleUser(
-                    id: '',
-                    source: 'spotify',
-                    displayName: '',
-                    avatarUrl: null,
-                    followerCount: null,
-                    profileUrl: null,
-                  ),
-                  songs: null,
-                  durationSecs: 0,
-                  isPinned: raw['is_pinned'] as bool? ?? false,
-                );
-                processItem(p);
-                return;
-              }
-            }
-            return;
-          }
-
-          if (raw is GenericAlbum || raw is GenericSimpleAlbum) {
-            final id = _itemId(raw);
-            if (id != null && seenTopLevelIds.add(id)) {
-              topLevelItems.add(_resolveLibraryAlbum(library, raw));
-            }
-            return;
-          }
-
-          if (raw is GenericSimpleArtist || raw is GenericArtist) {
-            final id = _itemId(raw);
-            if (id != null && seenTopLevelIds.add(id)) {
-              topLevelItems.add(raw);
-            }
-            return;
-          }
-
-          if (raw is Map<String, dynamic>) {
-            final t = raw['__typename'] as String? ?? raw['type'] as String?;
-            final uri = raw['uri'] as String? ?? raw['id'] as String? ?? '';
-            final id = uri.isNotEmpty ? uri : (raw['id'] as String? ?? '');
-
-            if (t == 'Folder' || t == 'folder') {
-              final folder =
-                  folderState.getFolderById(id) ??
-                  PlaylistFolder(
-                    id: id,
-                    title: raw['name'] as String? ?? 'Folder',
-                    isPinned: raw['is_pinned'] as bool? ?? false,
-                    createdAt: DateTime.now(),
-                  );
-              folderMap[folder.id] = folder;
-              if (seenTopLevelIds.add(folder.id)) {
-                topLevelItems.add(folder);
-              }
-              return;
-            }
-
-            if (t == 'Playlist' ||
-                t == 'playlist' ||
-                uri.contains('playlist')) {
-              final p = GenericPlaylist(
-                id: id,
-                source: 'spotify',
-                title: raw['name'] as String? ?? '',
-                thumbnailUrl: raw['image']?['url'] as String? ?? '',
-                author: GenericSimpleUser(
-                  id: '',
-                  source: 'spotify',
-                  displayName: '',
-                  avatarUrl: null,
-                  followerCount: null,
-                  profileUrl: null,
-                ),
-                songs: null,
-                durationSecs: 0,
-                isPinned: raw['is_pinned'] as bool? ?? false,
-              );
-              processItem(p);
-              return;
-            }
-
-            if (t == 'Album' || t == 'album' || uri.contains('album')) {
-              final album = GenericSimpleAlbum(
-                id: id,
-                source: 'spotify',
-                title: raw['name'] as String? ?? '',
-                artists: const [],
-                thumbnailUrl: raw['image']?['url'] as String? ?? '',
-                label: '',
-                releaseDate: DateTime.now(),
-              );
-              processItem(_resolveLibraryAlbum(library, album));
-              return;
-            }
-
-            if (t == 'Artist' || t == 'artist' || uri.contains('artist')) {
-              final artist = GenericSimpleArtist(
-                id: id,
-                source: 'spotify',
-                name: raw['name'] as String? ?? '',
-                thumbnailUrl: raw['image']?['url'] as String? ?? '',
-              );
-              processItem(artist);
-              return;
-            }
-          }
-        }
-
-        final allOrganized = library.allOrganized;
-        if (allOrganized != null) {
-          for (final item in allOrganized) {
-            processItem(item);
-          }
-        }
-
-        for (final folder in folderState.folders) {
-          processItem(folder);
-        }
-
-        for (final playlist in library.playlists) {
-          processItem(playlist);
-        }
-
-        if (!onlyPlaylistsAndFolders) {
-          for (final album in library.albums) {
-            processItem(album);
-          }
-
-          for (final artist in library.artists) {
-            processItem(artist);
-          }
-        }
-
-        DateTime? itemLastPlayed(dynamic item) {
-          if (item is PlaylistFolder) {
-            final children = folderPlaylists[item.id];
-            if (children == null || children.isEmpty) return null;
-            DateTime? latest;
-            for (final child in children) {
-              final t = folderState.lastPlayedForItem(child.id);
-              if (t != null && (latest == null || t.isAfter(latest))) {
-                latest = t;
-              }
-            }
-            return latest;
-          }
-          final id = _itemId(item);
-          return id != null ? folderState.lastPlayedForItem(id) : null;
-        }
-
-        final topLevelIndex = <dynamic, int>{};
-        for (var i = 0; i < topLevelItems.length; i++) {
-          topLevelIndex[topLevelItems[i]] = i;
-        }
-
-        topLevelItems.sort((a, b) {
-          final aPinned = _isPinned(a);
-          final bPinned = _isPinned(b);
-          if (aPinned != bPinned) return aPinned ? -1 : 1;
-          if (aPinned && bPinned) {
-            return (topLevelIndex[a] ?? 0).compareTo(topLevelIndex[b] ?? 0);
-          }
-          switch (folderState.sortMode) {
-            case LibrarySortMode.recent:
-              final aTime = itemLastPlayed(a);
-              final bTime = itemLastPlayed(b);
-              if (aTime != null && bTime != null) {
-                final cmp = bTime.compareTo(aTime);
-                if (cmp != 0) return cmp;
-              } else if (aTime != null) {
-                return -1;
-              } else if (bTime != null) {
-                return 1;
-              }
-              return (topLevelIndex[a] ?? 0).compareTo(topLevelIndex[b] ?? 0);
-
-            case LibrarySortMode.recentlyAdded:
-              return (topLevelIndex[a] ?? 0).compareTo(topLevelIndex[b] ?? 0);
-
-            case LibrarySortMode.alphabetical:
-              final cmp = _itemTitle(a)
-                  .toLowerCase()
-                  .compareTo(_itemTitle(b).toLowerCase());
-              if (cmp != 0) return cmp;
-              return (topLevelIndex[a] ?? 0).compareTo(topLevelIndex[b] ?? 0);
-          }
-        });
-
-        for (final entry in folderPlaylists.entries) {
-          final childIndex = <String, int>{};
-          for (var i = 0; i < entry.value.length; i++) {
-            childIndex[entry.value[i].id] = i;
-          }
-          entry.value.sort((a, b) {
-            final aPinned = a.isPinned;
-            final bPinned = b.isPinned;
-            if (aPinned != bPinned) return aPinned ? -1 : 1;
-            if (aPinned && bPinned) {
-              return (childIndex[a.id] ?? 0).compareTo(childIndex[b.id] ?? 0);
-            }
-            switch (folderState.sortMode) {
-              case LibrarySortMode.recent:
-                final aTime = folderState.lastPlayedForItem(a.id);
-                final bTime = folderState.lastPlayedForItem(b.id);
-                if (aTime != null && bTime != null) {
-                  final cmp = bTime.compareTo(aTime);
-                  if (cmp != 0) return cmp;
-                } else if (aTime != null) {
-                  return -1;
-                } else if (bTime != null) {
-                  return 1;
-                }
-                return (childIndex[a.id] ?? 0).compareTo(childIndex[b.id] ?? 0);
-
-              case LibrarySortMode.recentlyAdded:
-                return (childIndex[a.id] ?? 0).compareTo(childIndex[b.id] ?? 0);
-
-              case LibrarySortMode.alphabetical:
-                final cmp =
-                    a.title.toLowerCase().compareTo(b.title.toLowerCase());
-                if (cmp != 0) return cmp;
-                return (childIndex[a.id] ?? 0).compareTo(childIndex[b.id] ?? 0);
-            }
-          });
-        }
-
-        final allEntries = <LibrarySidebarEntry>[];
-        if (likedPlaylist != null) {
-          allEntries.add(LibrarySidebarEntry.item(likedPlaylist));
-        }
-
-        for (final item in topLevelItems) {
-          if (item is PlaylistFolder) {
-            allEntries.add(LibrarySidebarEntry.item(item));
-            if (!folderState.isFolderCollapsed(item.id)) {
-              final children = folderPlaylists[item.id] ?? const [];
-              for (final child in children) {
-                allEntries.add(
-                  LibrarySidebarEntry.item(child, folderId: item.id),
-                );
-              }
-            }
-          } else if (item is GenericPlaylist) {
-            allEntries.add(LibrarySidebarEntry.item(item, folderId: null));
-          } else {
-            allEntries.add(LibrarySidebarEntry.item(item));
-          }
-        }
-
-        return allEntries;
     }
   }
 
@@ -530,13 +158,16 @@ class _WispNavigationState extends State<WispNavigation> {
   Widget _buildDesktopSidebar() {
     final libraryState = context.watch<LibraryState>();
     final folderState = context.watch<LibraryFolderState>();
+    final localPlaylistState = _maybeWatchLocalPlaylists(context);
     final libraryItems = _getMemoizedLibraryItems(
       libraryState,
       folderState,
+      localPlaylistState,
       LibraryView.all,
     );
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       width: _isCollapsed ? widget.collapsedWidth : widget.expandedWidth,
       clipBehavior: Clip.hardEdge,
       color: context.colors.sidebar,
@@ -555,17 +186,23 @@ class _WispNavigationState extends State<WispNavigation> {
             padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
             child: _layoutCollapsed
                 ? _buildCollapsedViewSelector()
-                : _buildExpandedViewSelector(),
+                : _buildExpandedViewSelector(libraryState),
           ),
+
+          if (libraryState.isRefreshing && libraryItems.isNotEmpty)
+            const SizedBox(
+              height: 2,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
 
           // Library items list
           Expanded(
             child: WispListView.builder(
               itemCount: libraryItems.length,
               itemBuilder: (context, index) {
-                final item = libraryItems[index];
+                final entry = libraryItems[index];
                 return _buildLibraryItem(
-                  item,
+                  entry,
                   isCollapsed: _layoutCollapsed,
                   folderState: folderState,
                 );
@@ -675,8 +312,7 @@ class _WispNavigationState extends State<WispNavigation> {
     );
   }
 
-  Widget _buildExpandedViewSelector() {
-    final folderState = context.watch<LibraryFolderState>();
+  Widget _buildExpandedViewSelector(LibraryState libraryState) {
     final colors = context.colors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -728,12 +364,16 @@ class _WispNavigationState extends State<WispNavigation> {
                         ),
                       ),
                     ),
-                    Text(
-                      'Your Library',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: colors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        'Your Library',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: colors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -750,10 +390,7 @@ class _WispNavigationState extends State<WispNavigation> {
                   tooltip: 'Sort',
                   color: colors.surfaceElevated,
                   onSelected: (mode) {
-                    folderState.setSortMode(mode);
-                    context
-                        .read<MetadataManager>()
-                        .fetchUserLibrarySorted(sortMode: mode);
+                    unawaited(libraryState.setSortModeAndReload(mode));
                   },
                   style: const ButtonStyle(
                     visualDensity: VisualDensity.comfortable,
@@ -793,20 +430,43 @@ class _WispNavigationState extends State<WispNavigation> {
                     "Create",
                     style: TextStyle(
                       color: colors.textPrimary,
-                      fontSize: 14,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   backgroundColor: colors.inputFill,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                  icon: Icon(Icons.add, color: colors.textPrimary, size: 20),
+                  icon: Icon(Icons.add, color: colors.textPrimary, size: 15),
                   onPressed: () => _showCreateMenu(buttonContext),
                 );
               },
             ),
+            if (widget.onToggleExpanded != null) ...[
+              const SizedBox(width: 4),
+              SizedBox(
+                height: 24,
+                width: 24,
+                child: GenericIconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minHeight: 24,
+                    minWidth: 24,
+                    maxHeight: 24,
+                    maxWidth: 24,
+                  ),
+                  tooltip: 'Expand Your Library',
+                  icon: Icon(
+                    Icons.open_in_full,
+                    color: colors.textMuted,
+                    size: 16,
+                  ),
+                  onPressed: widget.onToggleExpanded,
+                ),
+              ),
+            ],
           ],
         ),
       ],
@@ -858,14 +518,10 @@ class _WispNavigationState extends State<WispNavigation> {
   }
 
   Widget _buildLibraryItem(
-    dynamic item, {
+    LibraryDisplayEntry entry, {
     required bool isCollapsed,
     required LibraryFolderState folderState,
   }) {
-    final entry = item is LibrarySidebarEntry
-        ? item
-        : LibrarySidebarEntry.item(item);
-
     final resolvedItem = entry.item;
 
     const basePadding = EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0);
@@ -928,8 +584,9 @@ class _WispNavigationState extends State<WispNavigation> {
     // drop targets so playlists can be dragged into them.
     if (resolvedItem is PlaylistFolder) {
       return DragTarget<_SidebarPlaylistDragData>(
-        onWillAccept: (data) => data != null,
-        onAccept: (data) {
+        onWillAcceptWithDetails: (_) => true,
+        onAcceptWithDetails: (details) {
+          final data = details.data;
           folderState.movePlaylistIntoFolder(data.playlistId, resolvedItem.id);
           context.read<MetadataManager>().addPlaylistToFolder(
             playlistId: data.playlistId,
@@ -965,9 +622,10 @@ class _WispNavigationState extends State<WispNavigation> {
       );
 
       return DragTarget<_SidebarPlaylistDragData>(
-        onWillAccept: (data) =>
-            data != null && data.playlistId != resolvedItem.id,
-        onAccept: (data) {
+        onWillAcceptWithDetails: (details) =>
+            details.data.playlistId != resolvedItem.id,
+        onAcceptWithDetails: (details) {
+          final data = details.data;
           final prevFolderId = data.folderId;
           final targetFolderId = entry.folderId;
           folderState.assignPlaylistToFolder(data.playlistId, targetFolderId);
