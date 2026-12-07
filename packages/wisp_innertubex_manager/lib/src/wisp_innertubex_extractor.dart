@@ -29,8 +29,22 @@ class WispInnerTubeXMetadataExtractor {
     return _backend.getPlaylistDetails(browseId);
   }
 
-  Future<InnerTubeAuthStatus> setSessionCookies(Map<String, String> cookies) {
-    return _backend.updateSessionCookies(cookies);
+  Future<InnerTubeAuthStatus> setSessionCookies(
+    Map<String, String> cookies, {
+    String? delegatedSessionId,
+    String? visitorData,
+    String? dataSyncId,
+    String? authUser,
+    bool? useLoginForBrowse,
+  }) {
+    return _backend.updateSessionCookies(
+      cookies,
+      delegatedSessionId: delegatedSessionId,
+      visitorData: visitorData,
+      dataSyncId: dataSyncId,
+      authUser: authUser,
+      useLoginForBrowse: useLoginForBrowse,
+    );
   }
 
   Future<InnerTubeAuthStatus> getAuthStatus() {

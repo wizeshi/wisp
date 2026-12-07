@@ -25,6 +25,8 @@ import io.ktor.client.statement.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -34,9 +36,12 @@ import java.util.concurrent.ConcurrentHashMap
 class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val httpClient = HttpClient(CIO) {
+        engine {
+            requestTimeout = 0
+        }
         install(ContentNegotiation) {
             json(Json {
                 ignoreUnknownKeys = true
@@ -100,10 +105,19 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
         context = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "dev.wizeshi.wisp/innertubex_android")
         channel.setMethodCallHandler(this)
+        scope.launch(Dispatchers.IO) {
+            runCatching { extractor.prewarm() }
+        }
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        scope.launch(Dispatchers.IO) {
+            runCatching { cipherService.dispose() }
+            runCatching { innerTube.close() }
+            runCatching { httpClient.close() }
+            scope.cancel()
+        }
     }
 
     override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
@@ -114,24 +128,65 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
                     result.error("INVALID_ARGUMENT", "videoId must not be blank", null)
                     return
                 }
+                val qualityParam = call.argument<String>("quality")?.trim()?.uppercase()
+                val audioQuality = when (qualityParam) {
+                    null, "" -> AudioQuality.HIGH
+                    "HIGH" -> AudioQuality.HIGH
+                    "LOW" -> AudioQuality.LOW
+                    "AUTO", "MEDIUM" -> AudioQuality.AUTO
+                    "MP4" -> AudioQuality.MP4
+                    else -> {
+                        result.error("INVALID_ARGUMENT", "Invalid quality: $qualityParam", null)
+                        return
+                    }
+                }
+                val clientOverride = call.argument<String>("client")?.trim()?.takeIf { it.isNotEmpty() }
+                val allowProgressive = call.argument<Boolean>("allowProgressive") ?: true
+
                 scope.launch {
                     try {
                         val streamResult = withContext(Dispatchers.IO) {
+                            // Android returns direct/HLS/progressive URLs over MethodChannel (no local SABR HTTP proxy).
+                            val hints = ContentHints(
+                                wantVideo = false,
+                                playbackClientOverrideId = clientOverride
+                            ).withStreamCapabilities(
+                                allowHls = true,
+                                allowSabr = false,
+                                allowBoundedRange = true,
+                                allowProgressive = allowProgressive
+                            )
                             val stream = extractor.extract(
                                 videoId = videoId,
-                                hints = ContentHints(wantVideo = false),
-                                audioQuality = AudioQuality.HIGH,
+                                hints = hints,
+                                audioQuality = audioQuality,
                             )
 
                             if (stream != null && stream.audioUrl.isNotBlank()) {
-                                val isOpus = stream.mimeType?.contains("webm") == true || stream.mimeType?.contains("opus") == true
+                                val effectiveMimeType = stream.mimeType
+                                val isProgressive = effectiveMimeType?.startsWith("video/", ignoreCase = true) == true ||
+                                    stream.itag == 18
+                                val isOpus = effectiveMimeType?.contains("webm", ignoreCase = true) == true ||
+                                    effectiveMimeType?.contains("opus", ignoreCase = true) == true
+                                val format = when {
+                                    isOpus -> "opus"
+                                    isProgressive -> "mp4"
+                                    else -> "m4a"
+                                }
                                 val bitrate = (stream.bitrate ?: 160000) / 1000
                                 mapOf(
                                     "videoId" to videoId,
+                                    "resolvedVideoId" to stream.videoId.takeIf { it != videoId },
                                     "url" to stream.audioUrl,
-                                    "format" to if (isOpus) "opus" else "m4a",
+                                    "format" to format,
                                     "bitrate" to bitrate,
-                                    "isSabr" to (stream.sabrBootstrap != null)
+                                    "isSabr" to false,
+                                    "mimeType" to effectiveMimeType,
+                                    "itag" to stream.itag,
+                                    "isProgressive" to isProgressive,
+                                    "headers" to stream.headers,
+                                    "contentLengthBytes" to stream.contentLengthBytes,
+                                    "expiresAtEpochMs" to stream.expiresAt?.toEpochMilliseconds()
                                 )
                             } else {
                                 null
@@ -387,27 +442,47 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
 
             "updateSessionCookies" -> {
                 val cookies = call.argument<Map<String, String>>("cookies") ?: emptyMap()
+                val delegatedSessionId = call.argument<String>("delegatedSessionId")
+                val visitorData = call.argument<String>("visitorData")
+                val dataSyncId = call.argument<String>("dataSyncId")
+                val authUser = call.argument<String>("authUser") ?: "0"
+                val useLoginForBrowse = call.argument<Boolean>("useLoginForBrowse") ?: true
                 scope.launch {
                     try {
                         sessionCookies.clear()
                         sessionCookies.putAll(cookies)
 
-                        val cookieStr = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                        innerTube.cookie = cookieStr
+                        val cookieStr = cookies.entries
+                            .joinToString("; ") { "${it.key}=${it.value}" }
+                            .ifBlank { null }
+                        innerTube.replaceSession(
+                            cookie = cookieStr,
+                            visitorData = visitorData,
+                            dataSyncId = dataSyncId,
+                            authUser = authUser,
+                            useLoginForBrowse = useLoginForBrowse,
+                            delegatedSessionId = delegatedSessionId
+                        )
 
-                        val hasAuth = innerTube.hasSapCookieAuth() || cookies.containsKey("SAPISID") || cookies.containsKey("LOGIN_INFO")
+                        val snapshot = innerTube.sessionSnapshot()
+                        val hasAuth = innerTube.hasSapCookieAuth(snapshot) ||
+                            cookies.containsKey("SAPISID") ||
+                            cookies.containsKey("LOGIN_INFO")
                         val realName = if (hasAuth) {
                             withContext(Dispatchers.IO) { fetchAccountDisplayName() }
                         } else null
                         cachedDisplayName = realName
+                        val hasBrand = !snapshot.delegatedSessionId.isNullOrBlank()
 
                         result.success(
                             mapOf(
                                 "authenticated" to hasAuth,
                                 "isLoggedIn" to hasAuth,
-                                "userDisplayName" to (cachedDisplayName ?: if (hasAuth) "YouTube Music User" else null),
-                                "accountName" to (cachedDisplayName ?: if (hasAuth) "YouTube Music User" else null),
-                                "userId" to cookies["SAPISID"]?.hashCode()?.toString()
+                                "userDisplayName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                                "accountName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                                "userId" to cookies["SAPISID"]?.hashCode()?.toString(),
+                                "delegatedSessionId" to snapshot.delegatedSessionId,
+                                "hasBrandAccount" to hasBrand
                             )
                         )
                     } catch (e: Exception) {
@@ -417,22 +492,34 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
             }
 
             "getAuthStatus" -> {
-                val hasAuth = innerTube.hasSapCookieAuth() || sessionCookies.containsKey("SAPISID") || sessionCookies.containsKey("LOGIN_INFO")
+                val snapshot = innerTube.sessionSnapshot()
+                val hasAuth = innerTube.hasSapCookieAuth(snapshot) ||
+                    sessionCookies.containsKey("SAPISID") ||
+                    sessionCookies.containsKey("LOGIN_INFO")
+                val hasBrand = !snapshot.delegatedSessionId.isNullOrBlank()
                 result.success(
                     mapOf(
                         "authenticated" to hasAuth,
                         "isLoggedIn" to hasAuth,
-                        "userDisplayName" to (cachedDisplayName ?: if (hasAuth) "YouTube Music User" else null),
-                        "accountName" to (cachedDisplayName ?: if (hasAuth) "YouTube Music User" else null),
-                        "userId" to sessionCookies["SAPISID"]?.hashCode()?.toString()
+                        "userDisplayName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                        "accountName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                        "userId" to sessionCookies["SAPISID"]?.hashCode()?.toString(),
+                        "delegatedSessionId" to snapshot.delegatedSessionId,
+                        "hasBrandAccount" to hasBrand
                     )
                 )
             }
 
             "clearSession" -> {
                 sessionCookies.clear()
-                innerTube.cookie = null
-                innerTube.visitorData = null
+                innerTube.replaceSession(
+                    cookie = null,
+                    visitorData = null,
+                    dataSyncId = null,
+                    authUser = "0",
+                    useLoginForBrowse = false,
+                    delegatedSessionId = null
+                )
                 cachedDisplayName = null
                 result.success(
                     mapOf(
@@ -440,7 +527,9 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
                         "isLoggedIn" to false,
                         "userDisplayName" to null,
                         "accountName" to null,
-                        "userId" to null
+                        "userId" to null,
+                        "delegatedSessionId" to null,
+                        "hasBrandAccount" to false
                     )
                 )
             }

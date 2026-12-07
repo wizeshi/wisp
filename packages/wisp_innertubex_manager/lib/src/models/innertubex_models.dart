@@ -225,20 +225,28 @@ class InnerTubeAuthStatus {
   final String? userDisplayName;
   final String? userId;
   final String? email;
+  final String? delegatedSessionId;
+  final bool hasBrandAccount;
 
   const InnerTubeAuthStatus({
     required this.authenticated,
     this.userDisplayName,
     this.userId,
     this.email,
+    this.delegatedSessionId,
+    this.hasBrandAccount = false,
   });
 
   factory InnerTubeAuthStatus.fromJson(Map<String, dynamic> json) {
+    final delegated = json['delegatedSessionId'] as String?;
     return InnerTubeAuthStatus(
       authenticated: json['authenticated'] as bool? ?? false,
       userDisplayName: json['userDisplayName'] as String?,
       userId: json['userId'] as String?,
       email: json['email'] as String?,
+      delegatedSessionId: delegated,
+      hasBrandAccount: json['hasBrandAccount'] as bool? ??
+          (delegated != null && delegated.isNotEmpty),
     );
   }
 }

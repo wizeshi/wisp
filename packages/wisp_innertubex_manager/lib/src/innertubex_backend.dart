@@ -169,14 +169,35 @@ class InnerTubeXBackend {
     }
   }
 
-  Future<Map<String, dynamic>> resolveStream(String videoId) async {
+  Future<Map<String, dynamic>> resolveStream(
+    String videoId, {
+    String? quality,
+    String? client,
+    bool? allowProgressive,
+    bool? allowSabr,
+  }) async {
     if (Platform.isAndroid) {
-      final res = await _androidChannel.invokeMethod('resolveStream', {'videoId': videoId});
+      final res = await _androidChannel.invokeMethod('resolveStream', {
+        'videoId': videoId,
+        if (quality != null && quality.isNotEmpty) 'quality': quality,
+        if (client != null && client.isNotEmpty) 'client': client,
+        if (allowProgressive != null) 'allowProgressive': allowProgressive,
+        if (allowSabr != null) 'allowSabr': allowSabr,
+      });
       return Map<String, dynamic>.from(res as Map);
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/resolve/$videoId'));
+    final queryParams = <String, String>{
+      if (quality != null && quality.isNotEmpty) 'quality': quality,
+      if (client != null && client.isNotEmpty) 'client': client,
+      if (allowProgressive != null) 'allowProgressive': allowProgressive.toString(),
+      if (allowSabr != null) 'allowSabr': allowSabr.toString(),
+    };
+    final uri = queryParams.isEmpty
+        ? Uri.parse('$baseUrl/resolve/$videoId')
+        : Uri.parse('$baseUrl/resolve/$videoId').replace(queryParameters: queryParams);
+    final res = await _httpClient.get(uri);
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Failed to resolve stream: ${res.statusCode}');
     }
@@ -264,17 +285,39 @@ class InnerTubeXBackend {
     return InnerTubePlaylist.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  Future<InnerTubeAuthStatus> updateSessionCookies(Map<String, String> cookies) async {
+  Future<InnerTubeAuthStatus> updateSessionCookies(
+    Map<String, String> cookies, {
+    String? delegatedSessionId,
+    String? visitorData,
+    String? dataSyncId,
+    String? authUser,
+    bool? useLoginForBrowse,
+  }) async {
     if (Platform.isAndroid) {
-      final res = await _androidChannel.invokeMethod('updateSessionCookies', {'cookies': cookies});
+      final res = await _androidChannel.invokeMethod('updateSessionCookies', {
+        'cookies': cookies,
+        if (delegatedSessionId != null) 'delegatedSessionId': delegatedSessionId,
+        if (visitorData != null) 'visitorData': visitorData,
+        if (dataSyncId != null) 'dataSyncId': dataSyncId,
+        if (authUser != null) 'authUser': authUser,
+        if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
+      });
       return InnerTubeAuthStatus.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
     await ensureStarted();
+    final payload = <String, dynamic>{
+      'cookies': cookies,
+      if (delegatedSessionId != null) 'delegatedSessionId': delegatedSessionId,
+      if (visitorData != null) 'visitorData': visitorData,
+      if (dataSyncId != null) 'dataSyncId': dataSyncId,
+      if (authUser != null) 'authUser': authUser,
+      if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
+    };
     final res = await _httpClient.post(
       Uri.parse('$baseUrl/auth/session'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'cookies': cookies}),
+      body: jsonEncode(payload),
     );
     return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }

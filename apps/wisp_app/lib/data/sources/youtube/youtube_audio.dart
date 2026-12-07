@@ -75,11 +75,19 @@ class YouTubeStreamResult {
   final String url;
   final String format;
   final int bitrate;
+  final Map<String, String>? headers;
+  final DateTime? expiresAt;
+  final bool isSabr;
+  final bool isProgressive;
 
   const YouTubeStreamResult({
     required this.url,
     this.format = 'm4a',
     this.bitrate = 160,
+    this.headers,
+    this.expiresAt,
+    this.isSabr = false,
+    this.isProgressive = false,
   });
 }
 
@@ -465,7 +473,10 @@ class YouTubeCartridge {
   }
 
   /// Get audio stream details (URL, format, bitrate) for a video ID
-  Future<YouTubeStreamResult> getStreamResult(String videoId) async {
+  Future<YouTubeStreamResult> getStreamResult(
+    String videoId, {
+    String? preferredQuality,
+  }) async {
     final isDesktop = isDesktopPlatform;
 
     final isNewPipeDesktopAvaliable = isDesktopPlatform;
@@ -548,20 +559,47 @@ class YouTubeCartridge {
             '[YouTube/InnerTubeX] Attempting to get stream details for video ID: $videoId',
           );
           try {
-            final details = await WispInnerTubeXEngine.instance.getStreamDetails(videoId);
+            final details = await WispInnerTubeXEngine.instance.getStreamDetails(
+              videoId,
+              quality: preferredQuality,
+            );
             final url = details['url'] as String?;
             if (url != null && url.isNotEmpty) {
               streamURL = url;
               final format = (details['format'] as String?) ?? 'opus';
               final rawBitrate = (details['bitrate'] as num?)?.toInt() ?? 160;
               final bitrate = rawBitrate > 1000 ? (rawBitrate ~/ 1000) : rawBitrate;
+              final rawHeaders = details['headers'];
+              Map<String, String>? resolvedHeaders;
+              if (rawHeaders is Map && rawHeaders.isNotEmpty) {
+                resolvedHeaders = rawHeaders.map(
+                  (k, v) => MapEntry(k.toString(), v.toString()),
+                );
+              }
+              final expiresAtMs = (details['expiresAtEpochMs'] as num?)?.toInt();
+              final expiresAt = expiresAtMs != null
+                  ? DateTime.fromMillisecondsSinceEpoch(expiresAtMs)
+                  : null;
+              final isSabr = details['isSabr'] as bool? ?? false;
+              final isProgressive = details['isProgressive'] as bool? ?? false;
+              if (isSabr) {
+                final uri = Uri.tryParse(streamURL);
+                if (uri != null &&
+                    (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
+                  alreadyValidated = true;
+                }
+              }
               streamResult = YouTubeStreamResult(
                 url: streamURL,
                 format: format,
                 bitrate: bitrate,
+                headers: resolvedHeaders,
+                expiresAt: expiresAt,
+                isSabr: isSabr,
+                isProgressive: isProgressive,
               );
               logger.d(
-                '[YouTube/InnerTubeX] ✓ Got stream URL via InnerTubeX ($format @ $bitrate kbps)',
+                '[YouTube/InnerTubeX] ✓ Got stream URL via InnerTubeX ($format @ $bitrate kbps, sabr=$isSabr, progressive=$isProgressive)',
               );
             }
           } catch (e) {
@@ -616,7 +654,8 @@ class YouTubeCartridge {
       }
 
       if (streamURL.isNotEmpty) {
-        if (!alreadyValidated && !await isStreamUrlValid(streamURL)) {
+        if (!alreadyValidated &&
+            !await isStreamUrlValid(streamURL, headers: streamResult?.headers)) {
           logger.w(
             "[YouTube] Stream URL from $engine is invalid (403/404), trying next engine...",
           );

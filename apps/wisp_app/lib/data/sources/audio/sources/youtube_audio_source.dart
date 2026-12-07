@@ -73,13 +73,29 @@ class YouTubeAudioSource extends AudioSource {
     String mediaId, {
     AudioQuality? preferredQuality,
   }) async {
-    final streamResult = await _youtube.getStreamResult(mediaId);
+    final mappedQuality = switch (preferredQuality) {
+      AudioQuality.high || AudioQuality.lossless || AudioQuality.hiRes => 'HIGH',
+      AudioQuality.standard || AudioQuality.auto => 'AUTO',
+      null => null,
+    };
+    final streamResult = await _youtube.getStreamResult(
+      mediaId,
+      preferredQuality: mappedQuality,
+    );
+    final resolvedHeaders = streamResult.headers;
+    final effectiveHeaders =
+        (resolvedHeaders != null && resolvedHeaders.isNotEmpty)
+            ? resolvedHeaders
+            : (streamResult.isSabr
+                ? const <String, String>{}
+                : {'User-Agent': YouTubeCartridge.userAgentForPlatform()});
     return AudioStreamResult(
       url: streamResult.url,
-      headers: {'User-Agent': YouTubeCartridge.userAgentForPlatform()},
+      headers: effectiveHeaders,
       format: streamResult.format,
       bitrate: streamResult.bitrate,
-      expiresAt: DateTime.now().add(const Duration(hours: 4)),
+      expiresAt:
+          streamResult.expiresAt ?? DateTime.now().add(const Duration(hours: 4)),
     );
   }
 

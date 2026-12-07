@@ -79,8 +79,20 @@ class WispInnerTubeXEngine implements YoutubeEngine {
     return url;
   }
 
-  Future<Map<String, dynamic>> getStreamDetails(String videoId) async {
-    return _backend.resolveStream(videoId);
+  Future<Map<String, dynamic>> getStreamDetails(
+    String videoId, {
+    String? quality,
+    String? client,
+    bool? allowProgressive,
+    bool? allowSabr,
+  }) async {
+    return _backend.resolveStream(
+      videoId,
+      quality: quality,
+      client: client,
+      allowProgressive: allowProgressive,
+      allowSabr: allowSabr,
+    );
   }
 
   @override

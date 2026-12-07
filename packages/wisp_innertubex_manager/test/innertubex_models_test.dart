@@ -132,6 +132,17 @@ void main() {
       expect(status.userDisplayName, 'Demo User');
       expect(status.userId, '12345');
       expect(status.email, 'user@example.com');
+      expect(status.delegatedSessionId, isNull);
+      expect(status.hasBrandAccount, false);
+
+      final brandJson = {
+        'authenticated': true,
+        'userDisplayName': 'Brand Channel',
+        'delegatedSessionId': '1029384756',
+      };
+      final brandStatus = InnerTubeAuthStatus.fromJson(brandJson);
+      expect(brandStatus.delegatedSessionId, '1029384756');
+      expect(brandStatus.hasBrandAccount, true);
     });
   });
 }

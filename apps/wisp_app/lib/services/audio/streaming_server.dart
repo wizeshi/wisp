@@ -275,7 +275,13 @@ class AudioStreamingProxy {
         } catch (_) {}
       }
 
-      if (cartridgeId == 'youtube') {
+      final targetUri = Uri.tryParse(targetUrl);
+      final isLoopbackTarget = targetUri != null &&
+          (targetUri.host == '127.0.0.1' ||
+              targetUri.host == 'localhost' ||
+              targetUri.host == '::1');
+
+      if (cartridgeId == 'youtube' && !isLoopbackTarget) {
         requestHeaders.putIfAbsent(
           'user-agent',
           () => YouTubeCartridge.userAgentForPlatform(),
@@ -321,7 +327,13 @@ class AudioStreamingProxy {
           headers[entry.key] = entry.value;
         }
       }
-      headers['accept-ranges'] = 'bytes';
+      final upstreamAcceptRanges = headers.entries
+          .where((e) => e.key.toLowerCase() == 'accept-ranges')
+          .map((e) => e.value.toLowerCase())
+          .firstOrNull;
+      if (upstreamAcceptRanges != 'none') {
+        headers['accept-ranges'] = 'bytes';
+      }
       headers['content-type'] ??= 'audio/mp4';
 
       final upstreamStream = response.stream;

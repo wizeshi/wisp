@@ -71,7 +71,11 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
       final session = await ServiceSessionManager.instance.getSession('youtube');
       if (session != null && session['cookies'] is Map) {
         final cookies = Map<String, String>.from(session['cookies'] as Map);
-        final authStatus = await WispInnerTubeXMetadataExtractor.instance.setSessionCookies(cookies);
+        final delegatedSessionId = session['delegatedSessionId'] as String?;
+        final authStatus = await WispInnerTubeXMetadataExtractor.instance.setSessionCookies(
+          cookies,
+          delegatedSessionId: delegatedSessionId,
+        );
         _isAuthenticated = authStatus.authenticated;
         _userDisplayName = authStatus.userDisplayName;
         _userId = authStatus.userId;
@@ -115,10 +119,20 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     }
   }
 
-  Future<bool> setCookies(Map<String, String> cookies) async {
+  Future<bool> setCookies(
+    Map<String, String> cookies, {
+    String? delegatedSessionId,
+  }) async {
     try {
-      await ServiceSessionManager.instance.setSession('youtube', {'cookies': cookies});
-      final authStatus = await WispInnerTubeXMetadataExtractor.instance.setSessionCookies(cookies);
+      await ServiceSessionManager.instance.setSession('youtube', {
+        'cookies': cookies,
+        if (delegatedSessionId != null && delegatedSessionId.isNotEmpty)
+          'delegatedSessionId': delegatedSessionId,
+      });
+      final authStatus = await WispInnerTubeXMetadataExtractor.instance.setSessionCookies(
+        cookies,
+        delegatedSessionId: delegatedSessionId,
+      );
       _isAuthenticated = authStatus.authenticated;
       _userDisplayName = authStatus.userDisplayName;
       _userId = authStatus.userId;
