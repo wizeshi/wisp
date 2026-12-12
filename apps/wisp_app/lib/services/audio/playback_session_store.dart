@@ -101,6 +101,8 @@ class PlaybackSessionStore {
 
   File? _file;
   bool _initialized = false;
+  bool _dirty = false;
+  Future<void>? _activeFlush;
   PlaybackSession? _currentSession;
   Timer? _debounceTimer;
 
@@ -110,6 +112,7 @@ class PlaybackSessionStore {
   /// Loads the persisted playback session, migrating legacy SharedPreferences if needed.
   Future<PlaybackSession?> loadSession({Directory? supportDirectory}) async {
     try {
+      await _activeFlush;
       final dir = supportDirectory ?? await getApplicationSupportDirectory();
       _file = File('${dir.path}/playback_session.json');
 
@@ -239,24 +242,43 @@ class PlaybackSessionStore {
   /// during rapid skipping or reordering.
   void saveSession(PlaybackSession session, {bool immediate = false}) {
     _currentSession = session;
+    _dirty = true;
     if (immediate) {
       _debounceTimer?.cancel();
-      unawaited(_flushToDisk());
+      unawaited(flush());
     } else {
       _debounceTimer?.cancel();
       _debounceTimer = Timer(_debounceDuration, () {
-        unawaited(_flushToDisk());
+        unawaited(flush());
       });
     }
   }
 
   /// Flushes current session to disk atomically.
-  Future<void> flush() async {
+  Future<void> flush() {
     _debounceTimer?.cancel();
-    await _flushToDisk();
+    if (!_dirty && _activeFlush == null) return Future<void>.value();
+    final existing = _activeFlush;
+    if (existing != null) return existing;
+
+    late final Future<void> run;
+    run = () async {
+      try {
+        while (_dirty) {
+          await _flushToDisk();
+        }
+      } finally {
+        if (identical(_activeFlush, run)) {
+          _activeFlush = null;
+        }
+      }
+    }();
+    _activeFlush = run;
+    return run;
   }
 
   Future<void> _flushToDisk() async {
+    _dirty = false;
     if (_file == null || _currentSession == null) return;
 
     try {
@@ -265,7 +287,9 @@ class PlaybackSessionStore {
         itemCountHint:
             _currentSession!.queue.length + _currentSession!.originalQueue.length,
       );
-      await _file!.writeAsString(jsonString, flush: true);
+      final tempFile = File('${_file!.path}.tmp');
+      await tempFile.writeAsString(jsonString, flush: true);
+      await tempFile.rename(_file!.path);
     } catch (e) {
       logger.e('[PlaybackSessionStore] Error writing session to disk', error: e);
     }
@@ -274,6 +298,7 @@ class PlaybackSessionStore {
   /// Clears the session file.
   Future<void> clearSession() async {
     _debounceTimer?.cancel();
+    _dirty = false;
     _currentSession = null;
     try {
       if (_file != null && await _file!.exists()) {

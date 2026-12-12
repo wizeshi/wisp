@@ -9,3 +9,12 @@
 # Keep YoutubeDL Android classes (loaded/used reflectively)
 -keep class com.yausername.youtubedl_android.** { *; }
 -dontwarn com.yausername.youtubedl_android.**
+
+# Keep InnerTubeX kotlinx.serialization models and generated serializers
+-keepattributes *Annotation*, InnerClasses
+-keep class com.metrolist.innertubex.models.** { *; }
+-keepclassmembers class com.metrolist.innertubex.models.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.metrolist.innertubex.models.**$*serializer { *; }

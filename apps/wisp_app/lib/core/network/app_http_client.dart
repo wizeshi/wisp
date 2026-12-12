@@ -59,16 +59,19 @@ class AppHttpClient {
   static final AppHttpClient instance = AppHttpClient._();
 
   IOClient? _client;
+  HttpClient? _rawClient;
   IOClient? _bridgeClient;
+  HttpClient? _rawBridgeClient;
 
   /// Shared pooled HTTP client with standard TLS certificate validation.
   http.Client get client {
-    return _client ??= IOClient(
-      HttpClient()
-        ..idleTimeout = const Duration(seconds: 30)
-        ..maxConnectionsPerHost = 6
-        ..connectionTimeout = const Duration(seconds: 15),
-    );
+    if (_client != null) return _client!;
+    final ioClient = HttpClient()
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 6
+      ..connectionTimeout = const Duration(seconds: 15);
+    _rawClient = ioClient;
+    return _client = IOClient(ioClient);
   }
 
   /// Shared pooled HTTP client for sandboxed JS cartridges.
@@ -79,6 +82,7 @@ class AppHttpClient {
       ..maxConnectionsPerHost = 6
       ..connectionTimeout = const Duration(seconds: 15);
     ioClient.badCertificateCallback = (cert, host, port) => true;
+    _rawBridgeClient = ioClient;
     return _bridgeClient = IOClient(ioClient);
   }
 
@@ -156,14 +160,24 @@ class AppHttpClient {
     return completer.future;
   }
 
-  void closeBridgeClient() {
-    _bridgeClient?.close();
+  void closeBridgeClient({bool force = false}) {
+    if (force) {
+      _rawBridgeClient?.close(force: true);
+    } else {
+      _bridgeClient?.close();
+    }
+    _rawBridgeClient = null;
     _bridgeClient = null;
   }
 
-  void close() {
-    _client?.close();
+  void close({bool force = true}) {
+    if (force) {
+      _rawClient?.close(force: true);
+    } else {
+      _client?.close();
+    }
+    _rawClient = null;
     _client = null;
-    closeBridgeClient();
+    closeBridgeClient(force: force);
   }
 }

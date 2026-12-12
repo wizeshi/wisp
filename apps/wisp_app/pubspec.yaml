@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+513
+version: 26.12.1+528
 
 environment:
   sdk: ^3.10.7
@@ -68,6 +68,7 @@ dependencies:
   wisp_newpipe_manager: any
   wisp_innertubex_manager: any
   wisp_ytdlp_manager: any
+  wisp_jvm: any
   newpipeextractor_dart: ^2.0.2
 
   # Storage and persistence

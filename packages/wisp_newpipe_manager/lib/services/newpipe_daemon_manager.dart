@@ -35,6 +35,7 @@ class NewPipeDaemonManager {
     Future<String> Function()? javaExecutableResolver,
     Future<String> Function()? jarPathResolver,
   })  : _processStarter = processStarter ?? Process.start,
+        _bindDaemonToParentLifecycle = processStarter == null,
         _javaExecutableResolver =
             javaExecutableResolver ?? JvmRuntimeManager.instance.getJavaExecutablePath,
         _jarPathResolver = jarPathResolver ?? _defaultJarPath;
@@ -60,6 +61,7 @@ class NewPipeDaemonManager {
   ];
 
   final NewPipeProcessStarter _processStarter;
+  final bool _bindDaemonToParentLifecycle;
   final Future<String> Function() _javaExecutableResolver;
   final Future<String> Function() _jarPathResolver;
 
@@ -101,12 +103,23 @@ class NewPipeDaemonManager {
       final javaExec = await _javaExecutable();
       final jar = await _jarPath();
 
+      if (!identical(_starting, starting)) {
+        throw NewPipeDaemonException('NewPipe daemon shut down during startup');
+      }
+
       final process = await _processStarter(
         javaExec,
         [...defaultJvmArgs, '-jar', jar],
       );
 
-      final daemon = JvmDaemonProcess(process);
+      final daemon = JvmDaemonProcess(
+        process,
+        bindToParentLifecycle: _bindDaemonToParentLifecycle,
+      );
+      if (!identical(_starting, starting)) {
+        await daemon.shutdown(timeout: const Duration(seconds: 2));
+        throw NewPipeDaemonException('NewPipe daemon shut down during startup');
+      }
       _daemon = daemon;
 
       // Process stdout line-by-line
@@ -249,6 +262,6 @@ class NewPipeDaemonManager {
     _pending.clear();
 
     if (daemon == null) return;
-    await daemon.shutdown(timeout: const Duration(seconds: 2));
+    await daemon.shutdown(timeout: const Duration(seconds: 1));
   }
 }

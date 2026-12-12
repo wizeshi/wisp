@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
@@ -79,6 +80,54 @@ void main() {
       final instance1 = JvmRuntimeManager.instance;
       final instance2 = JvmRuntimeManager.instance;
       expect(identical(instance1, instance2), isTrue);
+    });
+  });
+
+  group('JvmDaemonProcess & WindowsProcessJobObject Tests', () {
+    test(
+      'WindowsProcessJobObject struct size and attachPid work on 64-bit Windows',
+      () async {
+        if (!Platform.isWindows) return;
+        if (sizeOf<IntPtr>() == 8) {
+          expect(WindowsProcessJobObject.structSize, equals(144));
+        }
+
+        final proc = await Process.start('cmd', ['/c', 'ping -n 6 127.0.0.1 >nul']);
+        final daemon = JvmDaemonProcess(proc, bindToParentLifecycle: false);
+        try {
+          expect(WindowsProcessJobObject.instance.attachPid(proc.pid), isTrue);
+          expect(JvmDaemonProcess.activeCount, greaterThanOrEqualTo(1));
+        } finally {
+          await daemon.shutdown();
+        }
+        expect(daemon.isRunning, isFalse);
+      },
+    );
+
+    test('shutdownAll and concurrent shutdown terminate tracked processes', () async {
+      final proc1 = await Process.start(
+        Platform.isWindows ? 'cmd' : 'sh',
+        Platform.isWindows ? ['/c', 'ping -n 6 127.0.0.1 >nul'] : ['-c', 'sleep 5'],
+      );
+      final proc2 = await Process.start(
+        Platform.isWindows ? 'cmd' : 'sh',
+        Platform.isWindows ? ['/c', 'ping -n 6 127.0.0.1 >nul'] : ['-c', 'sleep 5'],
+      );
+
+      final d1 = JvmDaemonProcess(proc1);
+      final d2 = JvmDaemonProcess(proc2);
+      expect(JvmDaemonProcess.activeCount, greaterThanOrEqualTo(2));
+
+      // Concurrent shutdown calls on the same daemon should be idempotent.
+      await Future.wait([
+        d1.shutdown(),
+        d1.shutdown(),
+        JvmDaemonProcess.shutdownAll(),
+      ]);
+
+      expect(d1.isRunning, isFalse);
+      expect(d2.isRunning, isFalse);
+      expect(JvmDaemonProcess.activeCount, equals(0));
     });
   });
 }

@@ -28,6 +28,7 @@ class InnerTubeXBackend {
     Future<String> Function()? javaExecutableResolver,
     Future<File> Function()? jarFileResolver,
   })  : _processStarter = processStarter ?? Process.start,
+        _bindDaemonToParentLifecycle = processStarter == null,
         _javaExecutableResolver =
             javaExecutableResolver ?? JvmRuntimeManager.instance.getJavaExecutablePath,
         _jarFileResolver = jarFileResolver;
@@ -54,6 +55,7 @@ class InnerTubeXBackend {
   ];
 
   final InnerTubeXProcessStarter _processStarter;
+  final bool _bindDaemonToParentLifecycle;
   final Future<String> Function() _javaExecutableResolver;
   final Future<File> Function()? _jarFileResolver;
 
@@ -103,12 +105,27 @@ class InnerTubeXBackend {
         );
       }
 
+      if (!identical(_starting, starting)) {
+        throw InnerTubeXBackendException(
+          'InnerTubeX backend shut down during startup.',
+        );
+      }
+
       final process = await _processStarter(
         javaExec,
         [...defaultJvmArgs, '-jar', jarFile.path],
       );
 
-      final daemon = JvmDaemonProcess(process);
+      final daemon = JvmDaemonProcess(
+        process,
+        bindToParentLifecycle: _bindDaemonToParentLifecycle,
+      );
+      if (!identical(_starting, starting)) {
+        await daemon.shutdown();
+        throw InnerTubeXBackendException(
+          'InnerTubeX backend shut down during startup.',
+        );
+      }
       _daemon = daemon;
 
       final readyCompleter = Completer<int>();
@@ -144,10 +161,16 @@ class InnerTubeXBackend {
         _localPort = await readyCompleter.future.timeout(
           const Duration(seconds: 15),
           onTimeout: () {
-            unawaited(daemon.shutdown());
             throw InnerTubeXBackendException('InnerTubeX daemon startup timed out.');
           },
         );
+      } catch (_) {
+        if (identical(_daemon, daemon)) {
+          _daemon = null;
+          _localPort = null;
+        }
+        await daemon.shutdown();
+        rethrow;
       } finally {
         await sub.cancel();
       }
@@ -369,6 +392,6 @@ class InnerTubeXBackend {
     final daemon = _daemon;
     _daemon = null;
     _localPort = null;
-    await daemon?.shutdown();
+    await daemon?.shutdown(timeout: const Duration(seconds: 1));
   }
 }

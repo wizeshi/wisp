@@ -200,10 +200,11 @@ class DiscordRpcService {
 
   Future<void> dispose() async {
     if (!_isDesktop || !_initialized) return;
-    try {
-      await DiscordRpcApi.instance.clearActivity();
-      await DiscordRpcApi.instance.disconnect();
-    } catch (_) {}
     _initialized = false;
+    try {
+      await DiscordRpcApi.instance.disconnect().timeout(
+        const Duration(milliseconds: 250),
+      );
+    } catch (_) {}
   }
 }

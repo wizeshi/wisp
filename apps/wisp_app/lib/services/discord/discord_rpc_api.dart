@@ -88,17 +88,21 @@ class DiscordRpcApi {
   Future<void> disconnect() async {
     logger.d('[Services/DiscordRPC-API] Disconnecting from Discord RPC...');
     final transport = _transport;
+    _transport = null;
+    _connected = false;
     if (transport == null) return;
 
     try {
-      await _send(_opClose, {});
+      await transport
+          .write(_encodeFrame(_opClose, {}))
+          .timeout(const Duration(milliseconds: 150));
     } catch (_) {
-      // Discord may already have closed the pipe.
+      // Discord may already have closed the pipe or timed out.
     }
 
-    await transport.close();
-    _transport = null;
-    _connected = false;
+    try {
+      await transport.close().timeout(const Duration(milliseconds: 150));
+    } catch (_) {}
   }
 
   Future<void> dispose() async {
@@ -126,20 +130,23 @@ class DiscordRpcApi {
     }
   }
 
-  Future<void> _send(int opCode, Map<String, Object?> payload) async {
-    final transport = _transport;
-    if (transport == null) {
-      throw StateError('Discord RPC is not connected.');
-    }
-
+  Uint8List _encodeFrame(int opCode, Map<String, Object?> payload) {
     final jsonBytes = utf8.encode(jsonEncode(payload));
     final frame = Uint8List(8 + jsonBytes.length);
     final header = ByteData.sublistView(frame);
     header.setUint32(0, opCode, Endian.little);
     header.setUint32(4, jsonBytes.length, Endian.little);
     frame.setRange(8, frame.length, jsonBytes);
+    return frame;
+  }
 
-    await transport.write(frame);
+  Future<void> _send(int opCode, Map<String, Object?> payload) async {
+    final transport = _transport;
+    if (transport == null) {
+      throw StateError('Discord RPC is not connected.');
+    }
+
+    await transport.write(_encodeFrame(opCode, payload));
   }
 
   Future<Map<String, dynamic>> _readFrame() async {

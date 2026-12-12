@@ -45,14 +45,18 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
 
     // Do NOT invoke _controller?.stopLoading() here, as calling Stop() during native
     // NavigationCompleted event handlers can corrupt WebView2 COM state on Windows.
-    // Defer the Navigator pop so that the native event callback completes before disposal.
+    // Defer the Navigator pop so that the native event callback completes before disposal,
+    // and schedule a frame in case Flutter's scheduler is idle after an async channel call.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final route = ModalRoute.of(context);
       if (route != null && route.isCurrent) {
         Navigator.of(context).pop(result);
+      } else {
+        _hasPopped = false;
       }
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<Map<String, String>> _collectCookiesForCurrentUrl() async {
@@ -60,22 +64,18 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
     try {
       final uri = await _controller?.getUrl();
       if (_hasPopped) return {};
-      final urlsToQuery = <WebUri>[];
-      if (uri != null) {
-        urlsToQuery.add(uri);
-      } else {
-        urlsToQuery.add(WebUri(widget.initialUrl));
-      }
-      for (final extra in widget.cookieUrls) {
-        urlsToQuery.add(WebUri(extra));
-      }
+      final urlsToQuery = <WebUri>[
+        for (final extra in widget.cookieUrls) WebUri(extra),
+        uri ?? WebUri(widget.initialUrl),
+      ];
 
       final Map<String, String> map = {};
       for (final u in urlsToQuery) {
         final cookies = await _cookieManager.getCookies(url: u);
         for (final c in cookies) {
-          if (c.value != null && c.name.isNotEmpty) {
-            map[c.name] = c.value!.trim();
+          final value = c.value?.trim();
+          if (c.name.isNotEmpty && value != null && value.isNotEmpty) {
+            map[c.name] = value;
           }
         }
       }
@@ -106,7 +106,11 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
         (target) => cookies.containsKey(target) && cookies[target]!.isNotEmpty,
       );
       if (hasAllTargets) {
-        logger.i('[AuthWebviewDialog] Target cookies captured successfully: ${widget.targetCookies}');
+        final sortedKeys = cookies.keys.toList()..sort();
+        logger.i(
+          '[AuthWebviewDialog] Target cookies captured successfully: ${widget.targetCookies} '
+          '(count=${cookies.length}, keys=$sortedKeys)',
+        );
         _popWithResult({'cookies': cookies});
         return;
       }

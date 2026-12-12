@@ -379,6 +379,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _cancelTransition();
     await _operations.catchError((_) {});
     final players = _playerSubscriptions.keys.toList(growable: false);
     for (final player in players) {

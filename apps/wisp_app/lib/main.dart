@@ -2,6 +2,7 @@
 
 import 'dart:io';
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/rendering.dart';
@@ -19,6 +20,7 @@ import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/services/system/protocol_registrar.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
+import 'package:wisp_jvm/wisp_jvm.dart' show JvmDaemonProcess;
 import 'package:wisp_newpipe_manager/services/newpipe_daemon_manager.dart';
 import 'package:wisp_newpipe_manager/wisp_newpipe_manager.dart';
 import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
@@ -237,6 +239,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
   bool _isClosing = false;
   late final PreferencesProvider _preferences;
   late final GoRouter _router;
+  ConnectSessionProvider? _connectSession;
+  Future<void>? _shutdownFuture;
+  AppLifecycleListener? _lifecycleListener;
 
   bool get _isDesktop => isDesktopPlatform;
 
@@ -251,6 +256,18 @@ class _WispAppState extends State<WispApp> with WindowListener {
     );
     if (_isDesktop) {
       windowManager.addListener(this);
+      unawaited(_enablePreventClose());
+      _lifecycleListener = AppLifecycleListener(
+        onExitRequested: _handleExitRequested,
+      );
+    }
+  }
+
+  Future<void> _enablePreventClose() async {
+    try {
+      await windowManager.setPreventClose(true);
+    } catch (e) {
+      logger.d('[Main] windowManager.setPreventClose(true) failed: $e');
     }
   }
 
@@ -262,6 +279,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
   @override
   void dispose() {
+    _lifecycleListener?.dispose();
     _preferences.removeListener(_syncUiScaleToBinding);
     if (_isDesktop) {
       windowManager.removeListener(this);
@@ -273,34 +291,156 @@ class _WispAppState extends State<WispApp> with WindowListener {
   void onWindowClose() {
     if (_isClosing) return;
     _isClosing = true;
-    unawaited(_shutdown());
+    unawaited(_shutdownAndDestroy());
+  }
+
+  Future<AppExitResponse> _handleExitRequested() async {
+    _isClosing = true;
+    await _runShutdownOnce().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () {},
+    );
+    return AppExitResponse.exit;
+  }
+
+  Future<void> _shutdownAndDestroy() async {
+    try {
+      await windowManager.hide();
+    } catch (_) {}
+    try {
+      await _runShutdownOnce().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+    } finally {
+      try {
+        await windowManager.setPreventClose(false);
+      } catch (_) {}
+      try {
+        await windowManager.destroy();
+      } catch (_) {
+        exit(0);
+      }
+    }
+  }
+
+  Future<void> _runShutdownOnce() {
+    return _shutdownFuture ??= _shutdown();
+  }
+
+  Future<void> _safeStep(
+    String name,
+    FutureOr<void> Function() step, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final watch = Stopwatch()..start();
+    try {
+      await Future<void>.sync(step).timeout(timeout);
+      if (name != 'logger' && watch.elapsedMilliseconds > 300) {
+        logger.w(
+          '[Main] Shutdown step "$name" took ${watch.elapsedMilliseconds}ms',
+        );
+      }
+    } catch (error, stackTrace) {
+      logger.e(
+        '[Main] Shutdown step "$name" failed after ${watch.elapsedMilliseconds}ms',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _shutdown() async {
-    final connectSession = context.read<ConnectSessionProvider>();
-    try {
-      await widget.audioHandler.shutdown();
-      await PlaybackSessionStore.instance.flush();
-      await connectSession.shutdown();
-      await AudioStreamingProxy.instance.stop();
-      await DiscordRpcService.instance.dispose();
-      await DownloadForegroundService.stop();
-      AudioCacheManager.instance.dispose();
-      ConnectivityService.instance.dispose();
-      AppFocusService.instance.dispose();
-      AuthSourceManager.instance.dispose();
-      AudioSourceManager.instance.dispose();
-      MetadataSourceManager.instance.dispose();
-      LyricsSourceManager.instance.dispose();
-      SharedJsRuntime.instance.dispose();
-      AppHttpClient.instance.close();
-      await InnerTubeXBackend.instance.shutdown();
-      await NewPipeDaemonManager.instance.shutdown();
-      await WispYtdlpManager.instance.dispose();
-      await logger.close();
-    } catch (error, stackTrace) {
-      logger.e('[Main] Shutdown failed', error: error, stackTrace: stackTrace);
-    }
+    final totalWatch = Stopwatch()..start();
+
+    await Future.wait([
+      _safeStep(
+        'audioHandler',
+        () => widget.audioHandler.shutdown(),
+        timeout: const Duration(milliseconds: 1500),
+      ),
+      if (_connectSession != null)
+        _safeStep(
+          'connectSession',
+          () => _connectSession!.shutdown(),
+          timeout: const Duration(milliseconds: 1000),
+        ),
+      _safeStep(
+        'streamingProxy',
+        () => AudioStreamingProxy.instance.stop(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'innerTubeX',
+        () => InnerTubeXBackend.instance.shutdown(),
+        timeout: const Duration(milliseconds: 1500),
+      ),
+      _safeStep(
+        'newPipe',
+        () => NewPipeDaemonManager.instance.shutdown(),
+        timeout: const Duration(milliseconds: 1500),
+      ),
+      _safeStep(
+        'ytDlp',
+        () => WispYtdlpManager.instance.dispose(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'discordRpc',
+        () => DiscordRpcService.instance.dispose(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'downloadForegroundService',
+        () => DownloadForegroundService.stop(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+    ]);
+
+    await _safeStep(
+      'playbackSessionStore',
+      () => PlaybackSessionStore.instance.flush(),
+      timeout: const Duration(milliseconds: 500),
+    );
+    await _safeStep(
+      'jvmDaemons',
+      () => JvmDaemonProcess.shutdownAll(
+        timeout: const Duration(milliseconds: 500),
+      ),
+      timeout: const Duration(milliseconds: 800),
+    );
+
+    await _safeStep('audioCache', () => AudioCacheManager.instance.dispose());
+    await _safeStep('connectivity', () => ConnectivityService.instance.dispose());
+    await _safeStep('appFocus', () => AppFocusService.instance.dispose());
+    await _safeStep(
+      'authSourceManager',
+      () => AuthSourceManager.instance.dispose(),
+    );
+    await _safeStep(
+      'audioSourceManager',
+      () => AudioSourceManager.instance.dispose(),
+    );
+    await _safeStep(
+      'metadataSourceManager',
+      () => MetadataSourceManager.instance.dispose(),
+    );
+    await _safeStep(
+      'lyricsSourceManager',
+      () => LyricsSourceManager.instance.dispose(),
+    );
+    await _safeStep('sharedJsRuntime', () => SharedJsRuntime.instance.dispose());
+    await _safeStep(
+      'appHttpClient',
+      () => AppHttpClient.instance.close(force: true),
+    );
+
+    logger.i('[Main] Shutdown completed in ${totalWatch.elapsedMilliseconds}ms');
+    await _safeStep(
+      'logger',
+      () => logger.close(),
+      timeout: const Duration(milliseconds: 500),
+    );
   }
 
   @override
@@ -385,9 +525,14 @@ class _WispAppState extends State<WispApp> with WindowListener {
           PreferencesProvider,
           ConnectSessionProvider
         >(
-          create: (_) => ConnectSessionProvider(),
+          create: (_) {
+            final provider = ConnectSessionProvider();
+            _connectSession = provider;
+            return provider;
+          },
           update: (_, audio, playback, preferences, connect) {
             final provider = connect ?? ConnectSessionProvider();
+            _connectSession = provider;
             provider.bindPreferencesProvider(preferences);
             provider.bindAudioHandler(audio);
             provider.bindPlaybackCoordinator(playback);

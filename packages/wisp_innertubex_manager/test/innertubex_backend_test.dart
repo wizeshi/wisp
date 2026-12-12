@@ -152,5 +152,32 @@ void main() {
       expect(backend.localPort, isNull);
       expect(fakeProcess.killCalls, greaterThanOrEqualTo(1));
     });
+
+    test('shutdown during in-flight processStarter kills spawned process', () async {
+      final starterCompleter = Completer<Process>();
+      final fakeProcess = _FakeProcess();
+
+      final backend = InnerTubeXBackend.forTesting(
+        javaExecutableResolver: () async => 'java',
+        jarFileResolver: () async => fakeJar,
+        processStarter: (executable, arguments) => starterCompleter.future,
+      );
+
+      final startFuture = backend.ensureStarted();
+      final expectation = expectLater(
+        startFuture,
+        throwsA(isA<InnerTubeXBackendException>()),
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await backend.shutdown();
+
+      starterCompleter.complete(fakeProcess);
+      await expectation;
+
+      expect(backend.isRunning, isFalse);
+      expect(backend.localPort, isNull);
+      expect(fakeProcess.killCalls, greaterThanOrEqualTo(1));
+    });
   });
 }

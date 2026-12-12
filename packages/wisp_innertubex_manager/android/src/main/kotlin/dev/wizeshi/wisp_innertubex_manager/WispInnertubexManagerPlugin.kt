@@ -1,6 +1,7 @@
 package dev.wizeshi.wisp_innertubex_manager
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.NonNull
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
@@ -11,7 +12,11 @@ import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.YouTubeLocale
+import com.metrolist.innertubex.models.response.AccountMenuResponse
+import com.metrolist.innertubex.models.response.AccountsListResponse
 import com.metrolist.innertubex.models.response.PlayerResponse
+import java.util.Locale
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -19,7 +24,7 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.engine.cio.*
+import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.statement.*
 import io.ktor.serialization.kotlinx.json.*
@@ -31,16 +36,31 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /** WispInnertubexManagerPlugin */
 class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
+    companion object {
+        private const val TAG = "WispInnertubexPlugin"
+
+        init {
+            try {
+                System.setProperty("java.net.preferIPv6Addresses", "true")
+            } catch (_: Exception) {}
+        }
+    }
+
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val httpClient = HttpClient(CIO) {
+    private val httpClient = HttpClient(OkHttp) {
         engine {
-            requestTimeout = 0
+            config {
+                connectTimeout(15, TimeUnit.SECONDS)
+                readTimeout(0, TimeUnit.MILLISECONDS)
+                callTimeout(0, TimeUnit.MILLISECONDS)
+            }
         }
         install(ContentNegotiation) {
             json(Json {
@@ -64,6 +84,10 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
         innerTube = innerTube,
     )
 
+    init {
+        innerTube.locale = resolveSafeYouTubeLocale()
+    }
+
     private val jsonParser = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -72,33 +96,149 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
     private val sessionCookies = ConcurrentHashMap<String, String>()
     private var cachedDisplayName: String? = null
 
+    private fun resolveSafeYouTubeLocale(): YouTubeLocale {
+        val locale = Locale.getDefault()
+        val rawGl = locale.country.uppercase(Locale.ROOT)
+        val gl = if (rawGl.length == 2 && rawGl.all { it in 'A'..'Z' } && rawGl != "CN") rawGl else "US"
+        val rawLang = locale.language.lowercase(Locale.ROOT)
+        val hl = when {
+            rawLang == "zh" && (gl == "TW" || gl == "HK") -> "zh-$gl"
+            rawLang == "zh" -> "zh-TW"
+            rawLang == "pt" && (gl == "BR" || gl == "PT") -> "pt-$gl"
+            rawLang == "en" && (gl == "GB" || gl == "IN" || gl == "AU") -> "en-$gl"
+            rawLang == "fr" && gl == "CA" -> "fr-CA"
+            rawLang == "iw" -> "he"
+            rawLang == "in" -> "id"
+            rawLang.length in 2..3 && rawLang.all { it in 'a'..'z' } -> rawLang
+            else -> "en"
+        }
+        Log.d(
+            TAG,
+            "Resolved YouTubeLocale(gl=$gl, hl=$hl) from system locale tag=${locale.toLanguageTag()} country=${locale.country}"
+        )
+        return YouTubeLocale(gl = gl, hl = hl)
+    }
+
     private suspend fun fetchAccountDisplayName(): String? {
         try {
-            val resp = innerTube.accountMenu(YouTubeClient.WEB_REMIX)
-            val body = resp.body<com.metrolist.innertubex.models.response.AccountMenuResponse>()
-            val header = body.actions.firstOrNull()?.openPopupAction?.popup?.multiPageMenuRenderer?.header
-            val info = header?.activeAccountHeaderRenderer?.toAccountInfo()
-            val name = info?.name?.takeIf { it.isNotBlank() } ?: info?.channelHandle?.takeIf { it.isNotBlank() }
-            if (!name.isNullOrBlank()) return name
-        } catch (_: Exception) {}
+            var resp = innerTube.accountMenu(YouTubeClient.WEB_REMIX)
+            var rawText = resp.bodyAsText()
+            if (resp.status.value == 400) {
+                val activeLocale = innerTube.locale
+                Log.w(
+                    TAG,
+                    "accountMenu returned HTTP 400 for locale=${activeLocale.gl}/${activeLocale.hl}: ${rawText.take(300)}"
+                )
+                val fallbackLocale = YouTubeLocale(gl = "US", hl = "en")
+                if (activeLocale != fallbackLocale) {
+                    innerTube.locale = fallbackLocale
+                    resp = innerTube.accountMenu(YouTubeClient.WEB_REMIX)
+                    rawText = resp.bodyAsText()
+                }
+            }
+            if (resp.status.value !in 200..299) {
+                Log.w(TAG, "accountMenu returned HTTP ${resp.status.value}: ${rawText.take(300)}")
+            } else {
+                val parsed = runCatching {
+                    jsonParser.decodeFromString(AccountMenuResponse.serializer(), rawText)
+                }.onFailure { e ->
+                    Log.w(TAG, "AccountMenuResponse typed decode failed: ${e.message}")
+                }.getOrNull()
+                val header = parsed?.actions?.firstOrNull()?.openPopupAction?.popup?.multiPageMenuRenderer?.header
+                val info = header?.activeAccountHeaderRenderer?.toAccountInfo()
+                val typedName = info?.name?.takeIf { it.isNotBlank() }
+                    ?: info?.channelHandle?.takeIf { it.isNotBlank() }
+                if (!typedName.isNullOrBlank()) return typedName
+
+                val fallbackName = runCatching {
+                    extractAccountNameFromJson(jsonParser.parseToJsonElement(rawText), preferSelected = false)
+                }.getOrNull()
+                if (!fallbackName.isNullOrBlank()) return fallbackName
+                Log.w(TAG, "accountMenu returned no active account name (bodyLen=${rawText.length})")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "accountMenu failed: ${e.message}", e)
+        }
 
         try {
             val listResp = innerTube.accountsList(YouTubeClient.WEB_REMIX)
-            val accounts = listResp.body<com.metrolist.innertubex.models.response.AccountsListResponse>().extractAccounts()
-            val sel = accounts.firstOrNull { it.isSelected } ?: accounts.firstOrNull()
-            val name = sel?.name?.takeIf { it.isNotBlank() }
-                ?: sel?.displayName?.takeIf { it.isNotBlank() }
-                ?: sel?.channelHandle?.takeIf { it.isNotBlank() }
-            if (!name.isNullOrBlank()) return name
-        } catch (_: Exception) {}
+            val rawText = listResp.bodyAsText()
+            if (listResp.status.value !in 200..299) {
+                Log.w(TAG, "accountsList returned HTTP ${listResp.status.value}: ${rawText.take(300)}")
+            } else {
+                val accounts = runCatching {
+                    jsonParser.decodeFromString(AccountsListResponse.serializer(), rawText).extractAccounts()
+                }.onFailure { e ->
+                    Log.w(TAG, "AccountsListResponse typed decode failed: ${e.message}")
+                }.getOrNull().orEmpty()
+                val sel = accounts.firstOrNull { it.isSelected } ?: accounts.firstOrNull()
+                val typedName = sel?.name?.takeIf { it.isNotBlank() }
+                    ?: sel?.displayName?.takeIf { it.isNotBlank() }
+                    ?: sel?.channelHandle?.takeIf { it.isNotBlank() }
+                if (!typedName.isNullOrBlank()) return typedName
+
+                val fallbackName = runCatching {
+                    extractAccountNameFromJson(jsonParser.parseToJsonElement(rawText), preferSelected = true)
+                }.getOrNull()
+                if (!fallbackName.isNullOrBlank()) return fallbackName
+                val activeLocale = innerTube.locale
+                Log.w(
+                    TAG,
+                    "accountsList returned no account name (locale=${activeLocale.gl}/${activeLocale.hl}, bodyLen=${rawText.length}): ${rawText.take(300)}"
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "accountsList failed: ${e.message}", e)
+        }
 
         return null
     }
 
-    init {
-        try {
-            System.setProperty("java.net.preferIPv6Addresses", "true")
-        } catch (_: Exception) {}
+    private fun extractAccountNameFromJson(element: JsonElement, preferSelected: Boolean): String? {
+        var headerName: String? = null
+        var firstItemName: String? = null
+        var selectedItemName: String? = null
+
+        fun visit(node: JsonElement) {
+            when (node) {
+                is JsonObject -> {
+                    node["activeAccountHeaderRenderer"]?.jsonObject?.let { header ->
+                        if (headerName == null) {
+                            headerName = extractRunsText(header["accountName"])
+                                ?: extractRunsText(header["channelHandle"])
+                        }
+                    }
+                    node["accountItemRenderer"]?.jsonObject?.let { item ->
+                        val name = extractRunsText(item["accountName"])
+                            ?: extractRunsText(item["channelHandle"])
+                        if (!name.isNullOrBlank()) {
+                            if (firstItemName == null) {
+                                firstItemName = name
+                            }
+                            if (item["isSelected"]?.jsonPrimitive?.booleanOrNull == true && selectedItemName == null) {
+                                selectedItemName = name
+                            }
+                        }
+                    }
+                    for (value in node.values) {
+                        visit(value)
+                    }
+                }
+                is JsonArray -> {
+                    for (child in node) {
+                        visit(child)
+                    }
+                }
+                else -> {}
+            }
+        }
+
+        visit(element)
+        return if (preferSelected) {
+            selectedItemName ?: firstItemName ?: headerName
+        } else {
+            headerName ?: selectedItemName ?: firstItemName
+        }
     }
 
     override fun onAttachedToEngine(@NonNull flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -471,6 +611,16 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
                         val realName = if (hasAuth) {
                             withContext(Dispatchers.IO) { fetchAccountDisplayName() }
                         } else null
+                        if (hasAuth && realName.isNullOrBlank()) {
+                            val cookieKeys = cookies.keys.sorted().joinToString(",")
+                            Log.w(
+                                TAG,
+                                "Authenticated session resolved no display name; cookieKeys=[$cookieKeys], " +
+                                    "hasSapCookieAuth=${innerTube.hasSapCookieAuth(snapshot)}, " +
+                                    "sapisidPresent=${!snapshot.sapisid.isNullOrBlank()}, " +
+                                    "locale=${snapshot.locale.gl}/${snapshot.locale.hl}"
+                            )
+                        }
                         cachedDisplayName = realName
                         val hasBrand = !snapshot.delegatedSessionId.isNullOrBlank()
 
@@ -497,17 +647,42 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
                     sessionCookies.containsKey("SAPISID") ||
                     sessionCookies.containsKey("LOGIN_INFO")
                 val hasBrand = !snapshot.delegatedSessionId.isNullOrBlank()
-                result.success(
-                    mapOf(
-                        "authenticated" to hasAuth,
-                        "isLoggedIn" to hasAuth,
-                        "userDisplayName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
-                        "accountName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
-                        "userId" to sessionCookies["SAPISID"]?.hashCode()?.toString(),
-                        "delegatedSessionId" to snapshot.delegatedSessionId,
-                        "hasBrandAccount" to hasBrand
+                if (hasAuth && cachedDisplayName.isNullOrBlank()) {
+                    scope.launch {
+                        val fetched = try {
+                            withContext(Dispatchers.IO) { fetchAccountDisplayName() }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "getAuthStatus fetchAccountDisplayName failed: ${e.message}")
+                            null
+                        }
+                        if (!fetched.isNullOrBlank()) {
+                            cachedDisplayName = fetched
+                        }
+                        result.success(
+                            mapOf(
+                                "authenticated" to true,
+                                "isLoggedIn" to true,
+                                "userDisplayName" to (cachedDisplayName ?: "YouTube Music User"),
+                                "accountName" to (cachedDisplayName ?: "YouTube Music User"),
+                                "userId" to sessionCookies["SAPISID"]?.hashCode()?.toString(),
+                                "delegatedSessionId" to snapshot.delegatedSessionId,
+                                "hasBrandAccount" to hasBrand
+                            )
+                        )
+                    }
+                } else {
+                    result.success(
+                        mapOf(
+                            "authenticated" to hasAuth,
+                            "isLoggedIn" to hasAuth,
+                            "userDisplayName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                            "accountName" to if (hasAuth) (cachedDisplayName ?: "YouTube Music User") else null,
+                            "userId" to sessionCookies["SAPISID"]?.hashCode()?.toString(),
+                            "delegatedSessionId" to snapshot.delegatedSessionId,
+                            "hasBrandAccount" to hasBrand
+                        )
                     )
-                )
+                }
             }
 
             "clearSession" -> {

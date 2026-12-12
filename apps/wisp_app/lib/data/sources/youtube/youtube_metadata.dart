@@ -100,10 +100,10 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
             initialUrl: loginUrl,
             title: 'YouTube Music Login',
             targetCookies: const ['SAPISID'],
-            requiredHost: 'youtube.com',
+            requiredHost: 'music.youtube.com',
             cookieUrls: const [
-              'https://music.youtube.com',
               'https://www.youtube.com',
+              'https://music.youtube.com',
             ],
           ),
         ),

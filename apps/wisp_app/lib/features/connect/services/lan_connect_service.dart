@@ -89,6 +89,7 @@ class LanConnectService implements ConnectTransport {
   static const Duration _discoveryReplyThrottle = Duration(seconds: 2);
 
   bool _started = false;
+  bool _stopping = false;
   Future<void>? _startFuture;
   String? _localDeviceId;
   String? _localDeviceName;
@@ -182,10 +183,18 @@ class LanConnectService implements ConnectTransport {
         );
         throw Exception('Local network permission denied');
       }
+      if (_stopping) {
+        await _stopResources();
+        return;
+      }
 
       _multicastLock!.acquireMulticastLock();
       if (await _multicastLock!.isMulticastLockHeld()) {
         logger.i('[Connect/LAN] Multicast lock acquired successfully');
+      }
+      if (_stopping) {
+        await _stopResources();
+        return;
       }
 
       _discoverySocket = await RawDatagramSocket.bind(
@@ -194,6 +203,10 @@ class LanConnectService implements ConnectTransport {
         reuseAddress: true,
         reusePort: false,
       );
+      if (_stopping) {
+        await _stopResources();
+        return;
+      }
       _discoverySocket!
         ..broadcastEnabled = true
         ..listen(
@@ -213,6 +226,10 @@ class LanConnectService implements ConnectTransport {
         reuseAddress: true,
         reusePort: false,
       );
+      if (_stopping) {
+        await _stopResources();
+        return;
+      }
       _controlSocket!
         ..broadcastEnabled = true
         ..listen(_onControlSocketEvent);
@@ -221,6 +238,10 @@ class LanConnectService implements ConnectTransport {
         '[Connect/LAN] STARTUP: About to bind TCP server on port $_tcpPort',
       );
       _tcpServer = await ServerSocket.bind(InternetAddress.anyIPv4, _tcpPort);
+      if (_stopping) {
+        await _stopResources();
+        return;
+      }
       logger.i(
         '[Connect/LAN] STARTUP: TCP server socket bound successfully, address=${_tcpServer?.address}, port=${_tcpServer?.port}',
       );
@@ -250,19 +271,12 @@ class LanConnectService implements ConnectTransport {
       );
     } catch (error) {
       logger.e('[Connect/LAN] Failed to start', error: error);
-      await stop();
+      await _stopResources();
       rethrow;
     }
   }
 
-  @override
-  Future<void> stop() async {
-    final pending = _startFuture;
-    if (pending != null) {
-      try {
-        await pending;
-      } catch (_) {}
-    }
+  Future<void> _stopResources() async {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _sendGoodbyeToKnownPeers();
@@ -279,15 +293,38 @@ class LanConnectService implements ConnectTransport {
     _multicastLock?.releaseMulticastLock();
     _multicastLock = null;
 
-    // Close TCP server and all peer connections
-    await _tcpServer?.close();
+    // Close TCP server and destroy all peer connections without waiting on FIN.
+    try {
+      await _tcpServer?.close();
+    } catch (_) {}
     _tcpServer = null;
     for (final socket in _peerTcpConnections.values) {
-      await socket.close();
+      try {
+        socket.destroy();
+      } catch (_) {}
     }
     _peerTcpConnections.clear();
 
     _started = false;
+  }
+
+  @override
+  Future<void> stop() async {
+    _stopping = true;
+    try {
+      final pending = _startFuture;
+      if (pending != null) {
+        try {
+          await pending.timeout(
+            const Duration(milliseconds: 250),
+            onTimeout: () {},
+          );
+        } catch (_) {}
+      }
+      await _stopResources();
+    } finally {
+      _stopping = false;
+    }
   }
 
   @override

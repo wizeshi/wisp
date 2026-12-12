@@ -2972,15 +2972,24 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   Future<void> shutdown() async {
-    try {
-      await stop();
-    } catch (_) {}
-    if (!_engineDisposed) {
-      await _engine.dispose();
-      _engineDisposed = true;
+    if (_disposed) {
+      await PlaybackSessionStore.instance.flush();
+      return;
     }
-    dispose();
-    await PlaybackSessionStore.instance.flush();
+    _saveQueue(immediate: false);
+    _cleanupResources(
+      saveQueue: false,
+      disposeDiscordRpc: false,
+      disposeEngine: false,
+    );
+    final futures = <Future<void>>[
+      PlaybackSessionStore.instance.flush(),
+    ];
+    if (!_engineDisposed) {
+      _engineDisposed = true;
+      futures.add(_engine.dispose().catchError((_) {}));
+    }
+    await Future.wait(futures);
   }
 
   @override
@@ -2991,6 +3000,17 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _cleanupResources();
+    super.dispose();
+  }
+
+  void _cleanupResources({
+    bool saveQueue = true,
+    bool disposeDiscordRpc = true,
+    bool disposeEngine = true,
+  }) {
+    if (_disposed) return;
     _disposed = true;
     _positionNotifier.dispose();
     _bufferedPositionNotifier.dispose();
@@ -2998,7 +3018,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _volumeSaveDebounceTimer?.cancel();
     _volumeSaveDebounceTimer = null;
     _saveVolumePrefs();
-    _saveQueue(immediate: true);
+    if (saveQueue) {
+      _saveQueue(immediate: true);
+    }
     _engineStateSubscription?.cancel();
     _engineCompletedSubscription?.cancel();
     _outputDevicesSubscription?.cancel();
@@ -3007,10 +3029,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     AudioCacheManager.instance.removeListener(_handleCacheSettingsChanged);
     _stopRpcTimer();
     _stopMprisTimer();
-    DiscordRpcService.instance.dispose();
-    if (!_engineDisposed) {
+    if (disposeDiscordRpc) {
+      DiscordRpcService.instance.dispose();
+    }
+    if (disposeEngine && !_engineDisposed) {
+      _engineDisposed = true;
       unawaited(_engine.dispose());
     }
-    super.dispose();
   }
 }

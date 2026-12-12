@@ -172,5 +172,31 @@ void main() {
       await expectation;
       expect(manager.isRunning, isFalse);
     });
+
+    test('shutdown during in-flight processStarter kills spawned process', () async {
+      final starterCompleter = Completer<Process>();
+      final fakeProcess = _FakeProcess();
+
+      final manager = NewPipeDaemonManager.forTesting(
+        javaExecutableResolver: () async => 'java',
+        jarPathResolver: () async => '/tmp/newpipestreamextractor.jar',
+        processStarter: (executable, arguments) => starterCompleter.future,
+      );
+
+      final pending = manager.getStreamUrl('vid_inflight');
+      final expectation = expectLater(
+        pending,
+        throwsA(isA<NewPipeDaemonException>()),
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await manager.shutdown();
+
+      starterCompleter.complete(fakeProcess);
+      await expectation;
+
+      expect(manager.isRunning, isFalse);
+      expect(fakeProcess.killCalls, greaterThanOrEqualTo(1));
+    });
   });
 }

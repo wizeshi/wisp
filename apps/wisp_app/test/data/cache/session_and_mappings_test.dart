@@ -176,6 +176,10 @@ void main() {
       expect(reloaded, isNotNull);
       expect(reloaded!.positionMs, 45000);
       expect(reloaded.shuffleEnabled, isFalse);
+
+      // Repeated flushes with no intervening saveSession should be clean no-ops.
+      await store.flush();
+      await store.flush();
     });
   });
 }
