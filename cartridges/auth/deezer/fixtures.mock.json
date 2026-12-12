@@ -1,0 +1,43 @@
+{
+  "sessions": {
+    "deezer": {
+      "cookies": {
+        "arl": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "sid": "test_sid_123"
+      },
+      "apiToken": "test_check_form",
+      "licenseToken": "test_license_token",
+      "userId": "123456",
+      "username": "WispTester",
+      "isPremium": true,
+      "canStreamHq": true,
+      "canStreamLossless": true,
+      "expiresAtMs": 4102444800000
+    }
+  },
+  "mockFetch": [
+    {
+      "url": "method=deezer.getUserData",
+      "method": "POST",
+      "match": "includes",
+      "status": 200,
+      "headers": {
+        "set-cookie": "sid=refreshed_sid; Path=/; HttpOnly"
+      },
+      "body": {
+        "results": {
+          "checkForm": "refreshed_check_form",
+          "USER": {
+            "USER_ID": 123456,
+            "BLOG_NAME": "WispTester",
+            "OPTIONS": {
+              "license_token": "refreshed_license_token",
+              "web_hq": true,
+              "web_lossless": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

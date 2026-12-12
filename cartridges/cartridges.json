@@ -1,7 +1,30 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-06T02:45:29.199Z",
+  "updatedAt": "2026-12-12T21:03:00.524Z",
   "cartridges": [
+    {
+      "id": "deezer",
+      "name": "Deezer",
+      "type": "audio",
+      "version": "1.0.0",
+      "description": "Lossless FLAC and MP3 audio streaming from Deezer (Free 128k / Premium 320k & FLAC).",
+      "author": "wizeshi",
+      "service": "deezer",
+      "minAppVersion": "26.12.1",
+      "permissions": [
+        "network"
+      ],
+      "dependencies": [
+        "auth/deezer"
+      ],
+      "entry": "index.js",
+      "path": "audio/deezer",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
     {
       "id": "qobuz",
       "name": "Qobuz",
@@ -21,6 +44,25 @@
       ]
     },
     {
+      "id": "soundcloud",
+      "name": "SoundCloud",
+      "type": "audio",
+      "version": "1.0.0",
+      "description": "Zero-auth audio streaming fallback from SoundCloud (HLS AAC / Legacy Opus & MP3).",
+      "author": "wizeshi",
+      "minAppVersion": "26.12.1",
+      "permissions": [
+        "network"
+      ],
+      "entry": "index.js",
+      "path": "audio/soundcloud",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
@@ -33,6 +75,26 @@
       ],
       "entry": "index.js",
       "path": "audio/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "deezer",
+      "name": "Deezer Auth",
+      "type": "auth",
+      "version": "1.0.0",
+      "description": "Authentication and session management cartridge for Deezer",
+      "author": "wizeshi",
+      "service": "deezer",
+      "minAppVersion": "26.12.1",
+      "permissions": [
+        "network"
+      ],
+      "entry": "index.js",
+      "path": "auth/deezer",
       "files": [
         "icon.svg",
         "index.js",

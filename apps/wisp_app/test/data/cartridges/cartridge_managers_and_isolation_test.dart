@@ -12,7 +12,9 @@ import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/audio/audio_resolver.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -351,6 +353,90 @@ void main() {
       final widgetSpans = spans.whereType<WidgetSpan>().toList();
       expect(widgetSpans.length, equals(2));
       expect(spans.whereType<TextSpan>().any((s) => s.text == 'Web'), isTrue);
+    });
+  });
+
+  group('Cartridge minAppVersion bypass incremental sync', () {
+    tearDown(() {
+      AppVersionUtils.bypassMinAppVersion = false;
+      AudioSourceManager.instance.resetForTesting();
+      AuthSourceManager.instance.resetForTesting();
+    });
+
+    test('syncMinVersionBypass loads and unloads only version-gated cartridges without reloading compatible ones', () async {
+      SharedPreferences.setMockInitialValues({});
+      AppVersionUtils.bypassMinAppVersion = false;
+
+      final tempDir = await Directory.systemTemp.createTemp('wisp_bypass_sync_');
+      addTearDown(() async {
+        if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+      });
+
+      final compatDir = Directory('${tempDir.path}${Platform.pathSeparator}compat_audio')
+        ..createSync();
+      File('${compatDir.path}${Platform.pathSeparator}manifest.json').writeAsStringSync(
+        jsonEncode({
+          'id': 'compat_audio',
+          'name': 'Compat Audio',
+          'type': 'audio',
+          'version': '1.0.0',
+          'minAppVersion': '26.1.0',
+        }),
+      );
+      File('${compatDir.path}${Platform.pathSeparator}index.js').writeAsStringSync(
+        'module.exports = { searchAudio: async () => [], getStreamUrl: async () => ({ url: "" }) };',
+      );
+
+      final futureDir = Directory('${tempDir.path}${Platform.pathSeparator}future_audio')
+        ..createSync();
+      File('${futureDir.path}${Platform.pathSeparator}manifest.json').writeAsStringSync(
+        jsonEncode({
+          'id': 'future_audio',
+          'name': 'Future Audio',
+          'type': 'audio',
+          'version': '1.0.0',
+          'minAppVersion': '99.0.0',
+        }),
+      );
+      File('${futureDir.path}${Platform.pathSeparator}index.js').writeAsStringSync(
+        'module.exports = { searchAudio: async () => [], getStreamUrl: async () => ({ url: "" }) };',
+      );
+
+      final mgr = AudioSourceManager.instance;
+      mgr.resetForTesting();
+
+      // 1. Bypass disabled: only compat_audio loads
+      await mgr.loadDiskCartridgesForTesting([tempDir]);
+
+      expect(mgr.sources.keys, contains('compat_audio'));
+      expect(mgr.sources.keys, isNot(contains('future_audio')));
+      final compatInstanceBefore = mgr.getSource('compat_audio');
+      expect(compatInstanceBefore, isNotNull);
+
+      var notifications = 0;
+      void listener() => notifications++;
+      mgr.addListener(listener);
+      addTearDown(() => mgr.removeListener(listener));
+
+      // 2. Enable bypass: only future_audio is added; compat_audio keeps exact same instance!
+      AppVersionUtils.bypassMinAppVersion = true;
+      await mgr.syncMinVersionBypass(directoriesOverride: [tempDir]);
+      expect(mgr.sources.keys, containsAll(['compat_audio', 'future_audio']));
+      expect(identical(mgr.getSource('compat_audio'), compatInstanceBefore), isTrue);
+      expect(notifications, 1);
+
+      // Calling again with no new cartridges does not notify or reload
+      await mgr.syncMinVersionBypass(directoriesOverride: [tempDir]);
+      expect(identical(mgr.getSource('compat_audio'), compatInstanceBefore), isTrue);
+      expect(notifications, 1);
+
+      // 3. Disable bypass: only future_audio is unloaded; compat_audio stays untouched!
+      AppVersionUtils.bypassMinAppVersion = false;
+      await mgr.syncMinVersionBypass(directoriesOverride: [tempDir]);
+      expect(mgr.sources.keys, contains('compat_audio'));
+      expect(mgr.sources.keys, isNot(contains('future_audio')));
+      expect(identical(mgr.getSource('compat_audio'), compatInstanceBefore), isTrue);
+      expect(notifications, 2);
     });
   });
 }

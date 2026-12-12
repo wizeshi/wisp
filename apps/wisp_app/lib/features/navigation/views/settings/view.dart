@@ -2168,11 +2168,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildDebugSection() {
     final colors = context.colors;
-    return Selector<PreferencesProvider, (bool, bool)>(
-      selector: (context, prefs) =>
-          (prefs.debugModeEnabled, prefs.autoRegisterLocalCartridges),
+    return Selector<PreferencesProvider, (bool, bool, bool)>(
+      selector: (context, prefs) => (
+        prefs.debugModeEnabled,
+        prefs.autoRegisterLocalCartridges,
+        prefs.bypassCartridgeMinVersion,
+      ),
       builder: (context, state, child) {
-        final (debugModeEnabled, autoRegisterLocalCartridges) = state;
+        final (
+          debugModeEnabled,
+          autoRegisterLocalCartridges,
+          bypassCartridgeMinVersion,
+        ) = state;
         if (_isDesktop && !debugModeEnabled) {
           return const SizedBox.shrink();
         }
@@ -2219,6 +2226,17 @@ class _SettingsPageState extends State<SettingsPage> {
                         context
                             .read<PreferencesProvider>()
                             .setAutoRegisterLocalCartridges(value);
+                      },
+                    ),
+                    Divider(color: colors.borderSubtle, height: 24),
+                    _buildToggleSetting(
+                      'Bypass Cartridge minimum version',
+                      'Allows loading and installing cartridges that require a newer wisp version.',
+                      bypassCartridgeMinVersion,
+                      (value) {
+                        context
+                            .read<PreferencesProvider>()
+                            .setBypassCartridgeMinVersion(value);
                       },
                     ),
                   ],

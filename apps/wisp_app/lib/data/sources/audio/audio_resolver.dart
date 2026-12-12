@@ -2,6 +2,8 @@
 
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
@@ -33,17 +35,20 @@ class AudioResolver {
   static final AudioResolver instance = AudioResolver._();
   AudioResolver._({
     AudioMappingStore? mappingStore,
-    List<AudioSource> Function(PreferencesProvider?)? orderedSourcesResolver,
+    FutureOr<List<AudioSource>> Function(PreferencesProvider?)?
+    orderedSourcesResolver,
     Future<String?> Function(String trackId)? isrcLookup,
-  })  : _mappingStore = mappingStore ?? AudioMappingStore.instance,
-        _orderedSourcesResolver = orderedSourcesResolver ??
-            AudioSourceManager.instance.getOrderedSources,
-        _isrcLookup = isrcLookup;
+  }) : _mappingStore = mappingStore ?? AudioMappingStore.instance,
+       _orderedSourcesResolver =
+           orderedSourcesResolver ??
+           AudioSourceManager.instance.getOrderedSourcesAsync,
+       _isrcLookup = isrcLookup;
 
   @visibleForTesting
   factory AudioResolver.forTesting({
     AudioMappingStore? mappingStore,
-    List<AudioSource> Function(PreferencesProvider?)? orderedSourcesResolver,
+    FutureOr<List<AudioSource>> Function(PreferencesProvider?)?
+    orderedSourcesResolver,
     Future<String?> Function(String trackId)? isrcLookup,
   }) {
     return AudioResolver._(
@@ -54,7 +59,8 @@ class AudioResolver {
   }
 
   final AudioMappingStore _mappingStore;
-  final List<AudioSource> Function(PreferencesProvider?) _orderedSourcesResolver;
+  final FutureOr<List<AudioSource>> Function(PreferencesProvider?)
+  _orderedSourcesResolver;
   final Future<String?> Function(String trackId)? _isrcLookup;
 
   /// Resolves an audio stream for [track] across registered audio cartridges.
@@ -77,11 +83,14 @@ class AudioResolver {
     final effectiveQuality =
         preferredQuality ?? preferences?.preferredAudioQuality ?? AudioQuality.auto;
 
-    final orderedSources = _orderedSourcesResolver(preferences);
+    final orderedSources = await _orderedSourcesResolver(preferences);
     if (orderedSources.isEmpty) {
       logger.w('[AudioResolver] No audio cartridges currently enabled');
       return null;
     }
+    logger.d(
+      '[AudioResolver] Cascade order: ${orderedSources.map((s) => s.id).join(" -> ")}',
+    );
 
     final mappings = _mappingStore.getMappings(canonicalKey);
 

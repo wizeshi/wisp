@@ -14,6 +14,7 @@ import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart'
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -2000,6 +2001,11 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
               list.insert(newIndex, moved);
               final newOrder = list.map((p) => p.id.toLowerCase()).toList();
               prefs.setCartridgeOrder(type, newOrder);
+              if (type == 'audio') {
+                try {
+                  context.read<WispAudioHandler>().invalidatePrefetchedSources();
+                } catch (_) {}
+              }
             },
             itemBuilder: (context, index) {
               final item = items[index];
@@ -2069,7 +2075,16 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
                 'Reset to Defaults',
                 style: TextStyle(fontSize: 12),
               ),
-              onPressed: () => prefs.resetCartridgeOrder(type),
+              onPressed: () {
+                prefs.resetCartridgeOrder(type);
+                if (type == 'audio') {
+                  try {
+                    context
+                        .read<WispAudioHandler>()
+                        .invalidatePrefetchedSources();
+                  } catch (_) {}
+                }
+              },
             ),
           ),
       ],

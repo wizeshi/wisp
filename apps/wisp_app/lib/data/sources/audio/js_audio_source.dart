@@ -28,7 +28,7 @@ class JsAudioSource extends AudioSource {
   final int priority;
 
   @override
-  bool get supportsIsrcSearch => true;
+  final bool supportsIsrcSearch;
 
   final String? serviceId;
   final Set<String> allowedServices;
@@ -47,6 +47,7 @@ class JsAudioSource extends AudioSource {
       AudioQuality.high,
     },
     this.priority = 0,
+    this.supportsIsrcSearch = true,
     this.serviceId,
     this.allowedServices = const {},
     required this.script,

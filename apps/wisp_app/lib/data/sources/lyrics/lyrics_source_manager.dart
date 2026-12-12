@@ -22,6 +22,8 @@ class LyricsSourceManager extends ChangeNotifier {
   LyricsSourceManager._();
 
   final Map<String, LyricsSource> _sources = {};
+  final Map<String, String?> _cartridgeMinAppVersions = {};
+  final Map<String, List<CartridgeDependency>> _cartridgeDependencies = {};
   bool _disposed = false;
   final Set<String> _explicitlyUninstalled = {};
 
@@ -40,6 +42,8 @@ class LyricsSourceManager extends ChangeNotifier {
   void unregisterSource(String id) {
     _explicitlyUninstalled.add(id);
     final removed = _sources.remove(id);
+    _cartridgeMinAppVersions.remove(id);
+    _cartridgeDependencies.remove(id);
     removed?.dispose();
     logger.i('[LyricsSourceManager] Unregistered lyrics cartridge: $id');
     notifyListeners();
@@ -65,6 +69,8 @@ class LyricsSourceManager extends ChangeNotifier {
       source.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
+    _cartridgeDependencies.clear();
     _explicitlyUninstalled.clear();
     _initialized = false;
     _initFuture = null;
@@ -148,29 +154,37 @@ class LyricsSourceManager extends ChangeNotifier {
   }
 
   /// Scan the cartridges directories and load custom JS extensions.
-  Future<void> _loadDiskCartridges() async {
-    final userDir = await getCartridgesDirectory();
+  Future<void> _loadDiskCartridges({
+    List<Directory>? directoriesOverride,
+  }) async {
+    final List<Directory> searchDirs;
+    if (directoriesOverride != null) {
+      searchDirs = directoriesOverride;
+    } else {
+      final userDir = await getCartridgesDirectory();
 
-    final searchDirs = <Directory>[userDir];
+      searchDirs = <Directory>[userDir];
 
-    // Only scan local repo/workspace cartridges if automatic registration is enabled in debug preferences
-    final autoRegisterDev =
-        await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
-    logger.i(
-      '[LyricsSourceManager] Scanning for cartridges. userDir: ${userDir.path}, autoRegisterDev: $autoRegisterDev',
-    );
-    if (autoRegisterDev) {
-      final potentialDevPaths = [
-        p.join(Directory.current.path, 'cartridges', 'lyrics'),
-        p.join(Directory.current.path, '..', '..', 'cartridges', 'lyrics'),
-        p.join(Directory.current.path, '..', 'cartridges', 'lyrics'),
-      ];
+      // Only scan local repo/workspace cartridges if automatic registration is enabled in debug preferences
+      await PreferencesProvider.isBypassCartridgeMinVersionEnabledStatic();
+      final autoRegisterDev =
+          await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
+      logger.i(
+        '[LyricsSourceManager] Scanning for cartridges. userDir: ${userDir.path}, autoRegisterDev: $autoRegisterDev',
+      );
+      if (autoRegisterDev) {
+        final potentialDevPaths = [
+          p.join(Directory.current.path, 'cartridges', 'lyrics'),
+          p.join(Directory.current.path, '..', '..', 'cartridges', 'lyrics'),
+          p.join(Directory.current.path, '..', 'cartridges', 'lyrics'),
+        ];
 
-      for (final devPath in potentialDevPaths) {
-        final devDir = Directory(devPath);
-        if (devDir.existsSync() &&
-            !searchDirs.any((d) => p.equals(d.path, devDir.path))) {
-          searchDirs.add(devDir);
+        for (final devPath in potentialDevPaths) {
+          final devDir = Directory(devPath);
+          if (devDir.existsSync() &&
+              !searchDirs.any((d) => p.equals(d.path, devDir.path))) {
+            searchDirs.add(devDir);
+          }
         }
       }
     }
@@ -288,6 +302,8 @@ class LyricsSourceManager extends ChangeNotifier {
           );
           await source.initialize();
           _sources[id] = source;
+          _cartridgeMinAppVersions[id] = minAppVer;
+          _cartridgeDependencies[id] = deps;
           logger.i(
             '[LyricsSourceManager] Registered cartridge: $name ($id) [priority: $priority, modes: ${supportedModes.map((m) => m.name).join(",")}]',
           );
@@ -340,9 +356,64 @@ class LyricsSourceManager extends ChangeNotifier {
       source.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
+    _cartridgeDependencies.clear();
     _initialized = false;
     _initFuture = null;
     await initialize();
+    notifyListeners();
+  }
+
+  /// Incrementally loads newly-compatible cartridges or unloads incompatible ones
+  /// without disposing/reloading already-compatible cartridges.
+  Future<void> syncMinVersionBypass({
+    @visibleForTesting List<Directory>? directoriesOverride,
+  }) async {
+    if (AppVersionUtils.bypassMinAppVersion) {
+      final beforeKeys = _sources.keys.toSet();
+      try {
+        await _loadDiskCartridges(directoriesOverride: directoriesOverride);
+      } catch (e, stack) {
+        logger.e(
+          '[LyricsSourceManager] Error scanning lyrics cartridges during bypass sync: $e',
+          error: e,
+          stackTrace: stack,
+        );
+      }
+      final changed =
+          _sources.length != beforeKeys.length ||
+          !_sources.keys.every(beforeKeys.contains);
+      if (changed) {
+        notifyListeners();
+      }
+      return;
+    }
+
+    final toRemove = <String>{};
+    for (final entry in _cartridgeMinAppVersions.entries) {
+      if (!AppVersionUtils.isAppVersionCompatible(entry.value)) {
+        toRemove.add(entry.key);
+      }
+    }
+    for (final entry in _cartridgeDependencies.entries) {
+      if (toRemove.contains(entry.key) || entry.value.isEmpty) continue;
+      final unsatisfied =
+          await CartridgeDependencyValidator.checkDependenciesAsync(
+            entry.value,
+          );
+      if (unsatisfied.isNotEmpty) {
+        toRemove.add(entry.key);
+      }
+    }
+    if (toRemove.isEmpty) return;
+
+    for (final id in toRemove) {
+      _cartridgeMinAppVersions.remove(id);
+      _cartridgeDependencies.remove(id);
+      final source = _sources.remove(id);
+      source?.dispose();
+      logger.i('[LyricsSourceManager] Unloaded incompatible lyrics cartridge: $id');
+    }
     notifyListeners();
   }
 
@@ -354,6 +425,8 @@ class LyricsSourceManager extends ChangeNotifier {
       source.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
+    _cartridgeDependencies.clear();
     _initialized = false;
     super.dispose();
   }

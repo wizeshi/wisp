@@ -62,10 +62,35 @@ void main() {
     });
 
     test('AppVersionUtils compares semantic & calendar versions accurately', () {
+      addTearDown(() {
+        AppVersionUtils.bypassMinAppVersion = false;
+      });
       expect(AppVersionUtils.isAppVersionCompatible('26.1.0', currentAppVersion: 'pre-26.12.1'), isTrue);
       expect(AppVersionUtils.isAppVersionCompatible('99.0.0', currentAppVersion: 'pre-26.12.1'), isFalse);
       expect(AppVersionUtils.meetsMinVersion('1.4.0', '1.2.0'), isTrue);
       expect(AppVersionUtils.meetsMinVersion('1.1.0', '1.2.0'), isFalse);
+
+      final futurePkg = CartridgePackage.fromJson({
+        'id': 'future-audio',
+        'name': 'Future Audio',
+        'type': 'audio',
+        'version': '1.0.0',
+        'minAppVersion': '99.0.0',
+      });
+      expect(futurePkg.isCompatible, isFalse);
+
+      AppVersionUtils.bypassMinAppVersion = true;
+      expect(AppVersionUtils.isAppVersionCompatible('99.0.0', currentAppVersion: 'pre-26.12.1'), isTrue);
+      expect(
+        AppVersionUtils.isAppVersionCompatible('99.0.0', currentAppVersion: 'pre-26.12.1', respectBypass: false),
+        isFalse,
+      );
+      expect(futurePkg.isCompatible, isTrue);
+      expect(futurePkg.copyWith(isEnabled: false).isCompatible, isTrue);
+
+      AppVersionUtils.bypassMinAppVersion = false;
+      expect(futurePkg.isCompatible, isFalse);
+      expect(futurePkg.copyWith(isEnabled: false).isCompatible, isFalse);
     });
   });
 

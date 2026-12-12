@@ -1,0 +1,79 @@
+{
+  "storage": {
+    "client_id_cache": "{\"clientId\":\"mockSoundCloudClientId1234567890\",\"fetchedAt\":4102444800000}"
+  },
+  "mockFetch": [
+    {
+      "url": "https://api-v2.soundcloud.com/search/tracks",
+      "method": "GET",
+      "match": "includes",
+      "status": 200,
+      "body": {
+        "collection": [
+          {
+            "id": 987654321,
+            "title": "Harder Better Faster Stronger",
+            "duration": 224000,
+            "full_duration": 224000,
+            "policy": "ALLOW",
+            "artwork_url": "https://i1.sndcdn.com/artworks-test-large.jpg",
+            "track_authorization": "mock_track_auth_token",
+            "user": { "username": "Daft Punk" },
+            "media": {
+              "transcodings": [
+                {
+                  "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:987654321/abc/stream/hls",
+                  "preset": "aac_160k",
+                  "quality": "sq",
+                  "snipped": false,
+                  "format": {
+                    "protocol": "hls",
+                    "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "url": "https://api-v2.soundcloud.com/tracks/audio_track_1",
+      "method": "GET",
+      "match": "includes",
+      "status": 200,
+      "body": {
+        "id": "audio_track_1",
+        "title": "Harder Better Faster Stronger",
+        "duration": 224000,
+        "full_duration": 224000,
+        "policy": "ALLOW",
+        "track_authorization": "mock_track_auth_token",
+        "user": { "username": "Daft Punk" },
+        "media": {
+          "transcodings": [
+            {
+              "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:987654321/abc/stream/hls",
+              "preset": "aac_160k",
+              "quality": "sq",
+              "snipped": false,
+              "format": {
+                "protocol": "hls",
+                "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:987654321/abc/stream/hls",
+      "method": "GET",
+      "match": "includes",
+      "status": 200,
+      "body": {
+        "url": "https://cf-hls-media.sndcdn.com/playlist/mock_stream.m3u8"
+      }
+    }
+  ]
+}

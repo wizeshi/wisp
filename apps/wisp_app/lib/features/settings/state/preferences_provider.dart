@@ -10,6 +10,7 @@ import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/data/sources/cartridges/cartridge_repository_model.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
@@ -70,6 +71,8 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyDebugModeEnabled = 'debug_mode_enabled';
   static const _keyAutoRegisterLocalCartridges =
       'auto_register_local_cartridges';
+  static const _keyBypassCartridgeMinVersion =
+      'bypass_cartridge_min_version';
   static const _keyPausedBackgroundWidgetsEnabled =
       'paused_background_widgets_enabled';
   static const _keyKeepPositionBetweenRestarts =
@@ -97,6 +100,7 @@ class PreferencesProvider extends ChangeNotifier {
   static const ThemeMode _defaultThemeMode = ThemeMode.dark;
   static const bool _defaultDebugModeEnabled = false;
   static const bool _defaultAutoRegisterLocalCartridges = false;
+  static const bool _defaultBypassCartridgeMinVersion = false;
 
   AppStyle _style = AppStyle.platformDefault;
   AppStyle get style => _style;
@@ -147,6 +151,14 @@ class PreferencesProvider extends ChangeNotifier {
 
   bool _autoRegisterLocalCartridges = _defaultAutoRegisterLocalCartridges;
   bool get autoRegisterLocalCartridges => _autoRegisterLocalCartridges;
+
+  bool _bypassCartridgeMinVersion = _defaultBypassCartridgeMinVersion;
+  bool get bypassCartridgeMinVersion => _bypassCartridgeMinVersion;
+
+  void _syncBypassMinAppVersion() {
+    AppVersionUtils.bypassMinAppVersion =
+        _debugModeEnabled && _bypassCartridgeMinVersion;
+  }
 
   bool _lanConnectEnabled = _defaultLanConnectEnabled;
   bool get lanConnectEnabled => _lanConnectEnabled;
@@ -245,6 +257,10 @@ class PreferencesProvider extends ChangeNotifier {
       _autoRegisterLocalCartridges =
           prefs.getBool(_keyAutoRegisterLocalCartridges) ??
           _defaultAutoRegisterLocalCartridges;
+      _bypassCartridgeMinVersion =
+          prefs.getBool(_keyBypassCartridgeMinVersion) ??
+          _defaultBypassCartridgeMinVersion;
+      _syncBypassMinAppVersion();
       _lanConnectEnabled =
           prefs.getBool(_keyLanConnectEnabled) ?? _defaultLanConnectEnabled;
       _discordPresenceEnabled =
@@ -349,11 +365,24 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   static Future<List<String>> getCartridgeOrderStatic(String type) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(
-          '$_keyCartridgePriorityOrderPrefix${type.toLowerCase()}',
-        ) ??
-        const [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(
+            '$_keyCartridgePriorityOrderPrefix${type.toLowerCase()}',
+          ) ??
+          const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<String>> getDisabledCartridgeIdsStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(_keyDisabledCartridgeIds) ?? const [];
+    } catch (_) {
+      return const [];
+    }
   }
 
   static Future<bool> isCartridgeEnabledStatic(
@@ -572,13 +601,71 @@ class PreferencesProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _syncCartridgeMinVersionBypass(bool bypassActive) async {
+    if (bypassActive) {
+      await AuthSourceManager.instance.syncMinVersionBypass();
+      await Future.wait([
+        AudioSourceManager.instance.syncMinVersionBypass(),
+        MetadataSourceManager.instance.syncMinVersionBypass(),
+        LyricsSourceManager.instance.syncMinVersionBypass(),
+      ]);
+    } else {
+      await Future.wait([
+        AudioSourceManager.instance.syncMinVersionBypass(),
+        MetadataSourceManager.instance.syncMinVersionBypass(),
+        LyricsSourceManager.instance.syncMinVersionBypass(),
+      ]);
+      await AuthSourceManager.instance.syncMinVersionBypass();
+    }
+  }
+
   Future<bool> setDebugModeEnabled(bool enabled) async {
     if (enabled == _debugModeEnabled) return false;
+    final wasBypassActive = AppVersionUtils.bypassMinAppVersion;
     _debugModeEnabled = enabled;
+    _syncBypassMinAppVersion();
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyDebugModeEnabled, enabled);
+      if (wasBypassActive != AppVersionUtils.bypassMinAppVersion) {
+        await _syncCartridgeMinVersionBypass(AppVersionUtils.bypassMinAppVersion);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> isBypassCartridgeMinVersionEnabledStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final debugEnabled =
+          prefs.getBool(_keyDebugModeEnabled) ?? _defaultDebugModeEnabled;
+      if (!debugEnabled) {
+        AppVersionUtils.bypassMinAppVersion = false;
+        return false;
+      }
+      final bypass =
+          prefs.getBool(_keyBypassCartridgeMinVersion) ??
+          _defaultBypassCartridgeMinVersion;
+      AppVersionUtils.bypassMinAppVersion = bypass;
+      return bypass;
+    } catch (_) {
+      AppVersionUtils.bypassMinAppVersion = false;
+      return false;
+    }
+  }
+
+  Future<bool> setBypassCartridgeMinVersion(bool enabled) async {
+    if (enabled == _bypassCartridgeMinVersion) return false;
+    _bypassCartridgeMinVersion = enabled;
+    _syncBypassMinAppVersion();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyBypassCartridgeMinVersion, enabled);
+      await _syncCartridgeMinVersionBypass(AppVersionUtils.bypassMinAppVersion);
       return true;
     } catch (_) {
       return false;

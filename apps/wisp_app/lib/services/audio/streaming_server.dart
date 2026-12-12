@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -94,6 +95,38 @@ class AudioStreamingProxy {
       'accept-ranges': 'bytes',
     };
     return shelf.Response.ok(file.openRead(), headers: headers);
+  }
+
+  static String _contentTypeForFormat(String format) {
+    switch (format.toLowerCase()) {
+      case 'flac':
+        return 'audio/flac';
+      case 'mp3':
+        return 'audio/mpeg';
+      case 'ogg':
+      case 'opus':
+        return 'audio/ogg';
+      case 'aac':
+        return 'audio/aac';
+      default:
+        return 'audio/mp4';
+    }
+  }
+
+  static Map<String, String> _decodeRequestHeaders(String? rawHeadersParam) {
+    final headers = <String, String>{
+      'accept': '*/*',
+      'accept-encoding': 'identity',
+      'connection': 'keep-alive',
+    };
+    if (rawHeadersParam != null && rawHeadersParam.isNotEmpty) {
+      try {
+        final decodedJson =
+            jsonDecode(utf8.decode(base64Url.decode(rawHeadersParam))) as Map;
+        headers.addAll(decodedJson.cast<String, String>());
+      } catch (_) {}
+    }
+    return headers;
   }
 
   /// Start the loopback proxy server on an unreserved ephemeral port.
@@ -227,23 +260,11 @@ class AudioStreamingProxy {
     final spoolParam = request.url.queryParameters['spool'];
     final allowSpool = spoolParam != '0' && spoolParam != 'false';
 
-    // Generic AES-CTR streaming decryption (protocol-driven, provider agnostic)
+    // Generic cipher streaming decryption (protocol-driven, provider agnostic)
     if (customData != null && customData['cipher'] is Map) {
       final cipherMap = (customData['cipher'] as Map).cast<String, dynamic>();
       final algorithm = cipherMap['algorithm']?.toString().toLowerCase();
       if (algorithm == 'aes-128-ctr' || algorithm == 'aes-ctr') {
-        final Map<String, String> requestHeaders = {
-          'accept': '*/*',
-          'accept-encoding': 'identity',
-          'connection': 'keep-alive',
-        };
-        if (rawHeadersParam != null && rawHeadersParam.isNotEmpty) {
-          try {
-            final decodedJson =
-                jsonDecode(utf8.decode(base64Url.decode(rawHeadersParam))) as Map;
-            requestHeaders.addAll(decodedJson.cast<String, String>());
-          } catch (_) {}
-        }
         return await _handleAesCtrStream(
           request: request,
           trackId: trackId,
@@ -251,12 +272,45 @@ class AudioStreamingProxy {
           trackTitle: trackTitle,
           artistName: artistName,
           targetUrl: targetUrl,
-          headers: requestHeaders,
+          headers: _decodeRequestHeaders(rawHeadersParam),
           cipherMap: cipherMap,
           allowSpool: allowSpool,
           qualityInfo: qualityInfo,
         );
       }
+      if (algorithm == 'deezer-blowfish' ||
+          algorithm == 'bf-cbc-stripe' ||
+          algorithm == 'blowfish-cbc') {
+        return await _handleDeezerBlowfishStream(
+          request: request,
+          trackId: trackId,
+          videoId: videoId,
+          trackTitle: trackTitle,
+          artistName: artistName,
+          targetUrl: targetUrl,
+          headers: _decodeRequestHeaders(rawHeadersParam),
+          cipherMap: cipherMap,
+          allowSpool: allowSpool,
+          qualityInfo: qualityInfo,
+        );
+      }
+    }
+
+    final isHls = customData?['protocol']?.toString().toLowerCase() == 'hls' ||
+        (Uri.tryParse(targetUrl)?.path.toLowerCase().endsWith('.m3u8') ?? false);
+    if (isHls) {
+      return await _handleHlsStream(
+        request: request,
+        trackId: trackId,
+        videoId: videoId,
+        trackTitle: trackTitle,
+        artistName: artistName,
+        targetUrl: targetUrl,
+        headers: _decodeRequestHeaders(rawHeadersParam),
+        customData: customData,
+        allowSpool: allowSpool,
+        qualityInfo: qualityInfo,
+      );
     }
 
     try {
@@ -763,7 +817,7 @@ class AudioStreamingProxy {
           return await _serveLocalFile(
             file: cachedFile,
             request: request,
-            contentType: format == 'ogg' ? 'audio/ogg' : 'audio/mp4',
+            contentType: _contentTypeForFormat(format),
           );
         }
       }
@@ -779,7 +833,7 @@ class AudioStreamingProxy {
               return await _serveLocalFile(
                 file: cachedFile,
                 request: request,
-                contentType: format == 'ogg' ? 'audio/ogg' : 'audio/mp4',
+                contentType: _contentTypeForFormat(format),
               );
             }
           }
@@ -957,7 +1011,7 @@ class AudioStreamingProxy {
       // static 'content-length' so media players (MediaKit/mpv) treat the stream as chunked
       // sequential audio rather than attempting backwards seeks for container trailers.
       final responseHeaders = <String, String>{
-        'content-type': format == 'ogg' ? 'audio/ogg' : 'audio/mp4',
+        'content-type': _contentTypeForFormat(format),
         'accept-ranges': 'none',
       };
 
@@ -971,6 +1025,679 @@ class AudioStreamingProxy {
       logger.e('[AudioStreamingProxy] AES-CTR stream error: $e', error: e, stackTrace: stack);
       return shelf.Response.internalServerError(body: 'AES-CTR stream error: $e');
     }
+  }
+
+  /// Downloads, decrypts Deezer `BF_CBC_STRIPE` chunks, and streams audio.
+  Future<shelf.Response> _handleDeezerBlowfishStream({
+    required shelf.Request request,
+    required String trackId,
+    required String videoId,
+    required String trackTitle,
+    required String artistName,
+    required String targetUrl,
+    required Map<String, String> headers,
+    required Map<String, dynamic> cipherMap,
+    bool allowSpool = true,
+    ActiveTrackQualityInfo? qualityInfo,
+  }) async {
+    try {
+      final storage = AudioStorageService.instance;
+      final cacheDir = storage.cacheDirectory;
+      final format = cipherMap['format']?.toString() ?? 'mp3';
+      final keyHex = cipherMap['keyHex']?.toString().trim() ?? '';
+      final ivHex = cipherMap['ivHex']?.toString().trim() ?? '0001020304050607';
+      final stripeSize = (cipherMap['stripeSize'] as num?)?.toInt() ?? 2048;
+      final stripeInterval = (cipherMap['stripeInterval'] as num?)?.toInt() ?? 3;
+
+      if (keyHex.isEmpty) {
+        return shelf.Response.badRequest(body: 'Missing Deezer Blowfish keyHex');
+      }
+
+      final keyBytes = JumoCryptoUtils.hexToBytes(keyHex);
+      final ivBytes = JumoCryptoUtils.hexToBytes(ivHex);
+      if (keyBytes.length != 16 || ivBytes.length != 8) {
+        return shelf.Response.badRequest(
+          body: 'Invalid Deezer Blowfish key or IV length',
+        );
+      }
+
+      final contentType = _contentTypeForFormat(format);
+      final normalizedTrackId = storage.normalizeTrackId(trackId);
+      final spoolKey = '$normalizedTrackId|$videoId';
+
+      final cachedPath = storage.getCachedPath(trackId) ??
+          (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
+          (cacheDir != null
+              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: format)}'
+              : null);
+
+      if (cachedPath != null) {
+        final cachedFile = File(cachedPath);
+        if (await cachedFile.exists()) {
+          logger.i('[AudioStreamingProxy] Serving cached Deezer audio: $trackTitle');
+          return await _serveLocalFile(
+            file: cachedFile,
+            request: request,
+            contentType: contentType,
+          );
+        }
+      }
+
+      if (_inFlightSpools.containsKey(spoolKey)) {
+        try {
+          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
+          if (cachedPath != null) {
+            final cachedFile = File(cachedPath);
+            if (await cachedFile.exists()) {
+              return await _serveLocalFile(
+                file: cachedFile,
+                request: request,
+                contentType: contentType,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      final decryptor = DeezerBlowfishStripeDecryptor(
+        keyBytes: keyBytes,
+        ivBytes: ivBytes,
+        stripeSize: stripeSize,
+        stripeInterval: stripeInterval,
+      );
+
+      final cancelToken = HttpCancelToken();
+      final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
+        ..headers.addAll(headers);
+
+      final response = await AppHttpClient.instance.send(
+        upstreamRequest,
+        cancelToken: cancelToken,
+        timeout: const Duration(seconds: 30),
+      );
+
+      final statusCode = response.statusCode;
+      if (statusCode >= 500) {
+        unawaited(response.stream.listen(null).cancel());
+        return shelf.Response.internalServerError(
+          body: 'Upstream error: HTTP $statusCode',
+        );
+      }
+      if (statusCode < 200 || statusCode >= 300) {
+        unawaited(response.stream.listen(null).cancel());
+        return shelf.Response(statusCode, body: 'Upstream error: HTTP $statusCode');
+      }
+
+      final upstreamStream = response.stream;
+      final isStartOfStream = request.headers['range'] == null ||
+          request.headers['range'] == 'bytes=0-' ||
+          request.headers['range'] == 'bytes=0';
+      final shouldSpool = allowSpool &&
+          isStartOfStream &&
+          AudioCacheManager.instance.autoCacheEnabled &&
+          !storage.isStorageFull &&
+          !storage.isTrackCached(normalizedTrackId) &&
+          !AudioCacheManager.instance.isDownloading(trackId) &&
+          !_inFlightSpools.containsKey(spoolKey);
+
+      String? tempPartPath;
+      String? finalFilePath;
+      IOSink? fileSink;
+      File? partFile;
+      Completer<void>? spoolCompleter;
+
+      if (shouldSpool && cacheDir != null) {
+        final fileName = storage.buildSafeCacheFileName(
+          normalizedTrackId,
+          videoId,
+          extension: format,
+        );
+        finalFilePath = '${cacheDir.path}/$fileName';
+        tempPartPath = '$finalFilePath.part';
+        partFile = File(tempPartPath);
+        fileSink = partFile.openWrite();
+        spoolCompleter = Completer<void>();
+        spoolCompleter.future.ignore();
+        _inFlightSpools[spoolKey] = spoolCompleter.future;
+      }
+
+      StreamSubscription<List<int>>? upstreamSub;
+      var finalizedOrAborted = false;
+      var spoolReleased = false;
+
+      void releaseSpoolLock() {
+        if (spoolReleased) return;
+        spoolReleased = true;
+        _inFlightSpools.remove(spoolKey);
+        if (spoolCompleter != null && !spoolCompleter.isCompleted) {
+          spoolCompleter.complete();
+        }
+      }
+
+      Future<void> abortStream() async {
+        if (finalizedOrAborted) return;
+        finalizedOrAborted = true;
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('Client disconnected');
+        }
+        await upstreamSub?.cancel();
+        try {
+          await fileSink?.close();
+        } catch (_) {}
+        final localPartFile = partFile;
+        try {
+          if (localPartFile != null && await localPartFile.exists()) {
+            await localPartFile.delete();
+          }
+        } catch (_) {}
+        releaseSpoolLock();
+      }
+
+      late final StreamController<List<int>> streamController;
+      streamController = StreamController<List<int>>(
+        onPause: () => upstreamSub?.pause(),
+        onResume: () => upstreamSub?.resume(),
+        onCancel: abortStream,
+      );
+
+      upstreamSub = upstreamStream.listen(
+        (chunk) {
+          if (finalizedOrAborted || streamController.isClosed) return;
+          final chunkBytes =
+              chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+          final out = decryptor.processChunk(chunkBytes);
+          if (out.isEmpty) return;
+          try {
+            fileSink?.add(out);
+          } catch (_) {}
+          streamController.add(out);
+        },
+        onError: (Object e, StackTrace st) {
+          final wasAborted = finalizedOrAborted;
+          unawaited(abortStream());
+          if (!wasAborted && !streamController.isClosed) {
+            streamController.addError(e, st);
+            streamController.close();
+          }
+        },
+        onDone: () async {
+          if (finalizedOrAborted) return;
+          finalizedOrAborted = true;
+          final trailing = decryptor.flush();
+          if (trailing.isNotEmpty && !streamController.isClosed) {
+            try {
+              fileSink?.add(trailing);
+            } catch (_) {}
+            streamController.add(trailing);
+          }
+          if (!streamController.isClosed) {
+            await streamController.close();
+          }
+          final localSink = fileSink;
+          final localPart = partFile;
+          if (localSink != null && localPart != null) {
+            try {
+              await localSink.flush();
+              await localSink.close();
+              if (await localPart.exists() && await localPart.length() > 0) {
+                await storage.registerCompletedDownload(
+                  trackId: normalizedTrackId,
+                  videoId: videoId,
+                  tempPartPath: tempPartPath!,
+                  finalFilePath: finalFilePath!,
+                  trackTitle: trackTitle,
+                  artistName: artistName,
+                  isUserDownload: false,
+                  qualityInfo: qualityInfo,
+                );
+                AudioCacheManager.instance.coordinator.setCompleted(trackId);
+                logger.i('[AudioStreamingProxy] Decrypted Deezer track cached: $trackTitle');
+              }
+            } catch (e) {
+              logger.w('[AudioStreamingProxy] Failed to finalize cached Deezer audio: $e');
+              try {
+                if (await localPart.exists()) await localPart.delete();
+              } catch (_) {}
+            } finally {
+              releaseSpoolLock();
+            }
+          } else {
+            releaseSpoolLock();
+          }
+        },
+        cancelOnError: true,
+      );
+
+      final responseHeaders = <String, String>{
+        'content-type': contentType,
+        'accept-ranges': 'none',
+      };
+
+      return shelf.Response(
+        statusCode,
+        body: streamController.stream,
+        headers: responseHeaders,
+        context: const {'shelf.io.buffer_output': false},
+      );
+    } catch (e, stack) {
+      logger.e(
+        '[AudioStreamingProxy] Deezer Blowfish stream error: $e',
+        error: e,
+        stackTrace: stack,
+      );
+      return shelf.Response.internalServerError(
+        body: 'Deezer Blowfish stream error: $e',
+      );
+    }
+  }
+
+  static final RegExp _extXMapUriRegex = RegExp(
+    r'URI="([^"]+)"|URI=([^,\s]+)',
+    caseSensitive: false,
+  );
+  static final RegExp _bandwidthRegex = RegExp(
+    r'BANDWIDTH=(\d+)',
+    caseSensitive: false,
+  );
+
+  /// Assembles an HLS `.m3u8` stream (optional fMP4 `#EXT-X-MAP` init + segments)
+  /// into a single sequential audio stream for live playback and offline caching/downloading.
+  Future<shelf.Response> _handleHlsStream({
+    required shelf.Request request,
+    required String trackId,
+    required String videoId,
+    required String trackTitle,
+    required String artistName,
+    required String targetUrl,
+    required Map<String, String> headers,
+    Map<String, dynamic>? customData,
+    bool allowSpool = true,
+    ActiveTrackQualityInfo? qualityInfo,
+  }) async {
+    void Function()? releaseSpoolLock;
+    try {
+      final storage = AudioStorageService.instance;
+      final cacheDir = storage.cacheDirectory;
+      final container = customData?['container']?.toString() ?? 'm4a';
+      final contentType = _contentTypeForFormat(container);
+      final normalizedTrackId = storage.normalizeTrackId(trackId);
+      final spoolKey = '$normalizedTrackId|$videoId';
+
+      final cachedPath = storage.getCachedPath(trackId) ??
+          (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
+          (cacheDir != null
+              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: container == 'mp4' ? 'm4a' : container)}'
+              : null);
+      if (cachedPath != null) {
+        final cachedFile = File(cachedPath);
+        if (await cachedFile.exists()) {
+          return await _serveLocalFile(
+            file: cachedFile,
+            request: request,
+            contentType: contentType,
+          );
+        }
+      }
+
+      if (request.method.toUpperCase() == 'HEAD') {
+        return shelf.Response.ok(
+          null,
+          headers: {
+            'content-type': contentType,
+            'accept-ranges': 'none',
+          },
+        );
+      }
+
+      if (_inFlightSpools.containsKey(spoolKey)) {
+        try {
+          logger.d('[AudioStreamingProxy] Awaiting in-flight HLS spool for $trackTitle');
+          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
+          if (cachedPath != null) {
+            final cachedFile = File(cachedPath);
+            if (await cachedFile.exists()) {
+              return await _serveLocalFile(
+                file: cachedFile,
+                request: request,
+                contentType: contentType,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      final cancelToken = HttpCancelToken();
+
+      Future<({Uri uri, String text})> fetchPlaylist(String url) async {
+        final bytes = await AppHttpClient.instance.getBytes(
+          url,
+          headers: headers,
+          cancelToken: cancelToken,
+          timeout: const Duration(seconds: 30),
+        );
+        return (uri: Uri.parse(url), text: utf8.decode(bytes));
+      }
+
+      var playlist = await fetchPlaylist(targetUrl);
+      var lines = const LineSplitter()
+          .convert(playlist.text)
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+
+      // If master playlist, select the highest-bandwidth variant media playlist.
+      if (lines.any((l) => l.startsWith('#EXT-X-STREAM-INF'))) {
+        String? bestVariantUri;
+        var bestBandwidth = -1;
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i];
+          if (!line.startsWith('#EXT-X-STREAM-INF')) continue;
+          final bwMatch = _bandwidthRegex.firstMatch(line);
+          final bw = bwMatch != null ? (int.tryParse(bwMatch.group(1)!) ?? 0) : 0;
+          for (var j = i + 1; j < lines.length; j++) {
+            final nextLine = lines[j];
+            if (nextLine.startsWith('#')) continue;
+            if (bw >= bestBandwidth) {
+              bestBandwidth = bw;
+              bestVariantUri = playlist.uri.resolve(nextLine).toString();
+            }
+            break;
+          }
+        }
+        if (bestVariantUri != null) {
+          playlist = await fetchPlaylist(bestVariantUri);
+          lines = const LineSplitter()
+              .convert(playlist.text)
+              .map((l) => l.trim())
+              .where((l) => l.isNotEmpty)
+              .toList();
+        }
+      }
+
+      String? initSegmentUrl;
+      final segmentUrls = <String>[];
+      for (final line in lines) {
+        if (line.startsWith('#EXT-X-MAP:')) {
+          final match = _extXMapUriRegex.firstMatch(line);
+          final rawMapUri = match?.group(1) ?? match?.group(2);
+          if (rawMapUri != null && rawMapUri.isNotEmpty) {
+            initSegmentUrl ??= playlist.uri.resolve(rawMapUri).toString();
+          }
+          continue;
+        }
+        if (line.startsWith('#')) continue;
+        segmentUrls.add(playlist.uri.resolve(line).toString());
+      }
+
+      if (segmentUrls.isEmpty) {
+        return shelf.Response(502, body: 'Empty HLS media playlist');
+      }
+
+      final allUrls = <String>[
+        ?initSegmentUrl,
+        ...segmentUrls,
+      ];
+
+      final isStartOfStream = request.headers['range'] == null ||
+          request.headers['range'] == 'bytes=0-' ||
+          request.headers['range'] == 'bytes=0';
+      final shouldSpool = allowSpool &&
+          isStartOfStream &&
+          AudioCacheManager.instance.autoCacheEnabled &&
+          !storage.isStorageFull &&
+          !storage.isTrackCached(normalizedTrackId) &&
+          !AudioCacheManager.instance.isDownloading(trackId) &&
+          !_inFlightSpools.containsKey(spoolKey);
+
+      String? tempPartPath;
+      String? finalFilePath;
+      IOSink? fileSink;
+      File? partFile;
+      Completer<void>? spoolCompleter;
+      var spoolReleased = false;
+
+      if (shouldSpool && cacheDir != null) {
+        final ext = container == 'mp4' ? 'm4a' : container;
+        final fileName = storage.buildSafeCacheFileName(
+          normalizedTrackId,
+          videoId,
+          extension: ext,
+        );
+        finalFilePath = '${cacheDir.path}/$fileName';
+        tempPartPath = '$finalFilePath.part';
+        partFile = File(tempPartPath);
+        fileSink = partFile.openWrite();
+        spoolCompleter = Completer<void>();
+        spoolCompleter.future.ignore();
+        _inFlightSpools[spoolKey] = spoolCompleter.future;
+      }
+
+      releaseSpoolLock = () {
+        if (spoolReleased || spoolCompleter == null) return;
+        spoolReleased = true;
+        _inFlightSpools.remove(spoolKey);
+        if (!spoolCompleter.isCompleted) {
+          spoolCompleter.complete();
+        }
+      };
+
+      var isCancelled = false;
+      var sinkClosed = false;
+      Completer<void>? resumeCompleter;
+
+      Future<void> cleanupPartialFile() async {
+        final localSink = fileSink;
+        final localPart = partFile;
+        if (localSink != null && !sinkClosed) {
+          sinkClosed = true;
+          try {
+            await localSink.close();
+          } catch (_) {}
+        }
+        if (localPart != null) {
+          try {
+            if (await localPart.exists()) await localPart.delete();
+          } catch (_) {}
+        }
+        releaseSpoolLock?.call();
+      }
+
+      void wakeLoop() {
+        final c = resumeCompleter;
+        resumeCompleter = null;
+        if (c != null && !c.isCompleted) c.complete();
+      }
+
+      late final StreamController<List<int>> streamController;
+      streamController = StreamController<List<int>>(
+        onListen: wakeLoop,
+        onPause: () {
+          resumeCompleter ??= Completer<void>();
+        },
+        onResume: wakeLoop,
+        onCancel: () async {
+          isCancelled = true;
+          if (!cancelToken.isCancelled) {
+            cancelToken.cancel('Client disconnected');
+          }
+          wakeLoop();
+          await cleanupPartialFile();
+        },
+      );
+
+      unawaited(() async {
+        try {
+          for (final segUrl in allUrls) {
+            if (isCancelled || streamController.isClosed) break;
+
+            while ((!streamController.hasListener || streamController.isPaused) &&
+                !isCancelled &&
+                !streamController.isClosed) {
+              resumeCompleter ??= Completer<void>();
+              await resumeCompleter!.future;
+            }
+            if (isCancelled || streamController.isClosed) break;
+
+            final segBytes = await AppHttpClient.instance.getBytes(
+              segUrl,
+              headers: headers,
+              cancelToken: cancelToken,
+              timeout: const Duration(seconds: 30),
+            );
+            if (isCancelled || streamController.isClosed) break;
+            if (segBytes.isEmpty) continue;
+
+            if (!sinkClosed) {
+              try {
+                fileSink?.add(segBytes);
+              } catch (_) {}
+            }
+            streamController.add(segBytes);
+            await Future<void>.delayed(Duration.zero);
+          }
+
+          if (isCancelled) {
+            await cleanupPartialFile();
+            if (!streamController.isClosed) {
+              await streamController.close();
+            }
+            return;
+          }
+
+          if (!streamController.isClosed) {
+            await streamController.close();
+          }
+          final localPartFile = partFile;
+          final localSink = fileSink;
+          if (localSink != null && !sinkClosed) {
+            sinkClosed = true;
+            try {
+              await localSink.flush();
+              await localSink.close();
+              if (localPartFile != null &&
+                  await localPartFile.exists() &&
+                  await localPartFile.length() > 0) {
+                await storage.registerCompletedDownload(
+                  trackId: normalizedTrackId,
+                  videoId: videoId,
+                  tempPartPath: tempPartPath!,
+                  finalFilePath: finalFilePath!,
+                  trackTitle: trackTitle,
+                  artistName: artistName,
+                  isUserDownload: false,
+                  qualityInfo: qualityInfo,
+                );
+                AudioCacheManager.instance.coordinator.setCompleted(trackId);
+                logger.i('[AudioStreamingProxy] HLS track assembled and cached: $trackTitle');
+              }
+            } finally {
+              releaseSpoolLock?.call();
+            }
+          } else {
+            releaseSpoolLock?.call();
+          }
+        } catch (e, st) {
+          if (isCancelled || e is HttpCancelledException) {
+            logger.d('[AudioStreamingProxy] HLS stream cancelled: $trackTitle');
+            await cleanupPartialFile();
+            if (!streamController.isClosed) {
+              await streamController.close();
+            }
+          } else {
+            logger.e(
+              '[AudioStreamingProxy] Error assembling HLS stream: $e',
+              error: e,
+              stackTrace: st,
+            );
+            if (!streamController.isClosed) {
+              streamController.addError(e, st);
+              await streamController.close();
+            }
+            await cleanupPartialFile();
+          }
+        }
+      }());
+
+      return shelf.Response.ok(
+        streamController.stream,
+        headers: {
+          'content-type': contentType,
+          'accept-ranges': 'none',
+        },
+        context: const {'shelf.io.buffer_output': false},
+      );
+    } catch (e, stack) {
+      releaseSpoolLock?.call();
+      logger.e('[AudioStreamingProxy] HLS stream error: $e', error: e, stackTrace: stack);
+      return shelf.Response.internalServerError(body: 'HLS stream error: $e');
+    }
+  }
+}
+
+/// Stateful stripe decryptor for Deezer `BF_CBC_STRIPE` audio streams.
+///
+/// Every [stripeInterval]-th complete [stripeSize]-byte stripe (index 0, 3, 6, ...)
+/// is encrypted with Blowfish-CBC using [keyBytes] and a reset [ivBytes].
+/// Trailing partial bytes (< [stripeSize]) are always unencrypted.
+@visibleForTesting
+class DeezerBlowfishStripeDecryptor {
+  DeezerBlowfishStripeDecryptor({
+    required Uint8List keyBytes,
+    required Uint8List ivBytes,
+    this.stripeSize = 2048,
+    this.stripeInterval = 3,
+  }) : _params = ParametersWithIV<KeyParameter>(
+         KeyParameter(keyBytes),
+         ivBytes,
+       ),
+       _stripeBuf = Uint8List(stripeSize);
+
+  final int stripeSize;
+  final int stripeInterval;
+  final ParametersWithIV<KeyParameter> _params;
+  final CBCBlockCipher _cbc = CBCBlockCipher(BlowfishEngine());
+  final Uint8List _stripeBuf;
+  int _stripeFill = 0;
+  int _stripeIndex = 0;
+
+  Uint8List processChunk(Uint8List chunk) {
+    if (chunk.isEmpty) return Uint8List(0);
+    final outBuilder = BytesBuilder(copy: false);
+    var offset = 0;
+
+    while (offset < chunk.length) {
+      final needed = stripeSize - _stripeFill;
+      final remaining = chunk.length - offset;
+      final toCopy = remaining < needed ? remaining : needed;
+
+      _stripeBuf.setRange(_stripeFill, _stripeFill + toCopy, chunk, offset);
+      _stripeFill += toCopy;
+      offset += toCopy;
+
+      if (_stripeFill == stripeSize) {
+        final stripeOut = Uint8List(stripeSize);
+        if (_stripeIndex % stripeInterval == 0) {
+          _cbc.init(false, _params);
+          for (var blockOff = 0; blockOff + 8 <= stripeSize; blockOff += 8) {
+            _cbc.processBlock(_stripeBuf, blockOff, stripeOut, blockOff);
+          }
+        } else {
+          stripeOut.setRange(0, stripeSize, _stripeBuf);
+        }
+        outBuilder.add(stripeOut);
+        _stripeFill = 0;
+        _stripeIndex++;
+      }
+    }
+
+    return outBuilder.takeBytes();
+  }
+
+  Uint8List flush() {
+    if (_stripeFill == 0) return Uint8List(0);
+    final trailing = Uint8List.fromList(_stripeBuf.sublist(0, _stripeFill));
+    _stripeFill = 0;
+    return trailing;
   }
 }
 

@@ -535,6 +535,12 @@ export async function loadCartridgeInQuickJS(
     const rec = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
     return computeTotp(String(secret ?? ''), Number(rec.stepSeconds ?? 30), Number(rec.digits ?? 6));
   });
+  registerAsyncHostMethod(cryptoObj, 'md5', async (input) => {
+    return crypto.createHash('md5').update(String(input ?? ''), 'utf8').digest('hex');
+  });
+  registerAsyncHostMethod(cryptoObj, 'sha1', async (input) => {
+    return crypto.createHash('sha1').update(String(input ?? ''), 'utf8').digest('hex');
+  });
   registerAsyncHostMethod(cryptoObj, 'sha256', async (input) => {
     return crypto.createHash('sha256').update(String(input ?? ''), 'utf8').digest('hex');
   });

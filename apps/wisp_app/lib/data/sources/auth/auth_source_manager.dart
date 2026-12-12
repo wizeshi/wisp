@@ -19,6 +19,7 @@ class AuthSourceManager extends ChangeNotifier {
   AuthSourceManager._();
 
   final Map<String, JsAuthSource> _sources = {};
+  final Map<String, String?> _cartridgeMinAppVersions = {};
   final Set<String> _explicitlyUninstalled = {};
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -31,6 +32,7 @@ class AuthSourceManager extends ChangeNotifier {
     final key = id.trim().toLowerCase();
     _explicitlyUninstalled.add(key);
     final source = _sources.remove(key);
+    _cartridgeMinAppVersions.remove(key);
     source?.dispose();
     logger.i('[AuthSourceManager] Unregistered auth cartridge: $key');
     notifyListeners();
@@ -49,6 +51,7 @@ class AuthSourceManager extends ChangeNotifier {
       s.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
     _explicitlyUninstalled.clear();
     _initialized = false;
     _initFuture = null;
@@ -101,9 +104,44 @@ class AuthSourceManager extends ChangeNotifier {
       s.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
     _initialized = false;
     _initFuture = null;
     await initialize();
+    notifyListeners();
+  }
+
+  /// Incrementally loads newly-compatible cartridges or unloads incompatible ones
+  /// without disposing/reloading already-compatible cartridges.
+  Future<void> syncMinVersionBypass({
+    @visibleForTesting List<Directory>? directoriesOverride,
+  }) async {
+    if (AppVersionUtils.bypassMinAppVersion) {
+      final beforeKeys = _sources.keys.toSet();
+      await _loadDiskCartridges(directoriesOverride: directoriesOverride);
+      final changed =
+          _sources.length != beforeKeys.length ||
+          !_sources.keys.every(beforeKeys.contains);
+      if (changed) {
+        notifyListeners();
+      }
+      return;
+    }
+
+    final toRemove = <String>[];
+    for (final entry in _cartridgeMinAppVersions.entries) {
+      if (!AppVersionUtils.isAppVersionCompatible(entry.value)) {
+        toRemove.add(entry.key);
+      }
+    }
+    if (toRemove.isEmpty) return;
+
+    for (final key in toRemove) {
+      _cartridgeMinAppVersions.remove(key);
+      final source = _sources.remove(key);
+      source?.dispose();
+      logger.i('[AuthSourceManager] Unloaded incompatible auth cartridge: $key');
+    }
     notifyListeners();
   }
 
@@ -115,6 +153,7 @@ class AuthSourceManager extends ChangeNotifier {
       source.dispose();
     }
     _sources.clear();
+    _cartridgeMinAppVersions.clear();
     super.dispose();
   }
 
@@ -130,25 +169,7 @@ class AuthSourceManager extends ChangeNotifier {
   Future<void> _doInitialize() async {
     logger.i('[AuthSourceManager] Initializing auth cartridges...');
     try {
-      final userDir = await getCartridgesDirectory();
-      await _loadDirectory(userDir);
-
-      final autoRegisterDev =
-          await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
-      if (autoRegisterDev) {
-        final devPaths = [
-          p.join(Directory.current.path, 'cartridges', 'auth'),
-          p.join(Directory.current.path, '..', '..', 'cartridges', 'auth'),
-          p.join(Directory.current.path, '..', 'cartridges', 'auth'),
-        ];
-        for (final dp in devPaths) {
-          final d = Directory(dp);
-          if (d.existsSync() && !p.equals(d.path, userDir.path)) {
-            await _loadDirectory(d);
-            break;
-          }
-        }
-      }
+      await _loadDiskCartridges();
     } catch (e, stack) {
       logger.e(
         '[AuthSourceManager] Error initializing: $e',
@@ -159,6 +180,38 @@ class AuthSourceManager extends ChangeNotifier {
     _initialized = true;
     logger.i('[AuthSourceManager] Initialized with ${_sources.length} sources');
     notifyListeners();
+  }
+
+  Future<void> _loadDiskCartridges({
+    List<Directory>? directoriesOverride,
+  }) async {
+    if (directoriesOverride != null) {
+      for (final d in directoriesOverride) {
+        await _loadDirectory(d);
+      }
+      return;
+    }
+
+    final userDir = await getCartridgesDirectory();
+    await _loadDirectory(userDir);
+
+    await PreferencesProvider.isBypassCartridgeMinVersionEnabledStatic();
+    final autoRegisterDev =
+        await PreferencesProvider.isAutoRegisterLocalCartridgesEnabledStatic();
+    if (autoRegisterDev) {
+      final devPaths = [
+        p.join(Directory.current.path, 'cartridges', 'auth'),
+        p.join(Directory.current.path, '..', '..', 'cartridges', 'auth'),
+        p.join(Directory.current.path, '..', 'cartridges', 'auth'),
+      ];
+      for (final dp in devPaths) {
+        final d = Directory(dp);
+        if (d.existsSync() && !p.equals(d.path, userDir.path)) {
+          await _loadDirectory(d);
+          break;
+        }
+      }
+    }
   }
 
   Future<void> _loadDirectory(Directory dir) async {
@@ -218,6 +271,7 @@ class AuthSourceManager extends ChangeNotifier {
           );
           await source.initialize();
           _sources[key] = source;
+          _cartridgeMinAppVersions[key] = minAppVer;
         } catch (e) {
           logger.e(
             '[AuthSourceManager] Failed loading auth cartridge at ${entity.path}: $e',

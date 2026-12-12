@@ -25,7 +25,9 @@ class CartridgePackage {
   final List<CartridgeDependency> dependencies;
   final int? capabilityTier;
   final String? minAppVersion;
-  final bool isCompatible;
+  final bool _isCompatible;
+
+  bool get isCompatible => AppVersionUtils.bypassMinAppVersion || _isCompatible;
 
   /// Repository provenance
   final String repoId;
@@ -140,7 +142,7 @@ class CartridgePackage {
     this.files = const ['manifest.json', 'index.js'],
     this.entry = 'index.js',
     this.minAppVersion,
-    this.isCompatible = true,
+    bool isCompatible = true,
     this.repoId = CartridgeRepository.officialRepoId,
     this.repoName = 'Official',
     this.isOfficial = true,
@@ -152,7 +154,7 @@ class CartridgePackage {
     this.installedRepoId,
     this.installedRepoName,
     this.isEnabled = true,
-  });
+  }) : _isCompatible = isCompatible;
 
   factory CartridgePackage.fromJson(
     Map<String, dynamic> json, {
@@ -284,7 +286,7 @@ class CartridgePackage {
       files: files,
       entry: entry,
       minAppVersion: minAppVersion,
-      isCompatible: isCompatible,
+      isCompatible: _isCompatible,
       repoId: repoId ?? this.repoId,
       repoName: repoName ?? this.repoName,
       isOfficial: isOfficial ?? this.isOfficial,

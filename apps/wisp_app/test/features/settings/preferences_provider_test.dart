@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 Future<void> _waitUntilLoaded(PreferencesProvider provider) async {
@@ -176,6 +177,45 @@ void main() {
       await provider.setUiScalePercent(70);
       await provider.stepUiScalePercent(-1);
       expect(provider.uiScalePercent, 70);
+    });
+  });
+
+  group('PreferencesProvider bypass cartridge min version', () {
+    tearDown(() {
+      AppVersionUtils.bypassMinAppVersion = false;
+    });
+
+    test('persists bypass setting and gates activation on debugModeEnabled', () async {
+      SharedPreferences.setMockInitialValues({
+        'debug_mode_enabled': true,
+      });
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+
+      expect(provider.debugModeEnabled, isTrue);
+      expect(provider.bypassCartridgeMinVersion, isFalse);
+      expect(AppVersionUtils.bypassMinAppVersion, isFalse);
+
+      await provider.setBypassCartridgeMinVersion(true);
+      expect(provider.bypassCartridgeMinVersion, isTrue);
+      expect(AppVersionUtils.bypassMinAppVersion, isTrue);
+      expect(
+        await PreferencesProvider.isBypassCartridgeMinVersionEnabledStatic(),
+        isTrue,
+      );
+
+      // Disabling debug mode turns off the active bypass immediately.
+      await provider.setDebugModeEnabled(false);
+      expect(AppVersionUtils.bypassMinAppVersion, isFalse);
+      expect(
+        await PreferencesProvider.isBypassCartridgeMinVersionEnabledStatic(),
+        isFalse,
+      );
+
+      // Re-enabling debug mode restores the persisted bypass flag.
+      await provider.setDebugModeEnabled(true);
+      expect(AppVersionUtils.bypassMinAppVersion, isTrue);
     });
   });
 }

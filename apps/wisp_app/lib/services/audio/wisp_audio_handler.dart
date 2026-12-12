@@ -1550,6 +1550,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
   }
 
+  void invalidatePrefetchedSources() {
+    _invalidatePlaybackPrefetch(clearSources: true);
+    _preloadedNextTrack = null;
+    unawaited(_engine.clearPreload());
+  }
+
   void _invalidatePlaybackPrefetch({bool clearSources = false}) {
     _prefetchGeneration++;
     _prefetchSourceTasks.clear();
@@ -1906,10 +1912,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       }
     }
 
-    final audioYouTubeEnabled =
-        await PreferencesProvider.isAudioYouTubeEnabled();
+    final orderedAudioSources =
+        await AudioSourceManager.instance.getOrderedSourcesAsync();
 
-    if (!audioYouTubeEnabled) {
+    if (orderedAudioSources.isEmpty) {
       throw Exception('All audio cartridges are disabled in Preferences.');
     }
 
@@ -1976,7 +1982,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       notifyListeners();
     }
 
-    // Stream through AudioStreamingProxy to spool audio chunks into cache without double-downloading
+    // Stream through AudioStreamingProxy to assemble HLS playlists / decrypt / spool
+    // audio chunks into cache without double-downloading. media_kit_libs_audio/libmpv
+    // cannot play fMP4 HLS .m3u8 playlists with #EXT-X-MAP directly, so live HLS streams
+    // must also go through AudioStreamingProxy._handleHlsStream.
     final proxy = AudioStreamingProxy.instance;
     if (!proxy.isRunning) {
       await proxy.start();
@@ -2138,7 +2147,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
         final proxy = AudioStreamingProxy.instance;
         final needsProxy = resolved.stream.customData?['cipher'] != null ||
-            resolved.stream.segmented != null;
+            resolved.stream.segmented != null ||
+            _isHlsStream(resolved.stream);
 
         String streamUrl = resolved.stream.url;
         if (needsProxy || proxy.isRunning) {
@@ -2727,7 +2737,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
         final proxy = AudioStreamingProxy.instance;
         final needsProxy = resolved.stream.customData?['cipher'] != null ||
-            resolved.stream.segmented != null;
+            resolved.stream.segmented != null ||
+            _isHlsStream(resolved.stream);
 
         String streamUrl = resolved.stream.url;
         if (needsProxy || proxy.isRunning) {
@@ -2761,6 +2772,15 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         );
       },
     );
+  }
+
+  static bool _isHlsStream(AudioStreamResult stream) {
+    if (stream.customData?['protocol']?.toString().toLowerCase() == 'hls') {
+      return true;
+    }
+    if (stream.format?.toLowerCase() == 'hls') return true;
+    final path = Uri.tryParse(stream.url)?.path.toLowerCase() ?? '';
+    return path.endsWith('.m3u8');
   }
 
   Future<Map<QueueDownloadResult, int>> downloadTracks(

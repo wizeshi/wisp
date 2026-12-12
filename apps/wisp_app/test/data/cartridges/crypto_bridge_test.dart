@@ -18,9 +18,27 @@ void main() {
       expect(otp2, '081804');
     });
 
-    test('sha1 and sha256 hex tests', () {
+    test('md5, sha1, and sha256 hex tests', () {
+      expect(CryptoBridgeUtils.md5Hex('hello world'), '5eb63bbbe01eeed093cb22bb8f5acdc3');
       expect(CryptoBridgeUtils.sha1Hex('hello world'), '2aae6c35c94fcfb415dbe95f408b9ce91ee846ed');
       expect(CryptoBridgeUtils.sha256Hex('hello world'), 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9');
+    });
+
+    test('Deezer Blowfish key derivation produces deterministic 16-byte key', () {
+      const secret = 'g4el58wc0zvf9na1';
+      final md5Hash = CryptoBridgeUtils.md5Hex('3135556');
+      expect(md5Hash.length, 32);
+      final buf = StringBuffer();
+      for (var i = 0; i < 16; i++) {
+        final b =
+            md5Hash.codeUnitAt(i) ^
+            md5Hash.codeUnitAt(i + 16) ^
+            secret.codeUnitAt(i);
+        buf.write((b & 0xff).toRadixString(16).padLeft(2, '0'));
+      }
+      final keyHex = buf.toString();
+      expect(keyHex.length, 32);
+      expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(keyHex), isTrue);
     });
 
     test('randomHex generates correct length', () {

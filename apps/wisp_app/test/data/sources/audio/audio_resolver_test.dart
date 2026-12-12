@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/audio/audio_resolver.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 
 class MockAudioSource extends AudioSource {
   @override
@@ -142,5 +145,50 @@ void main() {
     expect(reconstructed.cipher!.algorithm, 'aes-ctr');
     expect(reconstructed.cipher!.keyHex, '15f27328dddff2b91ab4461cb98c0ecf');
     expect(reconstructed.cipher!.ivMode, 'mp4-uuid');
+  });
+
+  test('AudioResolver.instance respects persisted audio priority order and disabled cartridges when preferences is null', () async {
+    SharedPreferences.setMockInitialValues({
+      'cartridge_priority_order_audio': ['soundcloud', 'spotify', 'qobuz'],
+      'disabled_cartridge_ids': ['audio:qobuz'],
+    });
+
+    final mgr = AudioSourceManager.instance;
+    mgr.resetForTesting();
+    addTearDown(mgr.resetForTesting);
+
+    mgr.registerSourceForTesting(
+      MockAudioSource(id: 'qobuz', name: 'Qobuz', priority: 90),
+    );
+    mgr.registerSourceForTesting(
+      MockAudioSource(id: 'spotify', name: 'Spotify', priority: 75),
+    );
+    mgr.registerSourceForTesting(
+      MockAudioSource(id: 'soundcloud', name: 'SoundCloud', priority: 60),
+    );
+
+    final track = GenericSong(
+      id: 'track_prio_1',
+      source: 'spotify',
+      title: 'Instant Crush',
+      thumbnailUrl: '',
+      explicit: false,
+      durationSecs: 337,
+      artists: [
+        GenericSimpleArtist(
+          id: 'a1',
+          source: 'spotify',
+          name: 'Daft Punk',
+          thumbnailUrl: '',
+        ),
+      ],
+    );
+
+    final resolved = await AudioResolver.instance.resolveTrack(track);
+    expect(resolved, isNotNull);
+    expect(resolved!.cartridgeId, 'soundcloud');
+
+    final ordered = await mgr.getOrderedSourcesAsync();
+    expect(ordered.map((s) => s.id).toList(), ['soundcloud', 'spotify']);
   });
 }

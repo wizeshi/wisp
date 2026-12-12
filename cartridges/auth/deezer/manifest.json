@@ -1,0 +1,16 @@
+{
+  "id": "deezer",
+  "name": "Deezer Auth",
+  "version": "1.0.0",
+  "type": "auth",
+  "service": "deezer",
+  "entry": "index.js",
+  "author": "wizeshi",
+  "description": "Authentication and session management cartridge for Deezer",
+  "priority": 80,
+  "minAppVersion": "26.12.1",
+  "permissions": [
+    "network"
+  ],
+  "homepage": "https://www.deezer.com/"
+}

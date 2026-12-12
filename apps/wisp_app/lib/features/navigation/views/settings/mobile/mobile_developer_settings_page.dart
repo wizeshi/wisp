@@ -77,11 +77,18 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Selector<PreferencesProvider, (bool, bool)>(
-      selector: (_, prefs) =>
-          (prefs.debugModeEnabled, prefs.autoRegisterLocalCartridges),
+    return Selector<PreferencesProvider, (bool, bool, bool)>(
+      selector: (_, prefs) => (
+        prefs.debugModeEnabled,
+        prefs.autoRegisterLocalCartridges,
+        prefs.bypassCartridgeMinVersion,
+      ),
       builder: (context, state, _) {
-        final (debugModeEnabled, autoRegisterLocalCartridges) = state;
+        final (
+          debugModeEnabled,
+          autoRegisterLocalCartridges,
+          bypassCartridgeMinVersion,
+        ) = state;
 
         return MobileSettingsSubpageScaffold(
           title: 'Developer',
@@ -95,7 +102,7 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
                 context.read<PreferencesProvider>().setDebugModeEnabled(value);
               },
             ),
-            if (debugModeEnabled)
+            if (debugModeEnabled) ...[
               MobileSettingsToggleTile(
                 title: 'Auto-register local cartridges',
                 subtitle: 'Register cartridges from local repo automatically',
@@ -106,6 +113,17 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
                       .setAutoRegisterLocalCartridges(value);
                 },
               ),
+              MobileSettingsToggleTile(
+                title: 'Bypass Cartridge minimum version',
+                subtitle: 'Allow cartridges requiring a newer wisp version',
+                value: bypassCartridgeMinVersion,
+                onChanged: (value) {
+                  context
+                      .read<PreferencesProvider>()
+                      .setBypassCartridgeMinVersion(value);
+                },
+              ),
+            ],
             const MobileSettingsDivider(),
             const MobileSettingsSectionHeader('Cartridge tools'),
             MobileSettingsActionTile(

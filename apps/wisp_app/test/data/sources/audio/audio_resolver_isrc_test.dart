@@ -82,15 +82,22 @@ void main() {
     }
   });
 
-  test('supportsIsrcSearch defaults false for YouTube and true for JsAudioSource', () {
+  test('supportsIsrcSearch defaults false for YouTube and respects manifest override on JsAudioSource', () {
     final yt = YouTubeAudioSource();
-    final js = JsAudioSource(
+    final jsDefault = JsAudioSource(
       id: 'qobuz',
       name: 'Qobuz',
       script: '',
     );
+    final jsSoundCloud = JsAudioSource(
+      id: 'soundcloud',
+      name: 'SoundCloud',
+      supportsIsrcSearch: false,
+      script: '',
+    );
     expect(yt.supportsIsrcSearch, isFalse);
-    expect(js.supportsIsrcSearch, isTrue);
+    expect(jsDefault.supportsIsrcSearch, isTrue);
+    expect(jsSoundCloud.supportsIsrcSearch, isFalse);
   });
 
   test('skips ISRC lookup when cached mapping hits or source does not use ISRC', () async {

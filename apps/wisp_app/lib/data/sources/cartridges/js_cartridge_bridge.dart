@@ -599,6 +599,26 @@ class JsCartridgeBridge {
       return '';
     });
 
+    runtime.onMessage('wisp_crypto_md5', (dynamic args) {
+      int? cbId;
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        cbId = map['cbId'] as int?;
+        final text = map['text'] as String? ?? '';
+        final hash = CryptoBridgeUtils.md5Hex(text);
+        if (cbId != null) {
+          resolveJsCallback(runtime, cbId, {'hash': hash});
+        }
+      } catch (e) {
+        if (cbId != null) {
+          resolveJsCallback(runtime, cbId, {'hash': '', 'error': e.toString()});
+        }
+      }
+      return '';
+    });
+
     runtime.onMessage('wisp_crypto_sha1', (dynamic args) {
       int? cbId;
       try {
@@ -788,9 +808,21 @@ class JsCartridgeBridge {
               (map['targetCookies'] as List?)?.map((e) => e.toString()).toList() ??
                   [];
           final redirectUrlPrefix = map['redirectUrlPrefix'] as String?;
+          final requiredHost = map['requiredHost'] as String?;
+          final cookieUrls =
+              (map['cookieUrls'] as List?)?.map((e) => e.toString()).toList() ??
+                  const <String>[];
 
           if (url == null || cbId == null) {
             throw ArgumentError('url and cbId are required for wisp_auth_open_login');
+          }
+
+          if (Platform.isLinux) {
+            resolveJsCallback(runtime, cbId, {
+              'error':
+                  'UNSUPPORTED_PLATFORM: Embedded webview login is not available on Linux',
+            });
+            return;
           }
 
           final isMobile = isMobilePlatform;
@@ -811,6 +843,8 @@ class JsCartridgeBridge {
                 title: title,
                 targetCookies: targetCookies,
                 redirectUrlPrefix: redirectUrlPrefix,
+                requiredHost: requiredHost,
+                cookieUrls: cookieUrls,
               ),
             ),
           );
@@ -1490,6 +1524,15 @@ class JsCartridgeBridge {
               sendMessage('wisp_crypto_hmac_sha1', JSON.stringify({ cbId: cbId, key: key, data: data }));
             });
           },
+          md5: function(text) {
+            return new Promise(function(resolve) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+                resolve(res ? res.hash : '');
+              };
+              sendMessage('wisp_crypto_md5', JSON.stringify({ cbId: cbId, text: text }));
+            });
+          },
           sha1: function(text) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
@@ -1737,7 +1780,9 @@ class JsCartridgeBridge {
                 url: options.url,
                 title: options.title || 'Login',
                 targetCookies: options.captureCookies || options.targetCookies || [],
-                redirectUrlPrefix: options.redirectUrlPrefix || null
+                redirectUrlPrefix: options.redirectUrlPrefix || null,
+                requiredHost: options.requiredHost || null,
+                cookieUrls: options.cookieUrls || []
               }));
             });
           },

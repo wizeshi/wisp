@@ -29,6 +29,7 @@ export interface CartridgeManifest {
   capabilities?: string[];
   permissions?: string[];
   dependencies?: CartridgeDependencySpec[];
+  supportsIsrcSearch?: boolean;
 }
 
 export interface GenericSimpleArtist {
@@ -338,6 +339,8 @@ export interface WispBridge {
   crypto: {
     randomHex(byteLength: number): Promise<string>;
     totp(base32Secret: string, options?: { stepSeconds?: number; digits?: number }): Promise<string>;
+    md5(input: string): Promise<string>;
+    sha1(input: string): Promise<string>;
     sha256(input: string): Promise<string>;
     hmacSha256(key: string, data: string): Promise<string>;
     generateP256KeyPair(): Promise<{ publicKeyHex: string; privateKeyHex: string; publicKeySpkiB64?: string }>;

@@ -44,8 +44,11 @@ afterEach(() => {
 
 describe('Built-in wisp Cartridges Validation', () => {
   const builtInPaths = [
+    'audio/deezer',
     'audio/qobuz',
+    'audio/soundcloud',
     'audio/spotify',
+    'auth/deezer',
     'auth/spicylyrics',
     'auth/spotify',
     'lyrics/betterlyrics',
@@ -164,10 +167,13 @@ describe('Cartridge CLI Authoring & Testing Workflow', () => {
 
     expect(existsSync(outputFile)).toBe(true);
     expect(index.indexVersion).toBe(1);
-    expect(index.cartridges).toHaveLength(9);
+    expect(index.cartridges).toHaveLength(12);
     const keys = index.cartridges.map((c) => `${c.type}/${c.id}`);
     expect(keys).toEqual([...keys].sort());
+    expect(keys).toContain('audio/deezer');
     expect(keys).toContain('audio/qobuz');
+    expect(keys).toContain('audio/soundcloud');
+    expect(keys).toContain('auth/deezer');
     expect(keys).toContain('metadata/spotify');
   });
 });

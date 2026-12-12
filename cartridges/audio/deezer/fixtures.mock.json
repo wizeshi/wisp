@@ -1,0 +1,75 @@
+{
+  "sessions": {
+    "deezer": {
+      "cookies": {
+        "arl": "mock_arl_token",
+        "sid": "mock_sid"
+      },
+      "apiToken": "mock_check_form",
+      "licenseToken": "mock_license_token",
+      "userId": "123456",
+      "isPremium": true,
+      "canStreamHq": true,
+      "canStreamLossless": true,
+      "expiresAtMs": 4102444800000
+    }
+  },
+  "mockFetch": [
+    {
+      "url": "https://api.deezer.com/search/track",
+      "method": "GET",
+      "match": "includes",
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "id": 3135556,
+            "readable": true,
+            "title": "Harder Better Faster Stronger",
+            "duration": 224,
+            "artist": { "name": "Daft Punk" },
+            "album": {
+              "title": "Discovery",
+              "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/test/500x500.jpg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "url": "method=song.getData",
+      "method": "POST",
+      "match": "includes",
+      "status": 200,
+      "body": {
+        "results": {
+          "SNG_ID": "3135556",
+          "TRACK_TOKEN": "mock_track_token_abc"
+        }
+      }
+    },
+    {
+      "url": "https://media.deezer.com/v1/get_url",
+      "method": "POST",
+      "match": "exact",
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "media": [
+              {
+                "format": "FLAC",
+                "exp": 1900000000,
+                "sources": [
+                  {
+                    "url": "https://e-cdns-proxy-1.dzcdn.net/mobile/1/mock_encrypted_flac"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

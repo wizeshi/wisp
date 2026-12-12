@@ -60,11 +60,16 @@ class AppVersionUtils {
     return compareVersions(actualVersion, minVersion) >= 0;
   }
 
+  /// Developer override allowing cartridges with newer [minAppVersion] to load/install.
+  static bool bypassMinAppVersion = false;
+
   /// Returns true if [currentAppVersion] satisfies [minAppVersion].
   static bool isAppVersionCompatible(
     String? minAppVersion, {
     String currentAppVersion = WispInfo.version,
+    bool respectBypass = true,
   }) {
+    if (respectBypass && bypassMinAppVersion) return true;
     return meetsMinVersion(currentAppVersion, minAppVersion);
   }
 }

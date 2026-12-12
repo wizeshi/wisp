@@ -1,0 +1,19 @@
+{
+  "id": "soundcloud",
+  "name": "SoundCloud",
+  "version": "1.0.0",
+  "type": "audio",
+  "entry": "index.js",
+  "author": "wizeshi",
+  "description": "Zero-auth audio streaming fallback from SoundCloud (HLS AAC / Legacy Opus & MP3).",
+  "priority": 40,
+  "supportsIsrcSearch": false,
+  "supportedQualities": [
+    "standard",
+    "high"
+  ],
+  "minAppVersion": "26.12.1",
+  "permissions": [
+    "network"
+  ]
+}

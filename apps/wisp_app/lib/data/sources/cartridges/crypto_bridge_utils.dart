@@ -60,6 +60,11 @@ class CryptoBridgeUtils {
     return Uint8List.fromList(bytes);
   }
 
+  /// Computes MD5 hash of an input string in lowercase hexadecimal.
+  static String md5Hex(String input) {
+    return md5.convert(utf8.encode(input)).toString();
+  }
+
   /// Computes SHA-1 hash of an input string in hexadecimal.
   static String sha1Hex(String input) {
     return sha1.convert(utf8.encode(input)).toString();

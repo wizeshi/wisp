@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/local_playlist.dart';
+import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_about_settings_page.dart';
@@ -139,6 +140,7 @@ void main() {
 
   tearDown(() {
     CartridgesRepositoryService.instance.updatesAvailableCount.value = 0;
+    AppVersionUtils.bypassMinAppVersion = false;
   });
 
   group('MobileSettingsCategory', () {
@@ -489,5 +491,48 @@ void main() {
       expect(find.text('Select all'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
     });
+  });
+
+  group('MobileDeveloperSettingsPage', () {
+    testWidgets(
+      'shows Bypass Cartridge minimum version toggle only when debug mode is enabled',
+      (tester) async {
+        final prefsOff = await _createLoadedPreferences({
+          'debug_mode_enabled': false,
+        });
+        await tester.pumpWidget(
+          _wrapTestApp(
+            prefs: prefsOff,
+            localPlaylists: _FakeLocalPlaylistState(),
+            child: const MobileDeveloperSettingsPage(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Debug mode'), findsOneWidget);
+        expect(find.text('Auto-register local cartridges'), findsNothing);
+        expect(find.text('Bypass Cartridge minimum version'), findsNothing);
+
+        final prefsOn = await _createLoadedPreferences({
+          'debug_mode_enabled': true,
+        });
+        await tester.pumpWidget(
+          _wrapTestApp(
+            prefs: prefsOn,
+            localPlaylists: _FakeLocalPlaylistState(),
+            child: const MobileDeveloperSettingsPage(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Auto-register local cartridges'), findsOneWidget);
+        expect(find.text('Bypass Cartridge minimum version'), findsOneWidget);
+
+        await tester.tap(find.text('Bypass Cartridge minimum version'));
+        await tester.pumpAndSettle();
+        expect(prefsOn.bypassCartridgeMinVersion, isTrue);
+        expect(AppVersionUtils.bypassMinAppVersion, isTrue);
+      },
+    );
   });
 }
