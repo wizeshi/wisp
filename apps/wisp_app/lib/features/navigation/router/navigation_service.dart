@@ -122,6 +122,10 @@ class NavigationService {
     }
   }
 
+  Future<T?> pushSettingsSection<T>(String section) {
+    return router.push<T>('${AppRoutes.settingsSection}/$section');
+  }
+
   Future<T?> pushSettingsDownloads<T>() {
     return router.push<T>(AppRoutes.settingsDownloads);
   }

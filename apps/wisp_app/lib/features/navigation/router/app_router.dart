@@ -22,6 +22,8 @@ import '../views/artist/view.dart';
 import '../views/user/view.dart';
 import '../views/settings/view.dart';
 import '../views/settings/settings_downloads_view.dart';
+import '../views/settings/mobile/mobile_settings_category.dart';
+import '../views/settings/mobile/mobile_settings_category_page.dart';
 import '../views/dj/view.dart';
 import '../views/debug/view.dart';
 import '../views/player/full_player_view.dart';
@@ -277,6 +279,21 @@ class AppRouter {
               child: SettingsView(
                 initialSection:
                     state.uri.queryParameters[AppRoutes.paramSection],
+              ),
+            ),
+          ),
+          GoRoute(
+            parentNavigatorKey: rootNavigatorKey,
+            path: '${AppRoutes.settingsSection}/:section',
+            pageBuilder: (context, state) => _buildAdaptivePage(
+              state: state,
+              isTab: false,
+              child: MobileSettingsCategoryPage(
+                category:
+                    MobileSettingsCategory.fromSection(
+                      state.pathParameters['section'],
+                    ) ??
+                    MobileSettingsCategory.accounts,
               ),
             ),
           ),

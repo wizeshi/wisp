@@ -8,6 +8,7 @@ class AppRoutes {
   static const String search = '/search';
   static const String library = '/library';
   static const String settings = '/settings';
+  static const String settingsSection = '/settings/section';
   static const String settingsDownloads = '/settings/downloads';
   static const String settingsMarketplace = '/settings/marketplace';
   static const String list = '/list';

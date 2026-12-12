@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+532
+version: 26.12.1+536
 
 environment:
   sdk: ^3.10.7

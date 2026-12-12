@@ -154,6 +154,11 @@ class AppNavigation {
     NavigationService.instance.pushSettings(section: section);
   }
 
+  Future<void> openSettingsSection(String section) {
+    _collapseExpandedLibrary();
+    return NavigationService.instance.pushSettingsSection<void>(section);
+  }
+
   Future<void> openDownloads() {
     _collapseExpandedLibrary();
     return NavigationService.instance.pushSettingsDownloads<void>();

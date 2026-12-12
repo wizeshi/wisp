@@ -31,6 +31,9 @@ import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
 import 'package:wisp/features/settings/widgets/discord_settings_card.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/features/settings/widgets/update_widget.dart';
+import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_category.dart';
+import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_category_page.dart';
+import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_home.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
@@ -309,6 +312,16 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final isDesktop = isDesktopPlatform;
 
+    if (!isDesktop) {
+      final mappedCategory = MobileSettingsCategory.fromSection(
+        widget.initialSection,
+      );
+      if (mappedCategory != null) {
+        return MobileSettingsCategoryPage(category: mappedCategory);
+      }
+      return const MobileSettingsHome();
+    }
+
     final content = SettingsContent(
       initialSection: widget.initialSection,
       buildYouTubeCard: _buildYouTubeCard,
@@ -328,19 +341,7 @@ class _SettingsPageState extends State<SettingsPage> {
       showSnackBar: _showSnackBar,
     );
 
-    if (isDesktop) {
-      return Scaffold(backgroundColor: Colors.transparent, body: content);
-    }
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text('Settings'),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: content,
-    );
+    return Scaffold(backgroundColor: Colors.transparent, body: content);
   }
 
   Widget _buildUiScalePreferenceRow() {
