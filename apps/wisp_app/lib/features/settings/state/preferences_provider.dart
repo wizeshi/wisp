@@ -79,10 +79,12 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyCartridgeRepositories = 'cartridge_repositories_v1';
   static const _keyPreferredAudioQuality = 'preferred_audio_quality';
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
+  static const _keyDiscordPresenceEnabled = 'discord_presence_enabled';
   static const _keyUiScalePercent = 'ui_scale_percent';
 
   static const bool _defaultAllowWriting = true;
   static const bool _defaultLanConnectEnabled = true;
+  static const bool _defaultDiscordPresenceEnabled = true;
   static const AudioQuality _defaultPreferredAudioQuality = AudioQuality.auto;
   static const bool _defaultGaplessPlaybackEnabled = true;
   static const bool _defaultCrossfadeEnabled = false;
@@ -148,6 +150,9 @@ class PreferencesProvider extends ChangeNotifier {
 
   bool _lanConnectEnabled = _defaultLanConnectEnabled;
   bool get lanConnectEnabled => _lanConnectEnabled;
+
+  bool _discordPresenceEnabled = _defaultDiscordPresenceEnabled;
+  bool get discordPresenceEnabled => _discordPresenceEnabled;
 
   int _uiScalePercent = kDefaultUiScalePercent;
   int get uiScalePercent => _uiScalePercent;
@@ -242,6 +247,9 @@ class PreferencesProvider extends ChangeNotifier {
           _defaultAutoRegisterLocalCartridges;
       _lanConnectEnabled =
           prefs.getBool(_keyLanConnectEnabled) ?? _defaultLanConnectEnabled;
+      _discordPresenceEnabled =
+          prefs.getBool(_keyDiscordPresenceEnabled) ??
+          _defaultDiscordPresenceEnabled;
       _uiScalePercent = normalizeUiScalePercent(
         prefs.getInt(_keyUiScalePercent),
       );
@@ -748,6 +756,16 @@ class PreferencesProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyLanConnectEnabled, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setDiscordPresenceEnabled(bool enabled) async {
+    if (enabled == _discordPresenceEnabled) return;
+    _discordPresenceEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyDiscordPresenceEnabled, enabled);
     } catch (_) {}
   }
 

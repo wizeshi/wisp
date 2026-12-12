@@ -28,6 +28,7 @@ import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart'
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/features/settings/widgets/settings_content.dart';
 import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
+import 'package:wisp/features/settings/widgets/discord_settings_card.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/features/settings/widgets/update_widget.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
@@ -318,6 +319,7 @@ class _SettingsPageState extends State<SettingsPage> {
       buildUiScalePreferenceRow: _buildUiScalePreferenceRow,
       buildAudioPreferenceRow: _buildAudioPreferenceRow,
       buildHandoffPreferenceRow: _buildHandoffPreferenceRow,
+      buildSocialSection: (context) => const DiscordSettingsCard(),
       buildAnimatedCanvasRow: _buildAnimatedCanvasPreferenceRow,
       buildAllowWritingRow: _buildAllowWritingPreferenceRow,
       buildPausedBackgroundWidgetsRow: _buildPausedBackgroundWidgetsRow,

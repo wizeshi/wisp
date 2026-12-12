@@ -1,0 +1,6 @@
+packages/wisp_discord_sdk/native/**/*.dll filter=lfs diff=lfs merge=lfs -text
+packages/wisp_discord_sdk/native/**/*.lib filter=lfs diff=lfs merge=lfs -text
+packages/wisp_discord_sdk/native/**/*.aar filter=lfs diff=lfs merge=lfs -text
+packages/wisp_discord_sdk/native/**/*.so filter=lfs diff=lfs merge=lfs -text
+packages/wisp_discord_sdk/native/**/*.dylib filter=lfs diff=lfs merge=lfs -text
+packages/wisp_discord_sdk/native/**/*.xcframework/**/discord_partner_sdk filter=lfs diff=lfs merge=lfs -text

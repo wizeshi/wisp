@@ -63,6 +63,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Discord Social SDK OAuth2 deep link callback -->
+        <activity
+            android:name="com.discord.socialsdk.AuthenticationActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="discord-1467666801369288923" />
+            </intent-filter>
+        </activity>
+
         <!-- Audio service for background audio playback -->
         <service android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"

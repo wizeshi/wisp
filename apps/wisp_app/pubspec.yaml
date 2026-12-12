@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+528
+version: 26.12.1+532
 
 environment:
   sdk: ^3.10.7
@@ -93,6 +93,7 @@ dependencies:
 
   # Other local packages
   wisp_assets: any
+  wisp_discord_sdk: any
 
 dev_dependencies:
   flutter_test:

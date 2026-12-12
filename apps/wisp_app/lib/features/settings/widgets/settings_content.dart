@@ -25,6 +25,7 @@ class SettingsContent extends StatefulWidget {
   final Widget Function()? buildUiScalePreferenceRow;
   final Widget Function() buildAudioPreferenceRow;
   final Widget Function() buildHandoffPreferenceRow;
+  final Widget Function(BuildContext)? buildSocialSection;
   final Widget Function() buildAnimatedCanvasRow;
   final Widget Function() buildAllowWritingRow;
   final Widget Function() buildCreditsSection;
@@ -43,6 +44,7 @@ class SettingsContent extends StatefulWidget {
     this.buildUiScalePreferenceRow,
     required this.buildAudioPreferenceRow,
     required this.buildHandoffPreferenceRow,
+    this.buildSocialSection,
     required this.buildAnimatedCanvasRow,
     required this.buildPausedBackgroundWidgetsRow,
     required this.buildAllowWritingRow,
@@ -62,6 +64,7 @@ class _SettingsContentState extends State<SettingsContent> {
     'preferences': GlobalKey(),
     'audio': GlobalKey(),
     'handoff': GlobalKey(),
+    'social': GlobalKey(),
     'cache': GlobalKey(),
     'trash': GlobalKey(),
     'debug': GlobalKey(),
@@ -220,6 +223,21 @@ class _SettingsContentState extends State<SettingsContent> {
               ),
               const SizedBox(height: 16),
               widget.buildHandoffPreferenceRow(),
+              if (widget.buildSocialSection != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'SOCIAL',
+                  key: _sectionKeys['social'],
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: colors.textMuted,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                widget.buildSocialSection!(context),
+              ],
               const SizedBox(height: 16),
               Text(
                 'CACHE',

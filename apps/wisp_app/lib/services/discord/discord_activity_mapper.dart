@@ -1,0 +1,286 @@
+// Copyright © 2026 wizeshi
+
+library;
+
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/js_metadata_source.dart';
+import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
+import 'package:wisp_assets/wisp_assets.dart';
+import 'package:wisp_discord_sdk/wisp_discord_sdk.dart';
+
+typedef DiscordShareUrlResolver = Future<String?> Function({
+  required String source,
+  required String type,
+  required String id,
+});
+
+typedef DiscordSourceDisplayNameResolver = String? Function(String source);
+
+/// Maps Wisp's [GenericSong] playback state into a [DiscordActivity].
+class DiscordActivityMapper {
+  DiscordActivityMapper({
+    DiscordShareUrlResolver? shareUrlResolver,
+    DiscordSourceDisplayNameResolver? displayNameResolver,
+  })  : _shareUrlResolver = shareUrlResolver ?? _defaultShareUrlResolver,
+        _displayNameResolver = displayNameResolver ?? _defaultDisplayNameResolver;
+
+  static const String fallbackCoverUrl =
+      'https://raw.githubusercontent.com/${WispInfo.author}/wisp/refs/heads/master/assets/wisp.png';
+
+  static const String _playIconKey = 'play_arrow';
+  static const String _pauseIconKey = 'pause';
+
+  final DiscordShareUrlResolver _shareUrlResolver;
+  final DiscordSourceDisplayNameResolver _displayNameResolver;
+
+  /// Builds a `wisp://play/...` deep link URL for an entity.
+  static String buildWispUrlForElement(
+    String type,
+    Map<String, dynamic> element,
+  ) {
+    if (!element.containsKey('source') || !element.containsKey('id')) {
+      throw ArgumentError('Element must have source and id properties');
+    }
+    final parsedSource = normalizeSource(element['source']);
+    final parsedId = element['id'] as String;
+    final cleanId = parsedId.startsWith('spotify:')
+        ? parsedId.split(':')[2]
+        : parsedId;
+    return 'wisp://play/$type/$cleanId?source=${parsedSource.toLowerCase()}';
+  }
+
+  /// Maps [track] and current playback state into a [DiscordActivity].
+  ///
+  /// When [includeWispSchemeButton] is `true`, includes `"Listen on wisp"`
+  /// (`wisp://...`) alongside cartridge HTTPS links. If the Social SDK rejects
+  /// non-HTTP(S) button URLs, callers can re-map with `false` for HTTPS-only
+  /// cartridge links.
+  Future<DiscordActivity> mapTrack({
+    required GenericSong track,
+    required bool isPlaying,
+    required Duration position,
+    required Duration duration,
+    String? contextId,
+    bool includeWispSchemeButton = true,
+  }) async {
+    final normalizedSource = normalizeSource(track.source).toLowerCase();
+    final artistNames = track.artists
+        .map((a) => a.name.trim())
+        .where((name) => name.isNotEmpty)
+        .join(', ');
+    final albumName = (track.album?.title.trim().isNotEmpty ?? false)
+        ? track.album!.title.trim()
+        : 'Unknown';
+    final coverUrl = track.thumbnailUrl.isNotEmpty
+        ? track.thumbnailUrl
+        : fallbackCoverUrl;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final positionMs = position.inMilliseconds.clamp(0, 1 << 60);
+    final durationMs = duration.inMilliseconds;
+    final startMs = nowMs - positionMs;
+    final endMs = durationMs > 0 ? startMs + durationMs : null;
+
+    final assets = DiscordActivityAssets(
+      largeImage: coverUrl,
+      largeText: 'From $albumName',
+      smallImage: isPlaying ? _playIconKey : _pauseIconKey,
+      smallText: isPlaying ? 'Playing' : 'Paused',
+    );
+
+    final buttons = await _buildButtons(
+      track: track,
+      normalizedSource: normalizedSource,
+      contextId: contextId,
+      includeWispSchemeButton: includeWispSchemeButton,
+    );
+
+    return DiscordActivity(
+      type: DiscordActivityType.listening,
+      statusDisplayType: DiscordStatusDisplayType.state,
+      details: track.title,
+      state: artistNames.isNotEmpty ? artistNames : null,
+      assets: assets,
+      buttons: buttons,
+      supportedPlatforms: DiscordActivityPlatforms.allWisp,
+      timestamps: isPlaying
+          ? DiscordActivityTimestamps(
+              startEpochMs: startMs,
+              endEpochMs: endMs,
+            )
+          : null,
+    );
+  }
+
+  Future<List<DiscordActivityButton>> _buildButtons({
+    required GenericSong track,
+    required String normalizedSource,
+    required String? contextId,
+    required bool includeWispSchemeButton,
+  }) async {
+    final buttons = <DiscordActivityButton>[];
+
+    final sourceDisplayName = _resolveSourceDisplayName(normalizedSource);
+    final trackShareUrl = await _resolveShareUrl(
+      source: normalizedSource,
+      type: 'track',
+      id: track.id,
+    );
+
+    if (includeWispSchemeButton) {
+      final wispTrackUrl = buildWispUrlForElement('track', track.toJson());
+      buttons.add(
+        DiscordActivityButton(label: 'Listen on wisp', url: wispTrackUrl),
+      );
+    } else if (trackShareUrl != null) {
+      buttons.add(
+        DiscordActivityButton(
+          label: 'Listen on $sourceDisplayName',
+          url: trackShareUrl,
+        ),
+      );
+    }
+
+    if (contextId != null && contextId.trim().isNotEmpty) {
+      final isAlbumContext =
+          track.album != null && track.album!.id == contextId;
+      if (includeWispSchemeButton) {
+        if (isAlbumContext) {
+          final albumUrl = buildWispUrlForElement(
+            'album',
+            track.album!.toJson(),
+          );
+          buttons.add(
+            DiscordActivityButton(label: 'View Album', url: albumUrl),
+          );
+        } else {
+          final playlistUrl = buildWispUrlForElement('playlist', {
+            'source': normalizedSource,
+            'id': contextId,
+          });
+          buttons.add(
+            DiscordActivityButton(label: 'View Playlist', url: playlistUrl),
+          );
+        }
+      } else {
+        final contextShareUrl = await _resolveShareUrl(
+          source: normalizedSource,
+          type: isAlbumContext ? 'album' : 'playlist',
+          id: contextId,
+        );
+        if (contextShareUrl != null) {
+          buttons.add(
+            DiscordActivityButton(
+              label: isAlbumContext ? 'View Album' : 'View Playlist',
+              url: contextShareUrl,
+            ),
+          );
+        }
+      }
+    } else if (includeWispSchemeButton && trackShareUrl != null) {
+      buttons.add(
+        DiscordActivityButton(
+          label: 'Listen on $sourceDisplayName',
+          url: trackShareUrl,
+        ),
+      );
+    }
+
+    return buttons.take(2).toList(growable: false);
+  }
+
+  String _resolveSourceDisplayName(String normalizedSource) {
+    final cartridgeName = _displayNameResolver(normalizedSource)?.trim();
+    if (cartridgeName != null && cartridgeName.isNotEmpty) {
+      return cartridgeName;
+    }
+    switch (normalizedSource) {
+      case 'spotify':
+        return 'Spotify';
+      case 'youtube':
+        return 'YouTube Music';
+      default:
+        if (normalizedSource.isEmpty) return 'Source';
+        return normalizedSource[0].toUpperCase() +
+            normalizedSource.substring(1);
+    }
+  }
+
+  Future<String?> _resolveShareUrl({
+    required String source,
+    required String type,
+    required String id,
+  }) async {
+    final resolved = await _shareUrlResolver(
+      source: source,
+      type: type,
+      id: id,
+    );
+    if (_isValidHttpUrl(resolved)) {
+      return resolved;
+    }
+    return _fallbackShareUrl(source: source, type: type, id: id);
+  }
+
+  static bool _isValidHttpUrl(String? url) {
+    if (url == null || url.trim().isEmpty) return false;
+    final uri = Uri.tryParse(url.trim());
+    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http');
+  }
+
+  static String? _fallbackShareUrl({
+    required String source,
+    required String type,
+    required String id,
+  }) {
+    final cleanId = id.startsWith('spotify:') ? id.split(':').last : id;
+    if (cleanId.isEmpty) return null;
+
+    switch (source) {
+      case 'spotify':
+        if (type == 'track' || type == 'album' || type == 'playlist') {
+          return 'https://open.spotify.com/$type/$cleanId';
+        }
+        return null;
+      case 'youtube':
+        if (type == 'track') {
+          return 'https://www.youtube.com/watch?v=$cleanId';
+        }
+        if (type == 'playlist' || type == 'album') {
+          return 'https://music.youtube.com/playlist?list=$cleanId';
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  static JsMetadataSource? _findCartridge(String source) {
+    final normalized = normalizeSource(source).toLowerCase();
+    final sources = MetadataSourceManager.instance.sources;
+    if (sources.containsKey(normalized)) {
+      return sources[normalized];
+    }
+    for (final entry in sources.values) {
+      if (entry.cartridgeId.toLowerCase() == normalized ||
+          entry.serviceId.toLowerCase() == normalized) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  static String? _defaultDisplayNameResolver(String source) {
+    return _findCartridge(source)?.displayName;
+  }
+
+  static Future<String?> _defaultShareUrlResolver({
+    required String source,
+    required String type,
+    required String id,
+  }) async {
+    final cartridge = _findCartridge(source);
+    if (cartridge == null) return null;
+    return cartridge.getShareUrl(type: type, id: id);
+  }
+}

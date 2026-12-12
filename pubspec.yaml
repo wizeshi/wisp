@@ -13,6 +13,7 @@ workspace:
   - packages/wisp_ytdlp_manager
   - packages/wisp_playback_engine
   - packages/wisp_audio_output_info
+  - packages/wisp_discord_sdk
 
 dev_dependencies:
   cider: ^0.2.10

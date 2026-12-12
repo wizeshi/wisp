@@ -45,7 +45,7 @@ import 'package:wisp/services/notifications/notification_service.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
-import 'package:wisp/services/discord/discord_rpc_service.dart';
+import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
@@ -161,8 +161,8 @@ void main() async {
   // Start audio streaming proxy for loopback streaming and spooling cache
   await AudioStreamingProxy.instance.start();
 
-  // Initialize Discord RPC (desktop only)
-  await DiscordRpcService.instance.initialize();
+  // Initialize Discord Social SDK service (non-blocking across all platforms)
+  unawaited(DiscordService.instance.initialize());
 
   // Initialize listening habits service
   await ListeningHabitsService.instance.initialize();
@@ -250,6 +250,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
     super.initState();
     _preferences = PreferencesProvider();
     _preferences.addListener(_syncUiScaleToBinding);
+    DiscordService.instance.bindPreferences(_preferences);
     _router = AppRouter.createRouter(
       appLinks: widget.appLinks,
       preferences: _preferences,
@@ -386,8 +387,8 @@ class _WispAppState extends State<WispApp> with WindowListener {
         timeout: const Duration(milliseconds: 500),
       ),
       _safeStep(
-        'discordRpc',
-        () => DiscordRpcService.instance.dispose(),
+        'discord',
+        () => DiscordService.instance.dispose(),
         timeout: const Duration(milliseconds: 500),
       ),
       _safeStep(
@@ -542,6 +543,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
         ChangeNotifierProvider(create: (_) => SearchState()),
         ChangeNotifierProvider(create: (_) => NavigationState()),
         ChangeNotifierProvider.value(value: DesktopNotificationCenter.instance),
+        ChangeNotifierProvider.value(value: DiscordService.instance),
       ],
       child: Selector2<
         CoverArtPaletteProvider,

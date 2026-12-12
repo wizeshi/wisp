@@ -16,10 +16,9 @@ import 'package:wisp_playback_engine/wisp_playback_engine.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
-import 'package:wisp/services/discord/discord_rpc_service.dart';
+import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/core/utils/logger.dart';
-import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
@@ -879,23 +878,22 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     return predicted;
   }
 
-  // Slow reconnect check (30s) when playing on desktop in case Discord opened
-  // or restarted after wisp; active presence stays event-driven.
+  // Slow reconnect check (30s) when playing in case the Discord gateway
+  // needs a reconnect after a transient drop; active presence stays event-driven.
   void _ensureRpcTimer() {
-    if (!isDesktopPlatform) return;
     if (!isPlaying || _currentTrack == null || _rpcTimer != null) return;
     _rpcTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_currentTrack == null) {
         _clearDiscordPresence();
         return;
       }
-      if (!isPlaying || DiscordRpcService.instance.isConnected) return;
+      if (!isPlaying || DiscordService.instance.isConnected) return;
       unawaited(_reconnectAndRefreshDiscordPresence());
     });
   }
 
   Future<void> _reconnectAndRefreshDiscordPresence() async {
-    final connected = await DiscordRpcService.instance.ensureConnected();
+    final connected = await DiscordService.instance.ensureConnected();
     if (connected && isPlaying && _currentTrack != null && !_disposed) {
       await _updateDiscordPresence(force: true);
     }
@@ -2183,7 +2181,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       return;
     }
 
-    await DiscordRpcService.instance.updatePresence(
+    await DiscordService.instance.updatePresence(
       track: track,
       isPlaying: isPlaying,
       position: position,
@@ -2193,7 +2191,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   Future<void> _clearDiscordPresence() async {
-    await DiscordRpcService.instance.clearPresence();
+    await DiscordService.instance.clearPresence();
     _stopRpcTimer();
   }
 
@@ -3030,7 +3028,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _stopRpcTimer();
     _stopMprisTimer();
     if (disposeDiscordRpc) {
-      DiscordRpcService.instance.dispose();
+      unawaited(DiscordService.instance.dispose());
     }
     if (disposeEngine && !_engineDisposed) {
       _engineDisposed = true;

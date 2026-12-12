@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    package="dev.wizeshi.wisp_discord_sdk">
+    <!-- Strip unused voice/Bluetooth permissions merged from discord_partner_sdk.aar -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+
+    <application>
+        <!-- Strip Discord's voice ForegroundService; Wisp uses audio_service -->
+        <service
+            android:name="com.discord.socialsdk.ForegroundService"
+            tools:node="remove" />
+    </application>
+</manifest>
