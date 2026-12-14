@@ -20,7 +20,7 @@ typedef ConnectDeviceIndicatorDetailedBuilder = Widget Function(
   IconData? deviceIcon,
 );
 
-class ConnectDeviceIndicator extends StatefulWidget {
+class ConnectDeviceIndicator extends StatelessWidget {
   final ConnectDeviceIndicatorBuilder? builder;
   final ConnectDeviceIndicatorDetailedBuilder? detailedBuilder;
   final double? height;
@@ -39,136 +39,82 @@ class ConnectDeviceIndicator extends StatefulWidget {
          'Either builder or detailedBuilder must be provided',
        );
 
-  @override
-  State<ConnectDeviceIndicator> createState() => _ConnectDeviceIndicatorState();
-}
-
-class _ConnectDeviceIndicatorState extends State<ConnectDeviceIndicator> {
-  bool showConnectStatus = false;
-
-  String? deviceName;
-
-  IconData? deviceIcon;
-
-  @override
-  void initState() {
-    super.initState();
+  static IconData _audioIconForKind(AudioOutputKind kind) {
+    switch (kind) {
+      case AudioOutputKind.speakers:
+      case AudioOutputKind.amplifier:
+      case AudioOutputKind.soundbar:
+      case AudioOutputKind.lineOut:
+      case AudioOutputKind.digitalOut:
+      case AudioOutputKind.virtual:
+      case AudioOutputKind.remote:
+        return Icons.speaker;
+      case AudioOutputKind.headphones:
+      case AudioOutputKind.earbuds:
+        return Icons.headphones;
+      case AudioOutputKind.headset:
+        return Icons.headset;
+      case AudioOutputKind.hearingAid:
+        return Icons.hearing;
+      case AudioOutputKind.receiver:
+        return Icons.speaker_phone;
+      case AudioOutputKind.television:
+      case AudioOutputKind.hdmi:
+      case AudioOutputKind.displayPort:
+        return Icons.tv;
+      case AudioOutputKind.unknown:
+        return Icons.question_mark;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isHandoffConnected = context.select<ConnectSessionProvider, bool>(
-      (provider) => provider.activeConnectionKind == ConnectionKind.handoff,
+    final state = context.select<
+      ConnectSessionProvider,
+      ({
+        ConnectionKind kind,
+        HandoffDeviceType? handoffType,
+        String? peerName,
+        String? audioName,
+        AudioOutputKind? audioKind,
+      })
+    >(
+      (provider) => (
+        kind: provider.activeConnectionKind,
+        handoffType: provider.linkedDeviceType,
+        peerName: provider.linkedPeerName,
+        audioName: provider.activeAudioOutputDevice?.name,
+        audioKind: provider.activeAudioOutputDevice?.kind,
+      ),
     );
 
-    if (isHandoffConnected) {
-      // User is using Handoff to connect to a device.
-      final handoffDeviceType = context
-          .select<ConnectSessionProvider, HandoffDeviceType?>(
-            (provider) => provider.linkedDeviceType,
-          );
+    final bool showConnectStatus;
+    final String? deviceName;
+    final IconData? deviceIcon;
 
-      final handoffDevice = context.select<ConnectSessionProvider, String?>(
-        (provider) => provider.linkedPeerName,
-      );
-
-      deviceName = handoffDevice ?? deviceName;
-
-      switch (handoffDeviceType) {
-        case HandoffDeviceType.desktop:
-          deviceIcon = Icons.computer;
-          break;
-        case HandoffDeviceType.mobile:
-          deviceIcon = Icons.phone_android;
-          break;
-        case null:
-          break;
-      }
-
+    if (state.kind == ConnectionKind.handoff) {
       showConnectStatus = true;
+      deviceName = state.peerName;
+      deviceIcon = switch (state.handoffType) {
+        HandoffDeviceType.desktop => Icons.computer,
+        HandoffDeviceType.mobile => Icons.phone_android,
+        null => null,
+      };
+    } else if (state.kind == ConnectionKind.audio) {
+      showConnectStatus = true;
+      deviceName = state.audioName;
+      deviceIcon =
+          state.audioKind != null ? _audioIconForKind(state.audioKind!) : null;
     } else {
-      // User is not using Handoff, check for alternative audio output.
-      final isUsingAlternativeAudioOutput = context
-          .select<ConnectSessionProvider, bool>(
-            (provider) => provider.activeConnectionKind == ConnectionKind.audio,
-          );
-
-      if (isUsingAlternativeAudioOutput) {
-        final audioDevice = context
-            .select<ConnectSessionProvider, AudioOutputDevice?>(
-              (provider) => provider.activeAudioOutputDevice,
-            );
-
-        if (audioDevice != null) {
-          deviceName = audioDevice.name ?? deviceName;
-
-          switch (audioDevice.kind) {
-            case AudioOutputKind.speakers:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.headphones:
-              deviceIcon = Icons.headphones;
-              break;
-            case AudioOutputKind.headset:
-              deviceIcon = Icons.headset;
-              break;
-            case AudioOutputKind.earbuds:
-              deviceIcon = Icons.headphones;
-              break;
-            case AudioOutputKind.hearingAid:
-              deviceIcon = Icons.hearing;
-              break;
-            case AudioOutputKind.receiver:
-              deviceIcon = Icons.speaker_phone;
-              break;
-            case AudioOutputKind.amplifier:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.soundbar:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.television:
-              deviceIcon = Icons.tv;
-              break;
-            case AudioOutputKind.lineOut:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.digitalOut:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.hdmi:
-              deviceIcon = Icons.tv;
-              break;
-            case AudioOutputKind.displayPort:
-              deviceIcon = Icons.tv;
-              break;
-            case AudioOutputKind.virtual:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.remote:
-              deviceIcon = Icons.speaker;
-              break;
-            case AudioOutputKind.unknown:
-              deviceIcon = Icons.question_mark;
-              break;
-          }
-        }
-
-        showConnectStatus = true;
-      } else {
-        // User is not using Handoff or alternative audio output.
-        deviceName = null;
-        deviceIcon = null;
-        showConnectStatus = false;
-      }
+      showConnectStatus = false;
+      deviceName = null;
+      deviceIcon = null;
     }
 
-    final defaultHeight = 17.0;
-
-    final height = widget.height ?? defaultHeight;
-
-    final iconSizeMultiplier = 16 * (height / defaultHeight);
-    final textHeightMultiplier = 12 * (height / defaultHeight);
+    const defaultHeight = 17.0;
+    final effectiveHeight = height ?? defaultHeight;
+    final iconSizeMultiplier = 16 * (effectiveHeight / defaultHeight);
+    final textHeightMultiplier = 12 * (effectiveHeight / defaultHeight);
 
     final colors = context.colors;
     final connectStatusWidget = Row(
@@ -176,23 +122,25 @@ class _ConnectDeviceIndicatorState extends State<ConnectDeviceIndicator> {
       children: [
         Icon(
           deviceIcon,
-          color: widget.iconColor ?? colors.textPrimary,
+          color: iconColor ?? colors.textPrimary,
           size: iconSizeMultiplier,
         ),
         const SizedBox(width: 4),
-        MarqueeText(
-          text: deviceName ?? "",
-          style: TextStyle(
-            color: widget.textColor ?? colors.textPrimary,
-            fontSize: textHeightMultiplier,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: MarqueeText(
+            text: deviceName ?? "",
+            style: TextStyle(
+              color: textColor ?? colors.textPrimary,
+              fontSize: textHeightMultiplier,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
     );
 
-    if (widget.detailedBuilder != null) {
-      return widget.detailedBuilder!(
+    if (detailedBuilder != null) {
+      return detailedBuilder!(
         context,
         showConnectStatus,
         connectStatusWidget,
@@ -201,7 +149,7 @@ class _ConnectDeviceIndicatorState extends State<ConnectDeviceIndicator> {
       );
     }
 
-    return widget.builder!(
+    return builder!(
       context,
       showConnectStatus,
       connectStatusWidget,

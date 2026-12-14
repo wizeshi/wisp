@@ -66,22 +66,23 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
     ];
     final safeIndex = selectedIndex.clamp(0, items.length - 1);
 
-    return SizedBox(
-      width: screenWidth,
-      height: totalHeight,
-      child: LiquidGlassTabBar(
-        width: barWidth,
-        height: barHeight,
-        margin: const EdgeInsets.only(bottom: bottomMargin),
-        items: items,
-        selectedIndex: safeIndex,
-        onChanged: onDestinationSelected,
-        style: LiquidGlassStyle(
-          shape: const LiquidGlassShape(
-            cornerStyle: LiquidGlassCornerStyle.continuousRoundedRectangle,
-            cornerRadius: 31,
-            clipQuality: LiquidGlassClipQuality.exact,
-          ),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: screenWidth,
+        height: totalHeight,
+        child: LiquidGlassTabBar(
+          width: barWidth,
+          height: barHeight,
+          margin: const EdgeInsets.only(bottom: bottomMargin),
+          items: items,
+          selectedIndex: safeIndex,
+          onChanged: onDestinationSelected,
+          style: LiquidGlassStyle(
+            shape: const LiquidGlassShape(
+              cornerStyle: LiquidGlassCornerStyle.continuousRoundedRectangle,
+              cornerRadius: 31,
+              clipQuality: LiquidGlassClipQuality.roundedRectangle,
+            ),
           specular: const LiquidGlassLight.specular(
             thickness: 4.8,
             angle: 45,
@@ -149,6 +150,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

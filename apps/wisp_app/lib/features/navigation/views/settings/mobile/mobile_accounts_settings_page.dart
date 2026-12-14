@@ -234,7 +234,9 @@ class MobileAccountsSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesProvider>();
+    final allowWriting = context.select<PreferencesProvider, bool>(
+      (p) => p.allowWriting,
+    );
     final colors = context.colors;
 
     return MobileSettingsSubpageScaffold(
@@ -292,6 +294,15 @@ class MobileAccountsSettingsPage extends StatelessWidget {
         ListenableBuilder(
           listenable: AuthSourceManager.instance,
           builder: (context, _) {
+            context.select<PreferencesProvider, String>(
+              (prefs) => AuthSourceManager.instance.sources.values
+                  .map(
+                    (auth) =>
+                        '${auth.id}:${prefs.isCartridgeEnabled(auth.id, type: 'auth')}',
+                  )
+                  .join(','),
+            );
+            final prefs = context.read<PreferencesProvider>();
             final authSources = AuthSourceManager.instance.sources.values
                 .where((auth) => prefs.isCartridgeEnabled(auth.id, type: 'auth'))
                 .toList();
@@ -312,7 +323,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
         MobileSettingsToggleTile(
           title: 'Allow writing',
           subtitle: 'Modify playlists and library',
-          value: prefs.allowWriting,
+          value: allowWriting,
           onChanged: (value) {
             context.read<PreferencesProvider>().setAllowWriting(value);
           },

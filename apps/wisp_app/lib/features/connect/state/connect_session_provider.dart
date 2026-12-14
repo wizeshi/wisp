@@ -435,6 +435,7 @@ class ConnectSessionProvider extends ChangeNotifier
   }
 
   void bindPlaybackCoordinator(PlaybackCoordinator playbackCoordinator) {
+    if (identical(_playbackCoordinator, playbackCoordinator)) return;
     _playbackCoordinator = playbackCoordinator;
     playbackCoordinator.bindTransport(this);
   }

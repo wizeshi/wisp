@@ -124,11 +124,45 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
   Color? _stickyBarColor;
   bool _searchExpanded = false;
   final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<ColorScheme?> _paletteNotifier =
+      ValueNotifier<ColorScheme?>(null);
+  Brightness? _lastBrightness;
+  int _paletteRequestId = 0;
 
   @override
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
+  }
+
+  void _refreshPalette(Brightness brightness) {
+    final provider = context.read<CoverArtPaletteProvider>();
+    final cached = provider.cachedPaletteForImageUrl(
+      widget.imageUrl,
+      brightness: brightness,
+    );
+    _paletteNotifier.value = cached;
+    if (cached != null || widget.imageUrl.isEmpty) {
+      _paletteRequestId++;
+      return;
+    }
+    final requestId = ++_paletteRequestId;
+    provider
+        .paletteForImageUrl(widget.imageUrl, brightness: brightness)
+        .then((scheme) {
+      if (!mounted || requestId != _paletteRequestId) return;
+      _paletteNotifier.value = scheme;
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = Theme.of(context).brightness;
+    if (_lastBrightness != brightness) {
+      _lastBrightness = brightness;
+      _refreshPalette(brightness);
+    }
   }
 
   @override
@@ -138,11 +172,16 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
       oldWidget.scrollController.removeListener(_onScroll);
       widget.scrollController.addListener(_onScroll);
     }
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      final brightness = _lastBrightness ?? Theme.of(context).brightness;
+      _refreshPalette(brightness);
+    }
   }
 
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _paletteNotifier.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -170,19 +209,15 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final brightness = Theme.of(context).brightness;
     final contentSurfaceColor = colors.canvas;
     final isLikedPlaylist =
         widget.type == SharedListType.playlist &&
         isLikedSongsPlaylistId(widget.id);
 
-    return FutureBuilder<ColorScheme?>(
-      future: context.read<CoverArtPaletteProvider>().paletteForImageUrl(
-        widget.imageUrl,
-        brightness: brightness,
-      ),
-      builder: (context, snapshot) {
-        final extractedPrimary = snapshot.data?.primary;
+    return ValueListenableBuilder<ColorScheme?>(
+      valueListenable: _paletteNotifier,
+      builder: (context, palette, _) {
+        final extractedPrimary = palette?.primary;
         final headerColor = extractedPrimary != null
             ? colors.tintedHeader(extractedPrimary)
             : (colors.isDark ? const Color(0xFF2A2A2A) : colors.surfaceElevated);
@@ -290,7 +325,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
   ) {
     final colors = context.colors;
     final headerSubtleInk = headerInk.withValues(alpha: 0.72);
-    final width = MediaQuery.of(context).size.width;
+    final width = MediaQuery.sizeOf(context).width;
     final headerHeight = (width * 0.125).clamp(200.0, 340.0);
     final baseFontSize = (width * 0.00075).clamp(1.0, 1.4);
     final descriptionText = widget.description?.trim();

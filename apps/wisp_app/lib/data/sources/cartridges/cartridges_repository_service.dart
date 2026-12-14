@@ -109,31 +109,31 @@ class CartridgesRepositoryService {
     Directory? baseDirOverride,
   }) async {
     if (baseDirOverride != null) {
-      if (!baseDirOverride.existsSync()) {
-        baseDirOverride.createSync(recursive: true);
+      if (!await baseDirOverride.exists()) {
+        await baseDirOverride.create(recursive: true);
       }
       return baseDirOverride;
     }
     final supportDir = await getApplicationSupportDirectory();
     final dir = Directory(p.join(supportDir.path, 'cartridges'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
     return dir;
   }
 
   Future<Directory?> _getRepoCacheDirectory({Directory? cacheDirOverride}) async {
     if (cacheDirOverride != null) {
-      if (!cacheDirOverride.existsSync()) {
-        cacheDirOverride.createSync(recursive: true);
+      if (!await cacheDirOverride.exists()) {
+        await cacheDirOverride.create(recursive: true);
       }
       return cacheDirOverride;
     }
     try {
       final supportDir = await getApplicationSupportDirectory();
       final dir = Directory(p.join(supportDir.path, 'cartridge_repo_cache'));
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
       }
       return dir;
     } catch (_) {
@@ -152,7 +152,7 @@ class CartridgesRepositoryService {
       if (cacheDir == null) return null;
       final hash = sha1.convert(utf8.encode(url)).toString();
       final file = File(p.join(cacheDir.path, '$hash.json'));
-      if (!file.existsSync()) return null;
+      if (!await file.exists()) return null;
       final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       final body = json['body'] as String?;
       if (body == null) return null;
@@ -227,6 +227,18 @@ class CartridgesRepositoryService {
     return null;
   }
 
+  void updateCachedPackageEnabled(String id, String type, bool enabled) {
+    final cached = _cachedCatalog;
+    if (cached == null) return;
+    _cachedCatalog = cached
+        .map(
+          (pkg) => (pkg.id == id && pkg.type == type)
+              ? pkg.copyWith(isEnabled: enabled)
+              : pkg,
+        )
+        .toList();
+  }
+
   /// Discover all available cartridges across all enabled repositories and local workspace.
   Future<List<CartridgePackage>> fetchCatalog({
     PreferencesProvider? preferences,
@@ -239,8 +251,24 @@ class CartridgesRepositoryService {
     if (!forceRefresh &&
         httpClientOverride == null &&
         baseDirOverride == null &&
-        _inFlightCatalogFetch != null) {
-      return _inFlightCatalogFetch!;
+        cacheDirOverride == null) {
+      if (_inFlightCatalogFetch != null) {
+        return _inFlightCatalogFetch!;
+      }
+      final cached = _cachedCatalog;
+      if (cached != null) {
+        if (preferences == null) return cached;
+        return cached
+            .map(
+              (pkg) => pkg.copyWith(
+                isEnabled: preferences.isCartridgeEnabled(
+                  pkg.id,
+                  type: pkg.type,
+                ),
+              ),
+            )
+            .toList();
+      }
     }
 
     final future = _fetchCatalogInternal(
@@ -312,15 +340,16 @@ class CartridgesRepositoryService {
 
       for (final rootPath in potentialRoots) {
         final rootDir = Directory(rootPath);
-        if (!rootDir.existsSync()) continue;
+        if (!await rootDir.exists()) continue;
 
         try {
-          final manifests = rootDir
-              .listSync(recursive: true)
-              .whereType<File>()
-              .where(
-                (f) => p.basename(f.path).toLowerCase() == 'manifest.json',
-              );
+          final manifests = <File>[];
+          await for (final entity in rootDir.list(recursive: true)) {
+            if (entity is File &&
+                p.basename(entity.path).toLowerCase() == 'manifest.json') {
+              manifests.add(entity);
+            }
+          }
 
           for (final manifestFile in manifests) {
             try {
@@ -331,11 +360,12 @@ class CartridgesRepositoryService {
                   .relative(cartridgeDir.path, from: rootDir.path)
                   .replaceAll('\\', '/');
 
-              final files = cartridgeDir
-                  .listSync()
-                  .whereType<File>()
-                  .map((f) => p.basename(f.path))
-                  .toList();
+              final files = <String>[];
+              await for (final entity in cartridgeDir.list()) {
+                if (entity is File) {
+                  files.add(p.basename(entity.path));
+                }
+              }
 
               json['path'] = relativePath;
               json['files'] = files.isNotEmpty
@@ -643,7 +673,7 @@ class CartridgesRepositoryService {
     String? installedRepoId;
     String? installedRepoName;
 
-    if (manifestFile.existsSync()) {
+    if (await manifestFile.exists()) {
       isInstalled = true;
       try {
         final m =
@@ -654,7 +684,7 @@ class CartridgesRepositoryService {
         installedVersion = '1.0.0';
       }
 
-      if (sourceFile.existsSync()) {
+      if (await sourceFile.exists()) {
         try {
           final prov = CartridgeProvenance.fromJson(
             jsonDecode(await sourceFile.readAsString()) as Map<String, dynamic>,
@@ -1024,8 +1054,8 @@ class CartridgesRepositoryService {
         baseDirOverride: baseDirOverride,
       );
       final targetDir = Directory(p.join(baseDir.path, pkg.path));
-      if (!targetDir.existsSync()) {
-        targetDir.createSync(recursive: true);
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
       }
 
       final criticalFiles = {'manifest.json', pkg.entry};
@@ -1060,7 +1090,7 @@ class CartridgesRepositoryService {
 
             for (final lp in localPaths) {
               final f = File(lp);
-              if (f.existsSync()) {
+              if (await f.exists()) {
                 bytes = await f.readAsBytes();
                 break;
               }
@@ -1090,8 +1120,8 @@ class CartridgesRepositoryService {
 
           if (bytes != null) {
             final targetFile = File(p.join(targetDir.path, fileName));
-            if (!targetFile.parent.existsSync()) {
-              targetFile.parent.createSync(recursive: true);
+            if (!await targetFile.parent.exists()) {
+              await targetFile.parent.create(recursive: true);
             }
             await targetFile.writeAsBytes(bytes);
             writtenFiles.add(fileName);
@@ -1152,6 +1182,9 @@ class CartridgesRepositoryService {
           .where((p) => p.catalogKey != pkg.catalogKey)
           .toList();
       updatesAvailableCount.value = packagesWithUpdate.value.length;
+      if (baseDirOverride == null) {
+        _cachedCatalog = null;
+      }
       logger.i(
         '[CartridgesRepositoryService] Successfully installed ${pkg.name} from ${pkg.repoName}',
       );
@@ -1185,8 +1218,8 @@ class CartridgesRepositoryService {
         baseDirOverride: baseDirOverride,
       );
       final targetDir = Directory(p.join(baseDir.path, pkg.path));
-      if (targetDir.existsSync()) {
-        targetDir.deleteSync(recursive: true);
+      if (await targetDir.exists()) {
+        await targetDir.delete(recursive: true);
       }
 
       if (reloadManagers) {
@@ -1206,6 +1239,9 @@ class CartridgesRepositoryService {
           .where((p) => p.packageKey != pkg.packageKey)
           .toList();
       updatesAvailableCount.value = packagesWithUpdate.value.length;
+      if (baseDirOverride == null) {
+        _cachedCatalog = null;
+      }
       logger.i(
         '[CartridgesRepositoryService] Successfully uninstalled ${pkg.name}',
       );

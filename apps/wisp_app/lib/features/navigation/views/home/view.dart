@@ -309,7 +309,11 @@ class HomePageState extends State<HomePage> {
       return _buildUnauthenticatedView();
     }
 
-    final libraryState = context.watch<LibraryState>();
+    context.select<LibraryState, String>(
+      (s) =>
+          '${s.playlists.map((p) => '${p.id}:${p.title}').join(',')}|${s.albums.length}|${s.artists.length}',
+    );
+    final libraryState = context.read<LibraryState>();
     final savedAlbums = libraryState.albums;
     final savedPlaylists = libraryState.playlists;
     final followedArtists = libraryState.artists;

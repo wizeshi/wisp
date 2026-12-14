@@ -35,10 +35,27 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
+    );
+    if (widget.isPlaying) {
+      _pulseController.repeat(reverse: true);
+    }
     _pulseAnimation = Tween<double>(begin: 0.4, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didUpdateWidget(covariant DJNowPlayingBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      if (widget.isPlaying) {
+        _pulseController.repeat(reverse: true);
+      } else {
+        _pulseController
+          ..stop()
+          ..reset();
+      }
+    }
   }
 
   @override

@@ -351,8 +351,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
       final opacity = lerpDouble(0.24, 1.0, localProgress)!;
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+        child: Container(
           width: dotSize,
           height: dotSize,
           decoration: BoxDecoration(

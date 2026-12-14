@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_svg/svg.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
@@ -64,6 +65,17 @@ class _OriginalMobileFullScreenPlayerState
       <String, Future<String?>>{};
 
   OriginalMobilePlayerMode _mode = OriginalMobilePlayerMode.player;
+  double? _dragProgress;
+  LyricsResult? _cachedLyricsForNonEmpty;
+  List<LyricsLine> _cachedNonEmptyLines = const [];
+
+  List<LyricsLine> _nonEmptyLines(LyricsResult lyrics) {
+    if (!identical(_cachedLyricsForNonEmpty, lyrics)) {
+      _cachedLyricsForNonEmpty = lyrics;
+      _cachedNonEmptyLines = nonEmptyLyricsLines(lyrics.lines);
+    }
+    return _cachedNonEmptyLines;
+  }
 
   void _setMode(OriginalMobilePlayerMode mode) {
     if (_mode == mode) return;
@@ -522,7 +534,7 @@ class _OriginalMobileFullScreenPlayerState
       return const SizedBox.shrink();
     }
 
-    final lines = nonEmptyLyricsLines(lyrics.lines);
+    final lines = _nonEmptyLines(lyrics);
     if (lines.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -534,52 +546,13 @@ class _OriginalMobileFullScreenPlayerState
       ),
     );
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable:
+    return _OriginalSingleLineLyricsGate(
+      positionListenable:
           context.read<PlaybackCoordinator>().effectivePositionListenable,
-      builder: (context, basePosition, _) {
-        final adjustedPosition = basePosition.inMilliseconds - delayMs;
-        final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
-
-        final timing = resolveSyncedLyricsTiming(lines, effectivePosition);
-        LyricsLine? line;
-        if (timing.activeIndex >= 0 && timing.activeIndex < lines.length) {
-          line = lines[timing.activeIndex];
-        } else if (timing.nextIndex != null && timing.nextIndex! < lines.length) {
-          final nextLine = lines[timing.nextIndex!];
-          if (nextLine.startTimeMs - effectivePosition <= 1800) {
-            line = nextLine;
-          }
-        }
-
-        if (line == null || line.content.trim().isEmpty) {
-          return const SizedBox.shrink();
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            child: WordFillLyricsLine(
-              key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
-              line: line,
-              positionMs: effectivePosition,
-              isActive: effectivePosition >= line.startTimeMs,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-              activeColor: Colors.white,
-              inactiveColor: Colors.white.withValues(alpha: 0.45),
-              enableTicker: true,
-              pauseWhenUnfocused: pauseLyricsWhenUnfocused,
-            ),
-          ),
-        );
-      },
+      lyrics: lyrics,
+      lines: lines,
+      delayMs: delayMs,
+      pauseLyricsWhenUnfocused: pauseLyricsWhenUnfocused,
     );
   }
 
@@ -733,6 +706,14 @@ class _OriginalMobileFullScreenPlayerState
           );
         }
 
+        final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
+        final displayedElapsed = _dragProgress != null
+            ? Duration(
+                milliseconds:
+                    (displayedProgress * duration.inMilliseconds).toInt(),
+              )
+            : clampedPosition;
+
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -740,7 +721,7 @@ class _OriginalMobileFullScreenPlayerState
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: GenericSlider(
                 padding: EdgeInsets.zero,
-                value: progress,
+                value: displayedProgress,
                 secondaryTrackValue: bufferedProgress,
                 trackHeight: 4,
                 thumbShape: const RoundSliderThumbShape(
@@ -757,6 +738,10 @@ class _OriginalMobileFullScreenPlayerState
                 thumbColor: Colors.white,
                 overlayColor: primaryColor.withValues(alpha: 0.2),
                 onChanged: (value) {
+                  setState(() => _dragProgress = value);
+                },
+                onChangeEnd: (value) {
+                  setState(() => _dragProgress = null);
                   final newPosition = Duration(
                     milliseconds: (value * duration.inMilliseconds).toInt(),
                   );
@@ -766,7 +751,7 @@ class _OriginalMobileFullScreenPlayerState
             ),
             _buildDurationRow(
               context,
-              elapsed: clampedPosition,
+              elapsed: displayedElapsed,
               duration: duration,
               primaryColor: primaryColor,
             ),
@@ -1397,6 +1382,127 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Icon(icon, size: 20, color: fg),
+        ),
+      ),
+    );
+  }
+}
+
+class _OriginalSingleLineLyricsGate extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult lyrics;
+  final List<LyricsLine> lines;
+  final int delayMs;
+  final bool pauseLyricsWhenUnfocused;
+
+  const _OriginalSingleLineLyricsGate({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.lines,
+    required this.delayMs,
+    required this.pauseLyricsWhenUnfocused,
+  });
+
+  @override
+  State<_OriginalSingleLineLyricsGate> createState() =>
+      _OriginalSingleLineLyricsGateState();
+}
+
+class _OriginalSingleLineLyricsGateState
+    extends State<_OriginalSingleLineLyricsGate> {
+  late ({LyricsLine? line, int effectivePosition}) _current;
+  String? _currentKey;
+
+  ({LyricsLine? line, int effectivePosition}) _evaluate() {
+    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
+    final effectivePosition = rawMs < 0 ? 0 : rawMs;
+    final timing = resolveSyncedLyricsTiming(widget.lines, effectivePosition);
+    LyricsLine? line;
+    if (timing.activeIndex >= 0 && timing.activeIndex < widget.lines.length) {
+      line = widget.lines[timing.activeIndex];
+    } else if (timing.nextIndex != null &&
+        timing.nextIndex! < widget.lines.length) {
+      final nextLine = widget.lines[timing.nextIndex!];
+      if (nextLine.startTimeMs - effectivePosition <= 1800) {
+        line = nextLine;
+      }
+    }
+    return (line: line, effectivePosition: effectivePosition);
+  }
+
+  String _keyFor(({LyricsLine? line, int effectivePosition}) state) {
+    final line = state.line;
+    if (line != null && line.content.trim().isNotEmpty) {
+      final isActive = state.effectivePosition >= line.startTimeMs;
+      return '${line.startTimeMs}_${line.content.trim()}_$isActive';
+    }
+    return '__empty__';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+    widget.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _OriginalSingleLineLyricsGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionListenable != widget.positionListenable) {
+      oldWidget.positionListenable.removeListener(_onPositionChanged);
+      widget.positionListenable.addListener(_onPositionChanged);
+    }
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+  }
+
+  @override
+  void dispose() {
+    widget.positionListenable.removeListener(_onPositionChanged);
+    super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final next = _evaluate();
+    final nextKey = _keyFor(next);
+    if (nextKey != _currentKey && mounted) {
+      setState(() {
+        _current = next;
+        _currentKey = nextKey;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final line = _current.line;
+    if (line == null || line.content.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final effectivePosition = _current.effectivePosition;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        child: WordFillLyricsLine(
+          key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
+          line: line,
+          positionMs: effectivePosition,
+          isActive: effectivePosition >= line.startTimeMs,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+          activeColor: Colors.white,
+          inactiveColor: Colors.white.withValues(alpha: 0.45),
+          enableTicker: true,
+          pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
         ),
       ),
     );

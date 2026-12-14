@@ -72,6 +72,11 @@ class UserDetailViewState extends State<UserDetailView> {
   GenericUser? _user;
   String? _errorMessage;
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<List<Color>?> _actionsColorsNotifier =
+      ValueNotifier<List<Color>?>(null);
+  String? _lastPaletteAvatarUrl;
+  Brightness? _lastPaletteBrightness;
+  int _paletteRequestId = 0;
 
   ScrollController get scrollController => _scrollController;
   AppStyle get effectiveStyle => widget.style ?? context.appStyle;
@@ -98,6 +103,7 @@ class UserDetailViewState extends State<UserDetailView> {
   @override
   void dispose() {
     _revalidationToken.cancel();
+    _actionsColorsNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -209,16 +215,46 @@ class UserDetailViewState extends State<UserDetailView> {
     return number.toString();
   }
 
-  Future<List<Color>> _getActionsRowColor(
-    CoverArtPaletteProvider paletteProvider,
+  void _refreshActionsColors(
     String imageUrl,
     Brightness brightness,
     WispColors colors,
-  ) async {
-    final palette = await paletteProvider.paletteForImageUrl(
+  ) {
+    if (_lastPaletteAvatarUrl == imageUrl &&
+        _lastPaletteBrightness == brightness) {
+      return;
+    }
+    _lastPaletteAvatarUrl = imageUrl;
+    _lastPaletteBrightness = brightness;
+    final paletteProvider = context.read<CoverArtPaletteProvider>();
+    final cached = paletteProvider.cachedPaletteForImageUrl(
       imageUrl,
       brightness: brightness,
     );
+    if (cached != null || imageUrl.isEmpty) {
+      _paletteRequestId++;
+      _actionsColorsNotifier.value = _computeActionsColorsFromPalette(
+        cached,
+        colors,
+      );
+      return;
+    }
+    final reqId = ++_paletteRequestId;
+    paletteProvider
+        .paletteForImageUrl(imageUrl, brightness: brightness)
+        .then((palette) {
+      if (!mounted || reqId != _paletteRequestId) return;
+      _actionsColorsNotifier.value = _computeActionsColorsFromPalette(
+        palette,
+        context.colors,
+      );
+    });
+  }
+
+  List<Color> _computeActionsColorsFromPalette(
+    ColorScheme? palette,
+    WispColors colors,
+  ) {
     final rawPrimary = palette?.primary;
     if (rawPrimary == null) {
       final fallback = colors.isDark
@@ -246,8 +282,10 @@ class UserDetailViewState extends State<UserDetailView> {
 
   @override
   Widget build(BuildContext context) {
-    final metadataManager = context.watch<MetadataManager>();
-    if (!metadataManager.hasEnabledCartridges) {
+    final hasEnabledCartridges = context.select<MetadataManager, bool>(
+      (m) => m.hasEnabledCartridges,
+    );
+    if (!hasEnabledCartridges) {
       return const CartridgeDisabledState(message: 'No metadata cartridge is enabled.');
     }
 
@@ -422,21 +460,16 @@ class UserDetailViewState extends State<UserDetailView> {
 
     final colors = context.colors;
     final brightness = Theme.of(context).brightness;
-    final paletteProvider = context.watch<CoverArtPaletteProvider>();
-    return FutureBuilder<List<Color>>(
-      future: _getActionsRowColor(
-        paletteProvider,
-        user.avatarUrl ?? '',
-        brightness,
-        colors,
-      ),
-      builder: (context, snapshot) {
+    _refreshActionsColors(user.avatarUrl ?? '', brightness, colors);
+    return ValueListenableBuilder<List<Color>?>(
+      valueListenable: _actionsColorsNotifier,
+      builder: (context, actionsColors, _) {
         final fallbackHeader = colors.isDark
             ? const Color(0xFF1E1E1E)
             : colors.surfaceElevated;
-        final headerColor = snapshot.data?[0] ?? fallbackHeader;
+        final headerColor = actionsColors?[0] ?? fallbackHeader;
         final actionsRowColor =
-            snapshot.data?[1] ??
+            actionsColors?[1] ??
             (colors.isDark ? fallbackHeader : colors.surface);
         final headerInk = colors.onColor(headerColor);
 

@@ -902,6 +902,7 @@ class AudioCacheManager extends ChangeNotifier {
       await completer.future.timeout(const Duration(minutes: 5));
       await sink.flush();
     } finally {
+      await sub.cancel();
       await sink.close();
     }
   }

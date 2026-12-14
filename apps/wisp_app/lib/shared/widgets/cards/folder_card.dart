@@ -3,7 +3,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/library_folder.dart';
-import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -24,16 +23,11 @@ class FolderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<LibraryState, List<GenericPlaylist>>(
-      selector: (context, state) => state.playlists,
-      builder: (context, playlists, child) {
-        final folderIdForPlaylist = context
-            .select<LibraryFolderState, String? Function(String)>(
-              (state) => state.folderIdForPlaylist,
-            );
-        final count = playlists
-            .where((p) => folderIdForPlaylist(p.id) == folder.id)
-            .length;
+    return Selector2<LibraryState, LibraryFolderState, int>(
+      selector: (context, libraryState, folderState) => libraryState.playlists
+          .where((p) => folderState.folderIdForPlaylist(p.id) == folder.id)
+          .length,
+      builder: (context, count, child) {
 
         return GenericCard(
           title: folder.title,

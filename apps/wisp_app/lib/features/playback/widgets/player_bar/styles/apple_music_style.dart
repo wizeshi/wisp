@@ -555,7 +555,7 @@ class _AppleMusicMobilePlayerBarState
             builder: (builderContext, swipe) {
               // Transparent body: the lens provides the glass material.
               final cardBody = SizedBox(
-                width: MediaQuery.of(builderContext).size.width - 32,
+                width: MediaQuery.sizeOf(builderContext).width - 32,
                 height: 60,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -695,7 +695,7 @@ class _AppleMusicMobilePlayerBarState
               children: [
                 TrackBadges(track: track),
                 showConnectStatus
-                    ? connectStatusWidget
+                    ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
                           text: track.artists.map((a) => a.name).join(', '),

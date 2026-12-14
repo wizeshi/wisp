@@ -10,8 +10,6 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 
-import 'package:wisp/data/models/metadata_models.dart';
-
 class FolderRow extends StatelessWidget {
   final PlaylistFolder folder;
   final double width;
@@ -40,27 +38,20 @@ class FolderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<LibraryState, List<GenericPlaylist>>(
-      selector: (context, state) => state.playlists,
-      builder:
-          (
-            BuildContext context,
-            List<GenericPlaylist> playlists,
-            Widget? child,
-          ) {
-            final folderIdForPlaylist = context
-                .select<LibraryFolderState, String? Function(String)>(
-                  (value) => value.folderIdForPlaylist,
-                );
-            final isFolderCollapsed = context
-                .select<LibraryFolderState, bool Function(String)>(
-                  (value) => value.isFolderCollapsed,
-                );
-
-            final count = playlists
-                .where((p) => folderIdForPlaylist(p.id) == folder.id)
-                .length;
-            final collapsed = isFolderCollapsed(folder.id);
+    return Selector2<
+      LibraryState,
+      LibraryFolderState,
+      ({int count, bool collapsed})
+    >(
+      selector: (context, libraryState, folderState) => (
+        count: libraryState.playlists
+            .where((p) => folderState.folderIdForPlaylist(p.id) == folder.id)
+            .length,
+        collapsed: folderState.isFolderCollapsed(folder.id),
+      ),
+      builder: (context, data, child) {
+        final count = data.count;
+        final collapsed = data.collapsed;
 
             return GenericRow(
               width: width,

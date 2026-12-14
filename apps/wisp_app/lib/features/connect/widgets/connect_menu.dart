@@ -740,11 +740,11 @@ class _DeviceCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Consumer<ConnectSessionProvider>(
-                builder: (context, connect, child) {
-                  final isPairingThisDevice =
-                      connect.pairingTargetDeviceId == device.id &&
-                      connect.phase == ConnectPhase.pairing;
+              Selector<ConnectSessionProvider, bool>(
+                selector: (context, connect) =>
+                    connect.pairingTargetDeviceId == device.id &&
+                    connect.phase == ConnectPhase.pairing,
+                builder: (context, isPairingThisDevice, child) {
                   if (!isPairingThisDevice) {
                     return Icon(
                       selected ? Icons.check_circle : Icons.chevron_right,
@@ -771,7 +771,7 @@ class _DeviceCard extends StatelessWidget {
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
                         onPressed: () {
-                          connect.cancelPairing();
+                          context.read<ConnectSessionProvider>().cancelPairing();
                         },
                       ),
                     ],

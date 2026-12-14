@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -59,6 +60,17 @@ class SpotifyMobileFullScreenPlayer extends StatefulWidget {
 class _SpotifyMobileFullScreenPlayerState
     extends State<SpotifyMobileFullScreenPlayer> {
   final Map<String, Future<String?>> _canvasUrlFutureCache = {};
+  double? _dragProgress;
+  LyricsResult? _cachedLyricsForNonEmpty;
+  List<LyricsLine> _cachedNonEmptyLines = const [];
+
+  List<LyricsLine> _nonEmptyLines(LyricsResult lyrics) {
+    if (!identical(_cachedLyricsForNonEmpty, lyrics)) {
+      _cachedLyricsForNonEmpty = lyrics;
+      _cachedNonEmptyLines = nonEmptyLyricsLines(lyrics.lines);
+    }
+    return _cachedNonEmptyLines;
+  }
 
   ScrollController get scrollController => widget.scrollController;
 
@@ -381,94 +393,21 @@ class _SpotifyMobileFullScreenPlayerState
       ),
     );
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: context.read<PlaybackCoordinator>().effectivePositionListenable,
-      builder: (ctx, basePosition, child) {
-        final delayMs =
-            (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000)
-                .round();
-        final adjustedPosition = basePosition.inMilliseconds - delayMs;
-        final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
-        final lines = nonEmptyLyricsLines(lyrics.lines);
-        if (lines.isEmpty) {
-          return const SizedBox.shrink();
-        }
+    final lines = _nonEmptyLines(lyrics);
+    if (lines.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final delayMs =
+        (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000).round();
 
-        final timing = lyrics.isSynced
-            ? resolveSyncedLyricsTiming(lines, effectivePosition)
-            : null;
-        final line = _getSingleLine(lyrics, effectivePosition);
-        final showWaitingPlaceholder =
-            lyrics.isSynced &&
-            timing != null &&
-            timing.activeIndex < 0 &&
-            timing.nextIndex != null &&
-            line == null;
-        if ((line == null || line.content.trim().isEmpty) &&
-            !showWaitingPlaceholder) {
-          return const SizedBox.shrink();
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 320),
-            switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
-            switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
-            layoutBuilder: (currentChild, previousChildren) {
-              return Stack(
-                alignment: Alignment.centerLeft,
-                children: [...previousChildren, ?currentChild],
-              );
-            },
-            transitionBuilder: (child, animation) {
-              final isRemoving = animation.status == AnimationStatus.reverse;
-              final tween = isRemoving
-                  ? Tween<Offset>(
-                      begin: Offset.zero,
-                      end: const Offset(0, -0.2),
-                    )
-                  : Tween<Offset>(
-                      begin: const Offset(0, 0.2),
-                      end: Offset.zero,
-                    );
-
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: tween.animate(animation),
-                  child: child,
-                ),
-              );
-            },
-            child: line == null
-                ? const SizedBox(
-                    key: ValueKey<String>('lyrics-waiting-placeholder'),
-                    width: double.infinity,
-                    height: 19,
-                  )
-                : WordFillLyricsLine(
-                    key: ValueKey<String>(
-                      '${line.startTimeMs}_${line.content.trim()}',
-                    ),
-                    line: line,
-                    positionMs: effectivePosition,
-                    isActive: effectivePosition >= line.startTimeMs,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    activeColor: Colors.white,
-                    inactiveColor: Colors.grey[400]!,
-                    enableTicker: true,
-                    pauseWhenUnfocused: pauseLyricsWhenUnfocused,
-                  ),
-          ),
-        );
-      },
+    return _SpotifySingleLineLyricsGate(
+      positionListenable:
+          context.read<PlaybackCoordinator>().effectivePositionListenable,
+      lyrics: lyrics,
+      lines: lines,
+      delayMs: delayMs,
+      pauseLyricsWhenUnfocused: pauseLyricsWhenUnfocused,
+      resolveSingleLine: _resolveSingleLineState,
     );
   }
 
@@ -616,84 +555,24 @@ class _SpotifyMobileFullScreenPlayerState
         wordState.isLoading ||
         (wordState.lyrics == null && lineState.isLoading);
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: context.read<PlaybackCoordinator>().effectivePositionListenable,
-      builder: (ctx, basePosition, child) {
-        final delayMs =
-            (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000)
-                .round();
-        final adjustedPosition = basePosition.inMilliseconds - delayMs;
-        final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
-        final previewLines = lyrics == null
-            ? const <LyricsLine>[]
-            : _getPreviewLines(lyrics, effectivePosition);
+    final nonEmpty = lyrics == null ? const <LyricsLine>[] : _nonEmptyLines(lyrics);
+    if (!isLoading && (lyrics == null || nonEmpty.isEmpty)) {
+      return const SizedBox.shrink();
+    }
 
-        if (!isLoading && (lyrics == null || previewLines.isEmpty)) {
-          return const SizedBox.shrink();
-        }
+    final delayMs =
+        (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000).round();
 
-        return Container(
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Lyrics Preview',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    GenericIconButton(
-                      style: AppStyle.Spotify,
-                      tooltip: 'Open lyrics',
-                      onPressed: lyrics == null
-                          ? null
-                          : () => _openLyrics(context),
-                      icon: const Icon(Icons.lyrics_outlined),
-                      iconSize: 20,
-                      color: Colors.white,
-                      splashRadius: 18,
-                    ),
-                  ],
-                ),
-              ),
-              if (isLoading && lyrics == null)
-                const Text(
-                  'Loading lyrics…',
-                  style: TextStyle(color: Colors.white, fontSize: 13),
-                )
-              else
-                AnimatedLyricsPreviewList(
-                  lines: previewLines,
-                  resetKey: currentTrack.id,
-                  textStyle: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              Text(
-                lyrics == null
-                    ? ''
-                    : 'Lyrics provided by ${lyrics.cartridgeLabel}',
-                style: TextStyle(color: Colors.white, fontSize: 12),
-              ),
-            ],
-          ),
-        );
-      },
+    return _SpotifyPreviewPositionGate(
+      positionListenable:
+          context.read<PlaybackCoordinator>().effectivePositionListenable,
+      lyrics: lyrics,
+      nonEmptyLines: nonEmpty,
+      delayMs: delayMs,
+      trackId: currentTrack.id,
+      isLoading: isLoading,
+      bgColor: bgColor,
+      openLyrics: () => _openLyrics(context),
     );
   }
 
@@ -713,43 +592,47 @@ class _SpotifyMobileFullScreenPlayerState
     );
   }
 
-  List<LyricsLine> _getPreviewLines(LyricsResult lyrics, int positionMs) {
-    final lines = nonEmptyLyricsLines(lyrics.lines);
-    if (lines.isEmpty) return const [];
-    if (!lyrics.isSynced) {
-      return lines.take(5).toList();
+  ({LyricsLine? line, bool showWaiting, int effectivePosition}) _resolveSingleLineState(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    int effectivePosition,
+  ) {
+    if (lines.isEmpty || !lyrics.isSynced) {
+      return (
+        line: null,
+        showWaiting: false,
+        effectivePosition: effectivePosition,
+      );
     }
-    final timing = resolveSyncedLyricsTiming(lines, positionMs);
-    final startIndex = timing.activeIndex >= 0
-        ? timing.activeIndex
-        : (timing.nextIndex ?? timing.previousIndex ?? 0);
-    return lines.skip(startIndex).take(5).toList();
-  }
-
-  LyricsLine? _getSingleLine(LyricsResult lyrics, int positionMs) {
-    final lines = nonEmptyLyricsLines(lyrics.lines);
-    if (lines.isEmpty || !lyrics.isSynced) return null;
-    final timing = resolveSyncedLyricsTiming(lines, positionMs);
+    final timing = resolveSyncedLyricsTiming(lines, effectivePosition);
+    LyricsLine? line;
     if (timing.activeIndex >= 0 && timing.activeIndex < lines.length) {
-      return lines[timing.activeIndex];
-    }
-    // Lead-in: show next line ahead of time (up to 1800ms) so user can read before singing starts
-    if (timing.nextIndex != null && timing.nextIndex! < lines.length) {
+      line = lines[timing.activeIndex];
+    } else if (timing.nextIndex != null && timing.nextIndex! < lines.length) {
+      // Lead-in: show next line ahead of time (up to 1800ms) so user can read before singing starts
       final nextLine = lines[timing.nextIndex!];
-      final timeToNext = nextLine.startTimeMs - positionMs;
+      final timeToNext = nextLine.startTimeMs - effectivePosition;
       if (timeToNext <= 1800) {
-        return nextLine;
+        line = nextLine;
       }
     }
-    // Hold previous line briefly (up to 800ms) so it doesn't vanish jarringly
-    if (timing.previousIndex != null && timing.previousIndex! < lines.length) {
+    if (line == null &&
+        timing.previousIndex != null &&
+        timing.previousIndex! < lines.length) {
+      // Hold previous line briefly (up to 800ms) so it doesn't vanish jarringly
       final prevLine = lines[timing.previousIndex!];
       final prevEnd = prevLine.endTimeMs ?? (prevLine.startTimeMs + 3000);
-      if (positionMs - prevEnd < 800) {
-        return prevLine;
+      if (effectivePosition - prevEnd < 800) {
+        line = prevLine;
       }
     }
-    return null;
+    final showWaiting =
+        timing.activeIndex < 0 && timing.nextIndex != null && line == null;
+    return (
+      line: line,
+      showWaiting: showWaiting,
+      effectivePosition: effectivePosition,
+    );
   }
 
   Widget _buildPlayerControls(
@@ -963,13 +846,21 @@ class _SpotifyMobileFullScreenPlayerState
           );
         }
 
+        final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
+        final displayedElapsed = _dragProgress != null
+            ? Duration(
+                milliseconds:
+                    (displayedProgress * duration.inMilliseconds).toInt(),
+              )
+            : clampedPosition;
+
         return Column(
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: GenericSlider(
                 padding: EdgeInsets.zero,
-                value: progress,
+                value: displayedProgress,
                 secondaryTrackValue: bufferedProgress,
                 trackHeight: 4,
                 thumbShape: const RoundSliderThumbShape(
@@ -984,6 +875,10 @@ class _SpotifyMobileFullScreenPlayerState
                 thumbColor: Colors.white,
                 overlayColor: colorScheme.primary.withValues(alpha: 0.2),
                 onChanged: (value) {
+                  setState(() => _dragProgress = value);
+                },
+                onChangeEnd: (value) {
+                  setState(() => _dragProgress = null);
                   final newPosition = Duration(
                     milliseconds: (value * duration.inMilliseconds).toInt(),
                   );
@@ -997,7 +892,7 @@ class _SpotifyMobileFullScreenPlayerState
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    _formatDuration(clampedPosition),
+                    _formatDuration(displayedElapsed),
                     style: TextStyle(color: Colors.grey[400], fontSize: 11),
                   ),
                   Text(
@@ -1127,11 +1022,13 @@ class _SpotifyMobileFullScreenPlayerState
       child: Stack(
         fit: StackFit.expand,
         children: [
-          CustomPaint(
-            painter: _CutoutCircleIconPainter(
-              color: bgColor,
-              icon: isPlaying ? Icons.pause : Icons.play_arrow,
-              iconSize: 36,
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _CutoutCircleIconPainter(
+                color: bgColor,
+                icon: isPlaying ? Icons.pause : Icons.play_arrow,
+                iconSize: 36,
+              ),
             ),
           ),
           // Interactive ripple overlay for taps
@@ -1217,6 +1114,7 @@ class _SpotifyMobileFullScreenPlayerState
 
               // Always wrap in ImageFiltered to prevent widget tree changes that cause flicker
               return ImageFiltered(
+                enabled: blurAmount > 0.01,
                 imageFilter: ImageFilter.blur(
                   sigmaX: blurAmount,
                   sigmaY: blurAmount,
@@ -1382,22 +1280,7 @@ class _SpotifyMobileFullScreenPlayerState
                     )
                   : CoverGradientContainer(child: content);
 
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    child: ClipRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                        child: Container(
-                          color: Colors.black.withValues(alpha: 0.16),
-                        ),
-                      ),
-                    ),
-                  ),
-                  foreground,
-                ],
-              );
+              return foreground;
             }
 
             if (!canUseCanvas) {
@@ -1453,17 +1336,25 @@ class _CutoutCircleIconPainter extends CustomPainter {
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout();
-
-    final textOffset = Offset(
-      center.dx - textPainter.width / 2,
-      center.dy - textPainter.height / 2,
     );
 
-    // 4. Punch out the icon from the circle using dstOut
-    canvas.saveLayer(rect, Paint()..blendMode = BlendMode.dstOut);
-    textPainter.paint(canvas, textOffset);
-    canvas.restore();
+    try {
+      textPainter.layout();
+      final textOffset = Offset(
+        center.dx - textPainter.width / 2,
+        center.dy - textPainter.height / 2,
+      );
+
+      // 4. Punch out the icon from the circle using dstOut
+      canvas.saveLayer(rect, Paint()..blendMode = BlendMode.dstOut);
+      try {
+        textPainter.paint(canvas, textOffset);
+      } finally {
+        canvas.restore();
+      }
+    } finally {
+      textPainter.dispose();
+    }
 
     // 5. Restore the circle-with-cutout layer onto the canvas
     canvas.restore();
@@ -1474,5 +1365,310 @@ class _CutoutCircleIconPainter extends CustomPainter {
     return oldDelegate.color != color ||
         oldDelegate.icon != icon ||
         oldDelegate.iconSize != iconSize;
+  }
+}
+
+class _SpotifySingleLineLyricsGate extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult lyrics;
+  final List<LyricsLine> lines;
+  final int delayMs;
+  final bool pauseLyricsWhenUnfocused;
+  final ({LyricsLine? line, bool showWaiting, int effectivePosition}) Function(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    int effectivePosition,
+  ) resolveSingleLine;
+
+  const _SpotifySingleLineLyricsGate({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.lines,
+    required this.delayMs,
+    required this.pauseLyricsWhenUnfocused,
+    required this.resolveSingleLine,
+  });
+
+  @override
+  State<_SpotifySingleLineLyricsGate> createState() =>
+      _SpotifySingleLineLyricsGateState();
+}
+
+class _SpotifySingleLineLyricsGateState
+    extends State<_SpotifySingleLineLyricsGate> {
+  late ({LyricsLine? line, bool showWaiting, int effectivePosition}) _current;
+  String? _currentKey;
+
+  ({LyricsLine? line, bool showWaiting, int effectivePosition}) _evaluate() {
+    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
+    final effectiveMs = rawMs < 0 ? 0 : rawMs;
+    return widget.resolveSingleLine(widget.lyrics, widget.lines, effectiveMs);
+  }
+
+  String _keyFor(
+    ({LyricsLine? line, bool showWaiting, int effectivePosition}) state,
+  ) {
+    final line = state.line;
+    if (line != null && line.content.trim().isNotEmpty) {
+      final isActive = state.effectivePosition >= line.startTimeMs;
+      return '${line.startTimeMs}_${line.content.trim()}_$isActive';
+    }
+    return state.showWaiting ? '__waiting__' : '__empty__';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+    widget.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpotifySingleLineLyricsGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionListenable != widget.positionListenable) {
+      oldWidget.positionListenable.removeListener(_onPositionChanged);
+      widget.positionListenable.addListener(_onPositionChanged);
+    }
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+  }
+
+  @override
+  void dispose() {
+    widget.positionListenable.removeListener(_onPositionChanged);
+    super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final next = _evaluate();
+    final nextKey = _keyFor(next);
+    if (nextKey != _currentKey && mounted) {
+      setState(() {
+        _current = next;
+        _currentKey = nextKey;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final line = _current.line;
+    final showWaiting = _current.showWaiting;
+    final effectivePosition = _current.effectivePosition;
+
+    if ((line == null || line.content.trim().isEmpty) && !showWaiting) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 320),
+        switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
+        switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
+        layoutBuilder: (currentChild, previousChildren) {
+          return Stack(
+            alignment: Alignment.centerLeft,
+            children: [...previousChildren, ?currentChild],
+          );
+        },
+        transitionBuilder: (child, animation) {
+          final isRemoving = animation.status == AnimationStatus.reverse;
+          final tween = isRemoving
+              ? Tween<Offset>(
+                  begin: Offset.zero,
+                  end: const Offset(0, -0.2),
+                )
+              : Tween<Offset>(
+                  begin: const Offset(0, 0.2),
+                  end: Offset.zero,
+                );
+
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: tween.animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: line == null
+            ? const SizedBox(
+                key: ValueKey<String>('lyrics-waiting-placeholder'),
+                width: double.infinity,
+                height: 19,
+              )
+            : WordFillLyricsLine(
+                key: ValueKey<String>(
+                  '${line.startTimeMs}_${line.content.trim()}',
+                ),
+                line: line,
+                positionMs: effectivePosition,
+                isActive: effectivePosition >= line.startTimeMs,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textStyle: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+                activeColor: Colors.white,
+                inactiveColor: Colors.grey[400]!,
+                enableTicker: true,
+                pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+              ),
+      ),
+    );
+  }
+}
+
+class _SpotifyPreviewPositionGate extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult? lyrics;
+  final List<LyricsLine> nonEmptyLines;
+  final int delayMs;
+  final String trackId;
+  final bool isLoading;
+  final Color bgColor;
+  final VoidCallback openLyrics;
+
+  const _SpotifyPreviewPositionGate({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.nonEmptyLines,
+    required this.delayMs,
+    required this.trackId,
+    required this.isLoading,
+    required this.bgColor,
+    required this.openLyrics,
+  });
+
+  @override
+  State<_SpotifyPreviewPositionGate> createState() =>
+      _SpotifyPreviewPositionGateState();
+}
+
+class _SpotifyPreviewPositionGateState
+    extends State<_SpotifyPreviewPositionGate> {
+  late int _startIndex;
+
+  int _computeStartIndex() {
+    final lyrics = widget.lyrics;
+    final lines = widget.nonEmptyLines;
+    if (lyrics == null || lines.isEmpty || !lyrics.isSynced) {
+      return 0;
+    }
+    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
+    final effectiveMs = rawMs < 0 ? 0 : rawMs;
+    final timing = resolveSyncedLyricsTiming(lines, effectiveMs);
+    return timing.activeIndex >= 0
+        ? timing.activeIndex
+        : (timing.nextIndex ?? timing.previousIndex ?? 0);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _startIndex = _computeStartIndex();
+    widget.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpotifyPreviewPositionGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionListenable != widget.positionListenable) {
+      oldWidget.positionListenable.removeListener(_onPositionChanged);
+      widget.positionListenable.addListener(_onPositionChanged);
+    }
+    _startIndex = _computeStartIndex();
+  }
+
+  @override
+  void dispose() {
+    widget.positionListenable.removeListener(_onPositionChanged);
+    super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final next = _computeStartIndex();
+    if (next != _startIndex && mounted) {
+      setState(() => _startIndex = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lyrics = widget.lyrics;
+    final previewLines = lyrics == null || widget.nonEmptyLines.isEmpty
+        ? const <LyricsLine>[]
+        : !lyrics.isSynced
+        ? widget.nonEmptyLines.take(5).toList()
+        : widget.nonEmptyLines.skip(_startIndex).take(5).toList();
+
+    if (!widget.isLoading && (lyrics == null || previewLines.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: widget.bgColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12.0),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Lyrics Preview',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                GenericIconButton(
+                  style: AppStyle.Spotify,
+                  tooltip: 'Open lyrics',
+                  onPressed: lyrics == null ? null : widget.openLyrics,
+                  icon: const Icon(Icons.lyrics_outlined),
+                  iconSize: 20,
+                  color: Colors.white,
+                  splashRadius: 18,
+                ),
+              ],
+            ),
+          ),
+          if (widget.isLoading && lyrics == null)
+            const Text(
+              'Loading lyrics…',
+              style: TextStyle(color: Colors.white, fontSize: 13),
+            )
+          else
+            AnimatedLyricsPreviewList(
+              lines: previewLines,
+              resetKey: widget.trackId,
+              textStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          Text(
+            lyrics == null
+                ? ''
+                : 'Lyrics provided by ${lyrics.cartridgeLabel}',
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+        ],
+      ),
+    );
   }
 }

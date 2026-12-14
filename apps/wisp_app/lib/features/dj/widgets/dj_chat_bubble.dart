@@ -21,7 +21,7 @@ class DJChatBubble extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
         margin: const EdgeInsets.symmetric(vertical: 4.0),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.75,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.75,
         ),
         decoration: BoxDecoration(
           color: isUserMessage

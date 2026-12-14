@@ -115,7 +115,8 @@ class ArtistRow extends StatelessWidget {
       subtitle: subtitle ?? 'Artist',
       artwork: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(artist.thumbnailUrl),
-        size: ArtworkSize.large,
+        size: ArtworkSize.small,
+        sizeOverride: height,
         shape: ArtworkShape.circle,
         fallbackIcon: Icons.person,
         semanticLabel: 'Photo of ${artist.name}',

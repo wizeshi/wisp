@@ -24,6 +24,17 @@ class MobilePlaybackSettingsPage extends StatefulWidget {
 
 class _MobilePlaybackSettingsPageState
     extends State<MobilePlaybackSettingsPage> {
+  Future<bool>? _batteryOptimizationFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isAndroid) {
+      _batteryOptimizationFuture =
+          AndroidBackgroundAudioService.instance.isIgnoringBatteryOptimizations();
+    }
+  }
+
   Future<void> _pickQuality(
     BuildContext context,
     AudioQuality currentQuality,
@@ -55,10 +66,27 @@ class _MobilePlaybackSettingsPageState
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesProvider>();
-    final selectedQuality = prefs.preferredAudioQuality;
-    final crossfadeEnabled = prefs.crossfadeEnabled;
-    final crossfadeDurationSeconds = prefs.crossfadeDurationSeconds;
+    final state = context.select<
+      PreferencesProvider,
+      ({
+        AudioQuality quality,
+        bool keepPos,
+        bool gapless,
+        bool crossfade,
+        double crossfadeSecs,
+      })
+    >(
+      (prefs) => (
+        quality: prefs.preferredAudioQuality,
+        keepPos: prefs.keepPositionBetweenRestarts,
+        gapless: prefs.gaplessPlaybackEnabled,
+        crossfade: prefs.crossfadeEnabled,
+        crossfadeSecs: prefs.crossfadeDurationSeconds,
+      ),
+    );
+    final selectedQuality = state.quality;
+    final crossfadeEnabled = state.crossfade;
+    final crossfadeDurationSeconds = state.crossfadeSecs;
 
     return MobileSettingsSubpageScaffold(
       title: 'Playback',
@@ -72,7 +100,7 @@ class _MobilePlaybackSettingsPageState
         MobileSettingsToggleTile(
           title: 'Keep position on restart',
           subtitle: 'Resume where you left off',
-          value: prefs.keepPositionBetweenRestarts,
+          value: state.keepPos,
           onChanged: (value) async {
             await context
                 .read<PreferencesProvider>()
@@ -87,7 +115,7 @@ class _MobilePlaybackSettingsPageState
         MobileSettingsToggleTile(
           title: 'Gapless playback',
           subtitle: 'Remove silence between tracks',
-          value: prefs.gaplessPlaybackEnabled,
+          value: state.gapless,
           onChanged: (value) async {
             await context
                 .read<PreferencesProvider>()
@@ -118,11 +146,12 @@ class _MobilePlaybackSettingsPageState
           MobileSettingsSliderTile(
             title: 'Crossfade duration',
             valueLabel: '${crossfadeDurationSeconds.toInt()}s',
+            valueLabelBuilder: (v) => '${v.toInt()}s',
             value: crossfadeDurationSeconds.clamp(1.0, 6.0).toInt().toDouble(),
             min: 1,
             max: 6,
             divisions: 5,
-            onChanged: (value) async {
+            onChangeEnd: (value) async {
               await context
                   .read<PreferencesProvider>()
                   .setCrossfadeDurationSeconds(value);
@@ -143,8 +172,7 @@ class _MobilePlaybackSettingsPageState
     final colors = context.colors;
 
     return FutureBuilder<bool>(
-      future: AndroidBackgroundAudioService.instance
-          .isIgnoringBatteryOptimizations(),
+      future: _batteryOptimizationFuture,
       builder: (context, snapshot) {
         final isIgnoring = snapshot.data ?? true;
         final amberColor = colors.isDark ? Colors.amber : Colors.amber[800]!;
@@ -160,7 +188,13 @@ class _MobilePlaybackSettingsPageState
               : () async {
                   await AndroidBackgroundAudioService.instance
                       .requestIgnoreBatteryOptimizations();
-                  if (mounted) setState(() {});
+                  if (mounted) {
+                    setState(() {
+                      _batteryOptimizationFuture =
+                          AndroidBackgroundAudioService.instance
+                              .isIgnoringBatteryOptimizations();
+                    });
+                  }
                 },
           trailing: isIgnoring
               ? const Icon(
@@ -172,7 +206,13 @@ class _MobilePlaybackSettingsPageState
                   onPressed: () async {
                     await AndroidBackgroundAudioService.instance
                         .requestIgnoreBatteryOptimizations();
-                    if (mounted) setState(() {});
+                    if (mounted) {
+                      setState(() {
+                        _batteryOptimizationFuture =
+                            AndroidBackgroundAudioService.instance
+                                .isIgnoringBatteryOptimizations();
+                      });
+                    }
                   },
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,

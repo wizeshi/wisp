@@ -232,7 +232,7 @@ class JsMetadataSource extends MetadataCartridge {
   Future<String?> _loadCartridgeScript() async {
     if (scriptPath != null) {
       final f = File(scriptPath!);
-      if (f.existsSync()) return await f.readAsString();
+      if (await f.exists()) return await f.readAsString();
     }
 
     // 1. Check local repository development paths
@@ -264,7 +264,7 @@ class JsMetadataSource extends MetadataCartridge {
     ];
     for (final path in devPaths) {
       final f = File(path);
-      if (f.existsSync()) {
+      if (await f.exists()) {
         return await f.readAsString();
       }
     }

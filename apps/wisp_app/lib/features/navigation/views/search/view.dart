@@ -304,7 +304,10 @@ class _SearchViewState extends State<SearchView> {
 
   @override
   Widget build(BuildContext context) {
-    final metadataManager = context.watch<MetadataManager>();
+    context.select<MetadataManager, String>(
+      (m) => _availableSources(m).join(','),
+    );
+    final metadataManager = context.read<MetadataManager>();
     final availableSources = _availableSources(metadataManager);
     final selectedSource = context.select<SearchState, String>(
       (state) => state.selectedSource,

@@ -147,8 +147,8 @@ class LyricsSourceManager extends ChangeNotifier {
   Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
     final dir = Directory(p.join(supportDir.path, 'cartridges', 'lyrics'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
     return dir;
   }
@@ -181,7 +181,7 @@ class LyricsSourceManager extends ChangeNotifier {
 
         for (final devPath in potentialDevPaths) {
           final devDir = Directory(devPath);
-          if (devDir.existsSync() &&
+          if (await devDir.exists() &&
               !searchDirs.any((d) => p.equals(d.path, devDir.path))) {
             searchDirs.add(devDir);
           }
@@ -194,16 +194,16 @@ class LyricsSourceManager extends ChangeNotifier {
     );
 
     for (final baseDir in searchDirs) {
-      if (!baseDir.existsSync()) {
+      if (!await baseDir.exists()) {
         logger.d(
           '[LyricsSourceManager] Directory does not exist: ${baseDir.path}',
         );
         continue;
       }
-      final subdirs = baseDir.listSync().whereType<Directory>();
-      for (final folder in subdirs) {
+      await for (final folder in baseDir.list()) {
+        if (folder is! Directory) continue;
         final manifestFile = File(p.join(folder.path, 'manifest.json'));
-        if (!manifestFile.existsSync()) {
+        if (!await manifestFile.exists()) {
           logger.d(
             '[LyricsSourceManager] Skipping directory (no manifest.json): ${folder.path}',
           );
@@ -274,7 +274,7 @@ class LyricsSourceManager extends ChangeNotifier {
               );
 
           final scriptFile = File(p.join(folder.path, entryName));
-          if (!scriptFile.existsSync()) {
+          if (!await scriptFile.exists()) {
             logger.w(
               '[LyricsSourceManager] Entry script $entryName not found in ${folder.path}',
             );

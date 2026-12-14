@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -53,6 +54,17 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       ValueNotifier<_ApplePlayerViewMode>(_ApplePlayerViewMode.nowPlaying);
   static final Map<String, Future<String?>> _canvasUrlFutureCache =
       <String, Future<String?>>{};
+  static final Expando<List<LyricsLine>> _nonEmptyLinesCache =
+      Expando<List<LyricsLine>>('_appleNonEmptyLines');
+
+  static List<LyricsLine> _cachedNonEmptyLines(LyricsResult lyrics) {
+    var cached = _nonEmptyLinesCache[lyrics];
+    if (cached == null) {
+      cached = nonEmptyLyricsLines(lyrics.lines);
+      _nonEmptyLinesCache[lyrics] = cached;
+    }
+    return cached;
+  }
 
   const AppleMusicFullScreenPlayer({
     this.scrollController,
@@ -853,7 +865,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final lines = nonEmptyLyricsLines(lyrics.lines);
+    final lines = _cachedNonEmptyLines(lyrics);
     if (lines.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -865,83 +877,14 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       ),
     );
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable:
+    return _AppleSingleLineLyricsGate(
+      positionListenable:
           context.read<PlaybackCoordinator>().effectivePositionListenable,
-      builder: (context, basePosition, _) {
-        final adjustedPosition = basePosition.inMilliseconds - delayMs;
-        final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
-
-        final timing = lyrics.syncMode != LyricsSyncMode.unsynced
-            ? resolveSyncedLyricsTiming(lines, effectivePosition)
-            : null;
-        final line = _getSingleLine(lyrics, effectivePosition);
-        final showWaitingPlaceholder =
-            lyrics.syncMode != LyricsSyncMode.unsynced &&
-            timing != null &&
-            timing.activeIndex < 0 &&
-            timing.nextIndex != null &&
-            line == null;
-        if ((line == null || line.content.trim().isEmpty) &&
-            !showWaitingPlaceholder) {
-          return const SizedBox.shrink();
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 320),
-            switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
-            switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
-            layoutBuilder: (currentChild, previousChildren) {
-              return Stack(
-                alignment: Alignment.centerLeft,
-                children: [...previousChildren, ?currentChild],
-              );
-            },
-            transitionBuilder: (child, animation) {
-          final isRemoving = animation.status == AnimationStatus.reverse;
-          final tween = isRemoving
-              ? Tween<Offset>(begin: Offset.zero, end: const Offset(0, -0.2))
-              : Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero);
-
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: tween.animate(animation),
-              child: child,
-            ),
-          );
-        },
-        child: line == null
-            ? const SizedBox(
-                key: ValueKey<String>('lyrics-waiting-placeholder'),
-                width: double.infinity,
-                height: 18,
-              )
-            : WordFillLyricsLine(
-                key: ValueKey<String>(
-                  '${line.startTimeMs}_${line.content.trim()}',
-                ),
-                line: line,
-                positionMs: effectivePosition,
-                isActive: effectivePosition >= line.startTimeMs,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.left,
-                textStyle: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-                activeColor: Colors.white,
-                inactiveColor: Colors.grey[400]!,
-                enableTicker: true,
-                pauseWhenUnfocused: pauseLyricsWhenUnfocused,
-              ),
-            ),
-          );
-      },
+      lyrics: lyrics,
+      lines: lines,
+      delayMs: delayMs,
+      pauseLyricsWhenUnfocused: pauseLyricsWhenUnfocused,
+      resolveSingleLine: _resolveSingleLineState,
     );
   }
 
@@ -1026,33 +969,54 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     );
   }
 
-  LyricsLine? _getSingleLine(LyricsResult lyrics, int positionMs) {
-    final lines = nonEmptyLyricsLines(lyrics.lines);
-    if (lines.isEmpty) return null;
+  ({LyricsLine? line, bool showWaiting, int effectivePosition}) _resolveSingleLineState(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    int effectivePosition,
+  ) {
+    if (lines.isEmpty) {
+      return (
+        line: null,
+        showWaiting: false,
+        effectivePosition: effectivePosition,
+      );
+    }
     if (lyrics.syncMode == LyricsSyncMode.unsynced) {
-      return lines.first;
+      return (
+        line: lines.first,
+        showWaiting: false,
+        effectivePosition: effectivePosition,
+      );
     }
-    final timing = resolveSyncedLyricsTiming(lines, positionMs);
+    final timing = resolveSyncedLyricsTiming(lines, effectivePosition);
+    LyricsLine? line;
     if (timing.activeIndex >= 0 && timing.activeIndex < lines.length) {
-      return lines[timing.activeIndex];
-    }
-    // Lead-in: show next line ahead of time (up to 1800ms) so user can read before singing starts
-    if (timing.nextIndex != null && timing.nextIndex! < lines.length) {
+      line = lines[timing.activeIndex];
+    } else if (timing.nextIndex != null && timing.nextIndex! < lines.length) {
+      // Lead-in: show next line ahead of time (up to 1800ms) so user can read before singing starts
       final nextLine = lines[timing.nextIndex!];
-      final timeToNext = nextLine.startTimeMs - positionMs;
+      final timeToNext = nextLine.startTimeMs - effectivePosition;
       if (timeToNext <= 1800) {
-        return nextLine;
+        line = nextLine;
       }
     }
-    // Hold previous line briefly (up to 800ms) so it doesn't vanish jarringly
-    if (timing.previousIndex != null && timing.previousIndex! < lines.length) {
+    if (line == null &&
+        timing.previousIndex != null &&
+        timing.previousIndex! < lines.length) {
+      // Hold previous line briefly (up to 800ms) so it doesn't vanish jarringly
       final prevLine = lines[timing.previousIndex!];
       final prevEnd = prevLine.endTimeMs ?? (prevLine.startTimeMs + 3000);
-      if (positionMs - prevEnd < 800) {
-        return prevLine;
+      if (effectivePosition - prevEnd < 800) {
+        line = prevLine;
       }
     }
-    return null;
+    final showWaiting =
+        timing.activeIndex < 0 && timing.nextIndex != null && line == null;
+    return (
+      line: line,
+      showWaiting: showWaiting,
+      effectivePosition: effectivePosition,
+    );
   }
 
   Widget _buildPlayerControls(
@@ -1711,60 +1675,17 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           );
         }
 
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: GenericSlider(
-                padding: EdgeInsets.zero,
-                value: progress,
-                secondaryTrackValue: bufferedProgress,
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 3,
-                ),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
-                activeTrackColor: Colors.grey[300],
-                secondaryActiveTrackColor: Colors.white.withValues(
-                  alpha: 0.45,
-                ),
-                inactiveTrackColor: Colors.grey[400],
-                thumbColor: Colors.white,
-                overlayColor: colorScheme.primary.withValues(alpha: 0.2),
-                onChanged: (value) {
-                  final newPosition = Duration(
-                    milliseconds: (value * duration.inMilliseconds).toInt(),
-                  );
-                  context.read<PlaybackCoordinator>().seek(newPosition);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _formatDuration(clampedPosition),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      fontSize: 11,
-                    ),
-                  ),
-
-                  ?qualityChild,
-
-                  Text(
-                    _formatDuration(duration),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        return _AppleMobileProgressScrubber(
+          progress: progress,
+          bufferedProgress: bufferedProgress,
+          clampedPosition: clampedPosition,
+          duration: duration,
+          primaryColor: colorScheme.primary,
+          qualityChild: qualityChild,
+          formatDuration: _formatDuration,
+          onSeekCommit: (newPosition) {
+            context.read<PlaybackCoordinator>().seek(newPosition);
+          },
         );
       },
     );
@@ -1904,17 +1825,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     String fallbackUrl,
     double topInset,
   ) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
-          child: RotatingBlurredCoverBackground(imageUrl: fallbackUrl),
-        ),
-        Positioned.fill(
-          child: CanvasVideo(url: url, fallbackUrl: fallbackUrl),
-        ),
-      ],
-    );
+    return CanvasVideo(url: url, fallbackUrl: fallbackUrl);
   }
 
   Widget _buildFallbackBackground(
@@ -2172,3 +2083,255 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
 }
 
 enum _ApplePlayerViewMode { nowPlaying, lyrics, queue }
+
+class _AppleMobileProgressScrubber extends StatefulWidget {
+  final double progress;
+  final double bufferedProgress;
+  final Duration clampedPosition;
+  final Duration duration;
+  final Color primaryColor;
+  final Widget? qualityChild;
+  final String Function(Duration) formatDuration;
+  final ValueChanged<Duration> onSeekCommit;
+
+  const _AppleMobileProgressScrubber({
+    required this.progress,
+    required this.bufferedProgress,
+    required this.clampedPosition,
+    required this.duration,
+    required this.primaryColor,
+    required this.qualityChild,
+    required this.formatDuration,
+    required this.onSeekCommit,
+  });
+
+  @override
+  State<_AppleMobileProgressScrubber> createState() =>
+      _AppleMobileProgressScrubberState();
+}
+
+class _AppleMobileProgressScrubberState
+    extends State<_AppleMobileProgressScrubber> {
+  double? _dragProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayedProgress = (_dragProgress ?? widget.progress).clamp(0.0, 1.0);
+    final displayedElapsed = _dragProgress != null
+        ? Duration(
+            milliseconds:
+                (displayedProgress * widget.duration.inMilliseconds).toInt(),
+          )
+        : widget.clampedPosition;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: GenericSlider(
+            padding: EdgeInsets.zero,
+            value: displayedProgress,
+            secondaryTrackValue: widget.bufferedProgress,
+            trackHeight: 4,
+            thumbShape: const RoundSliderThumbShape(
+              enabledThumbRadius: 3,
+            ),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
+            activeTrackColor: Colors.grey[300],
+            secondaryActiveTrackColor: Colors.white.withValues(
+              alpha: 0.45,
+            ),
+            inactiveTrackColor: Colors.grey[400],
+            thumbColor: Colors.white,
+            overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+            onChanged: (value) {
+              setState(() => _dragProgress = value);
+            },
+            onChangeEnd: (value) {
+              setState(() => _dragProgress = null);
+              widget.onSeekCommit(
+                Duration(
+                  milliseconds: (value * widget.duration.inMilliseconds).toInt(),
+                ),
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                widget.formatDuration(displayedElapsed),
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 11,
+                ),
+              ),
+              ?widget.qualityChild,
+              Text(
+                widget.formatDuration(widget.duration),
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AppleSingleLineLyricsGate extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult lyrics;
+  final List<LyricsLine> lines;
+  final int delayMs;
+  final bool pauseLyricsWhenUnfocused;
+  final ({LyricsLine? line, bool showWaiting, int effectivePosition}) Function(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    int effectivePosition,
+  ) resolveSingleLine;
+
+  const _AppleSingleLineLyricsGate({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.lines,
+    required this.delayMs,
+    required this.pauseLyricsWhenUnfocused,
+    required this.resolveSingleLine,
+  });
+
+  @override
+  State<_AppleSingleLineLyricsGate> createState() =>
+      _AppleSingleLineLyricsGateState();
+}
+
+class _AppleSingleLineLyricsGateState
+    extends State<_AppleSingleLineLyricsGate> {
+  late ({LyricsLine? line, bool showWaiting, int effectivePosition}) _current;
+  String? _currentKey;
+
+  ({LyricsLine? line, bool showWaiting, int effectivePosition}) _evaluate() {
+    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
+    final effectiveMs = rawMs < 0 ? 0 : rawMs;
+    return widget.resolveSingleLine(widget.lyrics, widget.lines, effectiveMs);
+  }
+
+  String _keyFor(
+    ({LyricsLine? line, bool showWaiting, int effectivePosition}) state,
+  ) {
+    final line = state.line;
+    if (line != null && line.content.trim().isNotEmpty) {
+      final isActive = state.effectivePosition >= line.startTimeMs;
+      return '${line.startTimeMs}_${line.content.trim()}_$isActive';
+    }
+    return state.showWaiting ? '__waiting__' : '__empty__';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+    widget.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppleSingleLineLyricsGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionListenable != widget.positionListenable) {
+      oldWidget.positionListenable.removeListener(_onPositionChanged);
+      widget.positionListenable.addListener(_onPositionChanged);
+    }
+    _current = _evaluate();
+    _currentKey = _keyFor(_current);
+  }
+
+  @override
+  void dispose() {
+    widget.positionListenable.removeListener(_onPositionChanged);
+    super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final next = _evaluate();
+    final nextKey = _keyFor(next);
+    if (nextKey != _currentKey && mounted) {
+      setState(() {
+        _current = next;
+        _currentKey = nextKey;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final line = _current.line;
+    final showWaiting = _current.showWaiting;
+    final effectivePosition = _current.effectivePosition;
+
+    if ((line == null || line.content.trim().isEmpty) && !showWaiting) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 320),
+        switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
+        switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
+        layoutBuilder: (currentChild, previousChildren) {
+          return Stack(
+            alignment: Alignment.centerLeft,
+            children: [...previousChildren, ?currentChild],
+          );
+        },
+        transitionBuilder: (child, animation) {
+          final isRemoving = animation.status == AnimationStatus.reverse;
+          final tween = isRemoving
+              ? Tween<Offset>(begin: Offset.zero, end: const Offset(0, -0.2))
+              : Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero);
+
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: tween.animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: line == null
+            ? const SizedBox(
+                key: ValueKey<String>('lyrics-waiting-placeholder'),
+                width: double.infinity,
+                height: 18,
+              )
+            : WordFillLyricsLine(
+                key: ValueKey<String>(
+                  '${line.startTimeMs}_${line.content.trim()}',
+                ),
+                line: line,
+                positionMs: effectivePosition,
+                isActive: effectivePosition >= line.startTimeMs,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.left,
+                textStyle: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+                activeColor: Colors.white,
+                inactiveColor: Colors.grey[400]!,
+                enableTicker: true,
+                pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+              ),
+      ),
+    );
+  }
+}

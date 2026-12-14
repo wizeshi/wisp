@@ -76,9 +76,12 @@ class LanConnectService implements ConnectTransport {
   Stream<String> get deviceLeftStream => _deviceLeftController.stream;
 
   RawDatagramSocket? _discoverySocket;
+  StreamSubscription<RawSocketEvent>? _discoverySocketSub;
   RawDatagramSocket? _controlSocket;
+  StreamSubscription<RawSocketEvent>? _controlSocketSub;
   FlutterMulticastLock? _multicastLock;
   ServerSocket? _tcpServer;
+  StreamSubscription<Socket>? _tcpServerSub;
   final Map<String, Socket> _peerTcpConnections = {};
   final Map<String, String> _peerConnectionSourceByAddress = {};
   final Map<String, String> _peerDeviceIdByAddress = {};
@@ -207,18 +210,17 @@ class LanConnectService implements ConnectTransport {
         await _stopResources();
         return;
       }
-      _discoverySocket!
-        ..broadcastEnabled = true
-        ..listen(
-          _onDiscoverySocketEvent,
-          onError: (e, st) {
-            logger.w(
-              '[Connect/LAN] Discovery socket stream error',
-              error: e,
-              stackTrace: st,
-            );
-          },
-        );
+      _discoverySocket!.broadcastEnabled = true;
+      _discoverySocketSub = _discoverySocket!.listen(
+        _onDiscoverySocketEvent,
+        onError: (e, st) {
+          logger.w(
+            '[Connect/LAN] Discovery socket stream error',
+            error: e,
+            stackTrace: st,
+          );
+        },
+      );
 
       _controlSocket = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -230,9 +232,8 @@ class LanConnectService implements ConnectTransport {
         await _stopResources();
         return;
       }
-      _controlSocket!
-        ..broadcastEnabled = true
-        ..listen(_onControlSocketEvent);
+      _controlSocket!.broadcastEnabled = true;
+      _controlSocketSub = _controlSocket!.listen(_onControlSocketEvent);
 
       logger.i(
         '[Connect/LAN] STARTUP: About to bind TCP server on port $_tcpPort',
@@ -246,7 +247,7 @@ class LanConnectService implements ConnectTransport {
         '[Connect/LAN] STARTUP: TCP server socket bound successfully, address=${_tcpServer?.address}, port=${_tcpServer?.port}',
       );
 
-      _tcpServer!.listen(
+      _tcpServerSub = _tcpServer!.listen(
         _onTcpServerConnection,
         onError: (error) {
           logger.w('[Connect/LAN] TCP server error', error: error);
@@ -284,15 +285,21 @@ class LanConnectService implements ConnectTransport {
     _peerDeviceIdByAddress.clear();
     _peerAddressByDeviceId.clear();
 
+    await _discoverySocketSub?.cancel();
+    _discoverySocketSub = null;
     _discoverySocket?.close();
     _discoverySocket = null;
 
+    await _controlSocketSub?.cancel();
+    _controlSocketSub = null;
     _controlSocket?.close();
     _controlSocket = null;
 
     _multicastLock?.releaseMulticastLock();
     _multicastLock = null;
 
+    await _tcpServerSub?.cancel();
+    _tcpServerSub = null;
     // Close TCP server and destroy all peer connections without waiting on FIN.
     try {
       await _tcpServer?.close();

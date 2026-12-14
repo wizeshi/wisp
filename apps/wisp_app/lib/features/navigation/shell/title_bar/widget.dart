@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
@@ -497,6 +498,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
   final LayerLink _layerLink = LayerLink();
   OverlayEntry? _overlayEntry;
+  Timer? _hideOverlayTimer;
 
   FocusNode? get _focusNode => widget.focusNode;
   TextEditingController? get _controller => widget.controller;
@@ -510,6 +512,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
   @override
   void dispose() {
+    _hideOverlayTimer?.cancel();
     _focusNode?.removeListener(_onFocusChange);
     _controller?.removeListener(_onControllerChange);
     _removeOverlay();
@@ -520,10 +523,15 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
   void _onFocusChange() {
     if (_focusNode?.hasFocus == true) {
+      _hideOverlayTimer?.cancel();
       _showOverlayIfNeeded();
     } else {
       // Small delay so a tap on a dropdown item registers before we remove it.
-      Future.delayed(const Duration(milliseconds: 150), _removeOverlay);
+      _hideOverlayTimer?.cancel();
+      _hideOverlayTimer = Timer(
+        const Duration(milliseconds: 150),
+        _removeOverlay,
+      );
     }
   }
 

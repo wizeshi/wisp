@@ -98,17 +98,18 @@ class AppRouter {
   static GoRouter createRouter({
     required AppLinks appLinks,
     PreferencesProvider? preferences,
+    Listenable? refreshListenable,
   }) {
-    ValueNotifier<(bool, bool)>? onboardingRefreshNotifier;
-    if (preferences != null) {
-      onboardingRefreshNotifier = ValueNotifier<(bool, bool)>((
+    ValueNotifier<(bool, bool)>? internalRefreshNotifier;
+    if (refreshListenable == null && preferences != null) {
+      internalRefreshNotifier = ValueNotifier<(bool, bool)>((
         preferences.isLoaded,
         preferences.isFirstBootCompleted,
       ));
       preferences.addListener(() {
         final next = (preferences.isLoaded, preferences.isFirstBootCompleted);
-        if (onboardingRefreshNotifier!.value != next) {
-          onboardingRefreshNotifier.value = next;
+        if (internalRefreshNotifier!.value != next) {
+          internalRefreshNotifier.value = next;
         }
       });
     }
@@ -116,7 +117,7 @@ class AppRouter {
     final router = GoRouter(
       navigatorKey: rootNavigatorKey,
       initialLocation: AppRoutes.home,
-      refreshListenable: onboardingRefreshNotifier,
+      refreshListenable: refreshListenable ?? internalRefreshNotifier,
       redirect: (context, state) {
         if (preferences == null) return null;
         final isMobile = isMobilePlatform;

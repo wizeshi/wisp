@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
@@ -385,6 +386,16 @@ class ApKeyResolver {
     }
     throw Exception('Failed to resolve audio key after retries');
   }
+
+  /// Releases any cached persistent Access Point connection and state.
+  static void dispose() {
+    _connectingFuture = null;
+    final active = _activeConnection;
+    _activeConnection = null;
+    active?.close();
+    _cachedCanonicalUsername = null;
+    _cachedStoredCredentials = null;
+  }
 }
 
 // --- Protobuf Encoding & Decoding Helpers ---
@@ -651,7 +662,10 @@ class _ApConnection {
       clientPrivateBytes[i] = rand.nextInt(256);
     }
     final clientPrivateKey = _bytesToBigInt(clientPrivateBytes);
-    final clientPublicKey = BigInt.from(2).modPow(clientPrivateKey, ApKeyResolver._dhPrime);
+    final dhPrime = ApKeyResolver._dhPrime;
+    final clientPublicKey = await Isolate.run(
+      () => BigInt.from(2).modPow(clientPrivateKey, dhPrime),
+    );
     final gc = _bigIntToBytes(clientPublicKey, 96);
 
     // Client Hello packet
@@ -684,7 +698,9 @@ class _ApConnection {
 
     final gs = _extractGsFromApResponse(responsePayload);
     final serverPublicKey = _bytesToBigInt(gs);
-    final sharedSecret = serverPublicKey.modPow(clientPrivateKey, ApKeyResolver._dhPrime);
+    final sharedSecret = await Isolate.run(
+      () => serverPublicKey.modPow(clientPrivateKey, dhPrime),
+    );
     final sharedSecretBytes = _bigIntToBytes(sharedSecret, 96);
 
     final handshakePackets = Uint8List.fromList([

@@ -532,7 +532,9 @@ class _OriginalDesktopRightControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final navState = context.watch<NavigationState>();
+    final rightSidebarVisible = context.select<NavigationState, bool>(
+      (n) => n.rightSidebarVisible,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
@@ -541,7 +543,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
         final isQueueOpen = routeName == '/queue';
         final isFullScreenOpen = routeName == '/player';
         final hasTrack = currentTrack != null;
-        final isSidebarOpen = hasTrack && navState.rightSidebarVisible;
+        final isSidebarOpen = hasTrack && rightSidebarVisible;
         final primaryColor = Theme.of(context).colorScheme.primary;
         final onPrimaryColor = Theme.of(context).colorScheme.onPrimary;
         final colors = context.colors;
@@ -616,7 +618,10 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                       inactiveColor: inactiveColor,
                       colors: colors,
                       borderRadius: radius,
-                      onPressed: hasTrack ? navState.toggleRightSidebar : null,
+                      onPressed: hasTrack
+                          ? () =>
+                                context.read<NavigationState>().toggleRightSidebar()
+                          : null,
                     ),
                   );
                 }
@@ -707,29 +712,28 @@ class _OriginalDesktopRightControls extends StatelessWidget {
 
                 // Connect segment (seamlessly integrated into capsule)
                 segments.add(
-                  (radius) =>
-                      Consumer2<ConnectSessionProvider, NavigationState>(
-                        builder: (context, connect, navigation, child) {
-                          final isDesktopConnectMenuOpen =
-                              navigation.rightSidebarVisible &&
-                              navigation.rightSidebarContent ==
-                                  RightSidebarContent.connect;
-                          final isConnectActive =
-                              connect.isLinked || isDesktopConnectMenuOpen;
-                          return _buildSegmentItem(
-                            icon: tokens.connectIcon,
-                            tooltip: 'Handoff',
-                            isActive: isConnectActive,
-                            primaryColor: primaryColor,
-                            onPrimaryColor: onPrimaryColor,
-                            inactiveColor: inactiveColor,
-                            colors: colors,
-                            borderRadius: radius,
-                            onPressed: () =>
-                                _openConnectMenuWithAccent(context),
-                          );
-                        },
-                      ),
+                  (radius) => Selector2<ConnectSessionProvider, NavigationState, bool>(
+                    selector: (context, connect, navigation) {
+                      final isDesktopConnectMenuOpen =
+                          navigation.rightSidebarVisible &&
+                          navigation.rightSidebarContent ==
+                              RightSidebarContent.connect;
+                      return connect.isLinked || isDesktopConnectMenuOpen;
+                    },
+                    builder: (context, isConnectActive, child) {
+                      return _buildSegmentItem(
+                        icon: tokens.connectIcon,
+                        tooltip: 'Handoff',
+                        isActive: isConnectActive,
+                        primaryColor: primaryColor,
+                        onPrimaryColor: onPrimaryColor,
+                        inactiveColor: inactiveColor,
+                        colors: colors,
+                        borderRadius: radius,
+                        onPressed: () => _openConnectMenuWithAccent(context),
+                      );
+                    },
+                  ),
                 );
 
                 if (!isFullScreenOpen) {
@@ -992,7 +996,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
             onSkipPrevious: playback.skipPrevious,
             builder: (builderContext, swipe) {
               Widget cardBody = Container(
-                width: MediaQuery.of(builderContext).size.width - 32,
+                width: MediaQuery.sizeOf(builderContext).width - 32,
                 height: 60,
                 decoration: BoxDecoration(
                   // Blurred, tinted primary surface (like the Spotify style).
@@ -1169,7 +1173,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
               children: [
                 TrackBadges(track: track),
                 showConnectStatus
-                    ? connectStatusWidget
+                    ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
                           text: track.artists.map((a) => a.name).join(', '),

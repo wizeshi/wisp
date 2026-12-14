@@ -732,8 +732,15 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
   Widget _buildAccountsLoginStep(BuildContext context) {
     final primaryColor = Theme.of(context).colorScheme.primary;
 
-    return Consumer<PreferencesProvider>(
-      builder: (context, prefs, _) {
+    return Selector<PreferencesProvider, String>(
+      selector: (context, prefs) => AuthSourceManager.instance.sources.values
+          .map(
+            (auth) =>
+                '${auth.id}:${prefs.isCartridgeEnabled(auth.id, type: 'auth')}',
+          )
+          .join(','),
+      builder: (context, _, _) {
+        final prefs = context.read<PreferencesProvider>();
         return ListenableBuilder(
           listenable: AuthSourceManager.instance,
           builder: (context, _) {

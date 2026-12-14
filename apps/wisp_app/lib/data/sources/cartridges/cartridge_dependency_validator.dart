@@ -235,7 +235,7 @@ class CartridgeDependencyValidator {
       }
       for (final dir in candidateDirs) {
         final mf = File(p.join(dir.path, 'manifest.json'));
-        if (mf.existsSync()) {
+        if (await mf.exists()) {
           final json =
               jsonDecode(await mf.readAsString()) as Map<String, dynamic>;
           return json['version']?.toString();
@@ -320,7 +320,7 @@ class CartridgeDependencyValidator {
         ];
         for (final dp in devPaths) {
           final d = Directory(dp);
-          if (d.existsSync() &&
+          if (await d.exists() &&
               !dirsToScan.any((existing) => p.equals(existing.path, d.path))) {
             dirsToScan.add(d);
           }
@@ -330,11 +330,13 @@ class CartridgeDependencyValidator {
       final seen = <String>{};
 
       for (final root in dirsToScan) {
-        if (!root.existsSync()) continue;
-        final manifestFiles = root
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((f) => p.basename(f.path) == 'manifest.json');
+        if (!await root.exists()) continue;
+        final manifestFiles = <File>[];
+        await for (final entity in root.list(recursive: true)) {
+          if (entity is File && p.basename(entity.path) == 'manifest.json') {
+            manifestFiles.add(entity);
+          }
+        }
 
         for (final mf in manifestFiles) {
           try {

@@ -223,33 +223,36 @@ class MobileStorageSettingsPage extends StatelessWidget {
             MobileSettingsSliderTile(
               title: 'Max cache size',
               valueLabel: '${cacheManager.maxCacheSizeMB} MB',
+              valueLabelBuilder: (v) => '${v.toInt()} MB',
               value: cacheManager.maxCacheSizeMB.toDouble(),
               min: 100,
               max: 4096,
               divisions: 19,
-              onChanged: (value) {
+              onChangeEnd: (value) {
                 cacheManager.setMaxCacheSize(value.toInt() * 1024 * 1024);
               },
             ),
             MobileSettingsSliderTile(
               title: 'Pre-cache next tracks',
               valueLabel: '${cacheManager.preCacheCount} tracks',
+              valueLabelBuilder: (v) => '${v.toInt()} tracks',
               value: cacheManager.preCacheCount.toDouble(),
               min: 0,
               max: 5,
               divisions: 5,
-              onChanged: (value) {
+              onChangeEnd: (value) {
                 cacheManager.setPreCacheCount(value.toInt());
               },
             ),
             MobileSettingsSliderTile(
               title: 'Concurrent downloads',
               valueLabel: '${cacheManager.maxConcurrentDownloads}',
+              valueLabelBuilder: (v) => '${v.toInt()}',
               value: cacheManager.maxConcurrentDownloads.toDouble(),
               min: 1,
               max: 5,
               divisions: 4,
-              onChanged: (value) {
+              onChangeEnd: (value) {
                 cacheManager.setMaxConcurrentDownloads(value.toInt());
               },
             ),

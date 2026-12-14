@@ -55,8 +55,21 @@ class MobileConnectionsSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesProvider>();
-    final trustedCount = prefs.trustedDevices.length;
+    final state = context.select<
+      PreferencesProvider,
+      ({
+        bool lanConnectEnabled,
+        HandoffSecurityLevel securityLevel,
+        int trustedCount,
+      })
+    >(
+      (prefs) => (
+        lanConnectEnabled: prefs.lanConnectEnabled,
+        securityLevel: prefs.handoffSecurityLevel,
+        trustedCount: prefs.trustedDevices.length,
+      ),
+    );
+    final trustedCount = state.trustedCount;
     final trustedSubtitle = trustedCount == 0
         ? 'Auto-allowed handoff devices'
         : '$trustedCount ${trustedCount == 1 ? 'device' : 'devices'}';
@@ -67,16 +80,16 @@ class MobileConnectionsSettingsPage extends StatelessWidget {
         MobileSettingsToggleTile(
           title: 'LAN Connect',
           subtitle: 'Hand off playback on local network',
-          value: prefs.lanConnectEnabled,
+          value: state.lanConnectEnabled,
           onChanged: (value) {
             context.read<PreferencesProvider>().setLanConnectEnabled(value);
           },
         ),
         MobileSettingsActionTile(
           title: 'Security level',
-          subtitle: _securityLevelLabel(prefs.handoffSecurityLevel),
+          subtitle: _securityLevelLabel(state.securityLevel),
           showChevron: true,
-          onTap: () => _pickSecurityLevel(context, prefs.handoffSecurityLevel),
+          onTap: () => _pickSecurityLevel(context, state.securityLevel),
         ),
         MobileSettingsActionTile(
           title: 'Trusted devices',
@@ -146,8 +159,11 @@ class _MobileDiscordSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<DiscordService, PreferencesProvider>(
-      builder: (context, discord, prefs, _) {
+    final discordPresenceEnabled = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.discordPresenceEnabled,
+    );
+    return Consumer<DiscordService>(
+      builder: (context, discord, _) {
         final colors = context.colors;
         final isLinked = discord.isLinked;
         final isAuthorizing = discord.isAuthorizing;
@@ -238,7 +254,7 @@ class _MobileDiscordSection extends StatelessWidget {
               MobileSettingsToggleTile(
                 title: 'Share listening activity',
                 subtitle: 'Show current track on your profile',
-                value: prefs.discordPresenceEnabled,
+                value: discordPresenceEnabled,
                 onChanged: (value) async {
                   await context
                       .read<PreferencesProvider>()

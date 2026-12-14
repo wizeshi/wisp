@@ -318,30 +318,59 @@ class MobileSettingsActionTile extends StatelessWidget {
 }
 
 /// Borderless slider setting row using [GenericSlider].
-class MobileSettingsSliderTile extends StatelessWidget {
+class MobileSettingsSliderTile extends StatefulWidget {
   final String title;
   final String valueLabel;
+  final String Function(double)? valueLabelBuilder;
   final double value;
   final double min;
   final double max;
   final int? divisions;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   const MobileSettingsSliderTile({
     super.key,
     required this.title,
     required this.valueLabel,
+    this.valueLabelBuilder,
     required this.value,
     required this.min,
     required this.max,
     this.divisions,
-    required this.onChanged,
+    this.onChanged,
+    this.onChangeEnd,
   });
+
+  @override
+  State<MobileSettingsSliderTile> createState() =>
+      _MobileSettingsSliderTileState();
+}
+
+class _MobileSettingsSliderTileState extends State<MobileSettingsSliderTile> {
+  double? _dragValue;
+
+  @override
+  void didUpdateWidget(covariant MobileSettingsSliderTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && _dragValue != null) {
+      _dragValue = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final primary = Theme.of(context).colorScheme.primary;
+    final effectiveValue = (_dragValue ?? widget.value)
+        .clamp(widget.min, widget.max)
+        .toDouble();
+    final effectiveLabel =
+        _dragValue != null && widget.valueLabelBuilder != null
+        ? widget.valueLabelBuilder!(effectiveValue)
+        : widget.valueLabel;
+    final hasInteraction =
+        widget.onChanged != null || widget.onChangeEnd != null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -352,7 +381,7 @@ class MobileSettingsSliderTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                title,
+                widget.title,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 15,
@@ -360,7 +389,7 @@ class MobileSettingsSliderTile extends StatelessWidget {
                 ),
               ),
               Text(
-                valueLabel,
+                effectiveLabel,
                 style: TextStyle(
                   color: primary,
                   fontSize: 14,
@@ -371,11 +400,24 @@ class MobileSettingsSliderTile extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           GenericSlider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: divisions,
-            onChanged: onChanged,
+            value: effectiveValue,
+            min: widget.min,
+            max: widget.max,
+            divisions: widget.divisions,
+            onChanged: !hasInteraction
+                ? null
+                : (value) {
+                    if (widget.onChangeEnd != null) {
+                      setState(() => _dragValue = value);
+                    }
+                    widget.onChanged?.call(value);
+                  },
+            onChangeEnd: widget.onChangeEnd == null
+                ? null
+                : (value) {
+                    setState(() => _dragValue = null);
+                    widget.onChangeEnd!(value);
+                  },
             activeTrackColor: primary,
             inactiveTrackColor: colors.trackInactive,
             thumbColor: primary,

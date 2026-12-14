@@ -329,6 +329,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   MetadataManager? _metadataManager;
 
   void bindMetadataManager(MetadataManager metadataManager) {
+    if (identical(_metadataManager, metadataManager)) return;
     _metadataManager = metadataManager;
   }
 
@@ -1856,7 +1857,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final cachedPath = track.id.isNotEmpty
         ? cacheManager.getCachedPath(track.id)
         : null;
-    if (cachedPath != null && File(cachedPath).existsSync()) {
+    if (cachedPath != null && await File(cachedPath).exists()) {
       await cacheManager.updateLastPlayed(track.id);
       final cacheEntry = cacheManager.getEntry(track.id);
       final quality = cacheEntry?.qualityInfo ??
@@ -1885,7 +1886,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         // If prefetched is a network stream, double check if it was downloaded meanwhile
         if (!prefetched.uri.isScheme('file')) {
           final lateCachedPath = cacheManager.getCachedPath(track.id);
-          if (lateCachedPath != null && File(lateCachedPath).existsSync()) {
+          if (lateCachedPath != null && await File(lateCachedPath).exists()) {
             await cacheManager.updateLastPlayed(track.id);
             final cacheEntry = cacheManager.getEntry(track.id);
             final quality = cacheEntry?.qualityInfo ??
@@ -1932,7 +1933,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     // 3. Re-check disk cache by resolved.mediaId! (e.g. Spotify track ID or YouTube video ID)
     if (resolved.mediaId.isNotEmpty && resolved.mediaId != track.id) {
       final resolvedCachedPath = cacheManager.getCachedPath(resolved.mediaId);
-      if (resolvedCachedPath != null && File(resolvedCachedPath).existsSync()) {
+      if (resolvedCachedPath != null && await File(resolvedCachedPath).exists()) {
         await cacheManager.updateLastPlayed(resolved.mediaId);
         final cacheEntry = cacheManager.getEntry(resolved.mediaId) ??
             cacheManager.getEntry(track.id);
@@ -2030,27 +2031,37 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final nextTrack = _preloadedNextTrack;
     if (nextTrack != null && cacheManager.isTrackCached(nextTrack.id)) {
       final cachedPath = cacheManager.getCachedPath(nextTrack.id);
-      if (cachedPath != null && File(cachedPath).existsSync()) {
-        final expectedDuration = nextTrack.durationSecs > 0
-            ? Duration(seconds: nextTrack.durationSecs)
-            : null;
-        final cachedQuality = cacheManager.getEntry(nextTrack.id)?.qualityInfo ??
-            ActiveTrackQualityInfo.inferFromCachedPath(
-              filePath: cachedPath,
-              trackId: nextTrack.id,
-            );
-        unawaited(_engine.preloadNext(
-          PlaybackSource(
-            uri: Uri.file(cachedPath),
-            expectedDuration: expectedDuration,
-            debugLabel: nextTrack.title,
-            isLossless: cachedQuality.isLossless,
-          ),
-        ));
+      if (cachedPath != null) {
+        unawaited(_preloadCachedNextIfReady(nextTrack, cachedPath));
       }
     }
 
     _schedulePreCacheUpcomingTracks();
+  }
+
+  Future<void> _preloadCachedNextIfReady(
+    GenericSong nextTrack,
+    String cachedPath,
+  ) async {
+    if (!await File(cachedPath).exists()) return;
+    if (_preloadedNextTrack?.id != nextTrack.id) return;
+    final expectedDuration = nextTrack.durationSecs > 0
+        ? Duration(seconds: nextTrack.durationSecs)
+        : null;
+    final cachedQuality =
+        AudioCacheManager.instance.getEntry(nextTrack.id)?.qualityInfo ??
+        ActiveTrackQualityInfo.inferFromCachedPath(
+          filePath: cachedPath,
+          trackId: nextTrack.id,
+        );
+    await _engine.preloadNext(
+      PlaybackSource(
+        uri: Uri.file(cachedPath),
+        expectedDuration: expectedDuration,
+        debugLabel: nextTrack.title,
+        isLossless: cachedQuality.isLossless,
+      ),
+    );
   }
 
   void _schedulePreCacheUpcomingTracks() {

@@ -37,6 +37,7 @@ import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_h
 import 'package:wisp/services/system/android_background_audio_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
+import 'package:wisp/shared/widgets/inputs/owned_text_controller_builder.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -151,61 +152,60 @@ class _SettingsPageState extends State<SettingsPage> {
         if (mounted) context.showErrorAlert('YouTube login failed: $e');
       }
     } else if (option == 'cookies') {
-      final controller = TextEditingController();
-      final bool? ok = await showDialog<bool>(
+      final String? rawCookies = await showDialog<String>(
         context: context,
-        builder: (ctx) {
-          final colors = ctx.colors;
-          return AlertDialog(
-            backgroundColor: colors.surfaceElevated,
-            title: Text(
-              'Import YouTube Cookies',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Paste your YouTube cookies (e.g. "SAPISID=...; SID=..." or multi-line "SAPISID: ..."):',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: controller,
-                  maxLines: 6,
-                  style: TextStyle(color: colors.textPrimary, fontSize: 12),
-                  decoration: InputDecoration(
-                    hintText: 'SAPISID=...\nSID=...\nLOGIN_INFO=...',
-                    hintStyle: TextStyle(color: colors.textMuted),
-                    border: const OutlineInputBorder(),
+        builder: (ctx) => OwnedTextControllerBuilder(
+          builder: (ctx, controller) {
+            final colors = ctx.colors;
+            return AlertDialog(
+              backgroundColor: colors.surfaceElevated,
+              title: Text(
+                'Import YouTube Cookies',
+                style: TextStyle(color: colors.textPrimary),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Paste your YouTube cookies (e.g. "SAPISID=...; SID=..." or multi-line "SAPISID: ..."):',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: controller,
+                    maxLines: 6,
+                    style: TextStyle(color: colors.textPrimary, fontSize: 12),
+                    decoration: InputDecoration(
+                      hintText: 'SAPISID=...\nSID=...\nLOGIN_INFO=...',
+                      hintStyle: TextStyle(color: colors.textMuted),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                GenericTextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: colors.textSecondary),
                   ),
                 ),
-              ],
-            ),
-            actions: [
-              GenericTextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(
-                  'Cancel',
-                  style: TextStyle(color: colors.textSecondary),
+                GenericElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, controller.text),
+                  child: const Text('Save'),
                 ),
-              ),
-              GenericElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Save'),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       );
 
       if (!mounted) return;
 
-      if (ok == true) {
-        final cookies = YouTubeMetadataCartridge.parseCookieString(
-          controller.text,
-        );
+      if (rawCookies != null) {
+        final cookies = YouTubeMetadataCartridge.parseCookieString(rawCookies);
         if (cookies.isEmpty) {
           context.showWarningAlert('No valid cookies found in text');
           return;
@@ -621,6 +621,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   cacheManager.setMaxCacheSize(value.toInt() * 1024 * 1024);
                 },
                 divisions: 19,
+                valueLabelBuilder: (v) => '${v.toInt()} MB',
               ),
               const SizedBox(height: 16),
               _buildSliderSetting(
@@ -633,6 +634,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   cacheManager.setPreCacheCount(value.toInt());
                 },
                 divisions: 5,
+                valueLabelBuilder: (v) => '${v.toInt()} tracks',
               ),
               const SizedBox(height: 16),
               _buildSliderSetting(
@@ -645,6 +647,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   cacheManager.setMaxConcurrentDownloads(value.toInt());
                 },
                 divisions: 4,
+                valueLabelBuilder: (v) => '${v.toInt()}',
               ),
               Divider(color: colors.borderSubtle, height: 32),
               _buildToggleSetting(
@@ -743,46 +746,19 @@ class _SettingsPageState extends State<SettingsPage> {
     double value,
     double min,
     double max,
-    ValueChanged<double> onChanged, {
+    ValueChanged<double> onChangeEnd, {
     int? divisions,
+    String Function(double)? valueLabelBuilder,
   }) {
-    final colors = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              label,
-              style: TextStyle(color: colors.textPrimary, fontSize: 14),
-            ),
-            Text(
-              valueLabel,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        GenericSlider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
-          activeTrackColor: Theme.of(context).colorScheme.primary,
-          inactiveTrackColor: colors.trackInactive,
-          thumbColor: Theme.of(context).colorScheme.primary,
-          overlayColor: Theme.of(
-            context,
-          ).colorScheme.primary.withValues(alpha: 0.2),
-          trackHeight: 4,
-        ),
-      ],
+    return _DeferredSettingsSlider(
+      label: label,
+      valueLabel: valueLabel,
+      value: value,
+      min: min,
+      max: max,
+      divisions: divisions,
+      valueLabelBuilder: valueLabelBuilder,
+      onChangeEnd: onChangeEnd,
     );
   }
 
@@ -1616,41 +1592,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               if (crossfadeEnabled) ...[
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Crossfade Duration',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            'How long the crossfade lasts',
-                            style: TextStyle(
-                              color: colors.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    /* const Spacer(), */
-                    Text(
-                      '${crossfadeDurationSeconds.toInt()}s',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-                GenericSlider(
+                _DeferredSettingsSlider(
+                  label: 'Crossfade Duration',
+                  subtitle: 'How long the crossfade lasts',
+                  valueLabel: '${crossfadeDurationSeconds.toInt()}s',
                   value: crossfadeDurationSeconds
                       .clamp(1.0, 6.0)
                       .toInt()
@@ -1658,7 +1603,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   min: 1,
                   max: 6,
                   divisions: 5,
-                  onChanged: (value) async {
+                  valueLabelBuilder: (v) => '${v.toInt()}s',
+                  onChangeEnd: (value) async {
                     await context
                         .read<PreferencesProvider>()
                         .setCrossfadeDurationSeconds(value);
@@ -2311,6 +2257,115 @@ class _SettingsPageState extends State<SettingsPage> {
           UpdateWidget(),
         ],
       ),
+    );
+  }
+}
+
+class _DeferredSettingsSlider extends StatefulWidget {
+  final String label;
+  final String? subtitle;
+  final String valueLabel;
+  final String Function(double)? valueLabelBuilder;
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double> onChangeEnd;
+
+  const _DeferredSettingsSlider({
+    required this.label,
+    this.subtitle,
+    required this.valueLabel,
+    this.valueLabelBuilder,
+    required this.value,
+    required this.min,
+    required this.max,
+    this.divisions,
+    required this.onChangeEnd,
+  });
+
+  @override
+  State<_DeferredSettingsSlider> createState() =>
+      _DeferredSettingsSliderState();
+}
+
+class _DeferredSettingsSliderState extends State<_DeferredSettingsSlider> {
+  double? _dragValue;
+
+  @override
+  void didUpdateWidget(covariant _DeferredSettingsSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && _dragValue != null) {
+      _dragValue = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final effectiveValue = (_dragValue ?? widget.value)
+        .clamp(widget.min, widget.max)
+        .toDouble();
+    final effectiveLabel = _dragValue != null && widget.valueLabelBuilder != null
+        ? widget.valueLabelBuilder!(effectiveValue)
+        : widget.valueLabel;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.label,
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                  ),
+                  if (widget.subtitle != null)
+                    Text(
+                      widget.subtitle!,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              effectiveLabel,
+              style: TextStyle(
+                color: primary,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: widget.subtitle != null ? 0 : 8),
+        GenericSlider(
+          value: effectiveValue,
+          min: widget.min,
+          max: widget.max,
+          divisions: widget.divisions,
+          onChanged: (value) {
+            setState(() => _dragValue = value);
+          },
+          onChangeEnd: (value) {
+            setState(() => _dragValue = null);
+            widget.onChangeEnd(value);
+          },
+          activeTrackColor: primary,
+          inactiveTrackColor: colors.trackInactive,
+          thumbColor: primary,
+          overlayColor: primary.withValues(alpha: 0.2),
+          trackHeight: 4,
+        ),
+      ],
     );
   }
 }

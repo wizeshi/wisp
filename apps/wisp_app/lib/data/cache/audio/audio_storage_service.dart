@@ -43,6 +43,7 @@ class AudioStorageService extends ChangeNotifier {
     _maxCacheSizeBytes = _defaultMaxCacheSize;
     _userDownloadsSizeBytes = 0;
     _autoCacheSizeBytes = 0;
+    _cachedIndexSizeBytes = 0;
     _initialized = false;
   }
 
@@ -62,6 +63,7 @@ class AudioStorageService extends ChangeNotifier {
 
   int _userDownloadsSizeBytes = 0;
   int _autoCacheSizeBytes = 0;
+  int _cachedIndexSizeBytes = 0;
 
   // Getters
   bool get isInitialized => _initialized;
@@ -69,14 +71,7 @@ class AudioStorageService extends ChangeNotifier {
   int get maxCacheSizeBytes => _maxCacheSizeBytes;
   int get maxCacheSizeMB => _maxCacheSizeBytes ~/ (1024 * 1024);
 
-  int get indexSizeBytes {
-    try {
-      if (_indexFile != null && _indexFile!.existsSync()) {
-        return _indexFile!.lengthSync();
-      }
-    } catch (_) {}
-    return 0;
-  }
+  int get indexSizeBytes => _cachedIndexSizeBytes;
 
   int get userDownloadsSizeBytes => _userDownloadsSizeBytes;
   int get userDownloadsSizeMB => _userDownloadsSizeBytes ~/ (1024 * 1024);
@@ -579,6 +574,7 @@ class AudioStorageService extends ChangeNotifier {
 
       // 1. Try reading primary index file
       if (await _indexFile!.exists()) {
+        _cachedIndexSizeBytes = await _indexFile!.length();
         try {
           final content = await _indexFile!.readAsString();
           if (content.trim().isNotEmpty) {
@@ -729,6 +725,7 @@ class AudioStorageService extends ChangeNotifier {
 
       // 2. Write directly with flush: true
       await _indexFile!.writeAsString(jsonString, flush: true);
+      _cachedIndexSizeBytes = await _indexFile!.length();
     } catch (e) {
       logger.e(
         '[AudioStorageService] Error saving cache entries to disk',

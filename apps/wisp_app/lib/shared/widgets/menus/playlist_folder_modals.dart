@@ -19,6 +19,7 @@ import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/inputs/owned_text_controller_builder.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -233,7 +234,6 @@ class PlaylistFolderModals {
 
   static Future<void> showCreateFolderDialog(BuildContext context) async {
     final isMobile = isMobilePlatform;
-    final controller = TextEditingController();
     File? selectedFile;
 
     Future<void> pickThumbnail(StateSetter setModalState) async {
@@ -245,7 +245,10 @@ class PlaylistFolderModals {
       });
     }
 
-    Future<void> save(BuildContext modalContext) async {
+    Future<void> save(
+      BuildContext modalContext,
+      TextEditingController controller,
+    ) async {
       final title = controller.text.trim();
       if (title.isEmpty) return;
       await modalContext.read<LibraryFolderState>().createFolder(
@@ -266,30 +269,109 @@ class PlaylistFolderModals {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
-        builder: (modalContext) {
-          return StatefulBuilder(
-            builder: (context, setModalState) {
-              final colors = context.colors;
-              return Padding(
-                padding: EdgeInsets.only(
-                  left: 20,
-                  right: 20,
-                  top: 16,
-                  bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Create folder',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
+        builder: (modalContext) => OwnedTextControllerBuilder(
+          builder: (modalContext, controller) {
+            return StatefulBuilder(
+              builder: (context, setModalState) {
+                final colors = context.colors;
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: 20,
+                    right: 20,
+                    top: 16,
+                    bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Create folder',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: controller,
+                        style: TextStyle(color: colors.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'Folder title',
+                          hintStyle: TextStyle(color: colors.textMuted),
+                          filled: true,
+                          fillColor: colors.inputFill,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          _ThumbnailPreview(file: selectedFile),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: GenericOutlinedButton.icon(
+                              onPressed: () => pickThumbnail(setModalState),
+                              icon: const Icon(Icons.image_outlined),
+                              label: const Text('Choose thumbnail'),
+                              foregroundColor: colors.textPrimary,
+                              side: BorderSide(color: colors.border),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GenericTextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(color: colors.textSecondary),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GenericElevatedButton(
+                              onPressed: () => save(modalContext, controller),
+                              child: const Text('Create'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+      return;
+    }
+
+    await showDialog(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => OwnedTextControllerBuilder(
+        builder: (dialogContext, controller) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              'Create folder',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: StatefulBuilder(
+              builder: (context, setModalState) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     TextField(
                       controller: controller,
                       style: TextStyle(color: colors.textPrimary),
@@ -299,7 +381,7 @@ class PlaylistFolderModals {
                         filled: true,
                         fillColor: colors.inputFill,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide.none,
                         ),
                       ),
@@ -320,104 +402,31 @@ class PlaylistFolderModals {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: GenericTextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(color: colors.textSecondary),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: GenericElevatedButton(
-                            onPressed: () => save(modalContext),
-                            child: const Text('Create'),
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
+                );
+              },
+            ),
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(color: colors.textSecondary),
                 ),
-              );
-            },
+              ),
+              GenericElevatedButton(
+                onPressed: () => save(dialogContext, controller),
+                child: const Text('Create'),
+              ),
+            ],
           );
         },
-      );
-      return;
-    }
-
-    await showDialog(
-      context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) {
-        final colors = dialogContext.colors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceElevated,
-          title: Text(
-            'Create folder',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: StatefulBuilder(
-            builder: (context, setModalState) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: controller,
-                    style: TextStyle(color: colors.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'Folder title',
-                      hintStyle: TextStyle(color: colors.textMuted),
-                      filled: true,
-                      fillColor: colors.inputFill,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      _ThumbnailPreview(file: selectedFile),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GenericOutlinedButton.icon(
-                          onPressed: () => pickThumbnail(setModalState),
-                          icon: const Icon(Icons.image_outlined),
-                          label: const Text('Choose thumbnail'),
-                          foregroundColor: colors.textPrimary,
-                          side: BorderSide(color: colors.border),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            GenericTextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
-            ),
-            GenericElevatedButton(
-              onPressed: () => save(dialogContext),
-              child: const Text('Create'),
-            ),
-          ],
-        );
-      },
+      ),
     );
   }
 
   static Future<LocalPlaylist?> showCreatePlaylistDialog(BuildContext context) async {
     final isMobile = isMobilePlatform;
-    final controller = TextEditingController();
     File? selectedFile;
 
     Future<void> pickThumbnail(StateSetter setModalState) async {
@@ -429,7 +438,10 @@ class PlaylistFolderModals {
       });
     }
 
-    Future<void> save(BuildContext modalContext) async {
+    Future<void> save(
+      BuildContext modalContext,
+      TextEditingController controller,
+    ) async {
       final name = controller.text.trim();
       if (name.isEmpty) return;
       final localPlaylist = await modalContext
@@ -454,30 +466,109 @@ class PlaylistFolderModals {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
-        builder: (modalContext) {
-          return StatefulBuilder(
-            builder: (context, setModalState) {
-              final colors = context.colors;
-              return Padding(
-                padding: EdgeInsets.only(
-                  left: 20,
-                  right: 20,
-                  top: 16,
-                  bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Create playlist',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
+        builder: (modalContext) => OwnedTextControllerBuilder(
+          builder: (modalContext, controller) {
+            return StatefulBuilder(
+              builder: (context, setModalState) {
+                final colors = context.colors;
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: 20,
+                    right: 20,
+                    top: 16,
+                    bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Create playlist',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        style: TextStyle(color: colors.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'Playlist name',
+                          hintStyle: TextStyle(color: colors.textMuted),
+                          filled: true,
+                          fillColor: colors.inputFill,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          _ThumbnailPreview(file: selectedFile),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: GenericOutlinedButton.icon(
+                              onPressed: () => pickThumbnail(setModalState),
+                              icon: const Icon(Icons.image_outlined),
+                              label: const Text('Choose thumbnail'),
+                              foregroundColor: colors.textPrimary,
+                              side: BorderSide(color: colors.border),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GenericTextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(color: colors.textSecondary),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GenericElevatedButton(
+                              onPressed: () => save(modalContext, controller),
+                              child: const Text('Create'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+    }
+
+    return await showDialog<LocalPlaylist>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) => OwnedTextControllerBuilder(
+        builder: (dialogContext, controller) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              'Create playlist',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: StatefulBuilder(
+              builder: (context, setModalState) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     TextField(
                       controller: controller,
                       autofocus: true,
@@ -488,7 +579,7 @@ class PlaylistFolderModals {
                         filled: true,
                         fillColor: colors.inputFill,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(8),
                           borderSide: BorderSide.none,
                         ),
                       ),
@@ -509,98 +600,29 @@ class PlaylistFolderModals {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: GenericTextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(color: colors.textSecondary),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: GenericElevatedButton(
-                            onPressed: () => save(modalContext),
-                            child: const Text('Create'),
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
+                );
+              },
+            ),
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(color: colors.textSecondary),
                 ),
-              );
-            },
+              ),
+              GenericTextButton(
+                onPressed: () => save(dialogContext, controller),
+                child: Text(
+                  'Create',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ),
+            ],
           );
         },
-      );
-    }
-
-    return await showDialog<LocalPlaylist>(
-      context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) {
-        final colors = dialogContext.colors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceElevated,
-          title: Text(
-            'Create playlist',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: StatefulBuilder(
-            builder: (context, setModalState) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    style: TextStyle(color: colors.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'Playlist name',
-                      hintStyle: TextStyle(color: colors.textMuted),
-                      filled: true,
-                      fillColor: colors.inputFill,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      _ThumbnailPreview(file: selectedFile),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GenericOutlinedButton.icon(
-                          onPressed: () => pickThumbnail(setModalState),
-                          icon: const Icon(Icons.image_outlined),
-                          label: const Text('Choose thumbnail'),
-                          foregroundColor: colors.textPrimary,
-                          side: BorderSide(color: colors.border),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            GenericTextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
-            ),
-            GenericTextButton(
-              onPressed: () => save(dialogContext),
-              child: Text('Create', style: TextStyle(color: colors.textPrimary)),
-            ),
-          ],
-        );
-      },
+      ),
     );
   }
 
@@ -608,58 +630,62 @@ class PlaylistFolderModals {
     BuildContext context,
     GenericPlaylist playlist,
   ) async {
-    final controller = TextEditingController(text: playlist.title);
-
     await showDialog<void>(
       context: context,
       useRootNavigator: true,
-      builder: (dialogContext) {
-        final colors = dialogContext.colors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceElevated,
-          title: Text(
-            'Rename playlist',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            style: TextStyle(color: colors.textPrimary),
-            decoration: InputDecoration(
-              hintText: 'Playlist name',
-              hintStyle: TextStyle(color: colors.textMuted),
-              filled: true,
-              fillColor: colors.inputFill,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide.none,
+      builder: (dialogContext) => OwnedTextControllerBuilder(
+        initialText: playlist.title,
+        builder: (dialogContext, controller) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              'Rename playlist',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              style: TextStyle(color: colors.textPrimary),
+              decoration: InputDecoration(
+                hintText: 'Playlist name',
+                hintStyle: TextStyle(color: colors.textMuted),
+                filled: true,
+                fillColor: colors.inputFill,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-          ),
-          actions: [
-            GenericTextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
-            ),
-            GenericTextButton(
-              onPressed: () async {
-                final name = controller.text.trim();
-                if (name.isEmpty) return;
-                final localState = context.read<LocalPlaylistState>();
-                final localPlaylist = localState.getById(playlist.id);
-                await localState.renamePlaylist(playlist.id, name);
-                if (localPlaylist != null && dialogContext.mounted) {
-                  await _syncRenameToCartridge(context, localPlaylist, name);
-                }
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-              },
-              child: Text('Save', style: TextStyle(color: colors.textPrimary)),
-            ),
-          ],
-        );
-      },
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+              ),
+              GenericTextButton(
+                onPressed: () async {
+                  final name = controller.text.trim();
+                  if (name.isEmpty) return;
+                  final localState = context.read<LocalPlaylistState>();
+                  final localPlaylist = localState.getById(playlist.id);
+                  await localState.renamePlaylist(playlist.id, name);
+                  if (localPlaylist != null && dialogContext.mounted) {
+                    await _syncRenameToCartridge(context, localPlaylist, name);
+                  }
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                },
+                child: Text('Save', style: TextStyle(color: colors.textPrimary)),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -667,10 +693,12 @@ class PlaylistFolderModals {
     BuildContext context,
     PlaylistFolder folder,
   ) async {
-    final controller = TextEditingController(text: folder.title);
     final isMobile = isMobilePlatform;
 
-    Future<void> submit(BuildContext modalContext) async {
+    Future<void> submit(
+      BuildContext modalContext,
+      TextEditingController controller,
+    ) async {
       final title = controller.text.trim();
       if (title.isEmpty) return;
       await modalContext.read<LibraryFolderState>().renameFolder(
@@ -692,65 +720,68 @@ class PlaylistFolderModals {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
         ),
-        builder: (modalContext) {
-          final colors = modalContext.colors;
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 16,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Rename folder',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: controller,
-                  style: TextStyle(color: colors.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'Folder title',
-                    hintStyle: TextStyle(color: colors.textMuted),
-                    filled: true,
-                    fillColor: colors.inputFill,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+        builder: (modalContext) => OwnedTextControllerBuilder(
+          initialText: folder.title,
+          builder: (modalContext, controller) {
+            final colors = modalContext.colors;
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 16,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Rename folder',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GenericTextButton(
-                        onPressed: () => Navigator.pop(modalContext),
-                        child: Text(
-                          'Cancel',
-                          style: TextStyle(color: colors.textSecondary),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: controller,
+                    style: TextStyle(color: colors.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'Folder title',
+                      hintStyle: TextStyle(color: colors.textMuted),
+                      filled: true,
+                      fillColor: colors.inputFill,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GenericTextButton(
+                          onPressed: () => Navigator.pop(modalContext),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(color: colors.textSecondary),
+                          ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: GenericElevatedButton(
-                        onPressed: () => submit(modalContext),
-                        child: const Text('Save'),
+                      Expanded(
+                        child: GenericElevatedButton(
+                          onPressed: () => submit(modalContext, controller),
+                          child: const Text('Save'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       );
       return;
     }
@@ -758,40 +789,46 @@ class PlaylistFolderModals {
     await showDialog(
       context: context,
       useRootNavigator: true,
-      builder: (dialogContext) {
-        final colors = dialogContext.colors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceElevated,
-          title: Text(
-            'Rename folder',
-            style: TextStyle(color: colors.textPrimary),
-          ),
-          content: TextField(
-            controller: controller,
-            style: TextStyle(color: colors.textPrimary),
-            decoration: InputDecoration(
-              hintText: 'Folder title',
-              hintStyle: TextStyle(color: colors.textMuted),
-              filled: true,
-              fillColor: colors.inputFill,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none,
+      builder: (dialogContext) => OwnedTextControllerBuilder(
+        initialText: folder.title,
+        builder: (dialogContext, controller) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              'Rename folder',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: TextField(
+              controller: controller,
+              style: TextStyle(color: colors.textPrimary),
+              decoration: InputDecoration(
+                hintText: 'Folder title',
+                hintStyle: TextStyle(color: colors.textMuted),
+                filled: true,
+                fillColor: colors.inputFill,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-          ),
-          actions: [
-            GenericTextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
-            ),
-            GenericElevatedButton(
-              onPressed: () => submit(dialogContext),
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+              ),
+              GenericElevatedButton(
+                onPressed: () => submit(dialogContext, controller),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

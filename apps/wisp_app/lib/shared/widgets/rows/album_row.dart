@@ -137,7 +137,8 @@ class AlbumRow extends StatelessWidget {
       subtitle: album.artists.map((artist) => artist.name).join(', '),
       artwork: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(album.thumbnailUrl),
-        size: ArtworkSize.large,
+        size: ArtworkSize.small,
+        sizeOverride: height,
         fallbackIcon: Icons.album,
         semanticLabel: 'Artwork for ${album.title}',
       ),

@@ -78,6 +78,7 @@ class MetadataCacheStore {
     'playlist',
     'full_playlist',
     'album',
+    'full_album',
     'artist',
     'home',
     'user_home',
@@ -87,11 +88,23 @@ class MetadataCacheStore {
 
   final Map<String, MetadataCacheEntry> _l1MemoryCache = {};
   Directory? _baseDir;
-  bool _initializing = false;
+  Future<void>? _initFuture;
 
   Future<void> _ensureInitialized() async {
-    if (_baseDir != null || _initializing) return;
-    _initializing = true;
+    if (_baseDir != null) return;
+    if (_initFuture != null) return _initFuture;
+    final future = _initializeImpl();
+    _initFuture = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_initFuture, future) && _baseDir == null) {
+        _initFuture = null;
+      }
+    }
+  }
+
+  Future<void> _initializeImpl() async {
     try {
       // Use cache directory so files are not backed up to user cloud storage
       final cacheDir = await getApplicationCacheDirectory();
@@ -107,8 +120,6 @@ class MetadataCacheStore {
       logger.d('[Services/MetadataCache] Initialized at ${metadataDir.path}');
     } catch (e) {
       logger.e('[Services/MetadataCache] Initialization error', error: e);
-    } finally {
-      _initializing = false;
     }
   }
 
@@ -246,7 +257,11 @@ class MetadataCacheStore {
     final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
     if (file != null && await file.exists()) {
       try {
-        await file.writeAsString(jsonEncode(updated.toJson()));
+        final encoded = await JsonUtils.encode(
+          updated.toJson(),
+          itemCountHint: _l1BypassTypes.contains(type) ? 250 : 0,
+        );
+        await file.writeAsString(encoded);
       } catch (e) {
         logger.w('[Services/MetadataCache] Failed to touch entry', error: e);
       }
@@ -297,7 +312,7 @@ class MetadataCacheStore {
         if (entity is File && entity.path.endsWith('.json')) {
           try {
             final content = await entity.readAsString();
-            final json = jsonDecode(content) as Map<String, dynamic>;
+            final json = (await JsonUtils.decode(content)) as Map<String, dynamic>;
             if (json['id'] == id) {
               await entity.delete();
             }
@@ -342,7 +357,11 @@ class MetadataCacheStore {
       final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
       if (file == null) return;
 
-      await file.writeAsString(jsonEncode(entry.toJson()));
+      final encoded = await JsonUtils.encode(
+        entry.toJson(),
+        itemCountHint: _l1BypassTypes.contains(type) ? 250 : 0,
+      );
+      await file.writeAsString(encoded);
     } catch (e) {
       logger.w('[Services/MetadataCache] Failed to write entry', error: e);
     }
@@ -438,8 +457,9 @@ class MetadataCacheStore {
     return totalBytes;
   }
 
-  /// Prune expired entries from disk.
+  /// Prune expired entries from memory and disk.
   Future<void> pruneExpired() async {
+    _l1MemoryCache.removeWhere((_, entry) => entry.isExpired);
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null || !await baseDir.exists()) return;
@@ -450,7 +470,7 @@ class MetadataCacheStore {
         if (entity is File && entity.path.endsWith('.json')) {
           try {
             final content = await entity.readAsString();
-            final json = jsonDecode(content) as Map<String, dynamic>;
+            final json = (await JsonUtils.decode(content)) as Map<String, dynamic>;
             final expiresAt = DateTime.parse(json['expiresAt'] as String);
             if (now.isAfter(expiresAt)) {
               await entity.delete();
@@ -469,6 +489,7 @@ class MetadataCacheStore {
     if (baseDir == null || !await baseDir.exists()) return;
     await baseDir.delete(recursive: true);
     _baseDir = null;
+    _initFuture = null;
   }
 
   Future<void> clearCartridge(String cartridge) async {

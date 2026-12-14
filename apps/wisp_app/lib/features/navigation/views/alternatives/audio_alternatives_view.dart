@@ -15,6 +15,7 @@ import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/inputs/owned_text_controller_builder.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -39,8 +40,9 @@ class AudioAlternativesPageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<WispAudioHandler>();
-    final current = player.currentTrack;
+    final current = context.select<WispAudioHandler, GenericSong?>(
+      (p) => p.currentTrack,
+    );
     if (current != null && current.id == trackId) {
       return AudioAlternativesView(track: current);
     }
@@ -157,44 +159,46 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
   Future<void> _useManualId() async {
     final cartridgeId = _selectedCartridgeId ?? 'youtube';
     final existing = _mappingStore.getMapping(_canonicalKey, cartridgeId)?.mediaID ?? '';
-    final controller = TextEditingController(text: existing);
 
-    final shouldSave = await showDialog<bool>(
+    final rawMediaId = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Custom $cartridgeId Media ID'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Enter a custom media/track ID for cartridge "$cartridgeId". Leave empty to clear mapping.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: InputDecoration(
-                hintText: cartridgeId == 'youtube' ? 'e.g., dQw4w9WgXcQ' : 'e.g., 12345678',
+      builder: (dialogContext) => OwnedTextControllerBuilder(
+        initialText: existing,
+        builder: (dialogContext, controller) => AlertDialog(
+          title: Text('Custom $cartridgeId Media ID'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Enter a custom media/track ID for cartridge "$cartridgeId". Leave empty to clear mapping.',
               ),
-              autofocus: true,
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                decoration: InputDecoration(
+                  hintText: cartridgeId == 'youtube' ? 'e.g., dQw4w9WgXcQ' : 'e.g., 12345678',
+                ),
+                autofocus: true,
+              ),
+            ],
+          ),
+          actions: [
+            GenericTextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            GenericElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: const Text('Save'),
             ),
           ],
         ),
-        actions: [
-          GenericTextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          GenericElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
 
-    if (shouldSave != true || !mounted) return;
+    if (rawMediaId == null || !mounted) return;
 
-    final trimmed = controller.text.trim();
+    final trimmed = rawMediaId.trim();
     if (trimmed.isEmpty) {
       await _mappingStore.removeMapping(_canonicalKey, cartridgeID: cartridgeId);
       if (!mounted) return;
@@ -232,7 +236,11 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesProvider>();
+    context.select<PreferencesProvider, String>(
+      (p) =>
+          '${p.getCartridgeOrder('audio').join(',')}|${_sourceManager.sources.keys.where((id) => !p.isCartridgeEnabled(id, type: 'audio')).join(',')}',
+    );
+    final prefs = context.read<PreferencesProvider>();
     final availableSources = _sourceManager.getOrderedSources(prefs);
 
     return Scaffold(

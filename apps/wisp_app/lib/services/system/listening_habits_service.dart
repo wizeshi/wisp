@@ -507,6 +507,7 @@ class ListeningHabitsService extends ChangeNotifier {
   bool _backfillStarted = false;
 
   void bindMetadataManager(MetadataManager manager) {
+    if (identical(_metadataManager, manager)) return;
     _metadataManager = manager;
     if (!_backfillStarted) {
       _backfillStarted = true;

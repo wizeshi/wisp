@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
@@ -593,9 +594,12 @@ class AudioStreamingProxy {
       if (initBytes.isEmpty) {
         throw Exception('Failed to download audio initialization segment');
       }
-      final seg0Info = JumoCryptoUtils.parseSegment0(
-        initBytes,
-        initUuidHex: cipherConfig?.initUuidHex,
+      final initUuidHex = cipherConfig?.initUuidHex;
+      final seg0Info = await Isolate.run(
+        () => JumoCryptoUtils.parseSegment0(
+          initBytes,
+          initUuidHex: initUuidHex,
+        ),
       );
       final numSegments = seg0Info.table.isNotEmpty ? seg0Info.table.length : descriptor.segmentCount;
 
@@ -690,11 +694,14 @@ class AudioStreamingProxy {
               throw Exception('Segment $s download failed');
             }
 
+            final segmentUuidHex = cipherConfig?.segmentUuidHex;
             final audioBytes = contentKey.isNotEmpty
-                ? JumoCryptoUtils.decryptSegmentAudio(
-                    segmentBytes: rawSegmentBytes,
-                    contentKey: contentKey,
-                    segmentUuidHex: cipherConfig?.segmentUuidHex,
+                ? await Isolate.run(
+                    () => JumoCryptoUtils.decryptSegmentAudio(
+                      segmentBytes: rawSegmentBytes,
+                      contentKey: contentKey,
+                      segmentUuidHex: segmentUuidHex,
+                    ),
                   )
                 : rawSegmentBytes;
 
@@ -844,9 +851,6 @@ class AudioStreamingProxy {
       final keyBytes = JumoCryptoUtils.hexToBytes(keyHex);
       final ivBytes = JumoCryptoUtils.hexToBytes(ivHex);
 
-      final cipher = CTRStreamCipher(AESEngine());
-      cipher.init(false, ParametersWithIV(KeyParameter(keyBytes), ivBytes));
-
       final cancelToken = HttpCancelToken();
       final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
         ..headers.addAll(headers);
@@ -901,7 +905,9 @@ class AudioStreamingProxy {
         _inFlightSpools[spoolKey] = spoolCompleter.future;
       }
 
-      StreamSubscription<List<int>>? upstreamSub;
+      _StreamCipherIsolate? cipherWorker;
+      final upstreamIterator = StreamIterator<List<int>>(upstreamStream);
+      Completer<void>? resumeCompleter;
       var finalizedOrAborted = false;
       var spoolReleased = false;
       var skipRemaining = skipBytes;
@@ -920,6 +926,10 @@ class AudioStreamingProxy {
           cancelToken.cancel('AES-CTR stream initialization failed');
         }
         try {
+          await upstreamIterator.cancel();
+        } catch (_) {}
+        await cipherWorker?.close();
+        try {
           await fileSink?.close();
         } catch (_) {}
         final localPartFile = partFile;
@@ -937,7 +947,13 @@ class AudioStreamingProxy {
         if (!cancelToken.isCancelled) {
           cancelToken.cancel('Client disconnected');
         }
-        await upstreamSub?.cancel();
+        final c = resumeCompleter;
+        resumeCompleter = null;
+        if (c != null && !c.isCompleted) c.complete();
+        try {
+          await upstreamIterator.cancel();
+        } catch (_) {}
+        await cipherWorker?.close();
         try {
           await fileSink?.close();
         } catch (_) {}
@@ -952,45 +968,60 @@ class AudioStreamingProxy {
 
       late final StreamController<List<int>> streamController;
       streamController = StreamController<List<int>>(
-        onPause: () => upstreamSub?.pause(),
-        onResume: () => upstreamSub?.resume(),
+        onPause: () {
+          resumeCompleter ??= Completer<void>();
+        },
+        onResume: () {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        },
         onCancel: abortAesStream,
       );
 
-      upstreamSub = upstreamStream.listen(
-        (chunk) {
-          if (finalizedOrAborted || streamController.isClosed) return;
-          final chunkBytes =
-              chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-          final decrypted = cipher.process(chunkBytes);
-          if (skipRemaining > 0) {
-            if (decrypted.length <= skipRemaining) {
-              skipRemaining -= decrypted.length;
-              return;
-            } else {
-              final valid = Uint8List.sublistView(decrypted, skipRemaining);
-              skipRemaining = 0;
-              try {
-                fileSink?.add(valid);
-              } catch (_) {}
-              streamController.add(valid);
+      cipherWorker = await _StreamCipherIsolate.startAesCtr(
+        keyBytes: keyBytes,
+        ivBytes: ivBytes,
+      );
+
+      unawaited(() async {
+        try {
+          while (await upstreamIterator.moveNext()) {
+            if (finalizedOrAborted || streamController.isClosed) break;
+            while (streamController.isPaused &&
+                !finalizedOrAborted &&
+                !streamController.isClosed) {
+              resumeCompleter ??= Completer<void>();
+              await resumeCompleter!.future;
             }
-          } else {
-            try {
-              fileSink?.add(decrypted);
-            } catch (_) {}
-            streamController.add(decrypted);
+            if (finalizedOrAborted || streamController.isClosed) break;
+
+            final chunk = upstreamIterator.current;
+            final chunkBytes =
+                chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+            final decrypted = await cipherWorker!.processChunk(chunkBytes);
+            if (finalizedOrAborted || streamController.isClosed) break;
+
+            if (skipRemaining > 0) {
+              if (decrypted.length <= skipRemaining) {
+                skipRemaining -= decrypted.length;
+                continue;
+              } else {
+                final valid = Uint8List.sublistView(decrypted, skipRemaining);
+                skipRemaining = 0;
+                try {
+                  fileSink?.add(valid);
+                } catch (_) {}
+                streamController.add(valid);
+              }
+            } else {
+              try {
+                fileSink?.add(decrypted);
+              } catch (_) {}
+              streamController.add(decrypted);
+            }
           }
-        },
-        onError: (Object e, StackTrace st) {
-          final wasAborted = finalizedOrAborted;
-          unawaited(abortAesStream());
-          if (!wasAborted && !streamController.isClosed) {
-            streamController.addError(e, st);
-            streamController.close();
-          }
-        },
-        onDone: () async {
+
           if (finalizedOrAborted) return;
           finalizedOrAborted = true;
           if (!streamController.isClosed) {
@@ -1027,9 +1058,17 @@ class AudioStreamingProxy {
           } else {
             releaseSpoolLock();
           }
-        },
-        cancelOnError: true,
-      );
+        } catch (e, st) {
+          final wasAborted = finalizedOrAborted;
+          await abortAesStream();
+          if (!wasAborted && !streamController.isClosed) {
+            streamController.addError(e, st);
+            await streamController.close();
+          }
+        } finally {
+          await cipherWorker?.close();
+        }
+      }());
 
       // For live unseekable AES-CTR streaming, advertise 'accept-ranges': 'none' and omit
       // static 'content-length' so media players (MediaKit/mpv) treat the stream as chunked
@@ -1127,13 +1166,6 @@ class AudioStreamingProxy {
         } catch (_) {}
       }
 
-      final decryptor = DeezerBlowfishStripeDecryptor(
-        keyBytes: keyBytes,
-        ivBytes: ivBytes,
-        stripeSize: stripeSize,
-        stripeInterval: stripeInterval,
-      );
-
       final cancelToken = HttpCancelToken();
       final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
         ..headers.addAll(headers);
@@ -1189,7 +1221,9 @@ class AudioStreamingProxy {
         _inFlightSpools[spoolKey] = spoolCompleter.future;
       }
 
-      StreamSubscription<List<int>>? upstreamSub;
+      _StreamCipherIsolate? cipherWorker;
+      final upstreamIterator = StreamIterator<List<int>>(upstreamStream);
+      Completer<void>? resumeCompleter;
       var finalizedOrAborted = false;
       var spoolReleased = false;
 
@@ -1206,6 +1240,10 @@ class AudioStreamingProxy {
         if (!cancelToken.isCancelled) {
           cancelToken.cancel('Deezer Blowfish stream initialization failed');
         }
+        try {
+          await upstreamIterator.cancel();
+        } catch (_) {}
+        await cipherWorker?.close();
         try {
           await fileSink?.close();
         } catch (_) {}
@@ -1224,7 +1262,13 @@ class AudioStreamingProxy {
         if (!cancelToken.isCancelled) {
           cancelToken.cancel('Client disconnected');
         }
-        await upstreamSub?.cancel();
+        final c = resumeCompleter;
+        resumeCompleter = null;
+        if (c != null && !c.isCompleted) c.complete();
+        try {
+          await upstreamIterator.cancel();
+        } catch (_) {}
+        await cipherWorker?.close();
         try {
           await fileSink?.close();
         } catch (_) {}
@@ -1239,35 +1283,52 @@ class AudioStreamingProxy {
 
       late final StreamController<List<int>> streamController;
       streamController = StreamController<List<int>>(
-        onPause: () => upstreamSub?.pause(),
-        onResume: () => upstreamSub?.resume(),
+        onPause: () {
+          resumeCompleter ??= Completer<void>();
+        },
+        onResume: () {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        },
         onCancel: abortStream,
       );
 
-      upstreamSub = upstreamStream.listen(
-        (chunk) {
-          if (finalizedOrAborted || streamController.isClosed) return;
-          final chunkBytes =
-              chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-          final out = decryptor.processChunk(chunkBytes);
-          if (out.isEmpty) return;
-          try {
-            fileSink?.add(out);
-          } catch (_) {}
-          streamController.add(out);
-        },
-        onError: (Object e, StackTrace st) {
-          final wasAborted = finalizedOrAborted;
-          unawaited(abortStream());
-          if (!wasAborted && !streamController.isClosed) {
-            streamController.addError(e, st);
-            streamController.close();
+      cipherWorker = await _StreamCipherIsolate.startDeezerBlowfish(
+        keyBytes: keyBytes,
+        ivBytes: ivBytes,
+        stripeSize: stripeSize,
+        stripeInterval: stripeInterval,
+      );
+
+      unawaited(() async {
+        try {
+          while (await upstreamIterator.moveNext()) {
+            if (finalizedOrAborted || streamController.isClosed) break;
+            while (streamController.isPaused &&
+                !finalizedOrAborted &&
+                !streamController.isClosed) {
+              resumeCompleter ??= Completer<void>();
+              await resumeCompleter!.future;
+            }
+            if (finalizedOrAborted || streamController.isClosed) break;
+
+            final chunk = upstreamIterator.current;
+            final chunkBytes =
+                chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+            final out = await cipherWorker!.processChunk(chunkBytes);
+            if (finalizedOrAborted || streamController.isClosed) break;
+            if (out.isEmpty) continue;
+            try {
+              fileSink?.add(out);
+            } catch (_) {}
+            streamController.add(out);
           }
-        },
-        onDone: () async {
+
+          if (finalizedOrAborted) return;
+          final trailing = await cipherWorker!.flush();
           if (finalizedOrAborted) return;
           finalizedOrAborted = true;
-          final trailing = decryptor.flush();
           if (trailing.isNotEmpty && !streamController.isClosed) {
             try {
               fileSink?.add(trailing);
@@ -1308,9 +1369,17 @@ class AudioStreamingProxy {
           } else {
             releaseSpoolLock();
           }
-        },
-        cancelOnError: true,
-      );
+        } catch (e, st) {
+          final wasAborted = finalizedOrAborted;
+          await abortStream();
+          if (!wasAborted && !streamController.isClosed) {
+            streamController.addError(e, st);
+            await streamController.close();
+          }
+        } finally {
+          await cipherWorker?.close();
+        }
+      }());
 
       final responseHeaders = <String, String>{
         'content-type': contentType,
@@ -1750,3 +1819,196 @@ class DeezerBlowfishStripeDecryptor {
 
 /// Backwards compatibility alias
 final streamingServer = AudioStreamingProxy.instance;
+
+void _streamCipherWorkerMain((SendPort mainPort, Map<String, Object?> config) args) {
+  final (mainPort, config) = args;
+  final workerPort = ReceivePort();
+  mainPort.send(workerPort.sendPort);
+
+  final kind = config['kind'] as String;
+  final keyBytes = (config['keyBytes'] as TransferableTypedData).materialize().asUint8List();
+  final ivBytes = (config['ivBytes'] as TransferableTypedData).materialize().asUint8List();
+
+  CTRStreamCipher? aesCtr;
+  DeezerBlowfishStripeDecryptor? blowfish;
+  if (kind == 'aesCtr') {
+    aesCtr = CTRStreamCipher(AESEngine())
+      ..init(false, ParametersWithIV<KeyParameter>(KeyParameter(keyBytes), ivBytes));
+  } else {
+    blowfish = DeezerBlowfishStripeDecryptor(
+      keyBytes: keyBytes,
+      ivBytes: ivBytes,
+      stripeSize: config['stripeSize'] as int,
+      stripeInterval: config['stripeInterval'] as int,
+    );
+  }
+
+  workerPort.listen((message) {
+    if (message == 'close') {
+      workerPort.close();
+      return;
+    }
+    final (reqId, payload) = message as (int, Object?);
+    try {
+      final Uint8List out;
+      if (payload == 'flush') {
+        out = blowfish?.flush() ?? Uint8List(0);
+      } else {
+        final chunk = (payload as TransferableTypedData).materialize().asUint8List();
+        out = aesCtr != null ? aesCtr.process(chunk) : blowfish!.processChunk(chunk);
+      }
+      mainPort.send((reqId, TransferableTypedData.fromList([out]), null));
+    } catch (e) {
+      mainPort.send((reqId, null, e.toString()));
+    }
+  });
+}
+
+/// Long-lived worker isolate that offloads per-chunk stream decryption off the main UI isolate.
+class _StreamCipherIsolate {
+  _StreamCipherIsolate._(
+    this._isolate,
+    this._receivePort,
+    this._errorPort,
+    this._exitPort,
+    this._workerPort,
+  );
+
+  final Isolate _isolate;
+  final ReceivePort _receivePort;
+  final ReceivePort _errorPort;
+  final ReceivePort _exitPort;
+  final SendPort _workerPort;
+  final Map<int, Completer<Uint8List>> _pending = {};
+  int _nextId = 0;
+  bool _closed = false;
+
+  static Future<_StreamCipherIsolate> startAesCtr({
+    required Uint8List keyBytes,
+    required Uint8List ivBytes,
+  }) {
+    return _start({
+      'kind': 'aesCtr',
+      'keyBytes': TransferableTypedData.fromList([keyBytes]),
+      'ivBytes': TransferableTypedData.fromList([ivBytes]),
+    });
+  }
+
+  static Future<_StreamCipherIsolate> startDeezerBlowfish({
+    required Uint8List keyBytes,
+    required Uint8List ivBytes,
+    required int stripeSize,
+    required int stripeInterval,
+  }) {
+    return _start({
+      'kind': 'deezerBlowfish',
+      'keyBytes': TransferableTypedData.fromList([keyBytes]),
+      'ivBytes': TransferableTypedData.fromList([ivBytes]),
+      'stripeSize': stripeSize,
+      'stripeInterval': stripeInterval,
+    });
+  }
+
+  static Future<_StreamCipherIsolate> _start(Map<String, Object?> config) async {
+    final receivePort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    final workerPortCompleter = Completer<SendPort>();
+
+    final isolate = await Isolate.spawn(
+      _streamCipherWorkerMain,
+      (receivePort.sendPort, config),
+      onError: errorPort.sendPort,
+      onExit: exitPort.sendPort,
+    );
+
+    _StreamCipherIsolate? instance;
+    receivePort.listen((message) {
+      if (!workerPortCompleter.isCompleted && message is SendPort) {
+        workerPortCompleter.complete(message);
+        return;
+      }
+      if (instance != null && message is (int, Object?, Object?)) {
+        final (reqId, data, error) = message;
+        final pending = instance._pending.remove(reqId);
+        if (pending == null || pending.isCompleted) return;
+        if (error != null) {
+          pending.completeError(StateError('Stream cipher worker failed: $error'));
+        } else {
+          final bytes = (data as TransferableTypedData).materialize().asUint8List();
+          pending.complete(bytes);
+        }
+      }
+    });
+
+    errorPort.listen((message) {
+      final err = StateError('Stream cipher isolate error: $message');
+      if (!workerPortCompleter.isCompleted) {
+        workerPortCompleter.completeError(err);
+      }
+      instance?._failAllPending(err);
+    });
+
+    exitPort.listen((_) {
+      final err = StateError('Stream cipher isolate exited unexpectedly');
+      if (!workerPortCompleter.isCompleted) {
+        workerPortCompleter.completeError(err);
+      }
+      instance?._failAllPending(err);
+    });
+
+    final workerPort = await workerPortCompleter.future;
+    instance = _StreamCipherIsolate._(
+      isolate,
+      receivePort,
+      errorPort,
+      exitPort,
+      workerPort,
+    );
+    return instance;
+  }
+
+  Future<Uint8List> processChunk(Uint8List chunk) {
+    if (_closed) {
+      return Future.error(StateError('Stream cipher worker is closed'));
+    }
+    final id = _nextId++;
+    final completer = Completer<Uint8List>();
+    _pending[id] = completer;
+    _workerPort.send((id, TransferableTypedData.fromList([chunk])));
+    return completer.future;
+  }
+
+  Future<Uint8List> flush() {
+    if (_closed) {
+      return Future.error(StateError('Stream cipher worker is closed'));
+    }
+    final id = _nextId++;
+    final completer = Completer<Uint8List>();
+    _pending[id] = completer;
+    _workerPort.send((id, 'flush'));
+    return completer.future;
+  }
+
+  void _failAllPending(Object error) {
+    if (_pending.isEmpty) return;
+    final entries = _pending.values.toList();
+    _pending.clear();
+    for (final c in entries) {
+      if (!c.isCompleted) c.completeError(error);
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _failAllPending(StateError('Stream cipher worker closed'));
+    try {
+      _workerPort.send('close');
+    } catch (_) {}
+    _receivePort.close();
+    _errorPort.close();
+    _exitPort.close();
+    _isolate.kill(priority: Isolate.beforeNextEvent);
+  }
+}

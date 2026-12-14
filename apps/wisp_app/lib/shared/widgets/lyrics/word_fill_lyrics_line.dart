@@ -79,6 +79,8 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
   ValueNotifier<int>? _internalPositionNotifier;
   Ticker? _ticker;
   PlaybackCoordinator? _coordinatorRef;
+  LyricsCartridge? _lyricsCartridgeRef;
+  WispAudioHandler? _audioHandlerRef;
   LyricsLineLayoutMetrics? _cachedLayoutMetrics;
 
   LyricsLineLayoutMetrics _getCachedLayout({
@@ -133,6 +135,11 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
         oldWidget.line.words != widget.line.words) {
       _initRanges();
     }
+    if (widget.positionMs != null &&
+        widget.positionMs != oldWidget.positionMs &&
+        _internalPositionNotifier != null) {
+      _internalPositionNotifier!.value = widget.positionMs!;
+    }
     _syncTickerState();
   }
 
@@ -165,6 +172,16 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     } catch (_) {
       // Coordinator may not be present in all test harnesses
     }
+    try {
+      _lyricsCartridgeRef = context.read<LyricsCartridge>();
+    } catch (_) {
+      _lyricsCartridgeRef = null;
+    }
+    try {
+      _audioHandlerRef = context.read<WispAudioHandler>();
+    } catch (_) {
+      _audioHandlerRef = null;
+    }
   }
 
   void _handleFocusChanged() {
@@ -185,6 +202,19 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     final isFocused =
         !widget.pauseWhenUnfocused || AppFocusService.instance.isFocused.value;
     final isPlaying = _coordinatorRef?.effectiveIsPlaying ?? true;
+
+    if (!isPlaying && _coordinatorRef != null) {
+      final basePosMs =
+          _coordinatorRef!.effectiveInterpolatedPosition.inMilliseconds;
+      final trackId = _audioHandlerRef?.currentTrack?.id;
+      final delaySeconds = (trackId != null && _lyricsCartridgeRef != null)
+          ? _lyricsCartridgeRef!.getDelaySecondsCached(trackId)
+          : 0.0;
+      final effectiveMs = math.max(0, basePosMs - (delaySeconds * 1000).round());
+      if (_internalPositionNotifier!.value != effectiveMs) {
+        _internalPositionNotifier!.value = effectiveMs;
+      }
+    }
 
     if (isFocused && isPlaying) {
       _ticker ??= createTicker(_onTick);
@@ -210,14 +240,11 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
 
     final basePosMs = coordinator.effectiveInterpolatedPosition.inMilliseconds;
     double delaySeconds = 0.0;
-    try {
-      final lyricsCartridge = context.read<LyricsCartridge>();
-      final audioHandler = context.read<WispAudioHandler>();
-      final trackId = audioHandler.currentTrack?.id;
-      if (trackId != null) {
-        delaySeconds = lyricsCartridge.getDelaySecondsCached(trackId);
-      }
-    } catch (_) {}
+    final lyricsCartridge = _lyricsCartridgeRef;
+    final trackId = _audioHandlerRef?.currentTrack?.id;
+    if (lyricsCartridge != null && trackId != null) {
+      delaySeconds = lyricsCartridge.getDelaySecondsCached(trackId);
+    }
 
     final delayMs = (delaySeconds * 1000).round();
     final effectiveMs = math.max(0, basePosMs - delayMs);

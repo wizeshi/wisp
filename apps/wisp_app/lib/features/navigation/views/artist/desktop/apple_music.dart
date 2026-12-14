@@ -22,21 +22,23 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
       children: [
         if (imageUrl.isNotEmpty)
           Positioned.fill(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Opacity(
-                opacity: colors.isDark ? 0.35 : 0.25,
-                child: ArtworkThumbnail(
-                  source: ArtworkSource.fromUrl(imageUrl),
-                  size: ArtworkSize.large,
-                  sizeOverride: 200,
-                  width: double.infinity,
-                  height: double.infinity,
-                  borderRadius: BorderRadius.zero,
-                  errorWidget: Container(
-                    color: colors.isDark
-                        ? colors.artworkPlaceholder
-                        : colors.canvas,
+            child: RepaintBoundary(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Opacity(
+                  opacity: colors.isDark ? 0.35 : 0.25,
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(imageUrl),
+                    size: ArtworkSize.large,
+                    sizeOverride: 200,
+                    width: double.infinity,
+                    height: double.infinity,
+                    borderRadius: BorderRadius.zero,
+                    errorWidget: Container(
+                      color: colors.isDark
+                          ? colors.artworkPlaceholder
+                          : colors.canvas,
+                    ),
                   ),
                 ),
               ),

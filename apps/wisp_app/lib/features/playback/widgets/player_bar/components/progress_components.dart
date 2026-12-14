@@ -81,9 +81,12 @@ class _PlayerBarTopProgressBarState
   ) {
     final duration = data.duration;
     final position = data.position;
-    final progress = duration.inMilliseconds > 0
+    final rawProgress = duration.inMilliseconds > 0
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
+    final progress = (_isDragging && _hoverRelativeX != null)
+        ? _hoverRelativeX!
+        : rawProgress;
     final bufferedProgress = duration.inMilliseconds > 0
         ? (data.bufferedPosition.inMilliseconds / duration.inMilliseconds)
               .clamp(0.0, 1.0)
@@ -117,17 +120,41 @@ class _PlayerBarTopProgressBarState
             _seekTo(rel, duration);
           }
         },
-        onHorizontalDragStart: (_) => setState(() => _isDragging = true),
+        onHorizontalDragStart: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          final rel = (box != null && box.size.width > 0)
+              ? (details.localPosition.dx / box.size.width).clamp(0.0, 1.0)
+              : null;
+          setState(() {
+            _isDragging = true;
+            if (rel != null) _hoverRelativeX = rel;
+          });
+        },
         onHorizontalDragUpdate: (details) {
           final box = context.findRenderObject() as RenderBox?;
           if (box != null && box.size.width > 0) {
-            final rel = details.localPosition.dx / box.size.width;
-            setState(() => _hoverRelativeX = rel.clamp(0.0, 1.0));
-            _seekTo(rel, duration);
+            final rel = (details.localPosition.dx / box.size.width).clamp(
+              0.0,
+              1.0,
+            );
+            setState(() => _hoverRelativeX = rel);
           }
         },
         onHorizontalDragEnd: (_) {
-          setState(() => _isDragging = false);
+          final targetRel = _hoverRelativeX;
+          setState(() {
+            _isDragging = false;
+            if (!_isHovering) _hoverRelativeX = null;
+          });
+          if (targetRel != null) {
+            _seekTo(targetRel, duration);
+          }
+        },
+        onHorizontalDragCancel: () {
+          setState(() {
+            _isDragging = false;
+            if (!_isHovering) _hoverRelativeX = null;
+          });
         },
         child: SizedBox(
           height: 14, // Generous interactive hit target along the top border

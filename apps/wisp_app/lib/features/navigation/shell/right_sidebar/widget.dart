@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
@@ -1671,52 +1672,16 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                                 selector: (context, p) =>
                                     p.getDelaySecondsCached(track.id),
                                 builder: (context, delaySeconds, _) {
-                                  return ValueListenableBuilder<Duration>(
-                                    valueListenable:
+                                  return _SidebarLyricsPreviewBody(
+                                    positionListenable:
                                         coordinator.effectivePositionListenable,
-                                    builder: (context, pos, _) {
-                                      final startIndex = _resolveStartIndex(
-                                        lyrics!,
-                                        nonEmptyLines,
-                                        pos,
-                                        delaySeconds,
-                                      );
-
-                                      Widget buildPreview(int idx) {
-                                        final previewLines =
-                                            lyrics.syncMode ==
-                                                LyricsSyncMode.unsynced
-                                            ? nonEmptyLines.take(3).toList()
-                                            : nonEmptyLines
-                                                  .skip(idx)
-                                                  .take(3)
-                                                  .toList();
-                                        return AnimatedLyricsPreviewList(
-                                          lines: previewLines,
-                                          resetKey: track.id,
-                                          maxLines: 1,
-                                          activeWordColor: fgPrimary,
-                                          inactiveWordColor: fgPrimary
-                                              .withValues(alpha: 0.45),
-                                          textStyle: TextStyle(
-                                            color: fgPrimary,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          pauseWhenUnfocused:
-                                              freezeWhenUnfocused,
-                                        );
-                                      }
-
-                                      if (freezeWhenUnfocused) {
-                                        return FocusFreezeBuilder<int>(
-                                          value: startIndex,
-                                          builder: (context, frozenIdx) =>
-                                              buildPreview(frozenIdx),
-                                        );
-                                      }
-                                      return buildPreview(startIndex);
-                                    },
+                                    lyrics: lyrics!,
+                                    nonEmptyLines: nonEmptyLines,
+                                    delaySeconds: delaySeconds,
+                                    trackId: track.id,
+                                    fgPrimary: fgPrimary,
+                                    freezeWhenUnfocused: freezeWhenUnfocused,
+                                    resolveStartIndex: _resolveStartIndex,
                                   );
                                 },
                               ),
@@ -1777,6 +1742,110 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
 
   void _openLyrics(BuildContext context) {
     AppNavigation.instance.openLyrics();
+  }
+}
+
+class _SidebarLyricsPreviewBody extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult lyrics;
+  final List<LyricsLine> nonEmptyLines;
+  final double delaySeconds;
+  final String trackId;
+  final Color fgPrimary;
+  final bool freezeWhenUnfocused;
+  final int Function(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    Duration pos,
+    double delaySeconds,
+  ) resolveStartIndex;
+
+  const _SidebarLyricsPreviewBody({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.nonEmptyLines,
+    required this.delaySeconds,
+    required this.trackId,
+    required this.fgPrimary,
+    required this.freezeWhenUnfocused,
+    required this.resolveStartIndex,
+  });
+
+  @override
+  State<_SidebarLyricsPreviewBody> createState() =>
+      _SidebarLyricsPreviewBodyState();
+}
+
+class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
+  late int _startIndex;
+
+  int _computeStartIndex() {
+    return widget.resolveStartIndex(
+      widget.lyrics,
+      widget.nonEmptyLines,
+      widget.positionListenable.value,
+      widget.delaySeconds,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _startIndex = _computeStartIndex();
+    widget.positionListenable.addListener(_onPositionTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarLyricsPreviewBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.positionListenable != widget.positionListenable) {
+      oldWidget.positionListenable.removeListener(_onPositionTick);
+      widget.positionListenable.addListener(_onPositionTick);
+    }
+    _startIndex = _computeStartIndex();
+  }
+
+  @override
+  void dispose() {
+    widget.positionListenable.removeListener(_onPositionTick);
+    super.dispose();
+  }
+
+  void _onPositionTick() {
+    final next = _computeStartIndex();
+    if (next != _startIndex && mounted) {
+      setState(() => _startIndex = next);
+    }
+  }
+
+  Widget _buildPreview(int idx) {
+    final previewLines = widget.lyrics.syncMode == LyricsSyncMode.unsynced
+        ? widget.nonEmptyLines.take(3).toList()
+        : widget.nonEmptyLines.skip(idx).take(3).toList();
+    return AnimatedLyricsPreviewList(
+      lines: previewLines,
+      resetKey: widget.trackId,
+      maxLines: 1,
+      activeWordColor: widget.fgPrimary,
+      inactiveWordColor: widget.fgPrimary.withValues(alpha: 0.45),
+      textStyle: TextStyle(
+        color: widget.fgPrimary,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      pauseWhenUnfocused: widget.freezeWhenUnfocused,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.freezeWhenUnfocused) {
+      return FocusFreezeBuilder<int>(
+        value: _startIndex,
+        builder: (context, frozenIdx) => _buildPreview(frozenIdx),
+      );
+    }
+    return _buildPreview(_startIndex);
   }
 }
 

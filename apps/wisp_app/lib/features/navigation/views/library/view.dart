@@ -474,8 +474,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
   }
 
   Widget buildLibraryContent(double padding) {
-    final library = context.watch<LibraryState>();
-    final folderState = context.watch<LibraryFolderState>();
+    final library = context.read<LibraryState>();
+    final folderState = context.read<LibraryFolderState>();
     final localState = _maybeWatchLocalPlaylists(context);
     final entries = buildLibraryDisplayEntries(
       library: library,

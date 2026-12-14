@@ -160,8 +160,8 @@ class AuthSourceManager extends ChangeNotifier {
   Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
     final dir = Directory(p.join(supportDir.path, 'cartridges', 'auth'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
     return dir;
   }
@@ -206,7 +206,7 @@ class AuthSourceManager extends ChangeNotifier {
       ];
       for (final dp in devPaths) {
         final d = Directory(dp);
-        if (d.existsSync() && !p.equals(d.path, userDir.path)) {
+        if (await d.exists() && !p.equals(d.path, userDir.path)) {
           await _loadDirectory(d);
           break;
         }
@@ -215,11 +215,11 @@ class AuthSourceManager extends ChangeNotifier {
   }
 
   Future<void> _loadDirectory(Directory dir) async {
-    if (!dir.existsSync()) return;
-    for (final entity in dir.listSync()) {
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list()) {
       if (entity is Directory) {
         final manifestFile = File(p.join(entity.path, 'manifest.json'));
-        if (!manifestFile.existsSync()) continue;
+        if (!await manifestFile.exists()) continue;
         try {
           final manifest =
               jsonDecode(await manifestFile.readAsString())
@@ -249,7 +249,7 @@ class AuthSourceManager extends ChangeNotifier {
               ? manifestEntry
               : 'index.js';
           final scriptFile = File(p.join(entity.path, entryFile));
-          if (!scriptFile.existsSync()) continue;
+          if (!await scriptFile.exists()) continue;
 
           final name = manifest['name'] as String? ?? id;
           final serviceId = manifest['service'] as String? ?? id;

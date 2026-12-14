@@ -38,6 +38,15 @@ class NavigationService {
     router.routerDelegate.addListener(_routerListener!);
   }
 
+  void dispose() {
+    if (_routerListener != null && _listenedRouter != null) {
+      _listenedRouter!.routerDelegate.removeListener(_routerListener!);
+    }
+    _routerListener = null;
+    _listenedRouter = null;
+    _isInitialized = false;
+  }
+
   GoRouter get router {
     if (!_isInitialized) {
       throw StateError('NavigationService has not been initialized with a GoRouter instance');

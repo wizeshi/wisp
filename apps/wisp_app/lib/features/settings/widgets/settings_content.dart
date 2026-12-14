@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/inputs/owned_text_controller_builder.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
@@ -111,12 +112,20 @@ class _SettingsContentState extends State<SettingsContent> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<PreferencesProvider>();
     final colors = context.colors;
 
     return ListenableBuilder(
       listenable: AuthSourceManager.instance,
       builder: (context, _) {
+        context.select<PreferencesProvider, String>(
+          (prefs) => AuthSourceManager.instance.sources.values
+              .map(
+                (auth) =>
+                    '${auth.id}:${prefs.isCartridgeEnabled(auth.id, type: 'auth')}',
+              )
+              .join(','),
+        );
+        final prefs = context.read<PreferencesProvider>();
         final authSources = AuthSourceManager.instance.sources.values.where((auth) {
           return prefs.isCartridgeEnabled(auth.id, type: 'auth');
         }).toList();
@@ -407,49 +416,51 @@ class _SettingsContentState extends State<SettingsContent> {
               const SizedBox(width: 12),
               GenericOutlinedButton(
                 onPressed: () async {
-                  final idController = TextEditingController();
-                  final bool? ok = await showDialog<bool>(
+                  final String? rawId = await showDialog<String>(
                     context: context,
-                    builder: (ctx) {
-                      final dialogColors = ctx.colors;
-                      return AlertDialog(
-                        backgroundColor: dialogColors.surfaceElevated,
-                        title: Text(
-                          'Unhide Cartridge Playlist',
-                          style: TextStyle(color: dialogColors.textPrimary),
-                        ),
-                        content: TextField(
-                          controller: idController,
-                          style: TextStyle(color: dialogColors.textPrimary),
-                          decoration: InputDecoration(
-                            labelText: 'Cartridge playlist id',
-                            labelStyle: TextStyle(
-                              color: dialogColors.textSecondary,
-                            ),
-                            hintText: 'e.g. spotify:playlist:... or playlist id',
+                    builder: (ctx) => OwnedTextControllerBuilder(
+                      builder: (ctx, idController) {
+                        final dialogColors = ctx.colors;
+                        return AlertDialog(
+                          backgroundColor: dialogColors.surfaceElevated,
+                          title: Text(
+                            'Unhide Cartridge Playlist',
+                            style: TextStyle(color: dialogColors.textPrimary),
                           ),
-                        ),
-                        actions: [
-                          GenericTextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(
+                          content: TextField(
+                            controller: idController,
+                            style: TextStyle(color: dialogColors.textPrimary),
+                            decoration: InputDecoration(
+                              labelText: 'Cartridge playlist id',
+                              labelStyle: TextStyle(
                                 color: dialogColors.textSecondary,
                               ),
+                              hintText: 'e.g. spotify:playlist:... or playlist id',
                             ),
                           ),
-                          GenericElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Unhide'),
-                          ),
-                        ],
-                      );
-                    },
+                          actions: [
+                            GenericTextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  color: dialogColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            GenericElevatedButton(
+                              onPressed: () =>
+                                  Navigator.pop(ctx, idController.text),
+                              child: const Text('Unhide'),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   );
-                if (ok == true) {
+                if (rawId != null) {
                   if (!context.mounted) return;
-                  final cartridgeId = idController.text.trim();
+                  final cartridgeId = rawId.trim();
                   if (cartridgeId.isEmpty) {
                     context.showWarningAlert('No id entered');
                     widget.showSnackBar?.call('No id entered');

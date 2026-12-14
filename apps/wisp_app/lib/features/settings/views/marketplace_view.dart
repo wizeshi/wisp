@@ -360,13 +360,15 @@ class _MarketplaceViewState extends State<MarketplaceView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.colors;
-    final prefs = context.watch<PreferencesProvider>();
+    final configuredRepos = context.select<
+      PreferencesProvider,
+      List<CartridgeRepository>
+    >((p) => p.cartridgeRepositories);
     final primaryColor = theme.colorScheme.primary;
     final amberAccent = colors.isDark ? Colors.amber : Colors.amber[800]!;
     final isMobile = context.isCompactWidth;
     final horizontalPadding = isMobile ? 16.0 : 20.0;
 
-    final configuredRepos = prefs.cartridgeRepositories;
     final showRepoFilter =
         configuredRepos.length > 1 ||
         _packages.map((p) => p.repoId).toSet().length > 1;
@@ -833,6 +835,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     bool val,
     PreferencesProvider prefs,
   ) async {
+    final disabledDeps = <({String id, String type})>[];
     if (!val) {
       final activeDependents =
           await CartridgeDependencyValidator.getActiveDependentsOf(
@@ -868,11 +871,27 @@ class _MarketplaceViewState extends State<MarketplaceView> {
         if (proceed != true) return;
         for (final dep in activeDependents) {
           await prefs.setCartridgeEnabled(dep.id, false, type: dep.type);
+          disabledDeps.add((id: dep.id, type: dep.type));
         }
       }
     }
     await prefs.setCartridgeEnabled(pkg.id, val, type: pkg.type);
-    _loadCatalog();
+    _repoService.updateCachedPackageEnabled(pkg.id, pkg.type, val);
+    for (final dep in disabledDeps) {
+      _repoService.updateCachedPackageEnabled(dep.id, dep.type, false);
+    }
+    if (!mounted) return;
+    setState(() {
+      _packages = _packages.map((p) {
+        if (p.id == pkg.id && p.type == pkg.type) {
+          return p.copyWith(isEnabled: val);
+        }
+        if (disabledDeps.any((d) => d.id == p.id && d.type == p.type)) {
+          return p.copyWith(isEnabled: false);
+        }
+        return p;
+      }).toList();
+    });
   }
 
   Widget _buildCartridgeIconBox(
@@ -1037,10 +1056,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     required bool isMobile,
   }) {
     final isBusy = _busyCartridgeKeys.contains(pkg.catalogKey);
-    final prefs = context.watch<PreferencesProvider>();
+    final prefs = context.read<PreferencesProvider>();
     final colors = context.colors;
     final amberAccent = colors.isDark ? Colors.amber : Colors.amber[800]!;
-    final isEnabled = prefs.isCartridgeEnabled(pkg.id, type: pkg.type);
     final hasUpdate = pkg.hasUpdate;
     final isInstalledHere = pkg.isInstalledFromThisRepo;
     final isInstalledElsewhere = pkg.isInstalledFromDifferentRepo;
@@ -1200,25 +1218,11 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                     ),
                   )
                 else
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Switch.adaptive(
-                        value: isEnabled,
-                        activeThumbColor: primaryColor,
-                        onChanged: (val) =>
-                            _toggleCartridgeEnabled(pkg, val, prefs),
-                      ),
-                      GenericIconButton(
-                        tooltip: 'Uninstall',
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: Colors.redAccent,
-                          size: 20,
-                        ),
-                        onPressed: () => _uninstall(pkg),
-                      ),
-                    ],
+                  _buildCartridgeToggleRow(
+                    pkg,
+                    primaryColor,
+                    prefs,
+                    isMobile: false,
                   ),
               ],
             ],
@@ -1314,54 +1318,94 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 ],
               )
             else
-              Row(
-                children: [
-                  Switch.adaptive(
-                    value: isEnabled,
-                    activeThumbColor: primaryColor,
-                    onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      isEnabled ? 'Enabled' : 'Disabled',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: isEnabled
-                            ? colors.textPrimary
-                            : colors.textMuted,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GenericTextButton.icon(
-                    onPressed: () => _uninstall(pkg),
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    icon: const Icon(
-                      Icons.delete_outline,
-                      color: Colors.redAccent,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Uninstall',
-                      style: TextStyle(
-                        color: Colors.redAccent,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ],
+              _buildCartridgeToggleRow(
+                pkg,
+                primaryColor,
+                prefs,
+                isMobile: true,
               ),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildCartridgeToggleRow(
+    CartridgePackage pkg,
+    Color primaryColor,
+    PreferencesProvider prefs, {
+    required bool isMobile,
+  }) {
+    final colors = context.colors;
+    return Selector<PreferencesProvider, bool>(
+      selector: (_, p) => p.isCartridgeEnabled(pkg.id, type: pkg.type),
+      builder: (context, isEnabled, _) {
+        if (!isMobile) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Switch.adaptive(
+                value: isEnabled,
+                activeThumbColor: primaryColor,
+                onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
+              ),
+              GenericIconButton(
+                tooltip: 'Uninstall',
+                icon: const Icon(
+                  Icons.delete_outline,
+                  color: Colors.redAccent,
+                  size: 20,
+                ),
+                onPressed: () => _uninstall(pkg),
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            Switch.adaptive(
+              value: isEnabled,
+              activeThumbColor: primaryColor,
+              onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                isEnabled ? 'Enabled' : 'Disabled',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: isEnabled ? colors.textPrimary : colors.textMuted,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            GenericTextButton.icon(
+              onPressed: () => _uninstall(pkg),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 6,
+              ),
+              icon: const Icon(
+                Icons.delete_outline,
+                color: Colors.redAccent,
+                size: 18,
+              ),
+              label: const Text(
+                'Uninstall',
+                style: TextStyle(
+                  color: Colors.redAccent,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1647,8 +1691,10 @@ class _RepositoriesManagerDialogState
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final prefs = context.watch<PreferencesProvider>();
-    final repos = prefs.cartridgeRepositories;
+    final repos = context.select<
+      PreferencesProvider,
+      List<CartridgeRepository>
+    >((p) => p.cartridgeRepositories);
 
     return Dialog(
       backgroundColor: colors.surfaceElevated,
@@ -1816,14 +1862,17 @@ class _RepositoriesManagerDialogState
                                     ? Colors.blue[300]
                                     : colors.textMuted,
                               ),
-                              onPressed: () => prefs.setCartridgeRepositoryTrusted(
-                                repo.id,
-                                !repo.isTrusted,
-                              ),
+                              onPressed: () => context
+                                  .read<PreferencesProvider>()
+                                  .setCartridgeRepositoryTrusted(
+                                    repo.id,
+                                    !repo.isTrusted,
+                                  ),
                             ),
                             Switch.adaptive(
                               value: repo.isEnabled,
-                              onChanged: (val) => prefs
+                              onChanged: (val) => context
+                                  .read<PreferencesProvider>()
                                   .setCartridgeRepositoryEnabled(repo.id, val),
                             ),
                             IconButton(
@@ -1833,8 +1882,9 @@ class _RepositoriesManagerDialogState
                                 color: Colors.redAccent,
                                 size: 18,
                               ),
-                              onPressed: () =>
-                                  prefs.removeCartridgeRepository(repo.id),
+                              onPressed: () => context
+                                  .read<PreferencesProvider>()
+                                  .removeCartridgeRepository(repo.id),
                             ),
                           ],
                         ],
@@ -1954,8 +2004,10 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
   }
 
   Widget _buildOrderTab(String type) {
-    final prefs = context.watch<PreferencesProvider>();
-    final customOrder = prefs.getCartridgeOrder(type);
+    final customOrder = context.select<PreferencesProvider, List<String>>(
+      (p) => p.getCartridgeOrder(type),
+    );
+    final prefs = context.read<PreferencesProvider>();
 
     final List<_CartridgePriorityItem> items = [];
     final seenIds = <String>{};
@@ -1976,8 +2028,10 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
 
     if (type == 'metadata') {
       try {
-        final metaManager = context.watch<MetadataManager>();
-        for (final cartridge in metaManager.allCartridges) {
+        final cartridges = context.select<MetadataManager, List<dynamic>>(
+          (m) => m.allCartridges,
+        );
+        for (final cartridge in cartridges) {
           final id = cartridge.cartridgeId.toLowerCase();
           if (!seenIds.contains(id)) {
             seenIds.add(id);

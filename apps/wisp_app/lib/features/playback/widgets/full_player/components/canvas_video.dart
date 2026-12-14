@@ -36,6 +36,7 @@ class _CanvasVideoState extends State<CanvasVideo> {
   // the "Animated Canvas - Sidebar" preference since it's the only canvas
   // toggle exposed, covering this fullscreen instance too.
   bool _freezeWhenUnfocused = false;
+  int _initGeneration = 0;
 
   @override
   void initState() {
@@ -74,32 +75,47 @@ class _CanvasVideoState extends State<CanvasVideo> {
   }
 
   Future<void> _initialize() async {
+    final generation = ++_initGeneration;
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse(widget.url),
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
     try {
       _initFailed = false;
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.url),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-      _controller = controller;
       await controller.initialize();
+      if (!mounted || generation != _initGeneration) {
+        unawaited(controller.dispose());
+        return;
+      }
       await controller.setLooping(true);
       await controller.setVolume(0);
-      if (!mounted || !identical(_controller, controller)) return;
+      if (!mounted || generation != _initGeneration) {
+        unawaited(controller.dispose());
+        return;
+      }
+      _controller = controller;
       final shouldPlay =
           context.read<PlaybackCoordinator>().effectiveIsPlaying &&
           (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
       _lastShouldPlay = shouldPlay;
       if (shouldPlay) {
         await controller.play();
+        if (!mounted || generation != _initGeneration) {
+          return;
+        }
       }
       if (mounted) setState(() {});
     } catch (_) {
-      _initFailed = true;
-      if (mounted) setState(() {});
+      unawaited(controller.dispose());
+      if (mounted && generation == _initGeneration) {
+        _initFailed = true;
+        setState(() {});
+      }
     }
   }
 
   void _disposeController() {
+    _initGeneration++;
     _controller?.dispose();
     _controller = null;
     _lastShouldPlay = null;

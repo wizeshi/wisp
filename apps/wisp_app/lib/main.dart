@@ -43,6 +43,8 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/notifications/notification_service.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
+import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/sources/cartridges/ap_key_resolver.dart';
 import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
@@ -59,6 +61,7 @@ import 'package:wisp/core/utils/wisp_scaled_binding.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
+import 'package:wisp/features/navigation/router/navigation_service.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 
 void main() async {
@@ -239,6 +242,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
   bool _isClosing = false;
   late final PreferencesProvider _preferences;
   late final GoRouter _router;
+  late final ValueNotifier<(bool, bool)> _onboardingRefreshNotifier;
+  late final VoidCallback _onboardingPrefListener;
+  Timer? _metadataPruneTimer;
   ConnectSessionProvider? _connectSession;
   Future<void>? _shutdownFuture;
   AppLifecycleListener? _lifecycleListener;
@@ -250,11 +256,29 @@ class _WispAppState extends State<WispApp> with WindowListener {
     super.initState();
     _preferences = PreferencesProvider();
     _preferences.addListener(_syncUiScaleToBinding);
+    _onboardingRefreshNotifier = ValueNotifier<(bool, bool)>((
+      _preferences.isLoaded,
+      _preferences.isFirstBootCompleted,
+    ));
+    _onboardingPrefListener = () {
+      final next = (
+        _preferences.isLoaded,
+        _preferences.isFirstBootCompleted,
+      );
+      if (_onboardingRefreshNotifier.value != next) {
+        _onboardingRefreshNotifier.value = next;
+      }
+    };
+    _preferences.addListener(_onboardingPrefListener);
     DiscordService.instance.bindPreferences(_preferences);
     _router = AppRouter.createRouter(
       appLinks: widget.appLinks,
       preferences: _preferences,
+      refreshListenable: _onboardingRefreshNotifier,
     );
+    _metadataPruneTimer = Timer(const Duration(seconds: 15), () {
+      unawaited(MetadataCacheStore.instance.pruneExpired());
+    });
     if (_isDesktop) {
       windowManager.addListener(this);
       unawaited(_enablePreventClose());
@@ -280,8 +304,14 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
   @override
   void dispose() {
+    _metadataPruneTimer?.cancel();
     _lifecycleListener?.dispose();
     _preferences.removeListener(_syncUiScaleToBinding);
+    _preferences.removeListener(_onboardingPrefListener);
+    _onboardingRefreshNotifier.dispose();
+    NavigationService.instance.dispose();
+    _router.dispose();
+    _preferences.dispose();
     if (_isDesktop) {
       windowManager.removeListener(this);
     }
@@ -431,6 +461,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
       () => LyricsSourceManager.instance.dispose(),
     );
     await _safeStep('sharedJsRuntime', () => SharedJsRuntime.instance.dispose());
+    await _safeStep('apKeyResolver', () => ApKeyResolver.dispose());
     await _safeStep(
       'appHttpClient',
       () => AppHttpClient.instance.close(force: true),

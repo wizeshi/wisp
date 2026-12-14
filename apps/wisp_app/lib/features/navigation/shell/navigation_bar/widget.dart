@@ -156,15 +156,6 @@ class _WispNavigationState extends State<WispNavigation> {
   }
 
   Widget _buildDesktopSidebar() {
-    final libraryState = context.watch<LibraryState>();
-    final folderState = context.watch<LibraryFolderState>();
-    final localPlaylistState = _maybeWatchLocalPlaylists(context);
-    final libraryItems = _getMemoizedLibraryItems(
-      libraryState,
-      folderState,
-      localPlaylistState,
-      LibraryView.all,
-    );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
@@ -176,40 +167,53 @@ class _WispNavigationState extends State<WispNavigation> {
           setState(() => _layoutCollapsed = _isCollapsed);
         }
       },
-      child: Column(
-        crossAxisAlignment: _layoutCollapsed
-            ? CrossAxisAlignment.center
-            : CrossAxisAlignment.start,
-        children: [
-          // Library view selector
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
-            child: _layoutCollapsed
-                ? _buildCollapsedViewSelector()
-                : _buildExpandedViewSelector(libraryState),
-          ),
+      child: Builder(
+        builder: (context) {
+          final libraryState = context.watch<LibraryState>();
+          final folderState = context.watch<LibraryFolderState>();
+          final localPlaylistState = _maybeWatchLocalPlaylists(context);
+          final libraryItems = _getMemoizedLibraryItems(
+            libraryState,
+            folderState,
+            localPlaylistState,
+            LibraryView.all,
+          );
+          return Column(
+            crossAxisAlignment: _layoutCollapsed
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              // Library view selector
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
+                child: _layoutCollapsed
+                    ? _buildCollapsedViewSelector()
+                    : _buildExpandedViewSelector(libraryState),
+              ),
 
-          if (libraryState.isRefreshing && libraryItems.isNotEmpty)
-            const SizedBox(
-              height: 2,
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
+              if (libraryState.isRefreshing && libraryItems.isNotEmpty)
+                const SizedBox(
+                  height: 2,
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
 
-          // Library items list
-          Expanded(
-            child: WispListView.builder(
-              itemCount: libraryItems.length,
-              itemBuilder: (context, index) {
-                final entry = libraryItems[index];
-                return _buildLibraryItem(
-                  entry,
-                  isCollapsed: _layoutCollapsed,
-                  folderState: folderState,
-                );
-              },
-            ),
-          ),
-        ],
+              // Library items list
+              Expanded(
+                child: WispListView.builder(
+                  itemCount: libraryItems.length,
+                  itemBuilder: (context, index) {
+                    final entry = libraryItems[index];
+                    return _buildLibraryItem(
+                      entry,
+                      isCollapsed: _layoutCollapsed,
+                      folderState: folderState,
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

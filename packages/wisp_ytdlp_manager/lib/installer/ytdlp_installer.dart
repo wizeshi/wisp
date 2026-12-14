@@ -250,7 +250,7 @@ class YtDlpInstaller {
       await destination.delete(recursive: true);
     }
 
-    destination.parent.createSync(recursive: true);
+    await destination.parent.create(recursive: true);
 
     try {
       await source.rename(destination.path);

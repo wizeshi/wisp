@@ -90,7 +90,8 @@ class SongRow extends StatelessWidget {
       subtitle: subtitleText.isNotEmpty ? subtitleText : null,
       artwork: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(song.thumbnailUrl),
-        size: ArtworkSize.large,
+        size: ArtworkSize.small,
+        sizeOverride: height,
         fallbackIcon: Icons.music_note,
         semanticLabel: 'Artwork for ${song.title}',
       ),

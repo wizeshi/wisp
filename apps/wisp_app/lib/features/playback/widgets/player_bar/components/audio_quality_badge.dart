@@ -86,7 +86,7 @@ class _AudioQualityBadgeState extends State<AudioQualityBadge> {
 
     final renderBox = context.findRenderObject() as RenderBox?;
     final badgeOffset = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
-    final screenSize = MediaQuery.of(context).size;
+    final screenSize = MediaQuery.sizeOf(context);
 
     const bubbleWidth = 270.0;
     // Keep at least 12px padding from left/right edges of screen

@@ -5,9 +5,9 @@ library;
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 
 /// Renders a modular cartridge's icon (`icon.png` or `icon.svg`),
 /// with local file resolution, remote repository caching, and branded fallbacks.
@@ -32,6 +32,12 @@ class CartridgeIcon extends StatefulWidget {
     this.fallbackIcon = Icons.extension,
     this.color,
   });
+
+  @visibleForTesting
+  static void clearCacheForTesting() {
+    _CartridgeIconState._iconPathCache.clear();
+    _CartridgeIconState._inFlightResolutions.clear();
+  }
 
   @override
   State<CartridgeIcon> createState() => _CartridgeIconState();
@@ -83,15 +89,13 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     final key = _cacheKey;
     if (_iconPathCache.containsKey(key)) {
       final cached = _iconPathCache[key];
-      if (cached != null && File(cached).existsSync()) {
-        if (mounted) {
-          setState(() {
-            _resolvedPath = cached;
-            _isSvg = cached.toLowerCase().endsWith('.svg');
-          });
-        }
-        return;
+      if (mounted) {
+        setState(() {
+          _resolvedPath = cached;
+          _isSvg = cached != null && cached.toLowerCase().endsWith('.svg');
+        });
       }
+      return;
     }
 
     final future = _inFlightResolutions.putIfAbsent(
@@ -132,10 +136,10 @@ class _CartridgeIconState extends State<CartridgeIcon> {
       final cacheDir = Directory(
         p.join(supportDir.path, 'cartridge_icons', _sanitizedRepoId, relPath),
       );
-      if (cacheDir.existsSync()) {
+      if (await cacheDir.exists()) {
         for (final ext in const ['svg', 'png', 'jpg']) {
           final f = File(p.join(cacheDir.path, 'icon.$ext'));
-          if (f.existsSync()) return f.path;
+          if (await f.exists()) return f.path;
         }
       }
     }
@@ -158,7 +162,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
       ];
       for (final base in devBases) {
         final d = Directory(base);
-        if (d.existsSync()) {
+        if (await d.exists()) {
           searchDirs.add(d);
         }
       }
@@ -167,11 +171,11 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     if (widget.packagePath != null && widget.packagePath!.isNotEmpty) {
       for (final baseDir in searchDirs) {
         final targetDir = Directory(p.join(baseDir.path, widget.packagePath));
-        if (targetDir.existsSync()) {
+        if (await targetDir.exists()) {
           final svg = File(p.join(targetDir.path, 'icon.svg'));
-          if (svg.existsSync()) return svg.path;
+          if (await svg.exists()) return svg.path;
           final png = File(p.join(targetDir.path, 'icon.png'));
-          if (png.existsSync()) return png.path;
+          if (await png.exists()) return png.path;
         }
       }
     }
@@ -188,11 +192,11 @@ class _CartridgeIconState extends State<CartridgeIcon> {
       for (final t in candidateTypes) {
         for (final idVar in idVariants) {
           final targetDir = Directory(p.join(baseDir.path, t, idVar));
-          if (targetDir.existsSync()) {
+          if (await targetDir.exists()) {
             final svg = File(p.join(targetDir.path, 'icon.svg'));
-            if (svg.existsSync()) return svg.path;
+            if (await svg.exists()) return svg.path;
             final png = File(p.join(targetDir.path, 'icon.png'));
-            if (png.existsSync()) return png.path;
+            if (await png.exists()) return png.path;
           }
         }
       }
@@ -203,7 +207,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
         widget.remoteIconUrl != null &&
         widget.remoteIconUrl!.isNotEmpty) {
       try {
-        final res = await http
+        final res = await AppHttpClient.instance.client
             .get(Uri.parse(widget.remoteIconUrl!))
             .timeout(const Duration(seconds: 4));
         if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
@@ -225,8 +229,8 @@ class _CartridgeIconState extends State<CartridgeIcon> {
               relPath,
             ),
           );
-          if (!cacheDir.existsSync()) {
-            cacheDir.createSync(recursive: true);
+          if (!await cacheDir.exists()) {
+            await cacheDir.create(recursive: true);
           }
           final file = File(p.join(cacheDir.path, 'icon.$ext'));
           await file.writeAsBytes(res.bodyBytes);
@@ -253,7 +257,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
           for (final ext in ['svg', 'png']) {
             final url = '$baseRawUrl/$relPath/icon.$ext';
             try {
-              final res = await http
+              final res = await AppHttpClient.instance.client
                   .get(Uri.parse(url))
                   .timeout(const Duration(seconds: 4));
               if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
@@ -265,8 +269,8 @@ class _CartridgeIconState extends State<CartridgeIcon> {
                     relPath,
                   ),
                 );
-                if (!cacheDir.existsSync()) {
-                  cacheDir.createSync(recursive: true);
+                if (!await cacheDir.exists()) {
+                  await cacheDir.create(recursive: true);
                 }
                 final file = File(p.join(cacheDir.path, 'icon.$ext'));
                 await file.writeAsBytes(res.bodyBytes);
@@ -281,26 +285,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     return null;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_resolvedPath != null) {
-      if (_isSvg) {
-        return SvgPicture.file(
-          File(_resolvedPath!),
-          width: widget.size,
-          height: widget.size,
-          fit: BoxFit.contain,
-        );
-      } else {
-        return Image.file(
-          File(_resolvedPath!),
-          width: widget.size,
-          height: widget.size,
-          fit: BoxFit.contain,
-        );
-      }
-    }
-
+  Widget _buildFallbackIcon() {
     final cleanId = widget.cartridgeId.toLowerCase();
     if (cleanId == 'spotify') {
       return Icon(
@@ -315,11 +300,43 @@ class _CartridgeIconState extends State<CartridgeIcon> {
         color: const Color(0xFFFF0000),
       );
     }
-
     return Icon(
       widget.fallbackIcon,
       size: widget.size,
       color: widget.color,
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_resolvedPath != null) {
+      if (_isSvg) {
+        return SvgPicture.file(
+          File(_resolvedPath!),
+          width: widget.size,
+          height: widget.size,
+          fit: BoxFit.contain,
+        );
+      } else {
+        final decodeSize =
+            (widget.size * MediaQuery.devicePixelRatioOf(context))
+                .round()
+                .clamp(1, 512);
+        return Image.file(
+          File(_resolvedPath!),
+          width: widget.size,
+          height: widget.size,
+          cacheWidth: decodeSize,
+          cacheHeight: decodeSize,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) {
+            _iconPathCache.remove(_cacheKey);
+            return _buildFallbackIcon();
+          },
+        );
+      }
+    }
+
+    return _buildFallbackIcon();
   }
 }

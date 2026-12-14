@@ -72,11 +72,12 @@ class PlaylistRow extends StatelessWidget {
       artwork: (playlist.title == "Liked Songs" || isLikedSongsPlaylistId(playlist.id))
           ? ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: LikedSongsArt(size: ArtworkSize.large.logicalSize),
+              child: LikedSongsArt(size: height),
             )
           : ArtworkThumbnail(
               source: ArtworkSource.fromUrl(playlist.thumbnailUrl),
-              size: ArtworkSize.large,
+              size: ArtworkSize.small,
+              sizeOverride: height,
               fallbackIcon: Icons.playlist_play,
               semanticLabel: 'Artwork for ${playlist.title}',
             ),

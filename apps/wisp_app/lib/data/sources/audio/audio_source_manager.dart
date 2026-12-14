@@ -86,8 +86,8 @@ class AudioSourceManager extends ChangeNotifier {
   Future<Directory> getCartridgesDirectory() async {
     final supportDir = await getApplicationSupportDirectory();
     final dir = Directory(p.join(supportDir.path, 'cartridges', 'audio'));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
     return dir;
   }
@@ -137,7 +137,7 @@ class AudioSourceManager extends ChangeNotifier {
         ];
         for (final devPath in devPaths) {
           final devDir = Directory(devPath);
-          if (devDir.existsSync() &&
+          if (await devDir.exists() &&
               !searchDirs.any((d) => p.equals(d.path, devDir.path))) {
             searchDirs.add(devDir);
           }
@@ -146,11 +146,11 @@ class AudioSourceManager extends ChangeNotifier {
     }
 
     for (final baseDir in searchDirs) {
-      if (!baseDir.existsSync()) continue;
-      final subdirs = baseDir.listSync().whereType<Directory>();
-      for (final folder in subdirs) {
+      if (!await baseDir.exists()) continue;
+      await for (final folder in baseDir.list()) {
+        if (folder is! Directory) continue;
         final manifestFile = File(p.join(folder.path, 'manifest.json'));
-        if (!manifestFile.existsSync()) continue;
+        if (!await manifestFile.exists()) continue;
 
         try {
           final manifestJson =
@@ -184,7 +184,7 @@ class AudioSourceManager extends ChangeNotifier {
               : true;
 
           final scriptFile = File(p.join(folder.path, entryName));
-          if (!scriptFile.existsSync()) continue;
+          if (!await scriptFile.exists()) continue;
           final script = await scriptFile.readAsString();
 
           final deps = CartridgeDependency.parseList(

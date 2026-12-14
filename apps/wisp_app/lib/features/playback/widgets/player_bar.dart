@@ -184,8 +184,15 @@ class _HandoffStatusIndicator extends StatelessWidget {
   }
 }
 
-class _DesktopProgressBar extends StatelessWidget {
+class _DesktopProgressBar extends StatefulWidget {
   const _DesktopProgressBar();
+
+  @override
+  State<_DesktopProgressBar> createState() => _DesktopProgressBarState();
+}
+
+class _DesktopProgressBarState extends State<_DesktopProgressBar> {
+  double? _dragProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +285,10 @@ class _DesktopProgressBar extends StatelessWidget {
     double bufferedProgress,
   ) {
     final colors = context.colors;
-    final clampedProgress = progress.clamp(0.0, 1.0);
+    final clampedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
+    final displayedPosition = _dragProgress != null
+        ? Duration(milliseconds: (clampedProgress * duration.inMilliseconds).toInt())
+        : position;
 
     return Center(
       child: Row(
@@ -288,7 +298,7 @@ class _DesktopProgressBar extends StatelessWidget {
             child: SizedBox(
               width: 56,
               child: Text(
-                _formatDuration(position),
+                _formatDuration(displayedPosition),
                 style: TextStyle(color: colors.textSecondary, fontSize: 12),
                 textAlign: TextAlign.right,
               ),
@@ -315,6 +325,10 @@ class _DesktopProgressBar extends StatelessWidget {
                 context,
               ).colorScheme.primary).withValues(alpha: 0.2),
               onChanged: (value) {
+                setState(() => _dragProgress = value);
+              },
+              onChangeEnd: (value) {
+                setState(() => _dragProgress = null);
                 final newPosition = Duration(
                   milliseconds: (value * duration.inMilliseconds).toInt(),
                 );
@@ -802,7 +816,9 @@ class _DesktopRightControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final navState = context.watch<NavigationState>();
+    final rightSidebarVisible = context.select<NavigationState, bool>(
+      (n) => n.rightSidebarVisible,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
@@ -814,7 +830,7 @@ class _DesktopRightControls extends StatelessWidget {
         final isQueueOpen = routeName == '/queue';
         final isFullScreenOpen = routeName == '/player';
         final hasTrack = currentTrack != null;
-        final isSidebarOpen = hasTrack && navState.rightSidebarVisible;
+        final isSidebarOpen = hasTrack && rightSidebarVisible;
         final activeColor = Theme.of(context).colorScheme.primary;
         final inactiveColor = context.colors.textSecondary;
 
@@ -873,7 +889,10 @@ class _DesktopRightControls extends StatelessWidget {
                       color: isSidebarOpen ? activeColor : inactiveColor,
                       size: 20,
                     ),
-                    onPressed: hasTrack ? navState.toggleRightSidebar : null,
+                    onPressed: hasTrack
+                        ? () =>
+                              context.read<NavigationState>().toggleRightSidebar()
+                        : null,
                   ),
                   SizedBox(width: controlSpacing),
                 ],

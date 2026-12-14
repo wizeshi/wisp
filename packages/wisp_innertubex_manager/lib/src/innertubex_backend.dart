@@ -62,7 +62,8 @@ class InnerTubeXBackend {
   JvmDaemonProcess? _daemon;
   int? _localPort;
   Completer<void>? _starting;
-  final http.Client _httpClient = http.Client();
+  http.Client? _httpClient;
+  http.Client get _client => _httpClient ??= http.Client();
 
   bool get isRunning => Platform.isAndroid || (_daemon != null && _localPort != null);
   int? get localPort => _localPort;
@@ -226,7 +227,7 @@ class InnerTubeXBackend {
     final uri = queryParams.isEmpty
         ? Uri.parse('$baseUrl/resolve/$videoId')
         : Uri.parse('$baseUrl/resolve/$videoId').replace(queryParameters: queryParams);
-    final res = await _httpClient.get(uri);
+    final res = await _client.get(uri);
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Failed to resolve stream: ${res.statusCode}');
     }
@@ -245,7 +246,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.post(
+    final res = await _client.post(
       Uri.parse('$baseUrl/search'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'query': query, 'type': type, 'limit': limit}),
@@ -265,7 +266,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/track/$videoId'));
+    final res = await _client.get(Uri.parse('$baseUrl/track/$videoId'));
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Track fetch failed with status ${res.statusCode}');
     }
@@ -279,7 +280,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/album/$browseId'));
+    final res = await _client.get(Uri.parse('$baseUrl/album/$browseId'));
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Album fetch failed with status ${res.statusCode}');
     }
@@ -293,7 +294,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/artist/$browseId'));
+    final res = await _client.get(Uri.parse('$baseUrl/artist/$browseId'));
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Artist fetch failed with status ${res.statusCode}');
     }
@@ -307,7 +308,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/playlist/$browseId'));
+    final res = await _client.get(Uri.parse('$baseUrl/playlist/$browseId'));
     if (res.statusCode != 200) {
       throw InnerTubeXBackendException('Playlist fetch failed with status ${res.statusCode}');
     }
@@ -343,7 +344,7 @@ class InnerTubeXBackend {
       if (authUser != null) 'authUser': authUser,
       if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
     };
-    final res = await _httpClient
+    final res = await _client
         .post(
           Uri.parse('$baseUrl/auth/session'),
           headers: {'Content-Type': 'application/json'},
@@ -365,7 +366,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient
+    final res = await _client
         .get(Uri.parse('$baseUrl/auth/status'))
         .timeout(const Duration(seconds: 15));
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -383,7 +384,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient
+    final res = await _client
         .post(Uri.parse('$baseUrl/auth/logout'))
         .timeout(const Duration(seconds: 15));
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -402,7 +403,7 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient
+    final res = await _client
         .get(Uri.parse('$baseUrl/library/liked'))
         .timeout(const Duration(seconds: 15));
     if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -426,6 +427,8 @@ class InnerTubeXBackend {
     final daemon = _daemon;
     _daemon = null;
     _localPort = null;
+    _httpClient?.close();
+    _httpClient = null;
     await daemon?.shutdown(timeout: const Duration(seconds: 1));
   }
 }
