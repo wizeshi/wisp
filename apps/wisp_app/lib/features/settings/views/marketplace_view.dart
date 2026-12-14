@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/cartridges/cartridge_dependency_validator.dart';
@@ -209,22 +210,84 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     });
 
     int count = 0;
-    for (final pkg in updates) {
-      final ok = await _repoService.installOrUpdateCartridge(
-        pkg,
-        catalog: _packages,
-        preferences: prefs,
-      );
-      if (ok) count++;
+    int skipped = 0;
+    try {
+      for (final pkg in updates) {
+        if (!mounted) return;
+        try {
+          final plan = await _repoService.resolveInstallPlan(
+            pkg,
+            catalog: _packages,
+            preferences: prefs,
+          );
+          if (!mounted) return;
+          if (plan.hasBlockers) {
+            skipped++;
+            continue;
+          }
+
+          var trustRepo = false;
+          if (plan.requiresTrustConfirmation) {
+            final decision = await _showInstallReviewDialog(plan);
+            if (!mounted) return;
+            if (decision == null || !decision.confirmed) {
+              skipped++;
+              continue;
+            }
+            trustRepo = decision.trustRepo;
+          }
+
+          final ok = await _repoService.executeInstallPlan(
+            plan,
+            preferences: prefs,
+            trustTargetRepo: trustRepo,
+            reloadManagers: false,
+          );
+          if (ok) {
+            count++;
+          }
+        } catch (e) {
+          logger.w('[MarketplaceView] Failed updating ${pkg.name}: $e');
+        } finally {
+          if (mounted) {
+            setState(() => _busyCartridgeKeys.remove(pkg.catalogKey));
+          }
+        }
+      }
+
+      if (count > 0) {
+        await _repoService.reloadAllManagers();
+      }
+    } finally {
       if (mounted) {
-        setState(() => _busyCartridgeKeys.remove(pkg.catalogKey));
+        setState(() {
+          for (final p in updates) {
+            _busyCartridgeKeys.remove(p.catalogKey);
+          }
+          _isUpdatingAll = false;
+        });
       }
     }
 
     if (!mounted) return;
-    setState(() => _isUpdatingAll = false);
-
-    context.showSuccessAlert('Updated $count of ${updates.length} cartridges.');
+    if (count == updates.length) {
+      context.showSuccessAlert(
+        'Updated $count of ${updates.length} cartridges.',
+      );
+    } else if (count > 0) {
+      final suffix = skipped > 0 ? ' ($skipped skipped)' : '';
+      context.showWarningAlert(
+        'Updated $count of ${updates.length} cartridges$suffix.',
+      );
+    } else if (skipped == updates.length) {
+      context.showWarningAlert(
+        'No cartridges updated ($skipped skipped).',
+      );
+    } else {
+      context.showErrorAlert(
+        'Failed to update cartridges (0 of ${updates.length} updated).',
+      );
+    }
     _loadCatalog();
   }
 

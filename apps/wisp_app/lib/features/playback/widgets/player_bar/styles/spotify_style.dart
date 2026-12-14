@@ -659,13 +659,45 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final track = currentTrack!;
+    final track = currentTrack;
+    if (track == null) {
+      final colors = context.colors;
+      return SizedBox(
+        width: 200,
+        child: Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: colors.artworkPlaceholder,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Icon(Icons.music_note, color: colors.textMuted),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No track playing',
+                    style: TextStyle(color: colors.textMuted, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         ArtworkThumbnail(
-          source: ArtworkSource.fromUrl(currentTrack!.thumbnailUrl),
+          source: ArtworkSource.fromUrl(track.thumbnailUrl),
           size: ArtworkSize.small,
           sizeOverride: 56,
           borderRadius: BorderRadius.circular(4),

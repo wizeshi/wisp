@@ -812,8 +812,7 @@ class _DesktopRightControls extends StatelessWidget {
         final volumeSpacing = tokens.playerVolumeSpacing;
         final isLyricsRouteOpen = routeName == '/lyrics';
         final isQueueOpen = routeName == '/queue';
-        final isFullScreenOpen =
-            routeName == '/fullplayer' || routeName == '/player';
+        final isFullScreenOpen = routeName == '/player';
         final hasTrack = currentTrack != null;
         final isSidebarOpen = hasTrack && navState.rightSidebarVisible;
         final activeColor = Theme.of(context).colorScheme.primary;
@@ -1046,8 +1045,7 @@ class _DesktopRightControls extends StatelessWidget {
                           .value
                           ?.settings
                           .name;
-                      if (currentScreen == '/fullplayer' ||
-                          currentScreen == '/player') {
+                      if (currentScreen == '/player') {
                         await AppNavigation.instance.closeFullPlayer();
                       } else {
                         await _openFullPlayer(context);
@@ -1067,8 +1065,7 @@ class _DesktopRightControls extends StatelessWidget {
 
 Future<void> _openFullPlayer(BuildContext context) async {
   final currentRoute = ModalRoute.of(context);
-  if (currentRoute?.settings.name == '/fullplayer' ||
-      currentRoute?.settings.name == '/player') {
+  if (currentRoute?.settings.name == '/player') {
     return;
   }
   await AppNavigation.instance.openFullPlayer();

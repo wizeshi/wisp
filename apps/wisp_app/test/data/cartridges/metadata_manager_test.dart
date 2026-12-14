@@ -102,8 +102,7 @@ void main() {
       final mock3 = MockMetadataCartridge(id: 'custom_service', displayName: 'Custom Service');
 
       final manager = MetadataManager(
-        spotifyCartridge: mock1,
-        youtubeCartridge: mock2,
+        initialCartridges: [mock1, mock2],
       );
       manager.registerCartridge(mock3);
 
@@ -123,8 +122,7 @@ void main() {
       final mock2 = MockMetadataCartridge(id: 'youtube', displayName: 'YouTube');
 
       final manager = MetadataManager(
-        spotifyCartridge: mock1,
-        youtubeCartridge: mock2,
+        initialCartridges: [mock1, mock2],
       );
 
       // Default should route to Spotify
@@ -145,8 +143,7 @@ void main() {
       final mock2 = MockMetadataCartridge(id: 'youtube', displayName: 'YouTube');
 
       final manager = MetadataManager(
-        spotifyCartridge: mock1,
-        youtubeCartridge: mock2,
+        initialCartridges: [mock1, mock2],
       );
 
       final allResults = await manager.searchAll('test query');
@@ -168,8 +165,7 @@ void main() {
       final mock2 = MockMetadataCartridge(id: 'youtube', displayName: 'YouTube');
 
       final manager = MetadataManager(
-        spotifyCartridge: mock1,
-        youtubeCartridge: mock2,
+        initialCartridges: [mock1, mock2],
         preferences: prefs,
       );
 
@@ -192,8 +188,7 @@ void main() {
       final mock2 = MockMetadataCartridge(id: 'youtube', displayName: 'YouTube');
 
       final manager = MetadataManager(
-        spotifyCartridge: mock1,
-        youtubeCartridge: mock2,
+        initialCartridges: [mock1, mock2],
       );
 
       final track1 = await manager.getTrackInfo('t1', cartridgeId: 'spotify');

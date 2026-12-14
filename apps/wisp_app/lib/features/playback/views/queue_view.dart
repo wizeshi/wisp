@@ -24,6 +24,7 @@ class QueueView extends StatefulWidget {
   final bool hideHeader;
   final Color? backgroundColor;
   final EdgeInsets? listPadding;
+  final ScrollController? scrollController;
 
   const QueueView({
     super.key,
@@ -31,6 +32,7 @@ class QueueView extends StatefulWidget {
     this.hideHeader = false,
     this.backgroundColor,
     this.listPadding,
+    this.scrollController,
   });
 
   @override
@@ -106,14 +108,15 @@ class _QueueViewState extends State<QueueView> {
   }
 
   Widget _buildQueueContent() {
-    return Selector<WispAudioHandler, (String, List<GenericSong>, int)>(
+    return Selector<WispAudioHandler, (String, List<GenericSong>, int, bool)>(
       selector: (context, player) => (
         player.playbackContext?.name ?? '',
         player.queueTracks,
         player.currentIndex,
+        player.isPlaying,
       ),
       builder: (context, data, child) {
-        final (contextName, queue, currentIndex) = data;
+        final (contextName, queue, currentIndex, isPlaying) = data;
         final player = context.read<WispAudioHandler>();
 
         return Container(
@@ -128,7 +131,7 @@ class _QueueViewState extends State<QueueView> {
               Expanded(
                 child: queue.isEmpty
                     ? _buildEmptyState()
-                    : _buildQueueList(player, queue, currentIndex),
+                    : _buildQueueList(player, queue, currentIndex, isPlaying),
               ),
             ],
           ),
@@ -231,6 +234,7 @@ class _QueueViewState extends State<QueueView> {
     WispAudioHandler player,
     List<GenericSong> queue,
     int currentIndex,
+    bool isPlaying,
   ) {
     final libraryState = context.read<LibraryState>();
     final visibleQueueIndices = _buildWrappedQueueIndices(
@@ -239,18 +243,28 @@ class _QueueViewState extends State<QueueView> {
     );
 
     return WispReorderableListView.builder(
+      scrollController: widget.scrollController,
       padding: widget.listPadding ?? const EdgeInsets.symmetric(horizontal: 24),
       itemCount: visibleQueueIndices.length,
       buildDefaultDragHandles: false,
       onReorder: (oldIndex, newIndex) {
-        if (visibleQueueIndices.isEmpty || oldIndex == newIndex) return;
+        if (visibleQueueIndices.length <= 1 || oldIndex == newIndex) return;
+        final targetListIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
+        final hasValidCurrent =
+            currentIndex >= 0 && currentIndex < queue.length;
+        final effectiveTarget = hasValidCurrent
+            ? targetListIndex.clamp(1, queue.length - 1)
+            : targetListIndex;
+        if (oldIndex == effectiveTarget) return;
 
         final queueOldIndex = visibleQueueIndices[oldIndex];
-        final queueNewIndex =
-            visibleQueueIndices[newIndex.clamp(
-              0,
-              visibleQueueIndices.length - 1,
-            )];
+        if (queueOldIndex == currentIndex) return;
+        final queueNewIndex = WispAudioHandler.computeWrappedReorderTargetIndex(
+          queueLength: queue.length,
+          currentIndex: currentIndex,
+          oldQueueIndex: queueOldIndex,
+          targetVisualOffset: effectiveTarget,
+        );
         context.read<PlaybackCoordinator>().reorderQueue(
           queueOldIndex,
           queueNewIndex,
@@ -279,6 +293,7 @@ class _QueueViewState extends State<QueueView> {
           queueIndex: queueIndex,
           listIndex: listIndex,
           isCurrentTrack: isCurrentTrack,
+          isPlaying: isPlaying,
           player: player,
           libraryState: libraryState,
         );
@@ -292,6 +307,7 @@ class _QueueViewState extends State<QueueView> {
     required int queueIndex,
     required int listIndex,
     required bool isCurrentTrack,
+    required bool isPlaying,
     required WispAudioHandler player,
     required LibraryState libraryState,
   }) {
@@ -335,7 +351,7 @@ class _QueueViewState extends State<QueueView> {
         child: TrackRow(
           track: track,
           isCurrentOverride: isCurrentTrack,
-          isPlayingOverride: isCurrentTrack && player.isPlaying,
+          isPlayingOverride: isCurrentTrack && isPlaying,
           playIconLocation: PlayIconLocation.art,
           showAlbumName: _isDesktop && album != null,
           showDuration: true,
@@ -497,7 +513,12 @@ void showMobileQueueSheet(BuildContext context) {
                 ),
               ),
               // Queue content
-              const Expanded(child: QueueView(contentOnly: true)),
+              Expanded(
+                child: QueueView(
+                  contentOnly: true,
+                  scrollController: scrollController,
+                ),
+              ),
             ],
           ),
         );

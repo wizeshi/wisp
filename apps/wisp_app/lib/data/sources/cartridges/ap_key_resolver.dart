@@ -354,14 +354,23 @@ class ApKeyResolver {
     required String token,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    final deadline = DateTime.now().add(timeout);
     for (var attempt = 0; attempt < 2; attempt++) {
       _ApConnection? conn;
       try {
-        conn = await _getOrConnect(token);
+        final remainingForConnect = deadline.difference(DateTime.now());
+        if (remainingForConnect <= Duration.zero) {
+          throw TimeoutException('Timed out before AP connection', timeout);
+        }
+        conn = await _getOrConnect(token).timeout(remainingForConnect);
+        final remainingForKey = deadline.difference(DateTime.now());
+        if (remainingForKey <= Duration.zero) {
+          throw TimeoutException('Timed out before AP key request', timeout);
+        }
         return await conn.requestKey(
           trackId: trackId,
           fileId: fileId,
-          timeout: const Duration(seconds: 8),
+          timeout: remainingForKey,
         );
       } catch (e) {
         logger.w('[ApKeyResolver] Key request attempt $attempt failed: $e');
@@ -517,13 +526,21 @@ class _ApConnection {
     );
   }
 
-  Future<Uint8List> _readExact(int length) async {
+  Future<Uint8List> _readExact(
+    int length, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
     while (_incomingBuffer.length < length) {
       if (_closed) {
         throw const SocketException('Connection closed while reading handshake');
       }
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        throw TimeoutException('AP handshake read timed out', timeout);
+      }
       _dataNotifier = Completer<void>();
-      await _dataNotifier!.future;
+      await _dataNotifier!.future.timeout(remaining);
     }
     final result = Uint8List.fromList(_incomingBuffer.sublist(0, length));
     _incomingBuffer.removeRange(0, length);

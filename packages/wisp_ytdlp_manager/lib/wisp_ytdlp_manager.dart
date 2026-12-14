@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -102,10 +103,13 @@ class WispYtdlpManager implements YoutubeEngine {
     Duration? timeout,
   }) async {
     try {
-      final url = await platform.invokeMethod<String>(
-        'getStreamUrlYTDLPAndroid',
-        {'videoId': videoId},
-      );
+      final effectiveTimeout = timeout ?? const Duration(seconds: 30);
+      final url = await platform
+          .invokeMethod<String>(
+            'getStreamUrlYTDLPAndroid',
+            {'videoId': videoId},
+          )
+          .timeout(effectiveTimeout);
 
       if (url == null || url.isEmpty) {
         throw Exception('No stream URL returned from YT-DLP');
@@ -122,6 +126,7 @@ class WispYtdlpManager implements YoutubeEngine {
     Duration? timeout,
   }) async {
     try {
+      final effectiveTimeout = timeout ?? const Duration(seconds: 30);
       final supportDirectory =
           resolveWispSupportDirectory(await getApplicationSupportDirectory());
       final ytdlpPath = p.join(
@@ -141,7 +146,7 @@ class WispYtdlpManager implements YoutubeEngine {
       final updatedPath =
           '$nodeBinDir$pathSeparator$nodeDir$pathSeparator$pathEnv';
 
-      final result = await Process.run(
+      final process = await Process.start(
         executable,
         [
           '-f',
@@ -155,11 +160,24 @@ class WispYtdlpManager implements YoutubeEngine {
         environment: {...Platform.environment, 'PATH': updatedPath},
       );
 
-      if (result.exitCode != 0) {
-        throw Exception('YT-DLP failed: ${result.stderr}');
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+
+      final exitCode = await process.exitCode.timeout(
+        effectiveTimeout,
+        onTimeout: () {
+          process.kill();
+          throw TimeoutException('YT-DLP timed out', effectiveTimeout);
+        },
+      );
+      final stdoutText = await stdoutFuture;
+      final stderrText = await stderrFuture;
+
+      if (exitCode != 0) {
+        throw Exception('YT-DLP failed: $stderrText');
       }
 
-      final url = (result.stdout as String).trim();
+      final url = stdoutText.trim();
       if (url.isEmpty) {
         throw Exception('No stream URL returned from YT-DLP');
       }

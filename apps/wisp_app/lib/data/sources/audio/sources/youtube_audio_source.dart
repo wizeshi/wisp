@@ -20,7 +20,7 @@ class YouTubeAudioSource extends AudioSource {
 
   @override
   String get description =>
-      'Built-in YouTube streaming engine utilizing YT-DLP, NewPipeExtractor, and YoutubeExplode';
+      'Built-in YouTube streaming engine utilizing InnerTubeX, NewPipeExtractor, YT-DLP, and YoutubeExplode';
 
   @override
   bool get isBuiltIn => true;

@@ -95,7 +95,10 @@ class NativeAndroidNewPipeDelegate implements NewPipeAndroidDelegate {
   @override
   Future<String> getStreamUrl(String videoId, {Duration? timeout}) async {
     final url = 'https://www.youtube.com/watch?v=$videoId';
-    final video = await VideoExtractor.getStream(url);
+    final streamFuture = VideoExtractor.getStream(url);
+    final video = timeout != null
+        ? await streamFuture.timeout(timeout)
+        : await streamFuture;
 
     final List<AudioOnlyStream> sortedStreams = List.from(
       video.audioOnlyStreams,
@@ -103,7 +106,8 @@ class NativeAndroidNewPipeDelegate implements NewPipeAndroidDelegate {
     sortedStreams.sort((a, b) => b.averageBitrate.compareTo(a.averageBitrate));
 
     final bestAudioUrl =
-        video.audioWithBestAacQuality?.url ?? sortedStreams.first.url;
+        video.audioWithBestAacQuality?.url ??
+        (sortedStreams.isNotEmpty ? sortedStreams.first.url : null);
     if (bestAudioUrl == null || bestAudioUrl.isEmpty) {
       throw Exception('No audio streams available');
     }
@@ -123,10 +127,6 @@ class YouTubeCartridge {
     YouTubeEngine.YT_DLP,
     YouTubeEngine.YoutubeExplode,
   ];
-
-  static void setEngineOrder(List<YouTubeEngine> newOrder) {
-    YouTubeCartridge().preferredEngineOrder = newOrder;
-  }
 
   /// Client identity used for both stream validation and actual playback.
   /// Must stay in sync with the User-Agent used in WispAudioHandler
@@ -371,40 +371,6 @@ class YouTubeCartridge {
           score: entry.value,
         );
       }).toList();
-      /* logger.d('[Audio/YouTube] Searching tracks for: $query');
-
-      final searchResults = await _youtube.search.search(query);
-      if (searchResults.isEmpty) return [];
-
-      final scoredResults = <MapEntry<Video, double>>[];
-      for (final result in searchResults) {
-        final video = result;
-        final score = _scoreVideo(
-          video,
-          artist: artist ?? '',
-          title: title ?? query,
-          durationSecs: durationSecs,
-        );
-        if (score == null) {
-          continue;
-        }
-        scoredResults.add(MapEntry(video, score));
-      }
-
-      if (scoredResults.isEmpty) return [];
-
-      scoredResults.sort((a, b) => b.value.compareTo(a.value));
-      return scoredResults.take(limit).map((entry) {
-        final video = entry.key;
-        return YouTubeResult(
-          videoId: video.id.value,
-          title: video.title,
-          channelName: video.author,
-          duration: video.duration ?? Duration.zero,
-          thumbnailUrl: video.thumbnails.highResUrl,
-          score: entry.value,
-        );
-      }).toList(); */
     } catch (e) {
       if (e is YouTubeException) rethrow;
       logger.e('[Audio/YouTube] Search error', error: e);
@@ -612,7 +578,9 @@ class YouTubeCartridge {
             break;
           }
 
-          WispYtdlpManager.instance.ensureReady();
+          if (WispYtdlpManager.instance.state.name != 'ready') {
+            await WispYtdlpManager.instance.ensureReady().drain<void>();
+          }
 
           logger.d(
             '[YouTube/YT-DLP] Attempting to get stream URL for video ID: $videoId',
@@ -978,11 +946,9 @@ class YouTubeCartridge {
     return {"error": "Cartridge not implemented"};
   }
 
-  /// Dispose resources
+  /// Dispose instance resources (process-wide engine singletons are shut
+  /// down centrally during application exit).
   void dispose() {
     _youtube.close();
-    unawaited(NewPipeManager.instance.dispose());
-    unawaited(InnerTubeXBackend.instance.shutdown());
-    unawaited(WispYtdlpManager.instance.dispose());
   }
 }

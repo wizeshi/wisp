@@ -23,6 +23,9 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
 
   @override
   int get currentIndex => -1;
+
+  @override
+  bool get isPlaying => false;
 }
 
 void main() {

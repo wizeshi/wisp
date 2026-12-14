@@ -367,171 +367,195 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     global_audio_player.WispAudioHandler player,
     bool isMobile,
   ) {
-    final queue = player.queueTracks;
-    final currentIndex = player.currentIndex;
-    final contextName = player.playbackContext?.name;
-    final continuePlayingSource = contextName != null && contextName.isNotEmpty
-        ? contextName
-        : 'Queue';
-    final visibleQueueIndices = _buildWrappedQueueIndices(queue, currentIndex);
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      (String, List<GenericSong>, int, bool)
+    >(
+      selector: (context, p) => (
+        p.playbackContext?.name ?? '',
+        p.queueTracks,
+        p.currentIndex,
+        p.isPlaying,
+      ),
+      builder: (context, data, child) {
+        final (contextName, queue, currentIndex, isPlaying) = data;
+        final continuePlayingSource = contextName.isNotEmpty
+            ? contextName
+            : 'Queue';
+        final visibleQueueIndices = _buildWrappedQueueIndices(
+          queue,
+          currentIndex,
+        );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (isMobile) ...[
-          const SizedBox(height: 14),
-          _buildMobileNowPlayingActionButtons(
-            context,
-            player,
-            Theme.of(context).colorScheme.primary,
-          ),
-        ],
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Continue playing from',
-                    style: TextStyle(
-                      color: Colors.grey[300],
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    continuePlayingSource,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+            if (isMobile) ...[
+              const SizedBox(height: 14),
+              _buildMobileNowPlayingActionButtons(
+                context,
+                player,
+                Theme.of(context).colorScheme.primary,
               ),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Continue playing from',
+                        style: TextStyle(
+                          color: Colors.grey[300],
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        continuePlayingSource,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GenericButton.text(
+                  style: AppStyle.AppleMusic,
+                  onPressed: queue.isEmpty
+                      ? null
+                      : () {
+                          context.read<PlaybackCoordinator>().clearQueue();
+                        },
+                  child: Text(
+                    'Clear',
+                    style: TextStyle(color: Colors.grey[400], fontSize: 15),
+                  ),
+                ),
+              ],
             ),
-            GenericButton.text(
-              style: AppStyle.AppleMusic,
-              onPressed: queue.isEmpty
-                  ? null
-                  : () {
-                      context.read<PlaybackCoordinator>().clearQueue();
-                    },
-              child: Text(
-                'Clear',
-                style: TextStyle(color: Colors.grey[400], fontSize: 15),
-              ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: queue.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Queue is empty',
+                        style: TextStyle(color: Colors.grey[500], fontSize: 18),
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      proxyDecorator: (child, index, animation) {
+                        return Material(
+                          type: MaterialType.transparency,
+                          color: Colors.transparent,
+                          child: child,
+                        );
+                      },
+                      itemCount: visibleQueueIndices.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (oldIndex == newIndex ||
+                            visibleQueueIndices.isEmpty) {
+                          return;
+                        }
+                        final queueOldIndex = visibleQueueIndices[oldIndex];
+                        final hasValidCurrent =
+                            currentIndex >= 0 && currentIndex < queue.length;
+                        final queueNewIndex = global_audio_player
+                            .WispAudioHandler
+                            .computeWrappedReorderTargetIndex(
+                              queueLength: queue.length,
+                              currentIndex: currentIndex,
+                              oldQueueIndex: queueOldIndex,
+                              targetVisualOffset: hasValidCurrent
+                                  ? newIndex + 1
+                                  : newIndex,
+                            );
+                        unawaited(
+                          context.read<PlaybackCoordinator>().reorderQueue(
+                            queueOldIndex,
+                            queueNewIndex,
+                          ),
+                        );
+                      },
+                      itemBuilder: (context, index) {
+                        final queueIndex = visibleQueueIndices[index];
+                        final track = queue[queueIndex];
+                        final isCurrent = queueIndex == currentIndex;
+                        return Padding(
+                          key: ValueKey('queue-item-${track.id}-$queueIndex'),
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: TrackRow(
+                            track: track,
+                            height: 56,
+                            artworkSize: ArtworkSize.large,
+                            isCurrentOverride: isCurrent,
+                            isPlayingOverride: isCurrent && isPlaying,
+                            playIconLocation: PlayIconLocation.art,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            trailing: ReorderableDragStartListener(
+                              index: index,
+                              child: Icon(
+                                Icons.drag_handle,
+                                color: Colors.grey[500],
+                                size: 22,
+                              ),
+                            ),
+                            onTap: () {
+                              if (isCurrent) {
+                                isPlaying ? player.pause() : player.play();
+                              } else {
+                                unawaited(
+                                  context
+                                      .read<PlaybackCoordinator>()
+                                      .playQueueIndex(queueIndex),
+                                );
+                              }
+                            },
+                            onPlayPause: () {
+                              if (isCurrent) {
+                                isPlaying ? player.pause() : player.play();
+                              } else {
+                                unawaited(
+                                  context
+                                      .read<PlaybackCoordinator>()
+                                      .playQueueIndex(queueIndex),
+                                );
+                              }
+                            },
+                            onSecondaryTapDown: (details) {
+                              EntityContextMenus.showTrackMenu(
+                                context,
+                                track: track,
+                                globalPosition: details.globalPosition,
+                              );
+                            },
+                            onLongPress: () {
+                              EntityContextMenus.showTrackMenu(
+                                context,
+                                track: track,
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
-        ),
-        const SizedBox(height: 14),
-        Expanded(
-          child: queue.isEmpty
-              ? Center(
-                  child: Text(
-                    'Queue is empty',
-                    style: TextStyle(color: Colors.grey[500], fontSize: 18),
-                  ),
-                )
-              : ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  proxyDecorator: (child, index, animation) {
-                    return Material(
-                      type: MaterialType.transparency,
-                      color: Colors.transparent,
-                      child: child,
-                    );
-                  },
-                  itemCount: visibleQueueIndices.length,
-                  onReorder: (oldIndex, newIndex) {
-                    if (oldIndex == newIndex) return;
-                    final queueOldIndex = visibleQueueIndices[oldIndex];
-                    final queueNewIndex =
-                        visibleQueueIndices[newIndex.clamp(
-                          0,
-                          visibleQueueIndices.length - 1,
-                        )];
-                    unawaited(
-                      context.read<PlaybackCoordinator>().reorderQueue(
-                        queueOldIndex,
-                        queueNewIndex,
-                      ),
-                    );
-                  },
-                  itemBuilder: (context, index) {
-                    final queueIndex = visibleQueueIndices[index];
-                    final track = queue[queueIndex];
-                    final isCurrent = queueIndex == currentIndex;
-                    return Padding(
-                      key: ValueKey('queue-item-${track.id}-$queueIndex'),
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: TrackRow(
-                        track: track,
-                        height: 56,
-                        artworkSize: ArtworkSize.large,
-                        isCurrentOverride: isCurrent,
-                        isPlayingOverride: isCurrent && player.isPlaying,
-                        playIconLocation: PlayIconLocation.art,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 2,
-                        ),
-                        trailing: ReorderableDragStartListener(
-                          index: index,
-                          child: Icon(
-                            Icons.drag_handle,
-                            color: Colors.grey[500],
-                            size: 22,
-                          ),
-                        ),
-                        onTap: () {
-                          if (isCurrent) {
-                            player.isPlaying ? player.pause() : player.play();
-                          } else {
-                            unawaited(
-                              context
-                                  .read<PlaybackCoordinator>()
-                                  .playQueueIndex(queueIndex),
-                            );
-                          }
-                        },
-                        onPlayPause: () {
-                          if (isCurrent) {
-                            player.isPlaying ? player.pause() : player.play();
-                          } else {
-                            unawaited(
-                              context
-                                  .read<PlaybackCoordinator>()
-                                  .playQueueIndex(queueIndex),
-                            );
-                          }
-                        },
-                        onSecondaryTapDown: (details) {
-                          EntityContextMenus.showTrackMenu(
-                            context,
-                            track: track,
-                            globalPosition: details.globalPosition,
-                          );
-                        },
-                        onLongPress: () {
-                          EntityContextMenus.showTrackMenu(
-                            context,
-                            track: track,
-                          );
-                        },
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+        );
+      },
     );
   }
 

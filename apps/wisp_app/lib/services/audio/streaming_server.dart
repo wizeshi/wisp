@@ -787,6 +787,7 @@ class AudioStreamingProxy {
     bool allowSpool = true,
     ActiveTrackQualityInfo? qualityInfo,
   }) async {
+    Future<void> Function()? cleanupOnError;
     try {
       final storage = AudioStorageService.instance;
       final cacheDir = storage.cacheDirectory;
@@ -863,6 +864,13 @@ class AudioStreamingProxy {
           body: 'Upstream error: HTTP $statusCode',
         );
       }
+      if (statusCode < 200 || statusCode >= 300) {
+        unawaited(response.stream.listen(null).cancel());
+        return shelf.Response(
+          statusCode,
+          body: 'Upstream error: HTTP $statusCode',
+        );
+      }
       final upstreamStream = response.stream;
 
       final isStartOfStream = request.headers['range'] == null ||
@@ -906,6 +914,22 @@ class AudioStreamingProxy {
           spoolCompleter.complete();
         }
       }
+
+      cleanupOnError = () async {
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('AES-CTR stream initialization failed');
+        }
+        try {
+          await fileSink?.close();
+        } catch (_) {}
+        final localPartFile = partFile;
+        try {
+          if (localPartFile != null && await localPartFile.exists()) {
+            await localPartFile.delete();
+          }
+        } catch (_) {}
+        releaseSpoolLock();
+      };
 
       Future<void> abortAesStream() async {
         if (finalizedOrAborted) return;
@@ -1022,6 +1046,9 @@ class AudioStreamingProxy {
         context: const {'shelf.io.buffer_output': false},
       );
     } catch (e, stack) {
+      if (cleanupOnError != null) {
+        await cleanupOnError();
+      }
       logger.e('[AudioStreamingProxy] AES-CTR stream error: $e', error: e, stackTrace: stack);
       return shelf.Response.internalServerError(body: 'AES-CTR stream error: $e');
     }
@@ -1040,6 +1067,7 @@ class AudioStreamingProxy {
     bool allowSpool = true,
     ActiveTrackQualityInfo? qualityInfo,
   }) async {
+    Future<void> Function()? cleanupOnError;
     try {
       final storage = AudioStorageService.instance;
       final cacheDir = storage.cacheDirectory;
@@ -1174,6 +1202,22 @@ class AudioStreamingProxy {
         }
       }
 
+      cleanupOnError = () async {
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('Deezer Blowfish stream initialization failed');
+        }
+        try {
+          await fileSink?.close();
+        } catch (_) {}
+        final localPartFile = partFile;
+        try {
+          if (localPartFile != null && await localPartFile.exists()) {
+            await localPartFile.delete();
+          }
+        } catch (_) {}
+        releaseSpoolLock();
+      };
+
       Future<void> abortStream() async {
         if (finalizedOrAborted) return;
         finalizedOrAborted = true;
@@ -1280,6 +1324,9 @@ class AudioStreamingProxy {
         context: const {'shelf.io.buffer_output': false},
       );
     } catch (e, stack) {
+      if (cleanupOnError != null) {
+        await cleanupOnError();
+      }
       logger.e(
         '[AudioStreamingProxy] Deezer Blowfish stream error: $e',
         error: e,

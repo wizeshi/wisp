@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:ui';
+
 import 'package:go_router/go_router.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
@@ -11,21 +13,29 @@ class NavigationService {
   static final NavigationService instance = NavigationService._();
 
   late GoRouter _router;
+  GoRouter? _listenedRouter;
+  VoidCallback? _routerListener;
   bool _isInitialized = false;
 
   bool get isInitialized => _isInitialized;
 
   void initialize(GoRouter router) {
+    if (_routerListener != null && _listenedRouter != null) {
+      _listenedRouter!.routerDelegate.removeListener(_routerListener!);
+    }
+
     _router = router;
     _isInitialized = true;
 
     final initialUri = router.routerDelegate.currentConfiguration.uri.toString();
     NavigationHistory.instance.recordLocation(initialUri);
 
-    router.routerDelegate.addListener(() {
+    _listenedRouter = router;
+    _routerListener = () {
       final uri = router.routerDelegate.currentConfiguration.uri.toString();
       NavigationHistory.instance.recordLocation(uri);
-    });
+    };
+    router.routerDelegate.addListener(_routerListener!);
   }
 
   GoRouter get router {

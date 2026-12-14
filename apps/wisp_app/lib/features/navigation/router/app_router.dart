@@ -117,7 +117,6 @@ class AppRouter {
       navigatorKey: rootNavigatorKey,
       initialLocation: AppRoutes.home,
       refreshListenable: onboardingRefreshNotifier,
-      observers: [NavigationHistory.instance.observer],
       redirect: (context, state) {
         if (preferences == null) return null;
         final isMobile = isMobilePlatform;
@@ -339,17 +338,6 @@ class AppRouter {
         GoRoute(
           parentNavigatorKey: rootNavigatorKey,
           path: AppRoutes.player,
-          pageBuilder: (context, state) => isMobilePlatform
-              ? _buildMobilePlayerPage(state)
-              : _buildAdaptivePage(
-                  state: state,
-                  isTab: false,
-                  child: const FullScreenPlayer(),
-                ),
-        ),
-        GoRoute(
-          parentNavigatorKey: rootNavigatorKey,
-          path: '/fullplayer',
           pageBuilder: (context, state) => isMobilePlatform
               ? _buildMobilePlayerPage(state)
               : _buildAdaptivePage(

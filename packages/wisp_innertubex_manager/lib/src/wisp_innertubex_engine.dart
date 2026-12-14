@@ -71,7 +71,8 @@ class WispInnerTubeXEngine implements YoutubeEngine {
 
   @override
   Future<String> getStreamUrl(String videoId, {Duration? timeout}) async {
-    final res = await _backend.resolveStream(videoId);
+    final future = _backend.resolveStream(videoId);
+    final res = timeout != null ? await future.timeout(timeout) : await future;
     final url = res['url'] as String?;
     if (url == null || url.isEmpty) {
       throw EngineExceptionImpl('InnerTubeX returned empty stream URL for $videoId');

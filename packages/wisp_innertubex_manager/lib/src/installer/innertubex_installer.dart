@@ -39,6 +39,15 @@ class InnerTubeXInstaller {
       yield progress;
     }
 
+    final legacyJar = File(
+      p.join(supportDirectory.path, 'innertubex', 'innertubexstreamextractor.jar'),
+    );
+    try {
+      if (await legacyJar.exists()) {
+        await legacyJar.delete();
+      }
+    } catch (_) {}
+
     yield const EngineInstallProgress(
       'InnerTubeXStreamExtractor installation complete',
       bytesReceived: 1,
@@ -59,13 +68,21 @@ class InnerTubeXInstaller {
         url: url,
         destination: destination,
         onProgress: (received, total) {
-          progressController.add((received, total));
+          if (!progressController.isClosed) {
+            progressController.add((received, total));
+          }
         },
       ).then<void>(
-        (_) => progressController.close(),
+        (_) {
+          if (!progressController.isClosed) {
+            return progressController.close();
+          }
+        },
         onError: (Object error, StackTrace stackTrace) {
-          progressController.addError(error, stackTrace);
-          return progressController.close();
+          if (!progressController.isClosed) {
+            progressController.addError(error, stackTrace);
+            return progressController.close();
+          }
         },
       ));
 

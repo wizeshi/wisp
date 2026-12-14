@@ -58,13 +58,21 @@ class NewPipeInstaller {
         url: url,
         destination: destination,
         onProgress: (received, total) {
-          progressController.add((received, total));
+          if (!progressController.isClosed) {
+            progressController.add((received, total));
+          }
         },
       ).then<void>(
-        (_) => progressController.close(),
+        (_) {
+          if (!progressController.isClosed) {
+            return progressController.close();
+          }
+        },
         onError: (Object error, StackTrace stackTrace) {
-          progressController.addError(error, stackTrace);
-          return progressController.close();
+          if (!progressController.isClosed) {
+            progressController.addError(error, stackTrace);
+            return progressController.close();
+          }
         },
       ));
 

@@ -474,16 +474,14 @@ class _SpotifyMobileFullScreenPlayerState
 
   Widget _buildTrackInfo(
     BuildContext context,
-    dynamic currentTrack,
+    GenericSong? currentTrack,
     Color likeColor,
     bool useCoverArt,
   ) {
     final title = currentTrack?.title ?? 'No track playing';
-    final List<GenericSimpleArtist> artists = currentTrack is GenericSong
-        ? currentTrack.artists
-        : const <GenericSimpleArtist>[];
-    final GenericSimpleAlbum? album =
-        currentTrack is GenericSong ? currentTrack.album : null;
+    final List<GenericSimpleArtist> artists =
+        currentTrack?.artists ?? const <GenericSimpleArtist>[];
+    final GenericSimpleAlbum? album = currentTrack?.album;
     final hasAlbum = album != null && album.id.isNotEmpty;
 
     return Row(
@@ -496,7 +494,7 @@ class _SpotifyMobileFullScreenPlayerState
               width: 56,
               height: 56,
               child: ArtworkThumbnail(
-                source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl as String?),
+                source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl),
                 size: ArtworkSize.full,
                 width: double.infinity,
                 height: double.infinity,
@@ -543,7 +541,7 @@ class _SpotifyMobileFullScreenPlayerState
               const SizedBox(height: 2),
               Row(
                 children: [
-                  TrackBadges(track: currentTrack),
+                  if (currentTrack != null) TrackBadges(track: currentTrack),
                   Expanded(
                     child: ClickableArtistNames(
                       artists: artists,
@@ -558,7 +556,7 @@ class _SpotifyMobileFullScreenPlayerState
         ),
         const SizedBox(width: 8),
         LikeButton(
-          track: currentTrack as GenericSong?,
+          track: currentTrack,
           iconSize: 22,
           color: likeColor,
           padding: const EdgeInsets.all(2),

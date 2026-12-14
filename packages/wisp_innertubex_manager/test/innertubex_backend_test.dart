@@ -179,5 +179,30 @@ void main() {
       expect(backend.localPort, isNull);
       expect(fakeProcess.killCalls, greaterThanOrEqualTo(1));
     });
+
+    test('resolveJarFile prefers innertubex.jar over legacy jar', () async {
+      final sep = Platform.pathSeparator;
+      final innertubexDir = Directory('${tempDir.path}${sep}innertubex')
+        ..createSync(recursive: true);
+      final legacyJar = File(
+        '${innertubexDir.path}${sep}innertubexstreamextractor.jar',
+      )..writeAsBytesSync([1, 2]);
+
+      final backend = InnerTubeXBackend.forTesting();
+
+      // Legacy fallback when innertubex.jar does not exist yet
+      final fallbackResolved = await backend.resolveJarFile(
+        supportDirOverride: tempDir,
+      );
+      expect(fallbackResolved.path, legacyJar.path);
+
+      // Once innertubex.jar exists, it must win over the legacy file
+      final modernJar = File('${innertubexDir.path}${sep}innertubex.jar')
+        ..writeAsBytesSync([3, 4]);
+      final modernResolved = await backend.resolveJarFile(
+        supportDirOverride: tempDir,
+      );
+      expect(modernResolved.path, modernJar.path);
+    });
   });
 }

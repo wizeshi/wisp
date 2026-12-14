@@ -16,6 +16,8 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/features/connect/state/connect_session_provider.dart';
+import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -65,7 +67,7 @@ class DebugView extends StatefulWidget {
 const int _sidebarPercentage = 15;
 
 class _DebugViewState extends State<DebugView> {
-  DebugViewTab _selectedTab = DebugViewTab.NavigationHistory;
+  DebugViewTab _selectedTab = DebugViewTab.PlayerState;
   bool _isSidebarExpanded = false;
 
   void _selectTab(DebugViewTab tab) {
@@ -262,7 +264,55 @@ class NavigationHistoryView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text("Navigation History View");
+    final history = NavigationHistory.instance;
+    return ValueListenableBuilder<Route<dynamic>?>(
+      valueListenable: history.currentRoute,
+      builder: (context, route, child) {
+        return WispSingleChildScrollView(
+          scrollDirection: Axis.vertical,
+          padding: const EdgeInsets.only(right: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 24,
+            children: [
+              PlayerStateViewSection(
+                title: 'Navigation History',
+                children: [
+                  PlayerStateViewRow(
+                    label: 'Current Location',
+                    value: history.currentLocation ?? 'None',
+                  ),
+                  PlayerStateViewRow(
+                    label: 'Current Route Name',
+                    value: history.currentRouteName ??
+                        route?.settings.name ??
+                        'None',
+                  ),
+                  SimpleRowWithEqualHeight(
+                    children: [
+                      PlayerStateViewElement(
+                        flex: 1,
+                        label: 'Can Go Back?',
+                        value: _uppercaseFirstLetter(
+                          history.canGoBack.toString(),
+                        ),
+                      ),
+                      PlayerStateViewElement(
+                        flex: 1,
+                        label: 'Can Go Forward?',
+                        value: _uppercaseFirstLetter(
+                          history.canGoForward.toString(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -277,6 +327,103 @@ class PlayerStateView extends StatelessWidget {
 
     final playerInfo = player.dumpInfo();
     final playerState = PlaybackState.fromJson(playerInfo['state']);
+    final playbackContext = playerInfo['playbackContext'] as Map?;
+    final outputDevices =
+        (playerInfo['outputDevices'] as List?)?.whereType<Map>().toList() ??
+        const <Map>[];
+    final activeOutputDevice = playerInfo['activeOutputDevice'] as Map?;
+    final engineInfo = playerInfo['engine'] as Map? ?? const <String, dynamic>{};
+    final subscriptionsInfo =
+        playerInfo['subscriptions'] as Map? ?? const <String, dynamic>{};
+    final streamUrlCache =
+        playerInfo['streamUrlCache'] as Map? ?? const <String, dynamic>{};
+
+    void showTrackListDialog(String title, List<GenericSong> tracks) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final colors = dialogContext.colors;
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              '$title (${tracks.length})',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: SizedBox(
+              width: 520,
+              height: 360,
+              child: tracks.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Empty',
+                        style: TextStyle(color: colors.textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: tracks.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) =>
+                          SimpleTrackRow(track: tracks[index]),
+                    ),
+            ),
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    void showStreamCacheDialog() {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final colors = dialogContext.colors;
+          final entries = streamUrlCache.entries.toList();
+          return AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              'Stream URL Cache (${entries.length})',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            content: SizedBox(
+              width: 520,
+              height: 320,
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Empty',
+                        style: TextStyle(color: colors.textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) => Divider(color: colors.border),
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        return Text(
+                          '${entry.key}: ${entry.value}',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              GenericTextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +581,8 @@ class PlayerStateView extends StatelessWidget {
                       value: "View Queue",
                       valueOverride: GenericTextButton(
                         child: const Text("View Queue"),
-                        onPressed: () {},
+                        onPressed: () =>
+                            showTrackListDialog('Queue', player.queueTracks),
                       ),
                     ),
 
@@ -443,7 +591,15 @@ class PlayerStateView extends StatelessWidget {
                       value: "View Original Queue",
                       valueOverride: GenericTextButton(
                         child: const Text("View Original Queue"),
-                        onPressed: () {},
+                        onPressed: () {
+                          final rawOriginal =
+                              playerInfo['originalQueue'] as List? ?? const [];
+                          final tracks = rawOriginal
+                              .whereType<Map<String, dynamic>>()
+                              .map(GenericSong.fromJson)
+                              .toList();
+                          showTrackListDialog('Original Queue', tracks);
+                        },
                       ),
                     ),
 
@@ -1064,7 +1220,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Playback Context Type",
                           value: _uppercaseFirstLetter(
-                            playerInfo['playbackContext']['type'].toString(),
+                            playbackContext?['type']?.toString() ?? 'None',
                           ),
                         ),
 
@@ -1072,7 +1228,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Playback Context Name",
                           value: _uppercaseFirstLetter(
-                            playerInfo['playbackContext']['name'].toString(),
+                            playbackContext?['name']?.toString() ?? 'None',
                           ),
                         ),
                       ],
@@ -1084,7 +1240,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Playback Context ID",
                           value: _uppercaseFirstLetter(
-                            playerInfo['playbackContext']['id'].toString(),
+                            playbackContext?['id']?.toString() ?? 'None',
                           ),
                         ),
 
@@ -1092,7 +1248,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Playback Context Source",
                           value: _uppercaseFirstLetter(
-                            playerInfo['playbackContext']['source'].toString(),
+                            playbackContext?['source']?.toString() ?? 'None',
                           ),
                         ),
                       ],
@@ -1139,8 +1295,8 @@ class PlayerStateView extends StatelessWidget {
                       valueOverride: GenericTextButton(
                         backgroundColor: Theme.of(context).colorScheme.primary,
                         foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                        onPressed: showStreamCacheDialog,
                         child: const Text("Open Stream URL Cache"),
-                        onPressed: () {},
                       ),
                     ),
 
@@ -1160,17 +1316,19 @@ class PlayerStateView extends StatelessWidget {
 
                     PlayerStateViewRow(
                       label: "Output Devices",
-                      value: _uppercaseFirstLetter(
-                        playerInfo['outputDevices']
-                            .map((device) => device['name'])
-                            .join(', '),
-                      ),
+                      value: outputDevices.isEmpty
+                          ? 'None'
+                          : _uppercaseFirstLetter(
+                              outputDevices
+                                  .map((device) => device['name'] ?? 'Unknown')
+                                  .join(', '),
+                            ),
                     ),
 
                     PlayerStateViewRow(
                       label: "Active Output Device",
                       value: _uppercaseFirstLetter(
-                        playerInfo['activeOutputDevice']['name'] ?? "Unknown",
+                        activeOutputDevice?['name']?.toString() ?? "Unknown",
                       ),
                     ),
                   ],
@@ -1185,7 +1343,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Is Playing",
                           value: _uppercaseFirstLetter(
-                            playerInfo['engine']['isPlaying'].toString(),
+                            engineInfo['isPlaying'].toString(),
                           ),
                         ),
 
@@ -1193,7 +1351,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Is Buffering?",
                           value: _uppercaseFirstLetter(
-                            playerInfo['engine']['isBuffering'].toString(),
+                            engineInfo['isBuffering'].toString(),
                           ),
                         ),
 
@@ -1201,7 +1359,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Is Transitioning?",
                           value: _uppercaseFirstLetter(
-                            playerInfo['engine']['isTransitioning'].toString(),
+                            engineInfo['isTransitioning'].toString(),
                           ),
                         ),
 
@@ -1209,7 +1367,7 @@ class PlayerStateView extends StatelessWidget {
                           flex: 1,
                           label: "Volume",
                           value: _uppercaseFirstLetter(
-                            playerInfo['engine']['volume'].toString(),
+                            engineInfo['volume'].toString(),
                           ),
                         ),
                       ],
@@ -1222,7 +1380,7 @@ class PlayerStateView extends StatelessWidget {
                           label: "Position",
                           value: _formatDuration(
                             int.tryParse(
-                                  playerInfo['engine']['positionMs'].toString(),
+                                  engineInfo['positionMs'].toString(),
                                 ) ??
                                 0,
                             miliseconds: true,
@@ -1234,7 +1392,7 @@ class PlayerStateView extends StatelessWidget {
                           label: "Duration",
                           value: _formatDuration(
                             int.tryParse(
-                                  playerInfo['engine']['durationMs'].toString(),
+                                  engineInfo['durationMs'].toString(),
                                 ) ??
                                 0,
                             miliseconds: true,
@@ -1244,7 +1402,7 @@ class PlayerStateView extends StatelessWidget {
                         PlayerStateViewElement(
                           flex: 1,
                           label: "Error Message",
-                          value: playerInfo['engine']['error'].toString(),
+                          value: engineInfo['error'].toString(),
                         ),
                       ],
                     ),
@@ -1254,14 +1412,13 @@ class PlayerStateView extends StatelessWidget {
                         PlayerStateViewElement(
                           flex: 1,
                           label: "Source URI",
-                          value: playerInfo['engine']['sourceUri'].toString(),
+                          value: engineInfo['sourceUri'].toString(),
                         ),
 
                         PlayerStateViewElement(
                           flex: 1,
                           label: "Preloaded Source URI",
-                          value: playerInfo['engine']['preloadedSourceUri']
-                              .toString(),
+                          value: engineInfo['preloadedSourceUri'].toString(),
                         ),
                       ],
                     ),
@@ -1281,7 +1438,7 @@ class PlayerStateView extends StatelessWidget {
                                     flex: 1,
                                     label: "Engine State Subscription Active?",
                                     value: _uppercaseFirstLetter(
-                                      playerInfo['subscriptions']['engineState']
+                                      subscriptionsInfo['engineState']
                                           .toString(),
                                     ),
                                   ),
@@ -1291,7 +1448,7 @@ class PlayerStateView extends StatelessWidget {
                                     label:
                                         "Engine Completed Subscription Active?",
                                     value: _uppercaseFirstLetter(
-                                      playerInfo['subscriptions']['engineCompleted']
+                                      subscriptionsInfo['engineCompleted']
                                           .toString(),
                                     ),
                                   ),
@@ -1305,7 +1462,7 @@ class PlayerStateView extends StatelessWidget {
                                     label:
                                         "Output Devices Subscription Active?",
                                     value: _uppercaseFirstLetter(
-                                      playerInfo['subscriptions']['outputDevices']
+                                      subscriptionsInfo['outputDevices']
                                           .toString(),
                                     ),
                                   ),
@@ -1319,7 +1476,7 @@ class PlayerStateView extends StatelessWidget {
                                     label:
                                         "Active Output Device Subscription Active?",
                                     value: _uppercaseFirstLetter(
-                                      playerInfo['subscriptions']['activeOutputDevice']
+                                      subscriptionsInfo['activeOutputDevice']
                                           .toString(),
                                     ),
                                   ),
@@ -1328,7 +1485,7 @@ class PlayerStateView extends StatelessWidget {
                                     flex: 1,
                                     label: "Connectivity Subscription Active?",
                                     value: _uppercaseFirstLetter(
-                                      playerInfo['subscriptions']['connectivity']
+                                      subscriptionsInfo['connectivity']
                                           .toString(),
                                     ),
                                   ),
@@ -1342,7 +1499,7 @@ class PlayerStateView extends StatelessWidget {
                                 flex: 1,
                                 label: "Engine State Subscription Active?",
                                 value: _uppercaseFirstLetter(
-                                  playerInfo['subscriptions']['engineState']
+                                  subscriptionsInfo['engineState']
                                       .toString(),
                                 ),
                               ),
@@ -1351,7 +1508,7 @@ class PlayerStateView extends StatelessWidget {
                                 flex: 1,
                                 label: "Engine Completed Subscription Active?",
                                 value: _uppercaseFirstLetter(
-                                  playerInfo['subscriptions']['engineCompleted']
+                                  subscriptionsInfo['engineCompleted']
                                       .toString(),
                                 ),
                               ),
@@ -1360,7 +1517,7 @@ class PlayerStateView extends StatelessWidget {
                                 flex: 1,
                                 label: "Output Devices Subscription Active?",
                                 value: _uppercaseFirstLetter(
-                                  playerInfo['subscriptions']['outputDevices']
+                                  subscriptionsInfo['outputDevices']
                                       .toString(),
                                 ),
                               ),
@@ -1370,7 +1527,7 @@ class PlayerStateView extends StatelessWidget {
                                 label:
                                     "Active Output Device Subscription Active?",
                                 value: _uppercaseFirstLetter(
-                                  playerInfo['subscriptions']['activeOutputDevice']
+                                  subscriptionsInfo['activeOutputDevice']
                                       .toString(),
                                 ),
                               ),
@@ -1379,7 +1536,7 @@ class PlayerStateView extends StatelessWidget {
                                 flex: 1,
                                 label: "Connectivity Subscription Active?",
                                 value: _uppercaseFirstLetter(
-                                  playerInfo['subscriptions']['connectivity']
+                                  subscriptionsInfo['connectivity']
                                       .toString(),
                                 ),
                               ),
@@ -1813,7 +1970,80 @@ class HandoffView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text("Handoff View");
+    final connect = context.watch<ConnectSessionProvider>();
+    return WispSingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      padding: const EdgeInsets.only(right: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 24,
+        children: [
+          PlayerStateViewSection(
+            title: 'Handoff / Connect State',
+            children: [
+              SimpleRowWithEqualHeight(
+                children: [
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Local Device',
+                    value: connect.localDeviceName.isEmpty
+                        ? 'Unnamed'
+                        : connect.localDeviceName,
+                  ),
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Phase',
+                    value: connect.phase.name,
+                  ),
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Role',
+                    value: connect.role.name,
+                  ),
+                ],
+              ),
+              SimpleRowWithEqualHeight(
+                children: [
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Is Linked?',
+                    value: _uppercaseFirstLetter(connect.isLinked.toString()),
+                  ),
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Is Host?',
+                    value: _uppercaseFirstLetter(connect.isHost.toString()),
+                  ),
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Is Target?',
+                    value: _uppercaseFirstLetter(connect.isTarget.toString()),
+                  ),
+                ],
+              ),
+              PlayerStateViewRow(
+                label: 'Linked Peer',
+                value: connect.linkedPeerName ?? 'None',
+              ),
+              SimpleRowWithEqualHeight(
+                children: [
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Active Link Mode',
+                    value: connect.activeLinkMode.name,
+                  ),
+                  PlayerStateViewElement(
+                    flex: 1,
+                    label: 'Discovered Devices',
+                    value: connect.discoveredDevices.length.toString(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

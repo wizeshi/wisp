@@ -21,7 +21,6 @@ class MetadataManager extends ChangeNotifier {
 
   MetadataManager({
     List<MetadataCartridge>? initialCartridges,
-    MetadataCartridge? spotifyCartridge,
     MetadataCartridge? youtubeCartridge,
     PreferencesProvider? preferences,
   }) {
@@ -29,9 +28,6 @@ class MetadataManager extends ChangeNotifier {
       for (final cartridge in initialCartridges) {
         registerCartridge(cartridge);
       }
-    }
-    if (spotifyCartridge != null) {
-      registerCartridge(spotifyCartridge);
     }
     if (youtubeCartridge != null) {
       registerCartridge(youtubeCartridge);
@@ -198,7 +194,7 @@ class MetadataManager extends ChangeNotifier {
   bool get isLoading => activeCatalogCartridge?.isLoading ?? false;
   String? get userDisplayName => activeCatalogCartridge?.userDisplayName;
   String? get userId => activeCatalogCartridge?.userId;
-  int? get likedTracksTotalCount => (activeCatalogCartridge as dynamic)?.likedTracksTotalCount as int?;
+  int? get likedTracksTotalCount => activeCatalogCartridge?.likedTracksTotalCount;
   bool get hasLoadedLikedTracks => activeCatalogCartridge?.hasLoadedLikedTracks ?? false;
 
   /// Non-throwing synchronous check for whether liked tracks are already loaded

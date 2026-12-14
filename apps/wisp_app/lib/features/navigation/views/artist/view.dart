@@ -293,7 +293,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final imageUrl =
         _artist?.thumbnailUrl ?? widget.initialArtist?.thumbnailUrl ?? '';
     final name = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
-    final followers = _artist?.monthlyListeners ?? 0;
+    final followers = _artist?.followers ?? 0;
     final description = _artist?.description?.trim() ?? '';
 
     return FutureBuilder<List<Color>>(

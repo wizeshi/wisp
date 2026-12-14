@@ -2585,18 +2585,53 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _clearDiscordPresence();
   }
 
-  void reorderQueue(int oldIndex, int newIndex) {
-    if (oldIndex == _currentIndex) return;
-    if (newIndex > oldIndex) newIndex--;
-    if (newIndex == _currentIndex) return;
-    final item = _queue.removeAt(oldIndex);
-    _queue.insert(newIndex, item);
-
-    if (oldIndex < _currentIndex && newIndex >= _currentIndex) {
-      _currentIndex--;
-    } else if (oldIndex > _currentIndex && newIndex <= _currentIndex) {
-      _currentIndex++;
+  /// Maps a visual post-removal offset in a wrapped queue view to the
+  /// post-removal insertion index in `_queue`.
+  ///
+  /// When [currentIndex] is valid (`0 <= currentIndex < queueLength`),
+  /// [targetVisualOffset] is `1..queueLength - 1` (position after the active
+  /// track). When [currentIndex] is invalid, [targetVisualOffset] is treated
+  /// directly as the unwrapped `0..queueLength - 1` insertion index.
+  static int computeWrappedReorderTargetIndex({
+    required int queueLength,
+    required int currentIndex,
+    required int oldQueueIndex,
+    required int targetVisualOffset,
+  }) {
+    if (queueLength <= 1) return 0;
+    final maxPostRemovalIndex = queueLength - 1;
+    if (currentIndex < 0 || currentIndex >= queueLength) {
+      return targetVisualOffset.clamp(0, maxPostRemovalIndex);
     }
+
+    final adjustedCurrent = oldQueueIndex < currentIndex
+        ? currentIndex - 1
+        : currentIndex;
+    final offset = targetVisualOffset.clamp(1, maxPostRemovalIndex);
+    final rawSum = adjustedCurrent + offset;
+    return rawSum <= maxPostRemovalIndex
+        ? rawSum
+        : rawSum - maxPostRemovalIndex;
+  }
+
+  /// Reorders a queued item from [oldIndex] to post-removal insertion index
+  /// [newIndex] (`0..queue.length - 1`).
+  void reorderQueue(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    if (oldIndex == _currentIndex) return;
+
+    final item = _queue.removeAt(oldIndex);
+    var adjustedCurrent = _currentIndex;
+    if (oldIndex < adjustedCurrent) {
+      adjustedCurrent--;
+    }
+
+    final insertIndex = newIndex.clamp(0, _queue.length);
+    _queue.insert(insertIndex, item);
+    if (adjustedCurrent >= 0 && insertIndex <= adjustedCurrent) {
+      adjustedCurrent++;
+    }
+    _currentIndex = adjustedCurrent;
 
     _broadcastQueue();
     _saveQueue();

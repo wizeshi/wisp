@@ -959,9 +959,17 @@ class CartridgesRepositoryService {
   Future<bool> updateAllCartridges() async {
     final targets = List<CartridgePackage>.from(packagesWithUpdate.value);
     bool allSuccess = true;
+    bool anySuccess = false;
     for (final pkg in targets) {
-      final ok = await installOrUpdateCartridge(pkg);
-      if (!ok) allSuccess = false;
+      final ok = await installOrUpdateCartridge(pkg, reloadManagers: false);
+      if (ok) {
+        anySuccess = true;
+      } else {
+        allSuccess = false;
+      }
+    }
+    if (anySuccess) {
+      await _reloadAllManagers();
     }
     return allSuccess;
   }
@@ -1099,9 +1107,9 @@ class CartridgesRepositoryService {
         }
       }
 
-      if (!writtenFiles.any(criticalFiles.contains)) {
+      if (!criticalFiles.every(writtenFiles.contains)) {
         logger.e(
-          '[CartridgesRepositoryService] No critical files written for ${pkg.name} — aborting',
+          '[CartridgesRepositoryService] Missing critical files for ${pkg.name} — aborting',
         );
         return false;
       }
@@ -1155,6 +1163,9 @@ class CartridgesRepositoryService {
       return false;
     }
   }
+
+  /// Reloads all cartridge runtime managers after install/update/uninstall.
+  Future<void> reloadAllManagers() => _reloadAllManagers();
 
   Future<void> _reloadAllManagers() async {
     await AuthSourceManager.instance.reload();

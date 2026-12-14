@@ -108,9 +108,23 @@ class YtDlpInstaller {
           url: url,
           destination: destination,
           onProgress: (received, total) {
-            progressController.add((received, total));
+            if (!progressController.isClosed) {
+              progressController.add((received, total));
+            }
           },
-        ).then((_) => progressController.close()),
+        ).then<void>(
+          (_) {
+            if (!progressController.isClosed) {
+              return progressController.close();
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!progressController.isClosed) {
+              progressController.addError(error, stackTrace);
+              return progressController.close();
+            }
+          },
+        ),
       );
 
       int? lastLoggedProgressPercent; // Reset progress logging for this download
@@ -155,9 +169,23 @@ class YtDlpInstaller {
           url: url,
           destination: file,
           onProgress: (received, total) {
-            progressController.add((received, total));
+            if (!progressController.isClosed) {
+              progressController.add((received, total));
+            }
           },
-        ).then((_) => progressController.close()),
+        ).then<void>(
+          (_) {
+            if (!progressController.isClosed) {
+              return progressController.close();
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!progressController.isClosed) {
+              progressController.addError(error, stackTrace);
+              return progressController.close();
+            }
+          },
+        ),
       );
 
       int? lastLoggedProgressPercent; // Reset progress logging for this download

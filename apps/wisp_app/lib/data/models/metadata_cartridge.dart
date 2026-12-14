@@ -36,6 +36,7 @@ abstract class MetadataCartridge extends ChangeNotifier {
   String? get userDisplayName => _userDisplayName;
   String? get userId => _userId;
 
+  int? get likedTracksTotalCount => null;
   bool get hasLoadedLikedTracks => false;
 
   bool isTrackLiked(String trackId) => false;

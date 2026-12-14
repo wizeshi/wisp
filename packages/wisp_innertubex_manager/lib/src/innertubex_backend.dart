@@ -69,17 +69,23 @@ class InnerTubeXBackend {
 
   String get baseUrl => 'http://127.0.0.1:$_localPort';
 
-  Future<File> resolveJarFile() async {
+  Future<File> resolveJarFile({Directory? supportDirOverride}) async {
     final override = _jarFileResolver;
-    if (override != null) {
+    if (override != null && supportDirOverride == null) {
       return override();
     }
-    final supportDir = await WispSupportDirectory().get();
-    final jar = File(p.join(supportDir.path, 'innertubex', 'innertubexstreamextractor.jar'));
+    final supportDir = supportDirOverride ?? await WispSupportDirectory().get();
+    final jar = File(p.join(supportDir.path, 'innertubex', 'innertubex.jar'));
     if (await jar.exists()) {
       return jar;
     }
-    return File(p.join(supportDir.path, 'innertubex', 'innertubex.jar'));
+    final legacyJar = File(
+      p.join(supportDir.path, 'innertubex', 'innertubexstreamextractor.jar'),
+    );
+    if (await legacyJar.exists()) {
+      return legacyJar;
+    }
+    return jar;
   }
 
   Future<void> ensureStarted() async {
@@ -337,11 +343,18 @@ class InnerTubeXBackend {
       if (authUser != null) 'authUser': authUser,
       if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
     };
-    final res = await _httpClient.post(
-      Uri.parse('$baseUrl/auth/session'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
+    final res = await _httpClient
+        .post(
+          Uri.parse('$baseUrl/auth/session'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw InnerTubeXBackendException(
+        'InnerTubeX /auth/session failed with HTTP ${res.statusCode}: ${res.body}',
+      );
+    }
     return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -352,7 +365,14 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/auth/status'));
+    final res = await _httpClient
+        .get(Uri.parse('$baseUrl/auth/status'))
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw InnerTubeXBackendException(
+        'InnerTubeX /auth/status failed with HTTP ${res.statusCode}: ${res.body}',
+      );
+    }
     return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -363,7 +383,14 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.post(Uri.parse('$baseUrl/auth/logout'));
+    final res = await _httpClient
+        .post(Uri.parse('$baseUrl/auth/logout'))
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw InnerTubeXBackendException(
+        'InnerTubeX /auth/logout failed with HTTP ${res.statusCode}: ${res.body}',
+      );
+    }
     return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -375,7 +402,14 @@ class InnerTubeXBackend {
     }
 
     await ensureStarted();
-    final res = await _httpClient.get(Uri.parse('$baseUrl/library/liked'));
+    final res = await _httpClient
+        .get(Uri.parse('$baseUrl/library/liked'))
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw InnerTubeXBackendException(
+        'InnerTubeX /library/liked failed with HTTP ${res.statusCode}: ${res.body}',
+      );
+    }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final items = data['items'] as List? ?? [];
     return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();

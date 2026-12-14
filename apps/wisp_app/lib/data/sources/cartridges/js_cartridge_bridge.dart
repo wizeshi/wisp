@@ -368,8 +368,14 @@ class JsCartridgeBridge {
           } else if (body != null) {
             request.body = body;
           }
-          final streamedResponse = await client.send(request);
-          final response = await http.Response.fromStream(streamedResponse);
+          final timeoutMs = ((map['timeoutMs'] as num?)?.toInt() ?? 30000)
+              .clamp(1000, 120000);
+          final requestTimeout = Duration(milliseconds: timeoutMs);
+          final streamedResponse = await client.send(request).timeout(
+                requestTimeout,
+              );
+          final response = await http.Response.fromStream(streamedResponse)
+              .timeout(requestTimeout);
           logger.d(
             '[JS/$pName HTTP] <- $method $url$descriptor: status=${response.statusCode}',
           );

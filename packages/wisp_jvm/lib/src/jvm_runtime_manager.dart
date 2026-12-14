@@ -99,33 +99,46 @@ class JvmRuntimeManager {
       );
 
       final progressController = StreamController<(int, int?)>();
+      try {
+        unawaited(_downloadService.download(
+          url: javaUrl,
+          destination: archiveFile,
+          onProgress: (received, total) {
+            if (!progressController.isClosed) {
+              progressController.add((received, total));
+            }
+          },
+        ).then<void>(
+          (_) {
+            if (!progressController.isClosed) {
+              return progressController.close();
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!progressController.isClosed) {
+              progressController.addError(error, stackTrace);
+              return progressController.close();
+            }
+          },
+        ));
 
-      unawaited(_downloadService.download(
-        url: javaUrl,
-        destination: archiveFile,
-        onProgress: (received, total) {
-          progressController.add((received, total));
-        },
-      ).then<void>(
-        (_) => progressController.close(),
-        onError: (Object error, StackTrace stackTrace) {
-          progressController.addError(error, stackTrace);
-          return progressController.close();
-        },
-      ));
-
-      int? lastLoggedPercent;
-      await for (final (received, total) in progressController.stream) {
-        if (total != null && total > 0) {
-          final percent = ((received * 100) ~/ total).clamp(0, 100);
-          if (percent != lastLoggedPercent) {
-            lastLoggedPercent = percent;
-            yield EngineInstallProgress(
-              'Downloading Java 21 runtime...',
-              bytesReceived: received,
-              totalBytes: total,
-            );
+        int? lastLoggedPercent;
+        await for (final (received, total) in progressController.stream) {
+          if (total != null && total > 0) {
+            final percent = ((received * 100) ~/ total).clamp(0, 100);
+            if (percent != lastLoggedPercent) {
+              lastLoggedPercent = percent;
+              yield EngineInstallProgress(
+                'Downloading Java 21 runtime...',
+                bytesReceived: received,
+                totalBytes: total,
+              );
+            }
           }
+        }
+      } finally {
+        if (!progressController.isClosed) {
+          await progressController.close();
         }
       }
 
@@ -191,7 +204,28 @@ class JvmRuntimeManager {
     if (await destination.exists()) {
       await destination.delete(recursive: true);
     }
-    await source.rename(destination.path);
+    await destination.parent.create(recursive: true);
+    try {
+      await source.rename(destination.path);
+    } catch (_) {
+      await _copyDirectory(source, destination);
+      await source.delete(recursive: true);
+    }
+  }
+
+  Future<void> _copyDirectory(Directory source, Directory destination) async {
+    if (!await destination.exists()) {
+      await destination.create(recursive: true);
+    }
+    await for (final entity in source.list(recursive: true, followLinks: false)) {
+      final relativePath = p.relative(entity.path, from: source.path);
+      final targetPath = p.join(destination.path, relativePath);
+      if (entity is Directory) {
+        await Directory(targetPath).create(recursive: true);
+      } else if (entity is File) {
+        await File(entity.path).copy(targetPath);
+      }
+    }
   }
 }
 

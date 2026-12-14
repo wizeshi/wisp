@@ -241,7 +241,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                       child: Center(
                         child: LikeButton(
                           track: song,
-                          hoverOnlyWhenUnliked: true,
+                          hoverOnlyWhenUnliked: false,
                           color: Theme.of(context).colorScheme.primary,
                         ),
                       ),

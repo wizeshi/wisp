@@ -27,6 +27,15 @@ class NavigationHistory {
   String? get currentLocation =>
       (_index >= 0 && _index < _history.length) ? _history[_index] : null;
 
+  @visibleForTesting
+  void reset() {
+    _history.clear();
+    _scrollOffsets.clear();
+    _index = -1;
+    _isNavigatingHistory = false;
+    currentRoute.value = null;
+  }
+
   void saveScrollOffset(String location, double offset) {
     if (location.isEmpty) return;
     _scrollOffsets[location] = offset;
@@ -60,10 +69,6 @@ class NavigationHistory {
 
     if (_isNavigatingHistory) {
       _isNavigatingHistory = false;
-      final existingIndex = _history.indexOf(location);
-      if (existingIndex != -1) {
-        _index = existingIndex;
-      }
       _updateCurrentRoute(path);
       return;
     }
