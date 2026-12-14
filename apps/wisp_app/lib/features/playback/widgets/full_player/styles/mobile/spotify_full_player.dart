@@ -1283,14 +1283,17 @@ class _SpotifyMobileFullScreenPlayerState
               return foreground;
             }
 
-            if (!canUseCanvas) {
+            if (!canUseCanvas || canvasFuture == null) {
               return buildPlayerScaffold(context);
             }
 
             return FutureBuilder<String?>(
               future: canvasFuture,
               builder: (context, snapshot) {
-                final canvasUrl = snapshot.data ?? '';
+                final canvasUrl =
+                    snapshot.connectionState == ConnectionState.done
+                    ? (snapshot.data ?? '')
+                    : '';
                 return buildPlayerScaffold(context, canvasUrl: canvasUrl);
               },
             );

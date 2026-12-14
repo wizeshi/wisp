@@ -834,7 +834,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     final isPlaylist = widget.type == SharedListType.playlist;
 
     return SliverFixedExtentList(
-      itemExtent: 58.0,
+      itemExtent: 60.0,
       delegate: SliverChildBuilderDelegate((context, rowIndex) {
         if (rowIndex >= widget.sortedIndices.length) return null;
         final originalIndex = widget.sortedIndices[rowIndex];

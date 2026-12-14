@@ -1082,7 +1082,12 @@ class _OriginalMobileFullScreenPlayerState
         return FutureBuilder<String?>(
           future: canvasFuture,
           builder: (context, canvasSnapshot) {
-            final canvasUrl = canvasSnapshot.data ?? '';
+            final canvasUrl =
+                canUseCanvas &&
+                    canvasFuture != null &&
+                    canvasSnapshot.connectionState == ConnectionState.done
+                ? (canvasSnapshot.data ?? '')
+                : '';
             final hasCanvas = canvasUrl.isNotEmpty;
             final isPlayerMode = _mode == OriginalMobilePlayerMode.player;
             final useCanvasBg = isPlayerMode && hasCanvas;

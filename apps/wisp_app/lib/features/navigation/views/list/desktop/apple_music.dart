@@ -568,7 +568,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
     final isPlaylist = type == SharedListType.playlist;
 
     return SliverFixedExtentList(
-      itemExtent: 62.0,
+      itemExtent: 64.0,
       delegate: SliverChildBuilderDelegate((context, rowIndex) {
         if (rowIndex >= sortedIndices.length) return null;
         final originalIndex = sortedIndices[rowIndex];

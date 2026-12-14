@@ -56,7 +56,12 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
         return FutureBuilder<String?>(
           future: canvasFuture,
           builder: (context, canvasSnapshot) {
-            final canvasUrl = canvasSnapshot.data ?? '';
+            final canvasUrl =
+                canUseCanvas &&
+                    canvasFuture != null &&
+                    canvasSnapshot.connectionState == ConnectionState.done
+                ? (canvasSnapshot.data ?? '')
+                : '';
             final hasCanvas = canvasUrl.isNotEmpty;
 
             return ValueListenableBuilder<_ApplePlayerViewMode>(

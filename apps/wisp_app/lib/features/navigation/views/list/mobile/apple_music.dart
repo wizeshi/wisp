@@ -215,7 +215,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                 ),
               ),
             SliverFixedExtentList(
-              itemExtent: 60.0,
+              itemExtent: 64.0,
               delegate: SliverChildBuilderDelegate((context, rowIndex) {
                 if (rowIndex >= widget.sortedIndices.length) return null;
                 final originalIndex = widget.sortedIndices[rowIndex];
