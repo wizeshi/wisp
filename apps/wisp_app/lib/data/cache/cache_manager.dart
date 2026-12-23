@@ -16,6 +16,7 @@ import 'package:wisp/data/cache/audio/audio_storage_service.dart';
 import 'package:wisp/data/cache/audio/track_download_state_coordinator.dart';
 import 'package:wisp/data/cache/models/audio_cache_entry.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
+import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/notification_service.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
@@ -489,9 +490,7 @@ class AudioCacheManager extends ChangeNotifier {
           destinationPath: tempPartPath,
           cancelToken: task.cancelToken,
           headers: {
-            'User-Agent': Platform.isAndroid
-                ? 'com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip'
-                : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'User-Agent': YouTubeCartridge.userAgentForPlatform(),
             ...?pending.requestHeaders,
             ...?streamInfo.headers,
           },

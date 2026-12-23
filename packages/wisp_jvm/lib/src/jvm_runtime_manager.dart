@@ -30,17 +30,27 @@ class JvmRuntimeManager {
   }
 
   Future<String> getJavaExecutablePath() async {
+    if (Platform.isIOS) {
+      throw UnsupportedError('JVM runtime is not supported on iOS.');
+    }
+
     final javaDir = await getJavaDirectory();
     final platform = JvmPlatformInfo.current();
 
-    // Check direct relative path
+    // installJre() strips macOS Contents/Home when installing into javaDir,
+    // so check bin/java directly first before falling back to relative path.
+    final binName = Platform.isWindows ? 'java.exe' : 'java';
+    final strippedDirect = File(p.join(javaDir.path, 'bin', binName));
+    if (await strippedDirect.exists()) {
+      return strippedDirect.path;
+    }
+
     final direct = File(p.join(javaDir.path, platform.javaExecutableRelativePath));
     if (await direct.exists()) {
       return direct.path;
     }
 
-    // In case of macOS or un-nested contents, search dynamically
-    final binName = Platform.isWindows ? 'java.exe' : 'java';
+    // In case of un-nested contents, search dynamically.
     await for (final entity in javaDir.list(recursive: true, followLinks: false)) {
       if (entity is File && p.basename(entity.path).toLowerCase() == binName) {
         return entity.path;
@@ -62,6 +72,10 @@ class JvmRuntimeManager {
   }
 
   Stream<EngineInstallProgress> installJre({bool force = false}) async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('JVM runtime is not supported on iOS.');
+    }
+
     if (!force && await isInstalled()) {
       yield const EngineInstallProgress('Java 21 runtime is already installed');
       return;
@@ -168,6 +182,15 @@ class JvmRuntimeManager {
 
       await _replaceDirectory(javaHome, javaDirectory);
 
+      if (!Platform.isWindows) {
+        for (final rel in ['bin/java', 'lib/jspawnhelper']) {
+          final bin = File(p.join(javaDirectory.path, rel));
+          if (await bin.exists()) {
+            await Process.run('chmod', ['755', bin.path]);
+          }
+        }
+      }
+
       yield const EngineInstallProgress(
         'Java 21 runtime installed successfully',
         bytesReceived: 1,
@@ -190,6 +213,9 @@ class JvmRuntimeManager {
     Directory root,
     String relativePath,
   ) async {
+    if (await File(p.join(root.path, relativePath)).exists()) {
+      return root;
+    }
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! Directory) continue;
       if (await File(p.join(entity.path, relativePath)).exists()) return entity;
@@ -222,6 +248,8 @@ class JvmRuntimeManager {
       final targetPath = p.join(destination.path, relativePath);
       if (entity is Directory) {
         await Directory(targetPath).create(recursive: true);
+      } else if (entity is Link) {
+        await Link(targetPath).create(await entity.target(), recursive: true);
       } else if (entity is File) {
         await File(entity.path).copy(targetPath);
       }

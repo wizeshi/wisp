@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
@@ -172,7 +174,9 @@ class WelcomeStep extends StatelessWidget {
                         icon: Icons.tune_rounded,
                         title: 'Custom Setup',
                         description:
-                            'Choose install location, per-user or system-wide scope, shortcuts, streaming engines, and modular cartridges.',
+                            Platform.isMacOS
+                                ? 'Choose Applications folder scope, streaming engines, and modular cartridges.'
+                                : 'Choose install location, per-user or system-wide scope, shortcuts, streaming engines, and modular cartridges.',
                         onTap: onCustomInstall,
                       ),
                     ] else ...[
@@ -196,7 +200,9 @@ class WelcomeStep extends StatelessWidget {
                         icon: Icons.delete_outline_rounded,
                         title: 'Uninstall wisp',
                         description:
-                            'Removes wisp and OS shortcuts, with an option to either keep or clean up user data and runtimes.',
+                            Platform.isMacOS
+                                ? 'Removes wisp from Applications, with an option to either keep or clean up user data and runtimes.'
+                                : 'Removes wisp and OS shortcuts, with an option to either keep or clean up user data and runtimes.',
                         isDestructive: true,
                         onTap: onUninstall,
                       ),

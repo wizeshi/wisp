@@ -1,5 +1,9 @@
 #include "wisp_discord_bridge.h"
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #define DISCORDPP_IMPLEMENTATION
 #include "discordpp.h"
 
@@ -161,6 +165,9 @@ WISP_EXPORT bool wisp_discord_init(uint64_t client_id) {
 
   auto client = std::make_shared<discordpp::Client>();
   client->SetApplicationId(client_id);
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+  client->SetEngineManagedAudioSession(true);
+#endif
 
   client->AddLogCallback(
       [](std::string message, discordpp::LoggingSeverity severity) {

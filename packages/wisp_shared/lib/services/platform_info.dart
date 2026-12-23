@@ -28,9 +28,11 @@ class WispPlatformInfo {
 
   String get javaArchiveExtension => osSlug == 'windows' ? 'zip' : 'tar.gz';
 
-  String get javaExecutableRelativePath => Platform.isMacOS
-      ? 'Contents/Home/bin/java'
-      : (Platform.isWindows ? 'bin/java.exe' : 'bin/java');
+  String get javaExecutableRelativePath => switch (osSlug) {
+        'macos' => 'Contents/Home/bin/java',
+        'windows' => 'bin/java.exe',
+        _ => 'bin/java',
+      };
 
   /// The suffix used by yt-dlp's release assets. macOS and Linux assets do not
   /// have an extension; the Windows asset is an executable.
@@ -88,6 +90,7 @@ class WispPlatformInfo {
 
   static String _detectMacArch() {
     final versionToken = Platform.version
+        .trim()
         .split(' ')
         .last
         .replaceAll('"', '')
@@ -95,8 +98,18 @@ class WispPlatformInfo {
         .last
         .toLowerCase();
 
-    if (versionToken == 'arm64' || versionToken == 'aarch64') return 'arm64';
+    if (versionToken == 'arm64' ||
+        versionToken == 'arm64e' ||
+        versionToken == 'aarch64') {
+      return 'arm64';
+    }
     if (versionToken == 'x64' || versionToken == 'x86_64') return 'x64';
+
+    try {
+      final uname = Process.runSync('uname', ['-m']).stdout.toString().trim().toLowerCase();
+      if (uname == 'arm64' || uname == 'aarch64') return 'arm64';
+      if (uname == 'x86_64' || uname == 'amd64') return 'x64';
+    } catch (_) {}
 
     throw UnsupportedError('Unsupported macOS architecture: $versionToken');
   }

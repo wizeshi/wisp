@@ -151,7 +151,7 @@ class InstallOrchestrator {
 
     _session.appBundle = appBundle;
     _controller.setTaskProgress(1.0, detail: 'Payload ready');
-    _controller.log(category, 'Located embedded wisp_app.app.');
+    _controller.log(category, 'Located embedded ${MacOSAppInstaller.appBundleName}.');
   }
 
   Future<void> _installCoreWindows() async {
@@ -715,10 +715,9 @@ class InstallOrchestrator {
     _controller.setTaskProgress(0.3, detail: 'Deleting application files...');
 
     if (Platform.isMacOS) {
-      final appDir = Directory(existing.executablePath);
-      if (await appDir.exists()) {
-        await appDir.delete(recursive: true);
-      }
+      await _macOSAppInstaller.uninstall(
+        installedApp: Directory(existing.executablePath),
+      );
     } else {
       final installDir = Directory(existing.installDirectory);
       if (await installDir.exists()) {
@@ -748,6 +747,30 @@ class InstallOrchestrator {
     _controller.setTaskProgress(0.3, detail: supportDir.path);
     if (await supportDir.exists()) {
       await supportDir.delete(recursive: true);
+    }
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        final extras = <FileSystemEntity>[
+          File(p.join(home, 'Library', 'Preferences', 'dev.wizeshi.wisp.plist')),
+          Directory(p.join(home, 'Library', 'Caches', 'dev.wizeshi.wisp')),
+          Directory(
+            p.join(
+              home,
+              'Library',
+              'Saved Application State',
+              'dev.wizeshi.wisp.savedState',
+            ),
+          ),
+        ];
+        for (final entity in extras) {
+          try {
+            if (await entity.exists()) {
+              await entity.delete(recursive: true);
+            }
+          } catch (_) {}
+        }
+      }
     }
     _controller.setTaskProgress(1.0, detail: 'Removed');
     _controller.log(category, 'Removed user data, runtimes, and cartridges.');
@@ -802,7 +825,7 @@ class InstallOrchestrator {
   Directory resolveMacOSAppBundle() {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     return Directory(
-      p.join(exeDir, '..', 'Resources', 'wisp_app.app'),
+      p.join(exeDir, '..', 'Resources', MacOSAppInstaller.appBundleName),
     );
   }
 

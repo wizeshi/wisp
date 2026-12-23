@@ -66,25 +66,21 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
 
-    if (Platform.isMacOS) {
-      return icon;
-    } else {
-      return Row(
-        spacing: 8,
-        children: [
-          const SizedBox(width: 4),
-          icon,
-          Text(
-            'wisp',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
+    return Row(
+      spacing: 8,
+      children: [
+        const SizedBox(width: 4),
+        icon,
+        Text(
+          'wisp',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
           ),
-        ],
-      );
-    }
+        ),
+      ],
+    );
   }
 
   Widget buildNavButtons(

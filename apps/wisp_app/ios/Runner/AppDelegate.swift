@@ -1,9 +1,11 @@
+import AVKit
 import Flutter
 import UIKit
 import YouTubeKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var hiddenRoutePicker: AVRoutePickerView?
 
   override func application(
     _ application: UIApplication,
@@ -18,12 +20,13 @@ import YouTubeKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
-    let platformChannel = FlutterMethodChannel(
-      name: "dev.wizeshi.wisp/youtube",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
-    )
+    let messenger = engineBridge.applicationRegistrar.messenger()
 
-    platformChannel.setMethodCallHandler { [weak self] (call, result) in
+    let youtubeChannel = FlutterMethodChannel(
+      name: "dev.wizeshi.wisp/youtube",
+      binaryMessenger: messenger
+    )
+    youtubeChannel.setMethodCallHandler { [weak self] (call, result) in
       guard let self else { return }
 
       switch call.method {
@@ -40,19 +43,20 @@ import YouTubeKit
           return
         }
 
-        // setMethodCallHandler's closure is synchronous, so the async
-        // YouTubeKit call needs to run in a Task; `result` is called
-        // once that finishes.
         Task {
           do {
             let streamDetails = try await self.getStreamDetailsUsingYouTubeKit(videoId: videoId)
-            result(streamDetails)
+            await MainActor.run {
+              result(streamDetails)
+            }
           } catch {
-            result(FlutterError(
-              code: "STREAM_FETCH_FAILED",
-              message: error.localizedDescription,
-              details: nil
-            ))
+            await MainActor.run {
+              result(FlutterError(
+                code: "STREAM_FETCH_FAILED",
+                message: error.localizedDescription,
+                details: nil
+              ))
+            }
           }
         }
 
@@ -60,27 +64,98 @@ import YouTubeKit
         result(FlutterMethodNotImplemented)
       }
     }
+
+    let systemUiChannel = FlutterMethodChannel(
+      name: "dev.wizeshi.wisp/system_ui",
+      binaryMessenger: messenger
+    )
+    systemUiChannel.setMethodCallHandler { [weak self] (call, result) in
+      guard let self else { return }
+
+      switch call.method {
+      case "showOutputSwitcher":
+        DispatchQueue.main.async {
+          result(self.presentOutputSwitcher())
+        }
+      case "excludeFromBackup":
+        guard
+          let args = call.arguments as? [String: Any],
+          let path = args["path"] as? String
+        else {
+          result(false)
+          return
+        }
+        result(self.excludeFromBackup(path: path))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func presentOutputSwitcher() -> Bool {
+    guard let hostView = activeRootView() else {
+      return false
+    }
+
+    let picker: AVRoutePickerView
+    if let existing = hiddenRoutePicker {
+      picker = existing
+    } else {
+      let created = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+      created.alpha = 0.01
+      created.isHidden = false
+      hiddenRoutePicker = created
+      picker = created
+    }
+
+    if picker.superview !== hostView {
+      picker.removeFromSuperview()
+      hostView.addSubview(picker)
+    }
+
+    for subview in picker.subviews {
+      if let button = subview as? UIButton {
+        button.sendActions(for: .touchUpInside)
+        return true
+      }
+    }
+    return false
+  }
+
+  private func activeRootView() -> UIView? {
+    let scenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+    let keyWindow = scenes
+      .flatMap(\.windows)
+      .first(where: \.isKeyWindow)
+    return keyWindow?.rootViewController?.view ?? window?.rootViewController?.view
+  }
+
+  private func excludeFromBackup(path: String) -> Bool {
+    var url = URL(fileURLWithPath: path)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    do {
+      try url.setResourceValues(values)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private func getStreamDetailsUsingYouTubeKit(videoId: String) async throws -> [String: Any] {
     let video = YouTube(videoID: videoId, methods: [.local, .remote])
 
-    // AVPlayer can only decode M4A/AAC audio containers — it cannot open
-    // WebM/Opus, which is frequently what YouTube serves as the raw
-    // highest-bitrate audio-only stream. Filtering to .m4a first (as
-    // YouTubeKit's own docs demonstrate) avoids handing AVPlayer a format
-    // it will reject outright with AVFoundationErrorDomain -11828
-    // ("Cannot Open").
+    // iOS uses media_kit / libmpv, which decodes both Opus/WebM and AAC/M4A natively.
     guard
       let audioStream = try await video.streams
         .filterAudioOnly()
-        .filter({ $0.fileExtension == .m4a })
         .highestAudioBitrateStream()
     else {
       throw NSError(
         domain: "dev.wizeshi.wisp.youtube",
         code: -1,
-        userInfo: [NSLocalizedDescriptionKey: "No m4a audio-only stream available for \(videoId)"]
+        userInfo: [NSLocalizedDescriptionKey: "No audio-only stream available for \(videoId)"]
       )
     }
 

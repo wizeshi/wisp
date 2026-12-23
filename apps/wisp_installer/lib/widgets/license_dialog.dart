@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/utils/license.dart';
 import 'package:wisp_installer/utils/theme.dart';
 

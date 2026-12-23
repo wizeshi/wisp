@@ -15,7 +15,6 @@ dependencies:
   window_manager: ^0.5.2
   logger: ^2.7.0
   http: ^1.6.0
-  archive: ^4.0.9
   path: ^1.9.1
   path_provider: ^2.1.5
   file_picker: ^12.1.3

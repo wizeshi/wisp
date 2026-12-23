@@ -21,3 +21,7 @@ dev_dependencies:
 dependency_overrides:
   flutter_inappwebview_windows:
     path: packages/flutter_inappwebview_windows_stub
+  flutter_inappwebview_macos:
+    path: packages/flutter_inappwebview_macos_stub
+  flutter_inappwebview_ios:
+    path: packages/flutter_inappwebview_ios_stub

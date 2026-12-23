@@ -29,7 +29,9 @@ void main() {
       )..createSync(recursive: true);
 
       final resolved = resolveWispSupportDirectory(sampleAppSupport);
-      expect(p.basename(resolved.path), equals('wisp'));
+      final expectedBasename =
+          (Platform.isMacOS || Platform.isLinux) ? 'dev.wizeshi.wisp' : 'wisp';
+      expect(p.basename(resolved.path), equals(expectedBasename));
     });
 
     test('ExtractService extracts zip archives', () async {
@@ -50,6 +52,40 @@ void main() {
         File(p.join(zipOut.path, 'bin', 'tool.txt')).readAsStringSync(),
         equals('ok'),
       );
+    });
+
+    test('ExtractService preserves execute bits when extracting tar.gz on POSIX', () async {
+      if (Platform.isWindows) return;
+      final temp = Directory.systemTemp.createTempSync('wisp_shared_targz_');
+      addTearDown(() => temp.deleteSync(recursive: true));
+
+      final srcDir = Directory(p.join(temp.path, 'src', 'bin'))
+        ..createSync(recursive: true);
+      final script = File(p.join(srcDir.path, 'run.sh'))
+        ..writeAsStringSync('#!/bin/sh\necho ok\n');
+      final chmodRes = Process.runSync('chmod', ['755', script.path]);
+      expect(chmodRes.exitCode, equals(0));
+
+      final archiveFile = File(p.join(temp.path, 'tool.tar.gz'));
+      final tarRes = Process.runSync('tar', [
+        '-czf',
+        archiveFile.path,
+        '-C',
+        p.join(temp.path, 'src'),
+        'bin',
+      ]);
+      expect(tarRes.exitCode, equals(0));
+
+      final outDir = Directory(p.join(temp.path, 'out'));
+      await ExtractService().extractTarGzArchive(
+        archiveFile: archiveFile,
+        destinationDir: outDir,
+      );
+
+      final extracted = File(p.join(outDir.path, 'bin', 'run.sh'));
+      expect(extracted.existsSync(), isTrue);
+      final mode = extracted.statSync().mode & 0x111;
+      expect(mode, isNonZero);
     });
 
     test('manual platform configuration matches specifications', () {

@@ -7,6 +7,10 @@ const String wispApplicationId = 'dev.wizeshi.wisp';
 /// Resolves the shared support directory owned by the installed wisp application
 /// given the caller's [appSupportDirectory].
 Directory resolveWispSupportDirectory(Directory appSupportDirectory) {
+  if (Platform.isIOS || Platform.isAndroid) {
+    return appSupportDirectory;
+  }
+
   if (Platform.isMacOS || Platform.isLinux) {
     return Directory(
       p.join(appSupportDirectory.parent.path, wispApplicationId),

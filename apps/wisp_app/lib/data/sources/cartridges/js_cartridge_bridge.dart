@@ -223,7 +223,9 @@ class JsCartridgeBridge {
       final res = runtime.evaluate(
         'globalThis.__wisp_resolve_callback($cbId, $safeJsonLiteral); undefined;',
       );
-      JSRef.freeRecursive(res.rawResult);
+      if (runtime is QuickJsRuntime2) {
+        JSRef.freeRecursive(res.rawResult);
+      }
       runtime.executePendingJob();
     } catch (e) {
       logger.e('[JsCartridgeBridge] Error resolving callback $cbId: $e');

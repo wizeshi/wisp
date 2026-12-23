@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
@@ -91,7 +93,7 @@ void main() {
         removeUserData: false,
       );
       expect(minimal, [
-        InstallTaskId.removeShortcutsAndRegistry,
+        if (!Platform.isMacOS) InstallTaskId.removeShortcutsAndRegistry,
         InstallTaskId.removeAppFiles,
       ]);
 
@@ -101,10 +103,22 @@ void main() {
       );
       expect(full, [
         InstallTaskId.stopRunningApp,
-        InstallTaskId.removeShortcutsAndRegistry,
+        if (!Platform.isMacOS) InstallTaskId.removeShortcutsAndRegistry,
         InstallTaskId.removeAppFiles,
         InstallTaskId.removeUserData,
       ]);
+
+      expect(
+        buildUninstallTaskPlan(includeRemoveShortcuts: true),
+        [
+          InstallTaskId.removeShortcutsAndRegistry,
+          InstallTaskId.removeAppFiles,
+        ],
+      );
+      expect(
+        buildUninstallTaskPlan(includeRemoveShortcuts: false),
+        [InstallTaskId.removeAppFiles],
+      );
     });
 
     test('labels, categories, and weights are valid', () {

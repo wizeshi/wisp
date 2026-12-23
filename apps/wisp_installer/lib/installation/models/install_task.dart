@@ -176,10 +176,12 @@ List<InstallTaskId> buildTaskPlan(
 List<InstallTaskId> buildUninstallTaskPlan({
   bool includeStopRunningApp = false,
   bool removeUserData = false,
+  bool? includeRemoveShortcuts,
 }) {
+  final removeShortcuts = includeRemoveShortcuts ?? !Platform.isMacOS;
   return [
     if (includeStopRunningApp) InstallTaskId.stopRunningApp,
-    InstallTaskId.removeShortcutsAndRegistry,
+    if (removeShortcuts) InstallTaskId.removeShortcutsAndRegistry,
     InstallTaskId.removeAppFiles,
     if (removeUserData) InstallTaskId.removeUserData,
   ];

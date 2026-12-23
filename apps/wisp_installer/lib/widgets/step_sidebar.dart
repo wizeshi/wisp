@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
@@ -112,7 +114,9 @@ class StepSidebar extends StatelessWidget {
             children: [
               _MetaChip(
                 label: platformLabel,
-                icon: Icons.desktop_windows_outlined,
+                icon: Platform.isMacOS
+                    ? Icons.laptop_mac_outlined
+                    : Icons.desktop_windows_outlined,
               ),
               if (isElevated)
                 _MetaChip(

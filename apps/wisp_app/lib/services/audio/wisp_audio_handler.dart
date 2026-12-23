@@ -204,6 +204,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   StreamSubscription<List<AudioOutputDevice>>? _outputDevicesSubscription;
   StreamSubscription<AudioOutputDevice?>? _activeOutputDeviceSubscription;
   StreamSubscription<bool>? _connectivitySubscription;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSubscription;
+  StreamSubscription<void>? _becomingNoisySubscription;
+  AudioSession? _audioSession;
+  bool _wasPlayingBeforeInterruption = false;
+  double? _volumeBeforeDuck;
   Timer? _rpcTimer;
   Timer? _mprisTimer;
   Timer? _volumeSaveDebounceTimer;
@@ -641,7 +646,56 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   Future<void> _configureAudioSession() async {
     final session = await AudioSession.instance;
+    _audioSession = session;
     await session.configure(const AudioSessionConfiguration.music());
+
+    await _interruptionSubscription?.cancel();
+    _interruptionSubscription = session.interruptionEventStream.listen((event) {
+      if (_disposed) return;
+      if (event.begin) {
+        switch (event.type) {
+          case AudioInterruptionType.duck:
+            if (_volumeBeforeDuck == null && _engineIsPlaying) {
+              _volumeBeforeDuck = _engineVolume;
+              unawaited(_engine.setVolume((_engineVolume * 0.3).clamp(0.0, 1.0)));
+            }
+            break;
+          case AudioInterruptionType.pause:
+          case AudioInterruptionType.unknown:
+            _wasPlayingBeforeInterruption = _engineIsPlaying && !_userPaused;
+            if (_wasPlayingBeforeInterruption) {
+              unawaited(_engine.pause());
+            }
+            break;
+        }
+      } else {
+        final restoredVolume = _volumeBeforeDuck;
+        _volumeBeforeDuck = null;
+        if (restoredVolume != null) {
+          unawaited(_engine.setVolume(restoredVolume));
+        }
+        final shouldResume = _wasPlayingBeforeInterruption;
+        _wasPlayingBeforeInterruption = false;
+        switch (event.type) {
+          case AudioInterruptionType.pause:
+          case AudioInterruptionType.unknown:
+            if (shouldResume && !_userPaused) {
+              unawaited(play());
+            }
+            break;
+          case AudioInterruptionType.duck:
+            break;
+        }
+      }
+    });
+
+    await _becomingNoisySubscription?.cancel();
+    _becomingNoisySubscription = session.becomingNoisyEventStream.listen((_) {
+      if (_disposed) return;
+      if (_engineIsPlaying) {
+        unawaited(pause());
+      }
+    });
   }
 
   PlaybackEngineSettings _buildEngineSettings() => PlaybackEngineSettings(
@@ -2289,6 +2343,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
 
     try {
+      try {
+        await _audioSession?.setActive(true);
+      } catch (e) {
+        logger.d('[Audio/Session] setActive(true) failed: $e');
+      }
       await _engine.play();
     } catch (e) {
       _errorMessage = e.toString();
@@ -3090,6 +3149,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _outputDevicesSubscription?.cancel();
     _activeOutputDeviceSubscription?.cancel();
     _connectivitySubscription?.cancel();
+    _interruptionSubscription?.cancel();
+    _becomingNoisySubscription?.cancel();
     AudioCacheManager.instance.removeListener(_handleCacheSettingsChanged);
     _stopRpcTimer();
     _stopMprisTimer();

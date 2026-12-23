@@ -5,7 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
@@ -123,7 +124,21 @@ class LanConnectService implements ConnectTransport {
           logger.w('[Connect/LAN] Local network permission denied: $status');
         }
         return status.isGranted;
+      } on MissingPluginException {
+        if (Platform.isIOS) {
+          logger.d(
+            '[Connect/LAN] accessLocalNetwork permission check unavailable on iOS; deferring to OS socket prompt.',
+          );
+          return true;
+        }
+        rethrow;
       } on PlatformException catch (error) {
+        if (Platform.isIOS) {
+          logger.w(
+            '[Connect/LAN] Local network permission request error on iOS: $error; deferring to OS socket prompt.',
+          );
+          return true;
+        }
         final isActivityNotReady =
             error.code == 'PermissionHandler.PermissionManager' &&
             (error.message?.contains(
@@ -177,7 +192,7 @@ class LanConnectService implements ConnectTransport {
     _localDeviceId = localDeviceId;
     _localDeviceName = localDeviceName;
     _localPlatform = localPlatform;
-    _multicastLock = FlutterMulticastLock();
+    _multicastLock = Platform.isAndroid ? FlutterMulticastLock() : null;
 
     try {
       if (!await _requestLocalNetworkPermission()) {
@@ -191,9 +206,11 @@ class LanConnectService implements ConnectTransport {
         return;
       }
 
-      _multicastLock!.acquireMulticastLock();
-      if (await _multicastLock!.isMulticastLockHeld()) {
-        logger.i('[Connect/LAN] Multicast lock acquired successfully');
+      if (Platform.isAndroid && _multicastLock != null) {
+        _multicastLock!.acquireMulticastLock();
+        if (await _multicastLock!.isMulticastLockHeld()) {
+          logger.i('[Connect/LAN] Multicast lock acquired successfully');
+        }
       }
       if (_stopping) {
         await _stopResources();
@@ -295,7 +312,9 @@ class LanConnectService implements ConnectTransport {
     _controlSocket?.close();
     _controlSocket = null;
 
-    _multicastLock?.releaseMulticastLock();
+    if (Platform.isAndroid) {
+      _multicastLock?.releaseMulticastLock();
+    }
     _multicastLock = null;
 
     await _tcpServerSub?.cancel();
@@ -1243,10 +1262,16 @@ class LanConnectService implements ConnectTransport {
     final data = utf8.encode(json.encode(payload));
     try {
       socket.send(data, InternetAddress('255.255.255.255'), _discoveryPort);
-    } on SocketException {
-      logger.e(
-        '[Connect/LAN] Failed to broadcast discovery to global broadcast subnet (255.255.255.255).',
-      );
+    } on SocketException catch (e) {
+      if (Platform.isIOS) {
+        logger.w(
+          '[Connect/LAN] UDP broadcast unavailable on iOS without the multicast entitlement: $e',
+        );
+      } else {
+        logger.e(
+          '[Connect/LAN] Failed to broadcast discovery to global broadcast subnet (255.255.255.255).',
+        );
+      }
     } catch (_) {}
   }
 

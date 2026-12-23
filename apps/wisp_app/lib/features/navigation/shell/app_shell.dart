@@ -346,7 +346,7 @@ class _AppShellState extends State<AppShell> {
         ? selectedSource
         : (availableSources.isNotEmpty ? availableSources.first : 'spotify');
     final isDesktopImmersive = _isDesktop && desktopImmersiveMode;
-    final enableExitPrompt = !_isDesktop;
+    final enableExitPrompt = Platform.isAndroid;
 
     final keyboardVisible =
         !_isDesktop && MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -388,7 +388,8 @@ class _AppShellState extends State<AppShell> {
           _buildWindowTitleSync(),
           if (!isDesktopImmersive)
             RepaintBoundary(
-              child: isWindowsPlatform && (uiScale - 1.0).abs() > 1e-6
+              child: (isWindowsPlatform || Platform.isMacOS) &&
+                      (uiScale - 1.0).abs() > 1e-6
                   ? _UnscaledWindowsTitleBar(uiScale: uiScale, child: titleBar)
                   : titleBar,
             ),

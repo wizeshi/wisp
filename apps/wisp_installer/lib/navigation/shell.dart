@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
@@ -77,12 +78,27 @@ class _AppShellState extends State<AppShell> with WindowListener {
   List<InstallerCartridgeItem> _cartridges = [];
   bool _isCatalogLoading = true;
   String? _catalogError;
+  static const MethodChannel _lifecycleChannel = MethodChannel(
+    'dev.wizeshi.wisp_installer/lifecycle',
+  );
   bool _isConfirmingClose = false;
 
   @override
   void initState() {
     super.initState();
     _initWindowListener();
+    if (Platform.isMacOS) {
+      _lifecycleChannel.setMethodCallHandler((call) async {
+        if (call.method == 'shouldTerminate') {
+          if (_installController.status == InstallStatus.running) {
+            unawaited(_handleCloseRequested());
+            return false;
+          }
+          return true;
+        }
+        return null;
+      });
+    }
     _installController.addListener(_handleInstallStateChanged);
     _initialize();
   }
@@ -548,11 +564,22 @@ class _AppShellState extends State<AppShell> with WindowListener {
         isElevated: _preflight?.isElevated ?? false,
       );
     } else if (Platform.isMacOS) {
-      await Process.start(
-        'open',
-        [installedAppPath],
-        mode: ProcessStartMode.detached,
-      );
+      final result = await Process.run('open', [installedAppPath]);
+      if (result.exitCode != 0) {
+        final stderr = result.stderr.toString().trim();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                stderr.isEmpty
+                    ? 'Could not launch $installedAppPath.'
+                    : 'Could not launch wisp: $stderr',
+              ),
+            ),
+          );
+        }
+        return;
+      }
     } else if (Platform.isLinux) {
       await Process.start(
         installedAppPath,

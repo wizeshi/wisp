@@ -90,6 +90,9 @@ class InnerTubeXBackend {
   }
 
   Future<void> ensureStarted() async {
+    if (Platform.isIOS) {
+      throw UnsupportedError('InnerTubeX is not supported on iOS.');
+    }
     if (Platform.isAndroid) return; // Android uses native in-process plugin
     if (isRunning) return;
 

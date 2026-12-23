@@ -232,8 +232,10 @@ class WispYtdlpManager implements YoutubeEngine {
     try {
       final supportDirectory =
           resolveWispSupportDirectory(await getApplicationSupportDirectory());
-      final nodeJsBin = Directory(p.join(supportDirectory.path, 'node'));
-      nodeJsExists = await nodeJsBin.exists();
+      final nodeExecutable = Platform.isWindows
+          ? File(p.join(supportDirectory.path, 'node', 'node.exe'))
+          : File(p.join(supportDirectory.path, 'node', 'bin', 'node'));
+      nodeJsExists = await nodeExecutable.exists();
     } catch (e) {
       return false;
     }

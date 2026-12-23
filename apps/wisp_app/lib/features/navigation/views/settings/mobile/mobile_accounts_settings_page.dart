@@ -245,7 +245,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
         const MobileSettingsSectionHeader('Services'),
         Consumer<YouTubeMetadataCartridge?>(
           builder: (context, yt, _) {
-            if (yt == null) return const SizedBox.shrink();
+            if (yt == null || !yt.supportsAuth) return const SizedBox.shrink();
             final isConnected = yt.isAuthenticated;
             final subtitle = isConnected
                 ? (yt.userDisplayName != null

@@ -100,7 +100,7 @@ class ComponentSelectStep extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 12,
                       children: [
-                        if (isWindows) ...[
+                        if (isWindows || isMacOS) ...[
                           Text(
                             'Install scope',
                             style: TextStyle(
@@ -114,7 +114,9 @@ class ComponentSelectStep extends StatelessWidget {
                               Expanded(
                                 child: _ScopeOptionTile(
                                   title: 'Current User',
-                                  subtitle: 'No admin prompt required',
+                                  subtitle: isMacOS
+                                      ? '~/Applications (no password)'
+                                      : 'No admin prompt required',
                                   selected:
                                       windowsScope ==
                                       WindowsInstallScope.currentUser,
@@ -126,8 +128,12 @@ class ComponentSelectStep extends StatelessWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _ScopeOptionTile(
-                                  title: 'All Users (Program Files)',
-                                  subtitle: 'Prompts for UAC on install',
+                                  title: isMacOS
+                                      ? 'All Users (/Applications)'
+                                      : 'All Users (Program Files)',
+                                  subtitle: isMacOS
+                                      ? 'May prompt for admin password'
+                                      : 'Prompts for UAC on install',
                                   selected:
                                       windowsScope ==
                                       WindowsInstallScope.allUsers,
@@ -188,7 +194,7 @@ class ComponentSelectStep extends StatelessWidget {
                           ),
                         ] else ...[
                           Text(
-                            'Install location: /Applications/wisp_app.app',
+                            'Install location: ${installDirectory.isNotEmpty ? installDirectory : (windowsScope == WindowsInstallScope.allUsers ? '/Applications' : '~/Applications')}/wisp.app',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: colors.textSecondary,

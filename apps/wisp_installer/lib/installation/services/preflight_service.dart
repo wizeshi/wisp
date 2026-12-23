@@ -40,7 +40,11 @@ class PreflightService {
     }
 
     if (Platform.isMacOS) {
-      return '/Applications';
+      if (scope == WindowsInstallScope.allUsers) {
+        return '/Applications';
+      }
+      final home = Platform.environment['HOME'] ?? '';
+      return home.isEmpty ? '/Applications' : p.join(home, 'Applications');
     }
 
     final home = Platform.environment['HOME'] ?? '';
@@ -112,6 +116,14 @@ exit 1
         ]);
         return result.stdout.toString().toLowerCase().contains('wisp.exe');
       }
+      if (Platform.isMacOS) {
+        final user = Platform.environment['USER'];
+        final args = user != null && user.isNotEmpty
+            ? ['-u', user, '-f', '/wisp.app/Contents/MacOS/wisp']
+            : ['-f', '/wisp.app/Contents/MacOS/wisp'];
+        final result = await Process.run('pgrep', args);
+        return result.exitCode == 0;
+      }
       final result = await Process.run('pgrep', ['-x', 'wisp']);
       return result.exitCode == 0;
     } catch (_) {
@@ -127,6 +139,28 @@ exit 1
       await Future.delayed(const Duration(milliseconds: 1500));
       if (await isWispRunning()) {
         await Process.run('taskkill', ['/F', '/IM', 'wisp.exe']);
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+      return;
+    }
+
+    if (Platform.isMacOS) {
+      try {
+        await Process.run('osascript', [
+          '-e',
+          'tell application id "dev.wizeshi.wisp" to quit',
+        ]);
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 1500));
+      if (!await isWispRunning()) return;
+      final user = Platform.environment['USER'];
+      final args = user != null && user.isNotEmpty
+          ? ['-u', user, '-f', '/wisp.app/Contents/MacOS/wisp']
+          : ['-f', '/wisp.app/Contents/MacOS/wisp'];
+      await Process.run('pkill', args);
+      await Future.delayed(const Duration(milliseconds: 1500));
+      if (await isWispRunning()) {
+        await Process.run('pkill', ['-9', ...args]);
         await Future.delayed(const Duration(milliseconds: 500));
       }
       return;
@@ -329,14 +363,24 @@ exit 1
     }
 
     if (Platform.isMacOS) {
-      final candidates = ['/Applications/wisp_app.app', '/Applications/wisp.app'];
+      final home = Platform.environment['HOME'] ?? '';
+      final candidates = <String>[
+        if (supportManifest?.installDirectory.isNotEmpty == true)
+          supportManifest!.installDirectory,
+        '/Applications/wisp.app',
+        if (home.isNotEmpty) p.join(home, 'Applications', 'wisp.app'),
+        '/Applications/wisp_app.app',
+      ];
       for (final appPath in candidates) {
-        if (await Directory(appPath).exists()) {
+        if (appPath.endsWith('.app') && await Directory(appPath).exists()) {
+          final isSystem = appPath.startsWith('/Applications/');
           return ExistingInstallation(
-            installDirectory: '/Applications',
+            installDirectory: appPath,
             executablePath: appPath,
             version: supportManifest?.version,
-            scope: WindowsInstallScope.currentUser,
+            scope: isSystem
+                ? WindowsInstallScope.allUsers
+                : WindowsInstallScope.currentUser,
             manifest: supportManifest,
           );
         }

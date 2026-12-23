@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:wisp_jvm/wisp_jvm.dart';
-import 'package:wisp_shared/models/youtube_engine.dart';
 import 'package:wisp_innertubex_manager/src/innertubex_backend.dart';
 import 'package:wisp_innertubex_manager/src/installer/innertubex_installer.dart';
 
@@ -71,6 +70,9 @@ class WispInnerTubeXEngine implements YoutubeEngine {
 
   @override
   Future<String> getStreamUrl(String videoId, {Duration? timeout}) async {
+    if (Platform.isIOS) {
+      throw UnsupportedError('InnerTubeX is not supported on iOS.');
+    }
     final future = _backend.resolveStream(videoId);
     final res = timeout != null ? await future.timeout(timeout) : await future;
     final url = res['url'] as String?;
@@ -87,6 +89,9 @@ class WispInnerTubeXEngine implements YoutubeEngine {
     bool? allowProgressive,
     bool? allowSabr,
   }) async {
+    if (Platform.isIOS) {
+      throw UnsupportedError('InnerTubeX is not supported on iOS.');
+    }
     return _backend.resolveStream(
       videoId,
       quality: quality,

@@ -338,15 +338,31 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       log('[MediaKitPlaybackEngine] mpv inner state: $audioDevices');
     })());
 
+    if (Platform.isIOS) {
+      log('[MediaKitPlaybackEngine] Output device switching is OS-managed on iOS; ignoring setOutputDevice($deviceId)');
+      return;
+    }
+
     String filteredDeviceId = deviceId;
 
     if (Platform.isWindows) {
       filteredDeviceId = "wasapi/${deviceId.split('.').last}";
+    } else if (Platform.isMacOS && !deviceId.startsWith('coreaudio/')) {
+      filteredDeviceId = 'coreaudio/$deviceId';
     }
 
-    final device = _active.state.audioDevices
+    AudioDevice? device = _active.state.audioDevices
         .where((candidate) => candidate.name == filteredDeviceId)
         .firstOrNull;
+    if (device == null && Platform.isMacOS) {
+      device = _active.state.audioDevices
+          .where(
+            (candidate) =>
+                candidate.name == deviceId ||
+                candidate.name.endsWith('/$deviceId'),
+          )
+          .firstOrNull;
+    }
     if (device == null) {
       throw ArgumentError.value(filteredDeviceId, 'deviceId', 'Unknown audio device');
     }

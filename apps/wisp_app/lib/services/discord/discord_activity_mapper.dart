@@ -8,21 +8,23 @@ import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_discord_sdk/wisp_discord_sdk.dart';
 
-typedef DiscordShareUrlResolver = Future<String?> Function({
-  required String source,
-  required String type,
-  required String id,
-});
+typedef DiscordShareUrlResolver =
+    Future<String?> Function({
+      required String source,
+      required String type,
+      required String id,
+    });
 
 typedef DiscordSourceDisplayNameResolver = String? Function(String source);
 
-/// Maps Wisp's [GenericSong] playback state into a [DiscordActivity].
+/// Maps wisp's [GenericSong] playback state into a [DiscordActivity].
 class DiscordActivityMapper {
   DiscordActivityMapper({
     DiscordShareUrlResolver? shareUrlResolver,
     DiscordSourceDisplayNameResolver? displayNameResolver,
-  })  : _shareUrlResolver = shareUrlResolver ?? _defaultShareUrlResolver,
-        _displayNameResolver = displayNameResolver ?? _defaultDisplayNameResolver;
+  }) : _shareUrlResolver = shareUrlResolver ?? _defaultShareUrlResolver,
+       _displayNameResolver =
+           displayNameResolver ?? _defaultDisplayNameResolver;
 
   static const String fallbackCoverUrl =
       'https://raw.githubusercontent.com/${WispInfo.author}/wisp/refs/heads/master/assets/wisp.png';
@@ -104,10 +106,7 @@ class DiscordActivityMapper {
       buttons: buttons,
       supportedPlatforms: DiscordActivityPlatforms.allWisp,
       timestamps: isPlaying
-          ? DiscordActivityTimestamps(
-              startEpochMs: startMs,
-              endEpochMs: endMs,
-            )
+          ? DiscordActivityTimestamps(startEpochMs: startMs, endEpochMs: endMs)
           : null,
     );
   }

@@ -15,6 +15,10 @@ class YtDlpInstaller {
   /// Install YT-DLP and Node.js for desktop platforms
   /// Yields progress updates as installation proceeds
   Stream<EngineInstallProgress> installYtDlpAndNode() async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('yt-dlp is not supported on iOS.');
+    }
+
     final platform = WispPlatformInfo.current();
     final supportDirectory =
         resolveWispSupportDirectory(await getApplicationSupportDirectory());
@@ -36,7 +40,15 @@ class YtDlpInstaller {
       }
 
       if (!Platform.isWindows) {
-        await Process.run('chmod', ['755', ytDlpFile.path]);
+        final chmodRes = await Process.run('chmod', ['755', ytDlpFile.path]);
+        if (chmodRes.exitCode != 0) {
+          throw ProcessException(
+            'chmod',
+            ['755', ytDlpFile.path],
+            chmodRes.stderr.toString().trim(),
+            chmodRes.exitCode,
+          );
+        }
       }
 
       // Download Node.js
@@ -83,6 +95,17 @@ class YtDlpInstaller {
           Platform.isWindows ? 'node.exe' : 'bin/node',
         );
         await _replaceDirectory(nodeHome, nodeDirectory);
+
+        if (!Platform.isWindows) {
+          final nodeBinDir = Directory(p.join(nodeDirectory.path, 'bin'));
+          if (await nodeBinDir.exists()) {
+            await for (final entity in nodeBinDir.list(followLinks: false)) {
+              if (entity is File) {
+                await Process.run('chmod', ['755', entity.path]);
+              }
+            }
+          }
+        }
       }
 
       yield const EngineInstallProgress(
@@ -267,12 +290,14 @@ class YtDlpInstaller {
       await destination.create(recursive: true);
     }
 
-    await for (final entity in source.list(recursive: true)) {
+    await for (final entity in source.list(recursive: true, followLinks: false)) {
       final relativePath = p.relative(entity.path, from: source.path);
       final newPath = p.join(destination.path, relativePath);
 
       if (entity is Directory) {
         await Directory(newPath).create(recursive: true);
+      } else if (entity is Link) {
+        await Link(newPath).create(await entity.target(), recursive: true);
       } else if (entity is File) {
         await File(entity.path).copy(newPath);
       }

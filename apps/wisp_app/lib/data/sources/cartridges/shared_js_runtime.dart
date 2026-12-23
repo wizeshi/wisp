@@ -77,6 +77,12 @@ class SharedJsRuntime {
     }
   }
 
+  void _freeJsResultIfQuickJs(JavascriptRuntime rt, JsEvalResult res) {
+    if (rt is QuickJsRuntime2) {
+      JSRef.freeRecursive(res.rawResult);
+    }
+  }
+
   void drainMicrotasks() {
     final rt = _runtime;
     if (rt == null) return;
@@ -401,7 +407,7 @@ class SharedJsRuntime {
       ''';
 
       final res = rt.evaluate('$wrappedScript; undefined;');
-      JSRef.freeRecursive(res.rawResult);
+      _freeJsResultIfQuickJs(rt, res);
       if (res.isError) {
         JsCartridgeBridge.unregisterCapabilityForCartridge(rt, cartridgeKey);
         throw Exception(
@@ -468,7 +474,7 @@ class SharedJsRuntime {
         })();
         undefined;
       ''');
-      JSRef.freeRecursive(res.rawResult);
+      _freeJsResultIfQuickJs(rt, res);
       drainMicrotasks();
       _loadedCartridges.remove(cartridgeKey);
       _loadedCartridges.remove(id);
@@ -491,7 +497,7 @@ class SharedJsRuntime {
 
     final formattedCall = call.replaceFirst('__REQ_ID__', reqId.toString());
     final res = rt.evaluate('$formattedCall undefined;');
-    JSRef.freeRecursive(res.rawResult);
+    _freeJsResultIfQuickJs(rt, res);
     if (res.isError) {
       _pendingRequests.remove(reqId);
       throw Exception('JS invocation error: ${res.stringResult}');

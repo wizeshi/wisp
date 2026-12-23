@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_log_entry.dart';
 import 'package:wisp_installer/utils/theme.dart';
@@ -60,7 +62,7 @@ class _InstallConsoleState extends State<InstallConsole> {
                 style: TextStyle(
                   fontSize: 12,
                   color: colors.textMuted,
-                  fontFamily: 'monospace',
+                  fontFamily: Platform.isMacOS ? 'Menlo' : 'monospace',
                 ),
               ),
             )
@@ -80,7 +82,7 @@ class _InstallConsoleState extends State<InstallConsole> {
                         color: entry.isError
                             ? colors.danger
                             : colors.textSecondary,
-                        fontFamily: 'monospace',
+                        fontFamily: Platform.isMacOS ? 'Menlo' : 'monospace',
                       ),
                     ),
                   );

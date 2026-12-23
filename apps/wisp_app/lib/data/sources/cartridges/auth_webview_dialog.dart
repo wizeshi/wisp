@@ -3,8 +3,10 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:zikzak_inappwebview/zikzak_inappwebview.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
@@ -134,6 +136,69 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final uiScale = WispUiScaleScope.scaleOf(context);
+    final isApple = Platform.isMacOS || Platform.isIOS;
+
+    final webViewSettings = InAppWebViewSettings(
+      userAgent: isApple
+          ? null
+          : isDesktopPlatform
+              ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'
+              : 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36',
+      applicationNameForUserAgent: Platform.isMacOS
+          ? 'Version/18.3 Safari/605.1.15'
+          : Platform.isIOS
+              ? 'Version/18.3 Mobile/15E148 Safari/604.1'
+              : null,
+      thirdPartyCookiesEnabled: true,
+      javaScriptEnabled: true,
+      domStorageEnabled: true,
+      safeBrowsingEnabled: true,
+    );
+
+    final webView = InAppWebView(
+      initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
+      initialSettings: webViewSettings,
+      onWebViewCreated: (controller) {
+        _controller = controller;
+      },
+      onLoadStop: (controller, url) async {
+        if (_hasPopped) return;
+        setState(() => _isLoading = false);
+        if (url == null) return;
+        final cookies = await _collectCookiesForCurrentUrl();
+        _checkConditions(cookies, url.toString());
+      },
+      onConsoleMessage: (controller, message) {
+        logger.d('[AuthWebviewDialog] ${message.message}');
+      },
+    );
+
+    // WispScaledWidgetsBinding scales the Flutter viewport DPR on desktop.
+    // On macOS, AppKitView (WKWebView) visual layer and mouse hit-testing
+    // diverge whenever uiScale != 1.0, so neutralize the scale back to 1.0x.
+    final Widget webViewWidget =
+        Platform.isMacOS && (uiScale - 1.0).abs() > 1e-6
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final unscaledWidth = constraints.maxWidth * uiScale;
+                  final unscaledHeight = constraints.maxHeight * uiScale;
+                  return OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: unscaledWidth,
+                    maxWidth: unscaledWidth,
+                    minHeight: unscaledHeight,
+                    maxHeight: unscaledHeight,
+                    child: Transform.scale(
+                      scale: 1.0 / uiScale,
+                      alignment: Alignment.topLeft,
+                      child: webView,
+                    ),
+                  );
+                },
+              )
+            : webView;
+
     return PopScope(
       canPop: !_hasPopped,
       onPopInvokedWithResult: (didPop, _) {
@@ -162,32 +227,7 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
         body: SafeArea(
           child: Stack(
             children: [
-              InAppWebView(
-                initialUrlRequest: URLRequest(url: WebUri(widget.initialUrl)),
-                initialSettings: InAppWebViewSettings(
-                  userAgent:
-                      isDesktopPlatform 
-                      ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
-                      : "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36",
-                  thirdPartyCookiesEnabled: true,
-                  javaScriptEnabled: true,
-                  domStorageEnabled: true,
-                  safeBrowsingEnabled: true,
-                ),
-                onWebViewCreated: (controller) {
-                  _controller = controller;
-                },
-                onLoadStop: (controller, url) async {
-                  if (_hasPopped) return;
-                  setState(() => _isLoading = false);
-                  if (url == null) return;
-                  final cookies = await _collectCookiesForCurrentUrl();
-                  _checkConditions(cookies, url.toString());
-                },
-                onConsoleMessage: (controller, message) {
-                  logger.d('[AuthWebviewDialog] ${message.message}');
-                },
-              ),
+              webViewWidget,
               if (_isLoading) const Center(child: CircularProgressIndicator()),
             ],
           ),

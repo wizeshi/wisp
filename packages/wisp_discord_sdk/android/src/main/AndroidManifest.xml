@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
 
     <application>
-        <!-- Strip Discord's voice ForegroundService; Wisp uses audio_service -->
+        <!-- Strip Discord's voice ForegroundService; wisp uses audio_service -->
         <service
             android:name="com.discord.socialsdk.ForegroundService"
             tools:node="remove" />

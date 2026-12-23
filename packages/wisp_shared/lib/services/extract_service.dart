@@ -29,6 +29,26 @@ class ExtractService {
 
     final archivePath = archiveFile.path;
     final destPath = destinationDir.path;
+    if (!Platform.isWindows) {
+      // Use system tar on POSIX so execute bits and symlinks are preserved.
+      final result = await Process.run('tar', [
+        '-xzf',
+        archivePath,
+        '-C',
+        destPath,
+      ]);
+      if (result.exitCode != 0) {
+        final stderr = result.stderr.toString().trim();
+        throw ProcessException(
+          'tar',
+          ['-xzf', archivePath, '-C', destPath],
+          stderr.isEmpty ? 'Failed to extract tar.gz archive.' : stderr,
+          result.exitCode,
+        );
+      }
+      return destinationDir;
+    }
+
     await Isolate.run(() => extractFileToDisk(archivePath, destPath));
     return destinationDir;
   }

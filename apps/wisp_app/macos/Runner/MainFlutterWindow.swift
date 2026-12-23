@@ -1,6 +1,7 @@
 import Cocoa
 import FlutterMacOS
 import YouTubeKit
+import window_manager
 
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
@@ -13,6 +14,11 @@ class MainFlutterWindow: NSWindow {
     setupYouTubeKitChannel(with: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
+  }
+
+  override public func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+    super.order(place, relativeTo: otherWin)
+    hiddenWindowAtLaunch()
   }
 
   private func setupYouTubeKitChannel(with messenger: FlutterBinaryMessenger) {
@@ -41,13 +47,17 @@ class MainFlutterWindow: NSWindow {
         Task {
           do {
             let streamDetails = try await self.getStreamDetailsUsingYouTubeKit(videoId: videoId)
-            result(streamDetails)
+            await MainActor.run {
+              result(streamDetails)
+            }
           } catch {
-            result(FlutterError(
-              code: "STREAM_FETCH_FAILED",
-              message: error.localizedDescription,
-              details: nil
-            ))
+            await MainActor.run {
+              result(FlutterError(
+                code: "STREAM_FETCH_FAILED",
+                message: error.localizedDescription,
+                details: nil
+              ))
+            }
           }
         }
 

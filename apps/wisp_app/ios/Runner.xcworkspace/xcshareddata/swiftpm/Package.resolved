@@ -1,12 +1,12 @@
 {
   "pins" : [
     {
-      "identity" : "swift-collections",
+      "identity" : "orderedset",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-collections.git",
+      "location" : "https://github.com/Weebly/OrderedSet.git",
       "state" : {
-        "revision" : "a0cb0954ecb21e4e31b0070e6ed5674e8556685a",
-        "version" : "1.6.0"
+        "revision" : "7fdeb65e28febc2d30439947759d4b8e53d3b949",
+        "version" : "6.0.3"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/alexeichhorn/YouTubeKit.git",
       "state" : {
-        "revision" : "65be95dbb1dbd749499e0638871568c823822276",
-        "version" : "0.4.8"
+        "revision" : "7618e15c0fe10c8b0aff86b7241cd90cbe447f35",
+        "version" : "0.4.12"
       }
     }
   ],

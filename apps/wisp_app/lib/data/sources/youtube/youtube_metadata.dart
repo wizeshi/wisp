@@ -3,6 +3,8 @@
 /// YouTube metadata cartridge
 library;
 
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -55,7 +57,7 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
   };
 
   @override
-  bool get supportsAuth => true;
+  bool get supportsAuth => !Platform.isIOS;
 
   @override
   bool get isAuthenticated => _isAuthenticated;
@@ -67,6 +69,7 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
   String? get userId => _userId;
 
   Future<void> restoreSession() async {
+    if (Platform.isIOS) return;
     try {
       final session = await ServiceSessionManager.instance.getSession('youtube');
       if (session != null && session['cookies'] is Map) {
@@ -123,6 +126,10 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     Map<String, String> cookies, {
     String? delegatedSessionId,
   }) async {
+    if (Platform.isIOS) {
+      logger.w('[YouTubeMetadataCartridge] YouTube Music auth is not supported on iOS.');
+      return false;
+    }
     try {
       await ServiceSessionManager.instance.setSession('youtube', {
         'cookies': cookies,
@@ -175,7 +182,9 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
   @override
   Future<void> logout() async {
     try {
-      await WispInnerTubeXMetadataExtractor.instance.clearSession();
+      if (!Platform.isIOS) {
+        await WispInnerTubeXMetadataExtractor.instance.clearSession();
+      }
       await ServiceSessionManager.instance.clearSession('youtube');
       _isAuthenticated = false;
       _userDisplayName = null;
@@ -208,6 +217,11 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     final cached = await getCachedTrackInfo(cleanId);
     if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
       return cached;
+    }
+
+    if (Platform.isIOS) {
+      if (cached != null) return cached;
+      throw UnsupportedError('YouTube track lookup via InnerTubeX is not available on iOS.');
     }
 
     try {
@@ -358,6 +372,11 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
       return cached;
     }
 
+    if (Platform.isIOS) {
+      if (cached != null) return cached;
+      throw UnsupportedError('YouTube album lookup via InnerTubeX is not available on iOS.');
+    }
+
     try {
       final album = await WispInnerTubeXMetadataExtractor.instance.getAlbumInfo(cleanId);
       final generic = innerTubeAlbumToGenericAlbum(album);
@@ -394,6 +413,11 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
       return cached;
     }
 
+    if (Platform.isIOS) {
+      if (cached != null) return cached;
+      throw UnsupportedError('YouTube artist lookup via InnerTubeX is not available on iOS.');
+    }
+
     try {
       final artist = await WispInnerTubeXMetadataExtractor.instance.getArtistInfo(cleanId);
       final generic = innerTubeArtistToGenericArtist(artist);
@@ -426,6 +450,11 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     final cached = await getCachedPlaylistInfo(cleanId);
     if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
       return cached;
+    }
+
+    if (Platform.isIOS) {
+      if (cached != null) return cached;
+      throw UnsupportedError('YouTube playlist lookup via InnerTubeX is not available on iOS.');
     }
 
     try {
@@ -464,6 +493,9 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
       id: 'saved_tracks',
       policy: policy,
       fetcher: () async {
+        if (Platform.isIOS) {
+          return const <PlaylistItem>[];
+        }
         final liked = await WispInnerTubeXMetadataExtractor.instance.getLikedTracks();
         return liked.asMap().entries.map((entry) {
           final idx = entry.key;

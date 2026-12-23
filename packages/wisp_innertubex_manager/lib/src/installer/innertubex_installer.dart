@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:wisp_jvm/wisp_jvm.dart';
-import 'package:wisp_shared/models/youtube_engine.dart';
 
 /// Handles installation of InnerTubeXStreamExtractor and Java runtime.
 class InnerTubeXInstaller {
@@ -17,6 +16,9 @@ class InnerTubeXInstaller {
 
   /// Installs InnerTubeXStreamExtractor and Java 21 runtime, yielding progress updates.
   Stream<EngineInstallProgress> installInnerTubeX() async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('InnerTubeX is not supported on iOS.');
+    }
     if (!await JvmRuntimeManager.instance.isInstalled()) {
       yield* JvmRuntimeManager.instance.installJre();
     }
@@ -26,6 +28,9 @@ class InnerTubeXInstaller {
 
   /// Installs only the InnerTubeXStreamExtractor JAR, assuming Java 21 runtime is installed.
   Stream<EngineInstallProgress> installJarOnly() async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('InnerTubeX is not supported on iOS.');
+    }
     const innerTubeUrl =
         'https://github.com/wizeshi/InnerTubeXStreamExtractor/releases/latest/download/innertubex.jar';
     final supportDirectory = await _wispSupportDirectory.get();

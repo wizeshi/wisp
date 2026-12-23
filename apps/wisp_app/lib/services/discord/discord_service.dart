@@ -15,7 +15,7 @@ import 'package:wisp/services/discord/discord_token_manager.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
 import 'package:wisp_discord_sdk/wisp_discord_sdk.dart';
 
-/// High-level connection state for Wisp's Discord Social SDK integration.
+/// High-level connection state for wisp's Discord Social SDK integration.
 enum DiscordConnectionState {
   unlinked,
   authorizing,
@@ -447,7 +447,9 @@ class DiscordService extends ChangeNotifier {
       _sessionExpired = false;
       return true;
     } on DiscordSdkException catch (e) {
-      logger.w('[Services/Discord] Token refresh failed ($e); degrading silently.');
+      logger.w(
+        '[Services/Discord] Token refresh failed ($e); degrading silently.',
+      );
       if (e.isAuthError || e.errorType == DiscordErrorType.httpError) {
         await _handleSilentSessionInvalidation();
       }
@@ -494,7 +496,8 @@ class DiscordService extends ChangeNotifier {
       case DiscordClientStatus.connected:
       case DiscordClientStatus.reconnecting:
       case DiscordClientStatus.httpWait:
-        if (_connectionState != DiscordConnectionState.authorizing && isLinked) {
+        if (_connectionState != DiscordConnectionState.authorizing &&
+            isLinked) {
           _setConnectionState(DiscordConnectionState.connecting);
         }
         break;

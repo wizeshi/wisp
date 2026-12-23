@@ -948,6 +948,7 @@ class _CanvasVideoState extends State<_CanvasVideo> {
     try {
       final controller = VideoPlayerController.networkUrl(
         Uri.parse(widget.url),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
       _controller = controller;
       await controller.initialize();
@@ -1104,6 +1105,7 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
     try {
       final controller = VideoPlayerController.networkUrl(
         Uri.parse(widget.url),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
       _controller = controller;
       await controller.initialize();

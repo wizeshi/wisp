@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/utils/theme.dart';
@@ -20,9 +22,13 @@ class UninstallOptionsStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.installerColors;
-    final scopeLabel = existing.scope == WindowsInstallScope.allUsers
-        ? 'All Users (requires admin)'
-        : 'Current User';
+    final scopeLabel = Platform.isMacOS
+        ? (existing.scope == WindowsInstallScope.allUsers
+            ? 'All Users (/Applications)'
+            : 'Current User (~/Applications)')
+        : (existing.scope == WindowsInstallScope.allUsers
+            ? 'All Users (requires admin)'
+            : 'Current User');
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(26, 20, 26, 8),

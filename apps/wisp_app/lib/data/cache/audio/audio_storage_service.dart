@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/json.dart';
@@ -143,10 +144,23 @@ class AudioStorageService extends ChangeNotifier {
     if (_initialized) return;
 
     try {
-      final appDir = cacheDirectory ?? await getApplicationCacheDirectory();
+      final appDir = cacheDirectory ??
+          (Platform.isIOS
+              ? await getApplicationSupportDirectory()
+              : await getApplicationCacheDirectory());
       _cacheDirectory = Directory('${appDir.path}/audio_cache');
       if (!await _cacheDirectory!.exists()) {
         await _cacheDirectory!.create(recursive: true);
+      }
+      if (Platform.isIOS && cacheDirectory == null) {
+        try {
+          await const MethodChannel('dev.wizeshi.wisp/system_ui')
+              .invokeMethod<bool>('excludeFromBackup', {
+                'path': _cacheDirectory!.path,
+              });
+        } catch (e) {
+          logger.d('[AudioStorageService] excludeFromBackup skipped: $e');
+        }
       }
 
       await _loadSettings();

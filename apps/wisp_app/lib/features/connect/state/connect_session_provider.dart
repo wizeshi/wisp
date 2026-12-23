@@ -394,6 +394,26 @@ class ConnectSessionProvider extends ChangeNotifier
       }
     }
 
+    if (Platform.isIOS) {
+      try {
+        final info = await DeviceInfoPlugin().iosInfo;
+        final name = info.name.trim();
+        if (name.isNotEmpty && name.toLowerCase() != 'iphone') {
+          return name;
+        }
+        final modelName = info.modelName.trim();
+        if (modelName.isNotEmpty) return modelName;
+        final model = info.model.trim();
+        if (model.isNotEmpty) return model;
+        return 'iOS device';
+      } catch (error) {
+        logger.w(
+          '[Handoff] Failed to resolve iOS device name',
+          error: error,
+        );
+      }
+    }
+
     final host = Platform.localHostname.trim();
     if (host.isNotEmpty) return host;
     return '${Platform.operatingSystem} device';
@@ -2563,6 +2583,8 @@ class SystemUi {
       final opened = await _channel.invokeMethod<bool>('showOutputSwitcher');
       return opened ?? false;
     } on PlatformException {
+      return false;
+    } on MissingPluginException {
       return false;
     }
   }

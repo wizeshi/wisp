@@ -49,6 +49,18 @@ If, for some reason, you can't or it won't work, here's the dependency list:
 - VS BuildTools, with "Desktop development with C++" + "MSVC v142" + "C++ ATL" (use the checkmarks!)
 - Enigma VirtualBox
 
+#### MACOS & IOS
+
+On macOS, install Xcode from the App Store (plus `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`), Homebrew, and Flutter, then run:
+- `scripts/macos/setup.sh` - verifies Xcode/Flutter, installs `git-lfs` and `cocoapods`, pulls Git LFS Discord SDK native binaries, and runs `flutter pub get`.
+- `scripts/macos/build_app.sh` - builds `apps/wisp_app` for macOS release and stages `dist/macos/app/wisp.app`.
+- `scripts/macos/build_installer.sh` - builds `apps/wisp_installer`, embeds `wisp.app` into `Contents/Resources/wisp.app`, ad-hoc signs it, and archives it into `dist/wisp_installer-macos.zip` (pass `--dmg` if you explicitly want a DMG).
+- `scripts/macos/build_ios.sh --simulator` - installs iOS pods and builds `apps/wisp_app` for the iOS Simulator.
+
+Signing note for free personal Apple accounts:
+- Local development uses `CODE_SIGN_STYLE = Automatic` with your personal Apple team in Xcode.
+- Restricted entitlements such as `com.apple.developer.networking.multicast` (iOS 14+ UDP broadcast for LAN Connect) require a paid Apple Developer Program account and are intentionally omitted from `apps/wisp_app/ios/` so free accounts can sign and run locally.
+
 ### Do's and Don'ts
 
 This project has a little list of rules you should follow, starting with some more abstract ones:
