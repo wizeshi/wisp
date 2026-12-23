@@ -79,6 +79,8 @@ class PreferencesProvider extends ChangeNotifier {
       'keep_position_between_restarts';
   static const _keyCartridgePriorityOrderPrefix =
       'cartridge_priority_order_';
+  static const _keyYouTubeEngineOrder = 'youtube_engine_order';
+  static const _keyDisabledYouTubeEngines = 'youtube_disabled_engines';
   static const _keyCartridgeRepositories = 'cartridge_repositories_v1';
   static const _keyPreferredAudioQuality = 'preferred_audio_quality';
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
@@ -327,6 +329,12 @@ class PreferencesProvider extends ChangeNotifier {
           _cartridgeOrders[type] = List.unmodifiable(list);
         }
       }
+      _youtubeEngineOrder = List.unmodifiable(
+        prefs.getStringList(_keyYouTubeEngineOrder) ?? const <String>[],
+      );
+      _disabledYouTubeEngines = List.unmodifiable(
+        prefs.getStringList(_keyDisabledYouTubeEngines) ?? const <String>[],
+      );
       _isLoaded = true;
       notifyListeners();
     } catch (_) {
@@ -337,6 +345,68 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   final Map<String, List<String>> _cartridgeOrders = {};
+  List<String> _youtubeEngineOrder = const [];
+  List<String> _disabledYouTubeEngines = const [];
+
+  List<String> get youtubeEngineOrder => _youtubeEngineOrder;
+  List<String> get disabledYouTubeEngines => _disabledYouTubeEngines;
+
+  bool isYouTubeEngineEnabled(String engineName) {
+    return !_disabledYouTubeEngines.contains(engineName);
+  }
+
+  Future<void> setYouTubeEngineOrder(List<String> order) async {
+    _youtubeEngineOrder = List.unmodifiable(order);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyYouTubeEngineOrder, order);
+    } catch (_) {}
+  }
+
+  Future<void> resetYouTubeEngineOrder() async {
+    _youtubeEngineOrder = const [];
+    _disabledYouTubeEngines = const [];
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_keyYouTubeEngineOrder);
+      await prefs.remove(_keyDisabledYouTubeEngines);
+    } catch (_) {}
+  }
+
+  Future<void> setYouTubeEngineEnabled(String engineName, bool enabled) async {
+    final updated = List<String>.from(_disabledYouTubeEngines);
+    if (enabled) {
+      updated.remove(engineName);
+    } else if (!updated.contains(engineName)) {
+      updated.add(engineName);
+    }
+    _disabledYouTubeEngines = List.unmodifiable(updated);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyDisabledYouTubeEngines, updated);
+    } catch (_) {}
+  }
+
+  static Future<List<String>> getYouTubeEngineOrderStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(_keyYouTubeEngineOrder) ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<String>> getDisabledYouTubeEnginesStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(_keyDisabledYouTubeEngines) ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
 
   List<String> getCartridgeOrder(String type) {
     final list = _cartridgeOrders[type.toLowerCase()];

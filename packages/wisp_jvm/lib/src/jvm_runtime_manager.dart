@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -7,6 +8,20 @@ import 'package:wisp_jvm/src/extract_service.dart';
 import 'package:wisp_jvm/src/platform_info.dart';
 import 'package:wisp_jvm/src/wisp_support_directory.dart';
 import 'package:wisp_shared/models/youtube_engine.dart';
+
+class JvmRuntimeInfo {
+  final bool installed;
+  final String? version;
+  final String? executablePath;
+  final String? directoryPath;
+
+  const JvmRuntimeInfo({
+    required this.installed,
+    this.version,
+    this.executablePath,
+    this.directoryPath,
+  });
+}
 
 class JvmRuntimeManager {
   JvmRuntimeManager._internal() {
@@ -68,6 +83,60 @@ class JvmRuntimeManager {
       return await File(execPath).exists();
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<String?> getInstalledVersion() async {
+    if (Platform.isIOS) return null;
+    try {
+      final execPath = await getJavaExecutablePath();
+      final process = await Process.start(execPath, const ['-version']);
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          process.kill();
+          return -1;
+        },
+      );
+      if (exitCode != 0) return null;
+      final output = '${await stderrFuture}\n${await stdoutFuture}';
+      final match = RegExp(r'version\s+"([^"]+)"').firstMatch(output);
+      if (match != null) return match.group(1)?.trim();
+      final fallback = output
+          .split(RegExp(r'\r?\n'))
+          .map((l) => l.trim())
+          .firstWhere((l) => l.isNotEmpty, orElse: () => '');
+      return fallback.isEmpty ? null : fallback;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<JvmRuntimeInfo> getRuntimeInfo() async {
+    if (Platform.isIOS) {
+      return const JvmRuntimeInfo(installed: false);
+    }
+    try {
+      final javaDir = await getJavaDirectory();
+      final installed = await isInstalled();
+      if (!installed) {
+        return JvmRuntimeInfo(
+          installed: false,
+          directoryPath: javaDir.path,
+        );
+      }
+      final execPath = await getJavaExecutablePath();
+      final version = await getInstalledVersion();
+      return JvmRuntimeInfo(
+        installed: true,
+        version: version,
+        executablePath: execPath,
+        directoryPath: javaDir.path,
+      );
+    } catch (_) {
+      return const JvmRuntimeInfo(installed: false);
     }
   }
 

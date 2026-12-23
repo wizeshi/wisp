@@ -730,6 +730,16 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
                 }
             }
 
+            "getEngineInfo" -> {
+                result.success(
+                    mapOf(
+                        "bundled" to true,
+                        "metrolistVersion" to BuildConfig.INNERTUBEX_VERSION,
+                        "platform" to "android"
+                    )
+                )
+            }
+
             else -> result.notImplemented()
         }
     }

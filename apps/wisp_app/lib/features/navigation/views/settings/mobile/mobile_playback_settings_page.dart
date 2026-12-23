@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -164,6 +166,20 @@ class _MobilePlaybackSettingsPageState
           ),
         if (Platform.isAndroid)
           _buildAndroidBatteryOptimizationTile(context),
+        ListenableBuilder(
+          listenable: YouTubeEnginesService.instance,
+          builder: (context, _) {
+            final prefs = context.watch<PreferencesProvider>();
+            final summary =
+                YouTubeEnginesService.instance.buildSummaryLabel(prefs);
+            return MobileSettingsActionTile(
+              title: 'YouTube engines',
+              subtitle: summary,
+              showChevron: true,
+              onTap: () => AppNavigation.instance.openYouTubeEngines(),
+            );
+          },
+        ),
       ],
     );
   }

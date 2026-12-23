@@ -169,6 +169,11 @@ class AppNavigation {
     return NavigationService.instance.pushSettingsMarketplace<void>();
   }
 
+  Future<void> openYouTubeEngines() {
+    _collapseExpandedLibrary();
+    return NavigationService.instance.pushSettingsYouTubeEngines<void>();
+  }
+
   Future<void> openOnboarding({bool fromSettings = false}) {
     return NavigationService.instance.pushOnboarding<void>(
       fromSettings: fromSettings,

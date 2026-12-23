@@ -93,10 +93,21 @@ class WispYtdlpManagerPlugin :
             "updateYtDlp" -> {
                 CoroutineScope(Dispatchers.Main).launch {
                     try {
-                        updateYtDlp()
-                        result.success(true)
+                        val updateResult = updateYtDlp()
+                        result.success(updateResult)
                     } catch (e: Exception) {
                         result.error("UPDATE_ERROR", e.message, e.toString())
+                    }
+                }
+            }
+
+            "getEngineInfo" -> {
+                CoroutineScope(Dispatchers.Main).launch {
+                    try {
+                        val info = getEngineInfo()
+                        result.success(info)
+                    } catch (e: Exception) {
+                        result.error("ENGINE_INFO_ERROR", e.message, e.toString())
                     }
                 }
             }
@@ -423,8 +434,35 @@ class WispYtdlpManagerPlugin :
         }
     }
 
-    private suspend fun updateYtDlp() = withContext(Dispatchers.IO) {
+    private suspend fun getEngineInfo(): Map<String, Any?> = withContext(Dispatchers.IO) {
         ensureInitialized()
-        YoutubeDL.getInstance().updateYoutubeDL(context)
+        val version = try {
+            YoutubeDL.getInstance().version(context)
+        } catch (_: Exception) {
+            null
+        }
+        val jsRuntimes = buildJsRuntimesOption()
+        val jsRuntimeLabel = if (jsRuntimes.startsWith("node:")) "node" else "quickjs"
+        mapOf(
+            "version" to version,
+            "libraryVersion" to BuildConfig.YOUTUBEDL_ANDROID_VERSION,
+            "jsRuntime" to jsRuntimeLabel,
+            "bundled" to false,
+        )
+    }
+
+    private suspend fun updateYtDlp(): Map<String, Any?> = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val status = YoutubeDL.getInstance().updateYoutubeDL(context)
+        val newVersion = try {
+            YoutubeDL.getInstance().version(context)
+        } catch (_: Exception) {
+            null
+        }
+        mapOf(
+            "updated" to (status == YoutubeDL.UpdateStatus.DONE),
+            "status" to (status?.name ?: "UNKNOWN"),
+            "version" to newVersion,
+        )
     }
 }

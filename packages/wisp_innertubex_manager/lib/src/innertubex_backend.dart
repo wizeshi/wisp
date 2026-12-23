@@ -419,6 +419,17 @@ class InnerTubeXBackend {
     return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  Future<Map<String, dynamic>> getAndroidEngineInfo() async {
+    if (!Platform.isAndroid) {
+      return const {};
+    }
+    final res = await _androidChannel.invokeMethod('getEngineInfo');
+    if (res is Map) {
+      return Map<String, dynamic>.from(res);
+    }
+    return const {};
+  }
+
   Future<void> shutdown() async {
     final pending = _starting;
     _starting = null;

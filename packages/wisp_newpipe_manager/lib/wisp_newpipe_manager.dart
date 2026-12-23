@@ -6,6 +6,34 @@ import "package:wisp_newpipe_manager/services/android_extractor_delegate.dart";
 import "package:wisp_newpipe_manager/installer/newpipe_installer.dart";
 import "package:wisp_newpipe_manager/services/newpipe_daemon_manager.dart";
 
+class NewPipeEngineInfo {
+  final bool supported;
+  final bool installed;
+  final bool bundled;
+  final bool jarExists;
+  final bool jvmInstalled;
+  final bool isRunning;
+  final String? jarPath;
+  final int? jarSizeBytes;
+  final String? version;
+  final String? source;
+  final String? fileName;
+
+  const NewPipeEngineInfo({
+    required this.supported,
+    required this.installed,
+    this.bundled = false,
+    this.jarExists = false,
+    this.jvmInstalled = false,
+    this.isRunning = false,
+    this.jarPath,
+    this.jarSizeBytes,
+    this.version,
+    this.source,
+    this.fileName,
+  });
+}
+
 class NewPipeManager implements YoutubeEngine {
   static final NewPipeManager _instance = NewPipeManager._internal();
 
@@ -35,6 +63,124 @@ class NewPipeManager implements YoutubeEngine {
 
   @override
   Stream<YoutubeEngineState> get stateChanges => _stateController.stream;
+
+  Future<NewPipeEngineInfo> getEngineInfo() async {
+    if (Platform.isIOS) {
+      return const NewPipeEngineInfo(supported: false, installed: false);
+    }
+    if (Platform.isAndroid) {
+      return const NewPipeEngineInfo(
+        supported: true,
+        installed: true,
+        bundled: true,
+        isRunning: true,
+        source: 'bundled',
+      );
+    }
+
+    final supportDirectory = await _supportDirectory.get();
+    final jarFile = File(
+      p.join(supportDirectory.path, 'newpipe', NewPipeInstaller.assetName),
+    );
+    final jarExists = await jarFile.exists();
+    final jvmInstalled = await JvmRuntimeManager.instance.isInstalled();
+    int? sizeBytes;
+    EngineInstallMetadata? meta;
+    String? manifestVersion;
+    if (jarExists) {
+      try {
+        sizeBytes = await jarFile.length();
+      } catch (_) {}
+      meta = await EngineInstallMetadata.readSidecar(jarFile);
+      if (meta?.version == null) {
+        final inspection = await EngineFileUtils.inspectJarFile(jarFile);
+        manifestVersion = inspection.detectedVersion;
+      }
+    }
+    return NewPipeEngineInfo(
+      supported: true,
+      installed: jarExists && jvmInstalled,
+      bundled: false,
+      jarExists: jarExists,
+      jvmInstalled: jvmInstalled,
+      isRunning: NewPipeDaemonManager.instance.isRunning,
+      jarPath: jarFile.path,
+      jarSizeBytes: sizeBytes,
+      version: meta?.version ?? meta?.manifestVersion ?? manifestVersion,
+      source: meta?.source,
+      fileName: meta?.fileName,
+    );
+  }
+
+  Stream<EngineInstallProgress> updateOrReinstall({
+    bool ensureJvm = true,
+    String? downloadUrl,
+    String? releaseVersion,
+    String? expectedSha256,
+  }) async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('NewPipe is not available on iOS.');
+    }
+    if (Platform.isAndroid) {
+      _setState(YoutubeEngineState.ready);
+      return;
+    }
+
+    try {
+      _setState(YoutubeEngineState.updating);
+      yield const EngineInstallProgress('Stopping NewPipe daemon...');
+      await NewPipeDaemonManager.instance.shutdown();
+      if (Platform.isWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+
+      if (ensureJvm && !await JvmRuntimeManager.instance.isInstalled()) {
+        _setState(YoutubeEngineState.installing);
+        yield* JvmRuntimeManager.instance.installJre();
+        _setState(YoutubeEngineState.updating);
+      }
+
+      final installer = NewPipeInstaller();
+      try {
+        yield* installer.installJarOnly(
+          downloadUrl: downloadUrl,
+          releaseVersion: releaseVersion,
+          expectedSha256: expectedSha256,
+        );
+      } finally {
+        await installer.cleanup();
+      }
+      _setState(YoutubeEngineState.ready);
+    } catch (e) {
+      _setState(YoutubeEngineState.unavailable);
+      rethrow;
+    }
+  }
+
+  Future<EngineInstallMetadata> installManualJar(File jarFile) async {
+    if (Platform.isIOS || Platform.isAndroid) {
+      throw UnsupportedError('Manual JAR install is only supported on desktop.');
+    }
+    _setState(YoutubeEngineState.updating);
+    try {
+      await NewPipeDaemonManager.instance.shutdown();
+      if (Platform.isWindows) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      final meta = await NewPipeInstaller().installFromLocalJar(jarFile);
+      _setState(YoutubeEngineState.ready);
+      return meta;
+    } catch (e) {
+      _setState(YoutubeEngineState.unavailable);
+      rethrow;
+    }
+  }
+
+  Future<void> restartDaemon() async {
+    if (Platform.isIOS || Platform.isAndroid) return;
+    await NewPipeDaemonManager.instance.shutdown();
+    _setState(YoutubeEngineState.ready);
+  }
 
   @override
   Stream<EngineInstallProgress> ensureReady({Object? additionalData}) async* {

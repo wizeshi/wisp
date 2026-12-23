@@ -8,6 +8,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/views/marketplace_view.dart';
+import 'package:wisp/features/settings/views/youtube_engines_view.dart';
 
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'app_routes.dart';
@@ -249,6 +250,14 @@ class AppRouter {
                 ),
               ),
               GoRoute(
+                path: AppRoutes.settingsYouTubeEngines,
+                pageBuilder: (context, state) => _buildAdaptivePage(
+                  state: state,
+                  isTab: false,
+                  child: const YouTubeEnginesView(),
+                ),
+              ),
+              GoRoute(
                 path: AppRoutes.lyrics,
                 pageBuilder: (context, state) => _buildAdaptivePage(
                   state: state,
@@ -313,6 +322,15 @@ class AppRouter {
               state: state,
               isTab: false,
               child: const MarketplaceView(),
+            ),
+          ),
+          GoRoute(
+            parentNavigatorKey: rootNavigatorKey,
+            path: AppRoutes.settingsYouTubeEngines,
+            pageBuilder: (context, state) => _buildAdaptivePage(
+              state: state,
+              isTab: false,
+              child: const YouTubeEnginesView(),
             ),
           ),
           GoRoute(

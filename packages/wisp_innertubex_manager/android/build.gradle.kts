@@ -25,10 +25,16 @@ plugins {
     id("com.android.library")
 }
 
+val innertubexVersion = "v0.13.2"
+
 android {
     namespace = "dev.wizeshi.wisp_innertubex_manager"
 
     compileSdk = 37
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -43,6 +49,7 @@ android {
 
     defaultConfig {
         minSdk = 24
+        buildConfigField("String", "INNERTUBEX_VERSION", "\"$innertubexVersion\"")
     }
 }
 
@@ -67,7 +74,7 @@ repositories {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.13.2")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:$innertubexVersion")
     implementation("io.ktor:ktor-client-core:3.6.0")
     implementation("io.ktor:ktor-client-cio:3.6.0")
     implementation("io.ktor:ktor-client-okhttp:3.6.0")

@@ -3,10 +3,43 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wisp_shared/wisp_shared.dart';
 import 'package:wisp_ytdlp_manager/installer/ytdlp_installer.dart';
+
+class YtDlpEngineInfo {
+  final bool supported;
+  final bool installed;
+  final bool ytDlpExists;
+  final bool nodeExists;
+  final String? version;
+  final String? nodeVersion;
+  final String? libraryVersion;
+  final String? jsRuntime;
+  final String? executablePath;
+  final String? nodePath;
+  final int? fileSizeBytes;
+  final String? source;
+  final String? fileName;
+
+  const YtDlpEngineInfo({
+    required this.supported,
+    required this.installed,
+    this.ytDlpExists = false,
+    this.nodeExists = false,
+    this.version,
+    this.nodeVersion,
+    this.libraryVersion,
+    this.jsRuntime,
+    this.executablePath,
+    this.nodePath,
+    this.fileSizeBytes,
+    this.source,
+    this.fileName,
+  });
+}
 
 class WispYtdlpManager implements YoutubeEngine {
   static final WispYtdlpManager _instance = WispYtdlpManager._internal();
@@ -37,7 +70,197 @@ class WispYtdlpManager implements YoutubeEngine {
 
   void _setState(YoutubeEngineState newState) {
     _state = newState;
-    _stateController.add(newState);
+    if (!_stateController.isClosed) {
+      _stateController.add(newState);
+    }
+  }
+
+  Future<String?> getYtDlpVersion() async {
+    if (Platform.isIOS) return null;
+    if (Platform.isAndroid) {
+      try {
+        final info = await platform.invokeMethod<dynamic>('getEngineInfo');
+        if (info is Map) {
+          return info['version'] as String?;
+        }
+      } catch (_) {}
+      return null;
+    }
+    try {
+      final installer = YtDlpInstaller();
+      final ytDlpFile = await installer.getYtDlpFile();
+      if (!await ytDlpFile.exists()) return null;
+      return await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> getNodeVersion() async {
+    if (Platform.isIOS || Platform.isAndroid) return null;
+    try {
+      final installer = YtDlpInstaller();
+      final nodeExec = await installer.getNodeExecutableFile();
+      if (!await nodeExec.exists()) return null;
+      final process = await Process.start(nodeExec.path, const ['--version']);
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          process.kill();
+          return -1;
+        },
+      );
+      await stderrFuture;
+      if (exitCode != 0) return null;
+      final out = (await stdoutFuture).trim();
+      return out.isEmpty ? null : out.split(RegExp(r'\r?\n')).first.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<YtDlpEngineInfo> getEngineInfo() async {
+    if (Platform.isIOS) {
+      return const YtDlpEngineInfo(supported: false, installed: false);
+    }
+    if (Platform.isAndroid) {
+      String? version;
+      String? libraryVersion;
+      String? jsRuntime;
+      try {
+        final info = await platform.invokeMethod<dynamic>('getEngineInfo');
+        if (info is Map) {
+          version = info['version'] as String?;
+          libraryVersion = info['libraryVersion'] as String?;
+          jsRuntime = info['jsRuntime'] as String?;
+        }
+      } catch (_) {}
+      return YtDlpEngineInfo(
+        supported: true,
+        installed: true,
+        ytDlpExists: true,
+        nodeExists: jsRuntime == 'node',
+        version: version,
+        libraryVersion: libraryVersion,
+        jsRuntime: jsRuntime,
+        source: 'managed',
+      );
+    }
+
+    final installer = YtDlpInstaller();
+    final ytDlpFile = await installer.getYtDlpFile();
+    final nodeExec = await installer.getNodeExecutableFile();
+    final ytDlpExists = await ytDlpFile.exists();
+    final nodeExists = await nodeExec.exists();
+    int? sizeBytes;
+    EngineInstallMetadata? meta;
+    String? version;
+    if (ytDlpExists) {
+      try {
+        sizeBytes = await ytDlpFile.length();
+      } catch (_) {}
+      meta = await EngineInstallMetadata.readSidecar(ytDlpFile);
+      version = await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path) ??
+          meta?.version;
+    }
+    final nodeVersion = nodeExists ? await getNodeVersion() : null;
+    return YtDlpEngineInfo(
+      supported: true,
+      installed: ytDlpExists && nodeExists,
+      ytDlpExists: ytDlpExists,
+      nodeExists: nodeExists,
+      version: version,
+      nodeVersion: nodeVersion,
+      executablePath: ytDlpFile.path,
+      nodePath: nodeExec.path,
+      fileSizeBytes: sizeBytes,
+      source: meta?.source,
+      fileName: meta?.fileName,
+    );
+  }
+
+  Future<EngineUpdateCheckResult> checkForUpdate({
+    String? currentVersion,
+    http.Client? client,
+  }) async {
+    final resolvedVersion = currentVersion ?? await getYtDlpVersion();
+    return YtDlpInstaller().checkForUpdate(
+      currentVersion: resolvedVersion,
+      client: client,
+    );
+  }
+
+  Stream<EngineInstallProgress> updateYtDlpDesktop({
+    String? downloadUrl,
+    String? releaseVersion,
+    bool ensureNode = true,
+  }) async* {
+    if (Platform.isIOS || Platform.isAndroid) {
+      throw UnsupportedError('Desktop yt-dlp update is only supported on desktop.');
+    }
+    _setState(YoutubeEngineState.updating);
+    final installer = YtDlpInstaller();
+    try {
+      yield* installer.installYtDlpOnly(
+        downloadUrl: downloadUrl,
+        releaseVersion: releaseVersion,
+      );
+      if (ensureNode) {
+        final nodeExec = await installer.getNodeExecutableFile();
+        if (!await nodeExec.exists()) {
+          _setState(YoutubeEngineState.installing);
+          yield* installer.installNodeOnly();
+        }
+      }
+      _setState(YoutubeEngineState.ready);
+    } catch (_) {
+      _setState(YoutubeEngineState.unavailable);
+      rethrow;
+    } finally {
+      await installer.cleanup();
+    }
+  }
+
+  Stream<EngineInstallProgress> reinstallNodeDesktop() async* {
+    if (Platform.isIOS || Platform.isAndroid) {
+      throw UnsupportedError('Node.js reinstall is only supported on desktop.');
+    }
+    _setState(YoutubeEngineState.installing);
+    final installer = YtDlpInstaller();
+    try {
+      yield* installer.installNodeOnly();
+      _setState(
+        await _isYtdlpInstalled()
+            ? YoutubeEngineState.ready
+            : YoutubeEngineState.unavailable,
+      );
+    } catch (_) {
+      _setState(YoutubeEngineState.unavailable);
+      rethrow;
+    } finally {
+      await installer.cleanup();
+    }
+  }
+
+  Future<String?> installManualBinary(File sourceFile) async {
+    if (Platform.isIOS || Platform.isAndroid) {
+      throw UnsupportedError('Manual yt-dlp install is only supported on desktop.');
+    }
+    _setState(YoutubeEngineState.updating);
+    try {
+      final version = await YtDlpInstaller().installYtDlpFromLocalFile(sourceFile);
+      _setState(
+        await _isYtdlpInstalled()
+            ? YoutubeEngineState.ready
+            : YoutubeEngineState.degraded,
+      );
+      return version;
+    } catch (_) {
+      _setState(YoutubeEngineState.unavailable);
+      rethrow;
+    }
   }
 
   @override
@@ -195,8 +418,8 @@ class WispYtdlpManager implements YoutubeEngine {
     return 'yt-dlp';
   }
 
-  /// Update yt-dlp to the latest version on Android
-  Future<void> updateYtDlp() async {
+  /// Update yt-dlp to the latest version on Android and return structured status.
+  Future<Map<String, dynamic>> updateYtDlpAndroid() async {
     if (!Platform.isAndroid) {
       throw UnimplementedError(
         'YT-DLP update via plugin is only available on Android',
@@ -204,10 +427,19 @@ class WispYtdlpManager implements YoutubeEngine {
     }
 
     try {
-      await platform.invokeMethod<bool>('updateYtDlp');
+      final res = await platform.invokeMethod<dynamic>('updateYtDlp');
+      if (res is Map) {
+        return Map<String, dynamic>.from(res);
+      }
+      return {'updated': res == true, 'status': res == true ? 'DONE' : 'UNKNOWN'};
     } on PlatformException catch (e) {
       throw Exception('YT-DLP update failed: ${e.message}');
     }
+  }
+
+  /// Update yt-dlp to the latest version on Android
+  Future<void> updateYtDlp() async {
+    await updateYtDlpAndroid();
   }
 
   Future<bool> _isYtdlpInstalled() async {

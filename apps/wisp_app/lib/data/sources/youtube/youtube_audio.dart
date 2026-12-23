@@ -17,6 +17,7 @@ import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 enum YouTubeEngine {
   // ignore: constant_identifier_names
@@ -120,13 +121,75 @@ class YouTubeCartridge {
   final YoutubeExplode _youtube = YoutubeExplode();
   static const _platform = MethodChannel('dev.wizeshi.wisp/youtube');
 
-  List<YouTubeEngine> preferredEngineOrder = [
+  static const List<YouTubeEngine> defaultEngineOrder = [
     YouTubeEngine.YouTubeKit,
     YouTubeEngine.NewPipeExtractor,
     YouTubeEngine.InnerTubeX,
     YouTubeEngine.YT_DLP,
     YouTubeEngine.YoutubeExplode,
   ];
+
+  final bool useStoredPreferences;
+
+  List<YouTubeEngine> preferredEngineOrder = List<YouTubeEngine>.from(
+    defaultEngineOrder,
+  );
+
+  YouTubeCartridge({this.useStoredPreferences = true});
+
+  static bool isEngineSupportedOnCurrentPlatform(YouTubeEngine engine) {
+    return switch (engine) {
+      YouTubeEngine.YouTubeKit => isApplePlatform,
+      YouTubeEngine.NewPipeExtractor => Platform.isAndroid || isDesktopPlatform,
+      YouTubeEngine.InnerTubeX => !Platform.isIOS,
+      YouTubeEngine.YT_DLP => isDesktopPlatform || Platform.isAndroid,
+      YouTubeEngine.YoutubeExplode => true,
+    };
+  }
+
+  static List<YouTubeEngine> resolveEngineOrder(
+    List<String> savedOrder,
+    List<String> disabledNames, {
+    bool filterDisabled = true,
+  }) {
+    final byName = <String, YouTubeEngine>{
+      for (final e in YouTubeEngine.values) e.name: e,
+    };
+    final ordered = <YouTubeEngine>[];
+    final seen = <YouTubeEngine>{};
+    for (final name in savedOrder) {
+      final match = byName[name];
+      if (match != null && seen.add(match)) {
+        ordered.add(match);
+      }
+    }
+    for (final engine in defaultEngineOrder) {
+      if (seen.add(engine)) {
+        ordered.add(engine);
+      }
+    }
+    if (!filterDisabled) {
+      return ordered;
+    }
+    final disabledSet = disabledNames.toSet();
+    final enabled =
+        ordered.where((e) => !disabledSet.contains(e.name)).toList();
+    if (enabled.where(isEngineSupportedOnCurrentPlatform).isEmpty) {
+      return ordered;
+    }
+    return enabled;
+  }
+
+  static Future<Map<String, dynamic>?> getYouTubeKitInfo() async {
+    if (!isApplePlatform) return null;
+    try {
+      final res = await _platform.invokeMethod<dynamic>('getYouTubeKitInfo');
+      if (res is Map) {
+        return Map<String, dynamic>.from(res);
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Client identity used for both stream validation and actual playback.
   /// Must stay in sync with the User-Agent used in WispAudioHandler
@@ -443,198 +506,264 @@ class YouTubeCartridge {
     String videoId, {
     String? preferredQuality,
   }) async {
-    final isDesktop = isDesktopPlatform;
+    final List<YouTubeEngine> enginesToTry;
+    if (useStoredPreferences &&
+        _isDefaultOrder(preferredEngineOrder)) {
+      final savedOrder =
+          await PreferencesProvider.getYouTubeEngineOrderStatic();
+      final disabledNames =
+          await PreferencesProvider.getDisabledYouTubeEnginesStatic();
+      enginesToTry = resolveEngineOrder(savedOrder, disabledNames);
+    } else {
+      enginesToTry = preferredEngineOrder;
+    }
 
-    final isNewPipeDesktopAvaliable = isDesktopPlatform;
-
-    final isYouTubeKitAvailable = isApplePlatform;
-    final isNewPipeAvailable = Platform.isAndroid || isNewPipeDesktopAvaliable;
-
-    final isYTDLPAvailable = isDesktopPlatform || Platform.isAndroid;
-    final isInnerTubeXAvailable = !Platform.isIOS;
-
-    for (YouTubeEngine engine in preferredEngineOrder) {
-      String streamURL = '';
-      YouTubeStreamResult? streamResult;
-      bool alreadyValidated = false;
-
-      switch (engine) {
-        case YouTubeEngine.YouTubeKit:
-          if (!isYouTubeKitAvailable) {
-            break;
-          }
-
-          logger.d(
-            '[YouTube/YouTubeKit] Attempting to get stream URL for video ID: $videoId',
-          );
-          try {
-            final result = await _getStreamDetailsUsingYouTubeKit(videoId);
-            streamResult = result;
-            streamURL = result.url;
-
-            const chunkSize = 200;
-            for (int i = 0; i < streamURL.length; i += chunkSize) {
-              final end = (i + chunkSize < streamURL.length)
-                  ? i + chunkSize
-                  : streamURL.length;
-              logger.d(
-                '[YouTube/YouTubeKit] URL part ${(i ~/ chunkSize) + 1}: ${streamURL.substring(i, end)}',
-              );
-            }
-          } catch (e) {
-            logger.w('[YouTube/YouTubeKit] YouTubeKit failed.', error: e);
-          }
-
-          break;
-        case YouTubeEngine.NewPipeExtractor:
-          if (!isNewPipeAvailable) {
-            break;
-          }
-
-          if (isDesktop) {
-            try {
-              streamURL = await _getStreamUrlUsingNewPipeDesktop(videoId);
-              streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
-              alreadyValidated = true;
-            } catch (e) {
-              logger.w(
-                "[YouTube/NewPipe] NewPipeExtractor (desktop) failed, falling back",
-                error: e,
-              );
-            }
-          } else {
-            try {
-              streamURL = await _getStreamUrlUsingNewPipeAndroid(videoId);
-              streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
-              alreadyValidated = true;
-            } catch (e) {
-              logger.w(
-                "[YouTube/NewPipe] NewPipeExtractor failed, falling back to YT-DLP",
-                error: e,
-              );
-            }
-          }
-
-          break;
-        case YouTubeEngine.InnerTubeX:
-          if (!isInnerTubeXAvailable) {
-            break;
-          }
-
-          logger.d(
-            '[YouTube/InnerTubeX] Attempting to get stream details for video ID: $videoId',
-          );
-          try {
-            final details = await WispInnerTubeXEngine.instance.getStreamDetails(
-              videoId,
-              quality: preferredQuality,
-            );
-            final url = details['url'] as String?;
-            if (url != null && url.isNotEmpty) {
-              streamURL = url;
-              final format = (details['format'] as String?) ?? 'opus';
-              final rawBitrate = (details['bitrate'] as num?)?.toInt() ?? 160;
-              final bitrate = rawBitrate > 1000 ? (rawBitrate ~/ 1000) : rawBitrate;
-              final rawHeaders = details['headers'];
-              Map<String, String>? resolvedHeaders;
-              if (rawHeaders is Map && rawHeaders.isNotEmpty) {
-                resolvedHeaders = rawHeaders.map(
-                  (k, v) => MapEntry(k.toString(), v.toString()),
-                );
-              }
-              final expiresAtMs = (details['expiresAtEpochMs'] as num?)?.toInt();
-              final expiresAt = expiresAtMs != null
-                  ? DateTime.fromMillisecondsSinceEpoch(expiresAtMs)
-                  : null;
-              final isSabr = details['isSabr'] as bool? ?? false;
-              final isProgressive = details['isProgressive'] as bool? ?? false;
-              if (isSabr) {
-                final uri = Uri.tryParse(streamURL);
-                if (uri != null &&
-                    (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
-                  alreadyValidated = true;
-                }
-              }
-              streamResult = YouTubeStreamResult(
-                url: streamURL,
-                format: format,
-                bitrate: bitrate,
-                headers: resolvedHeaders,
-                expiresAt: expiresAt,
-                isSabr: isSabr,
-                isProgressive: isProgressive,
-              );
-              logger.d(
-                '[YouTube/InnerTubeX] ✓ Got stream URL via InnerTubeX ($format @ $bitrate kbps, sabr=$isSabr, progressive=$isProgressive)',
-              );
-            }
-          } catch (e) {
-            logger.w('[YouTube/InnerTubeX] InnerTubeX failed.', error: e);
-          }
-
-          break;
-        case YouTubeEngine.YT_DLP:
-          if (!isYTDLPAvailable) {
-            break;
-          }
-
-          if (WispYtdlpManager.instance.state.name != 'ready') {
-            await WispYtdlpManager.instance.ensureReady().drain<void>();
-          }
-
-          logger.d(
-            '[YouTube/YT-DLP] Attempting to get stream URL for video ID: $videoId',
-          );
-          try {
-            final url = await WispYtdlpManager.instance.getStreamUrl(videoId);
-            streamURL = url;
-            streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
-            logger.d(
-              '[YouTube/YT-DLP] ✓ Got stream URL via YT-DLP (${streamURL.length} chars)',
-            );
-          } on MissingPluginException catch (e) {
-            logger.w('[YouTube/YT-DLP] YT-DLP channel unavailable.', error: e);
-          } on PlatformException catch (e) {
-            String errorMsg = e.message ?? 'Unknown platform exception';
-
-            if (errorMsg.contains("Video unavailable")) {
-              // This means a previously cached video ID is no longer valid. Remove it from cache.
-              logger.w('[YouTube/YT-DLP] Video is unavailable.');
-
-              throw VideoUnavailableException('Video is unavailable', e);
-            }
-          } catch (e) {
-            logger.w('[YouTube/YT-DLP] YT-DLP failed.', error: e);
-          }
-
-          break;
-        case YouTubeEngine.YoutubeExplode:
-          try {
-            final result = await _getStreamUsingYoutubeExplode(videoId);
-            streamURL = result.url;
-            streamResult = result;
-            alreadyValidated = true;
-          } catch (e) {
-            logger.w('[YouTube/Explode] Fallback failed', error: e);
-          }
-
-          break;
-      }
-
-      if (streamURL.isNotEmpty) {
-        if (!alreadyValidated &&
-            !await isStreamUrlValid(streamURL, headers: streamResult?.headers)) {
-          logger.w(
-            "[YouTube] Stream URL from $engine is invalid (403/404), trying next engine...",
-          );
-          continue;
-        }
-        return streamResult ?? YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+    for (YouTubeEngine engine in enginesToTry) {
+      final result = await _trySingleEngine(
+        engine,
+        videoId,
+        preferredQuality: preferredQuality,
+        rethrowVideoUnavailable: true,
+      );
+      if (result != null) {
+        return result;
       }
     }
 
     logger.e('[Audio/YouTube] ❌ All methods failed');
     throw YouTubeException('Failed to get stream URL');
+  }
+
+  bool _isDefaultOrder(List<YouTubeEngine> order) {
+    if (order.length != defaultEngineOrder.length) return false;
+    for (var i = 0; i < order.length; i++) {
+      if (order[i] != defaultEngineOrder[i]) return false;
+    }
+    return true;
+  }
+
+  /// Tests a single YouTube engine by resolving a public test video and returns elapsed latency.
+  Future<Duration> testEngine(
+    YouTubeEngine engine, {
+    String testVideoId = 'dQw4w9WgXcQ',
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    if (!isEngineSupportedOnCurrentPlatform(engine)) {
+      throw UnsupportedError('$engine is not supported on this platform.');
+    }
+    final watch = Stopwatch()..start();
+    final result = await _trySingleEngine(
+      engine,
+      testVideoId,
+      preferredQuality: 'AUTO',
+      throwOnError: true,
+    ).timeout(timeout);
+    watch.stop();
+    if (result == null || result.url.isEmpty) {
+      throw YouTubeException('Engine returned no valid stream URL.');
+    }
+    return watch.elapsed;
+  }
+
+  Future<YouTubeStreamResult?> _trySingleEngine(
+    YouTubeEngine engine,
+    String videoId, {
+    String? preferredQuality,
+    bool rethrowVideoUnavailable = false,
+    bool throwOnError = false,
+  }) async {
+    final isDesktop = isDesktopPlatform;
+    if (!isEngineSupportedOnCurrentPlatform(engine)) {
+      if (throwOnError) {
+        throw UnsupportedError('$engine is not supported on this platform.');
+      }
+      return null;
+    }
+
+    String streamURL = '';
+    YouTubeStreamResult? streamResult;
+    bool alreadyValidated = false;
+    Object? lastError;
+
+    switch (engine) {
+      case YouTubeEngine.YouTubeKit:
+        logger.d(
+          '[YouTube/YouTubeKit] Attempting to get stream URL for video ID: $videoId',
+        );
+        try {
+          final result = await _getStreamDetailsUsingYouTubeKit(videoId);
+          streamResult = result;
+          streamURL = result.url;
+
+          const chunkSize = 200;
+          for (int i = 0; i < streamURL.length; i += chunkSize) {
+            final end = (i + chunkSize < streamURL.length)
+                ? i + chunkSize
+                : streamURL.length;
+            logger.d(
+              '[YouTube/YouTubeKit] URL part ${(i ~/ chunkSize) + 1}: ${streamURL.substring(i, end)}',
+            );
+          }
+        } catch (e) {
+          lastError = e;
+          logger.w('[YouTube/YouTubeKit] YouTubeKit failed.', error: e);
+        }
+
+        break;
+      case YouTubeEngine.NewPipeExtractor:
+        if (isDesktop) {
+          try {
+            streamURL = await _getStreamUrlUsingNewPipeDesktop(videoId);
+            streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+            alreadyValidated = true;
+          } catch (e) {
+            lastError = e;
+            logger.w(
+              "[YouTube/NewPipe] NewPipeExtractor (desktop) failed, falling back",
+              error: e,
+            );
+          }
+        } else {
+          try {
+            streamURL = await _getStreamUrlUsingNewPipeAndroid(videoId);
+            streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+            alreadyValidated = true;
+          } catch (e) {
+            lastError = e;
+            logger.w(
+              "[YouTube/NewPipe] NewPipeExtractor failed, falling back to YT-DLP",
+              error: e,
+            );
+          }
+        }
+
+        break;
+      case YouTubeEngine.InnerTubeX:
+        logger.d(
+          '[YouTube/InnerTubeX] Attempting to get stream details for video ID: $videoId',
+        );
+        try {
+          final details = await WispInnerTubeXEngine.instance.getStreamDetails(
+            videoId,
+            quality: preferredQuality,
+          );
+          final url = details['url'] as String?;
+          if (url != null && url.isNotEmpty) {
+            streamURL = url;
+            final format = (details['format'] as String?) ?? 'opus';
+            final rawBitrate = (details['bitrate'] as num?)?.toInt() ?? 160;
+            final bitrate = rawBitrate > 1000 ? (rawBitrate ~/ 1000) : rawBitrate;
+            final rawHeaders = details['headers'];
+            Map<String, String>? resolvedHeaders;
+            if (rawHeaders is Map && rawHeaders.isNotEmpty) {
+              resolvedHeaders = rawHeaders.map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              );
+            }
+            final expiresAtMs = (details['expiresAtEpochMs'] as num?)?.toInt();
+            final expiresAt = expiresAtMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(expiresAtMs)
+                : null;
+            final isSabr = details['isSabr'] as bool? ?? false;
+            final isProgressive = details['isProgressive'] as bool? ?? false;
+            if (isSabr) {
+              final uri = Uri.tryParse(streamURL);
+              if (uri != null &&
+                  (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
+                alreadyValidated = true;
+              }
+            }
+            streamResult = YouTubeStreamResult(
+              url: streamURL,
+              format: format,
+              bitrate: bitrate,
+              headers: resolvedHeaders,
+              expiresAt: expiresAt,
+              isSabr: isSabr,
+              isProgressive: isProgressive,
+            );
+            logger.d(
+              '[YouTube/InnerTubeX] ✓ Got stream URL via InnerTubeX ($format @ $bitrate kbps, sabr=$isSabr, progressive=$isProgressive)',
+            );
+          }
+        } catch (e) {
+          lastError = e;
+          logger.w('[YouTube/InnerTubeX] InnerTubeX failed.', error: e);
+        }
+
+        break;
+      case YouTubeEngine.YT_DLP:
+        if (WispYtdlpManager.instance.state.name != 'ready') {
+          try {
+            await WispYtdlpManager.instance.ensureReady().drain<void>();
+          } catch (e) {
+            lastError = e;
+            logger.w('[YouTube/YT-DLP] ensureReady failed.', error: e);
+            if (throwOnError) rethrow;
+            break;
+          }
+        }
+
+        logger.d(
+          '[YouTube/YT-DLP] Attempting to get stream URL for video ID: $videoId',
+        );
+        try {
+          final url = await WispYtdlpManager.instance.getStreamUrl(videoId);
+          streamURL = url;
+          streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+          logger.d(
+            '[YouTube/YT-DLP] ✓ Got stream URL via YT-DLP (${streamURL.length} chars)',
+          );
+        } on MissingPluginException catch (e) {
+          lastError = e;
+          logger.w('[YouTube/YT-DLP] YT-DLP channel unavailable.', error: e);
+        } on PlatformException catch (e) {
+          lastError = e;
+          final String errorMsg = e.message ?? 'Unknown platform exception';
+
+          if (rethrowVideoUnavailable && errorMsg.contains("Video unavailable")) {
+            logger.w('[YouTube/YT-DLP] Video is unavailable.');
+            throw VideoUnavailableException('Video is unavailable', e);
+          }
+        } catch (e) {
+          lastError = e;
+          logger.w('[YouTube/YT-DLP] YT-DLP failed.', error: e);
+        }
+
+        break;
+      case YouTubeEngine.YoutubeExplode:
+        try {
+          final result = await _getStreamUsingYoutubeExplode(videoId);
+          streamURL = result.url;
+          streamResult = result;
+          alreadyValidated = true;
+        } catch (e) {
+          lastError = e;
+          logger.w('[YouTube/Explode] Fallback failed', error: e);
+        }
+
+        break;
+    }
+
+    if (streamURL.isNotEmpty) {
+      if (!alreadyValidated &&
+          !await isStreamUrlValid(streamURL, headers: streamResult?.headers)) {
+        logger.w(
+          "[YouTube] Stream URL from $engine is invalid (403/404), trying next engine...",
+        );
+        if (throwOnError) {
+          throw YouTubeException('Stream URL returned 403/404/410.');
+        }
+        return null;
+      }
+      return streamResult ?? YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+    }
+
+    if (throwOnError && lastError != null) {
+      if (lastError is Exception) throw lastError;
+      throw YouTubeException(lastError.toString());
+    }
+    return null;
   }
 
   Future<String> _getStreamUrlUsingNewPipeAndroid(String videoID) async {

@@ -61,6 +61,13 @@ class MainFlutterWindow: NSWindow {
           }
         }
 
+      case "getYouTubeKitInfo":
+        result([
+          "available": true,
+          "version": "0.4.12+",
+          "bundled": true
+        ])
+
       default:
         result(FlutterMethodNotImplemented)
       }

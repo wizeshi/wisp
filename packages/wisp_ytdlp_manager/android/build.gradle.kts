@@ -25,10 +25,16 @@ plugins {
     id("com.android.library")
 }
 
+val ytdlAndroidVersion = "0.18.1"
+
 android {
     namespace = "dev.wizeshi.wisp_ytdlp_manager"
 
     compileSdk = 37
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -46,6 +52,7 @@ android {
 
     defaultConfig {
         minSdk = 24
+        buildConfigField("String", "YOUTUBEDL_ANDROID_VERSION", "\"$ytdlAndroidVersion\"")
     }
 
     testOptions {
@@ -72,7 +79,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:library:$ytdlAndroidVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
 }

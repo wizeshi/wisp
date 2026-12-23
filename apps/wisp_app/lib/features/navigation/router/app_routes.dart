@@ -11,6 +11,7 @@ class AppRoutes {
   static const String settingsSection = '/settings/section';
   static const String settingsDownloads = '/settings/downloads';
   static const String settingsMarketplace = '/settings/marketplace';
+  static const String settingsYouTubeEngines = '/settings/youtube-engines';
   static const String list = '/list';
   static const String artist = '/artist';
   static const String user = '/user';

@@ -153,6 +153,10 @@ class NavigationService {
     return router.push<T>(AppRoutes.settingsMarketplace);
   }
 
+  Future<T?> pushSettingsYouTubeEngines<T>() {
+    return router.push<T>(AppRoutes.settingsYouTubeEngines);
+  }
+
   Future<T?> pushOnboarding<T>({bool fromSettings = false}) {
     final uri = Uri(
       path: AppRoutes.onboarding,

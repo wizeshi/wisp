@@ -1,16 +1,39 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wisp_shared/wisp_shared.dart';
 
 class YtDlpInstaller {
   static const String _nodeVersion = 'v24.18.0';
+  static const String githubRepo = 'yt-dlp/yt-dlp';
 
   final DownloadService _downloadService = DownloadService();
   final ExtractService _extractService = ExtractService();
 
   final List<Directory> _workDirectories = [];
+
+  Future<File> getYtDlpFile() async {
+    final supportDirectory =
+        resolveWispSupportDirectory(await getApplicationSupportDirectory());
+    final ytDlpBinaryName = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
+    return File(p.join(supportDirectory.path, 'yt-dlp', ytDlpBinaryName));
+  }
+
+  Future<Directory> getNodeDirectory() async {
+    final supportDirectory =
+        resolveWispSupportDirectory(await getApplicationSupportDirectory());
+    return Directory(p.join(supportDirectory.path, 'node'));
+  }
+
+  Future<File> getNodeExecutableFile() async {
+    final nodeDir = await getNodeDirectory();
+    return Platform.isWindows
+        ? File(p.join(nodeDir.path, 'node.exe'))
+        : File(p.join(nodeDir.path, 'bin', 'node'));
+  }
 
   /// Install YT-DLP and Node.js for desktop platforms
   /// Yields progress updates as installation proceeds
@@ -19,39 +42,101 @@ class YtDlpInstaller {
       throw UnsupportedError('yt-dlp is not supported on iOS.');
     }
 
+    try {
+      yield* installYtDlpOnly();
+      yield* installNodeOnly();
+      yield const EngineInstallProgress(
+        'Installation complete',
+        bytesReceived: 1,
+        totalBytes: 1,
+      );
+    } finally {
+      await cleanup();
+    }
+  }
+
+  /// Downloads/updates only the yt-dlp binary on desktop platforms.
+  Stream<EngineInstallProgress> installYtDlpOnly({
+    String? downloadUrl,
+    String? releaseVersion,
+  }) async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('yt-dlp is not supported on iOS.');
+    }
+
     final platform = WispPlatformInfo.current();
-    final supportDirectory =
-        resolveWispSupportDirectory(await getApplicationSupportDirectory());
-    final ytDlpBinaryName = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
-    final ytDlpFile = File(p.join(supportDirectory.path, 'yt-dlp', ytDlpBinaryName));
-    final nodeDirectory = Directory(p.join(supportDirectory.path, 'node'));
+    final ytDlpFile = await getYtDlpFile();
+    await ytDlpFile.parent.create(recursive: true);
+    final tempFile = File('${ytDlpFile.path}.tmp');
+    final effectiveUrl = (downloadUrl != null && downloadUrl.isNotEmpty)
+        ? downloadUrl
+        : 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp${platform.ytDlpAssetSuffix}';
 
     try {
-      // Download yt-dlp
       yield const EngineInstallProgress('Downloading yt-dlp...');
-      await ytDlpFile.parent.create(recursive: true);
-
       await for (final progress in _downloadWithProgress(
-        url:
-            'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp${platform.ytDlpAssetSuffix}',
-        destination: ytDlpFile,
+        url: effectiveUrl,
+        destination: tempFile,
       )) {
         yield progress;
       }
 
       if (!Platform.isWindows) {
-        final chmodRes = await Process.run('chmod', ['755', ytDlpFile.path]);
+        final chmodRes = await Process.run('chmod', ['755', tempFile.path]);
         if (chmodRes.exitCode != 0) {
           throw ProcessException(
             'chmod',
-            ['755', ytDlpFile.path],
+            ['755', tempFile.path],
             chmodRes.stderr.toString().trim(),
             chmodRes.exitCode,
           );
         }
       }
 
-      // Download Node.js
+      yield const EngineInstallProgress('Installing yt-dlp...');
+      await EngineFileUtils.atomicReplaceFile(tempFile, ytDlpFile);
+
+      String? installedVersion = releaseVersion;
+      try {
+        installedVersion = await probeYtDlpVersion(ytDlpFile.path) ?? releaseVersion;
+      } catch (_) {}
+
+      final digest = await EngineFileUtils.computeFileSha256(ytDlpFile);
+      await EngineInstallMetadata.writeSidecar(
+        ytDlpFile,
+        EngineInstallMetadata(
+          version: installedVersion,
+          sha256: digest,
+          installedAt: DateTime.now(),
+          source: 'github',
+          fileName: p.basename(ytDlpFile.path),
+        ),
+      );
+
+      yield const EngineInstallProgress(
+        'yt-dlp updated',
+        bytesReceived: 1,
+        totalBytes: 1,
+      );
+    } finally {
+      try {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Downloads and installs only the Node.js runtime on desktop platforms.
+  Stream<EngineInstallProgress> installNodeOnly() async* {
+    if (Platform.isIOS) {
+      throw UnsupportedError('Node.js runtime is not supported on iOS.');
+    }
+
+    final platform = WispPlatformInfo.current();
+    final nodeDirectory = await getNodeDirectory();
+
+    try {
       yield const EngineInstallProgress('Downloading Node.js...');
       final extension = platform.archiveExtension;
       File? nodeArchive;
@@ -69,7 +154,6 @@ class YtDlpInstaller {
         }
       }
 
-      // Extract Node.js
       yield const EngineInstallProgress('Extracting Node.js...');
       if (nodeArchive != null) {
         final extractedNodeDirectory = Directory(
@@ -88,7 +172,6 @@ class YtDlpInstaller {
           );
         }
 
-        // Find and move Node.js
         yield const EngineInstallProgress('Installing Node.js...');
         final nodeHome = await _findDirectoryContaining(
           extractedNodeDirectory,
@@ -109,12 +192,168 @@ class YtDlpInstaller {
       }
 
       yield const EngineInstallProgress(
-        'Installation complete',
+        'Node.js runtime installed',
         bytesReceived: 1,
         totalBytes: 1,
       );
     } finally {
       await cleanup();
+    }
+  }
+
+  /// Installs a user-provided local yt-dlp binary and verifies it runs `--version`.
+  Future<String?> installYtDlpFromLocalFile(File sourceFile) async {
+    if (Platform.isIOS || Platform.isAndroid) {
+      throw UnsupportedError('Manual yt-dlp install is only supported on desktop.');
+    }
+    if (!await sourceFile.exists()) {
+      throw const FileSystemException('Selected yt-dlp file does not exist.');
+    }
+    final size = await sourceFile.length();
+    if (size < 1024) {
+      throw const FormatException('Selected file is too small to be a valid yt-dlp executable.');
+    }
+
+    final ytDlpFile = await getYtDlpFile();
+    await ytDlpFile.parent.create(recursive: true);
+    final tempFile = File('${ytDlpFile.path}.manual.tmp');
+    final backupFile = File('${ytDlpFile.path}.bak');
+    var hadExisting = false;
+
+    try {
+      await sourceFile.copy(tempFile.path);
+      if (!Platform.isWindows) {
+        final chmodRes = await Process.run('chmod', ['755', tempFile.path]);
+        if (chmodRes.exitCode != 0) {
+          throw ProcessException(
+            'chmod',
+            ['755', tempFile.path],
+            chmodRes.stderr.toString().trim(),
+            chmodRes.exitCode,
+          );
+        }
+      }
+
+      // Verify executable works before replacing the current install.
+      final probedVersion = await probeYtDlpVersion(tempFile.path);
+      if (probedVersion == null || probedVersion.isEmpty) {
+        throw const FormatException(
+          'Selected file could not be verified with "--version".',
+        );
+      }
+
+      if (await ytDlpFile.exists()) {
+        hadExisting = true;
+        try {
+          if (await backupFile.exists()) await backupFile.delete();
+          await ytDlpFile.copy(backupFile.path);
+        } catch (_) {
+          hadExisting = false;
+        }
+      }
+
+      await EngineFileUtils.atomicReplaceFile(tempFile, ytDlpFile);
+      if (hadExisting && await backupFile.exists()) {
+        try {
+          await backupFile.delete();
+        } catch (_) {}
+      }
+
+      final digest = await EngineFileUtils.computeFileSha256(ytDlpFile);
+      await EngineInstallMetadata.writeSidecar(
+        ytDlpFile,
+        EngineInstallMetadata(
+          version: probedVersion,
+          sha256: digest,
+          installedAt: DateTime.now(),
+          source: 'manual',
+          fileName: p.basename(sourceFile.path),
+        ),
+      );
+      return probedVersion;
+    } catch (_) {
+      if (hadExisting && await backupFile.exists() && !await ytDlpFile.exists()) {
+        try {
+          await backupFile.rename(ytDlpFile.path);
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      try {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Runs `<executable> --version` and returns the trimmed version string.
+  static Future<String?> probeYtDlpVersion(String executable) async {
+    try {
+      final process = await Process.start(executable, const ['--version']);
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          process.kill();
+          return -1;
+        },
+      );
+      await stderrFuture;
+      if (exitCode != 0) return null;
+      final out = (await stdoutFuture).trim();
+      if (out.isEmpty) return null;
+      return out.split(RegExp(r'\r?\n')).first.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Checks GitHub Releases for a newer yt-dlp version.
+  Future<EngineUpdateCheckResult> checkForUpdate({
+    String? currentVersion,
+    http.Client? client,
+  }) async {
+    final now = DateTime.now();
+    try {
+      final release = await GitHubReleaseChecker.fetchLatestRelease(
+        githubRepo,
+        client: client,
+      );
+      final latestVersion = release.tagName.isNotEmpty ? release.tagName : null;
+      String? downloadUrl;
+      String? expectedSha;
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        final platform = WispPlatformInfo.current();
+        final assetName = 'yt-dlp${platform.ytDlpAssetSuffix}';
+        final asset = release.findAsset(assetName);
+        downloadUrl = asset?.downloadUrl ??
+            'https://github.com/yt-dlp/yt-dlp/releases/latest/download/$assetName';
+        expectedSha = asset?.sha256Digest;
+      }
+
+      final updateAvailable = latestVersion != null &&
+          (currentVersion == null ||
+              currentVersion.isEmpty ||
+              !EngineFileUtils.isSameVersion(currentVersion, latestVersion));
+
+      return EngineUpdateCheckResult(
+        installedVersion: currentVersion,
+        latestVersion: latestVersion,
+        updateAvailable: updateAvailable,
+        downloadUrl: downloadUrl,
+        expectedSha256: expectedSha,
+        releaseNotes: release.body.isEmpty ? null : release.body,
+        checkedAt: now,
+      );
+    } catch (e) {
+      return EngineUpdateCheckResult(
+        installedVersion: currentVersion,
+        updateAvailable: false,
+        checkedAt: now,
+        error: e.toString(),
+      );
     }
   }
 

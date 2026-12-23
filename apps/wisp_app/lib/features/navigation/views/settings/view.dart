@@ -31,6 +31,7 @@ import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
 import 'package:wisp/features/settings/widgets/discord_settings_card.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/features/settings/widgets/update_widget.dart';
+import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_category_page.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_home.dart';
@@ -1620,8 +1621,79 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 16),
                 _buildAndroidBatteryOptimizationRow(),
               ],
+              const SizedBox(height: 16),
+              _buildYouTubeEnginesRow(prefs),
             ],
           ),
+        );
+      },
+    );
+  }
+
+  Widget _buildYouTubeEnginesRow(PreferencesProvider prefs) {
+    final colors = context.colors;
+    return ListenableBuilder(
+      listenable: YouTubeEnginesService.instance,
+      builder: (context, _) {
+        final service = YouTubeEnginesService.instance;
+        final updates = service.updatesAvailableCount;
+        final amberAccent = colors.isDark ? Colors.amber : Colors.amber[800]!;
+        final summary = service.buildSummaryLabel(prefs);
+
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'YouTube Engines',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                        ),
+                      ),
+                      if (updates > 0) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: amberAccent.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$updates ${updates == 1 ? 'update' : 'updates'}',
+                            style: TextStyle(
+                              color: amberAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    summary,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            GenericOutlinedButton(
+              onPressed: () => AppNavigation.instance.openYouTubeEngines(),
+              child: const Text('Manage'),
+            ),
+          ],
         );
       },
     );
