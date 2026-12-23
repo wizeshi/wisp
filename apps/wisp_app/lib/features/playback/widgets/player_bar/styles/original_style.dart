@@ -150,14 +150,12 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
                   child: Row(
                     children: [
                       Flexible(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 16),
-                            child: _DesktopTrackInfo(
-                              currentTrack: currentTrack,
-                              appStyle: AppStyle.Original,
-                            ),
+                        fit: FlexFit.loose,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 16),
+                          child: _DesktopTrackInfo(
+                            currentTrack: currentTrack,
+                            appStyle: AppStyle.Original,
                           ),
                         ),
                       ),
