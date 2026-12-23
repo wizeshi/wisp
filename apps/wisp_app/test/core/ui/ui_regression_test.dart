@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +13,7 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_about_settings_page.dart';
+import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -254,6 +256,25 @@ void main() {
         materialSwitch.activeThumbColor,
         lightTheme.colorScheme.primary,
       );
+
+      final appleTheme = AppTheme.dark(appStyle: AppStyle.AppleMusic);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appleTheme,
+          home: Scaffold(
+            body: GenericSwitch(
+              style: AppStyle.AppleMusic,
+              value: false,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      final appleSwitch = tester.widget<LiquidGlassSwitch>(
+        find.byType(LiquidGlassSwitch),
+      );
+      expect(appleSwitch.thumbColor, Colors.white);
     });
   });
 
@@ -292,6 +313,36 @@ void main() {
 
       final forgetText = tester.widget<Text>(find.text('Forget'));
       expect(forgetText.style?.color, Colors.red[700]);
+    });
+  });
+
+  group('AnimatedLyricsPreviewList inset handling', () {
+    testWidgets('uses EdgeInsets.zero even under top MediaQuery padding', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Spotify),
+          home: const MediaQuery(
+            data: MediaQueryData(padding: EdgeInsets.only(top: 48)),
+            child: Scaffold(
+              body: AnimatedLyricsPreviewList(
+                lines: [
+                  LyricsLine(content: 'First line', startTimeMs: 0),
+                  LyricsLine(content: 'Second line', startTimeMs: 1000),
+                ],
+                textStyle: TextStyle(fontSize: 16),
+                enableWordFill: false,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final animatedList = tester.widget<AnimatedList>(
+        find.byType(AnimatedList),
+      );
+      expect(animatedList.padding, EdgeInsets.zero);
     });
   });
 }

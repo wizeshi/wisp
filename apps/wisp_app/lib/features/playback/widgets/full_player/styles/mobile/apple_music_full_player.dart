@@ -1076,7 +1076,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       children: [
         _buildProgressBar(context, player),
         const SizedBox(height: 12),
-        _buildPlaybackControls(context, player),
+        _buildPlaybackControls(context, player, btnColor),
         const SizedBox(height: 8),
         _buildSecondaryControls(context, btnColor, mode),
       ],
@@ -1524,47 +1524,14 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   ) {
     return SizedBox(
       height: 56,
-      child: Selector2<
-        global_audio_player.WispAudioHandler,
-        ConnectSessionProvider,
-        ({
-          bool isDJMode,
-          bool shuffleEnabled,
-          global_audio_player.RepeatMode repeatMode,
-          bool isLinked,
-        })
-      >(
-        selector: (context, player, connect) => (
-          isDJMode: player.isDJMode,
-          shuffleEnabled: player.shuffleEnabled,
-          repeatMode: player.repeatMode,
-          isLinked: connect.isLinked,
-        ),
-        builder: (context, state, child) {
-          final handoffColor = state.isLinked ? btnColor : Colors.grey[200];
-          final shuffleSelected = !state.isDJMode && state.shuffleEnabled;
-          final repeatSelected =
-              !state.isDJMode &&
-              state.repeatMode != global_audio_player.RepeatMode.off;
+      child: Selector<ConnectSessionProvider, bool>(
+        selector: (context, connect) => connect.isLinked,
+        builder: (context, isLinked, child) {
+          final handoffColor = isLinked ? btnColor : Colors.grey[200];
 
           return Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              GenericIconButton(
-                style: AppStyle.AppleMusic,
-                icon: const Icon(CupertinoIcons.shuffle),
-                iconSize: 22,
-                color: state.isDJMode
-                    ? Colors.grey[600]
-                    : (shuffleSelected ? btnColor : Colors.grey[200]),
-                onPressed: state.isDJMode
-                    ? null
-                    : () => _deferAsyncAction(
-                        () => context
-                            .read<PlaybackCoordinator>()
-                            .toggleShuffle(),
-                      ),
-              ),
               GenericIconButton(
                 style: AppStyle.AppleMusic,
                 icon: const Icon(CupertinoIcons.quote_bubble),
@@ -1599,25 +1566,6 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                       ? _ApplePlayerViewMode.nowPlaying
                       : _ApplePlayerViewMode.queue,
                 ),
-              ),
-              GenericIconButton(
-                style: AppStyle.AppleMusic,
-                icon: Icon(
-                  state.repeatMode == global_audio_player.RepeatMode.one
-                      ? CupertinoIcons.repeat_1
-                      : CupertinoIcons.repeat,
-                ),
-                iconSize: 22,
-                color: state.isDJMode
-                    ? Colors.grey[600]
-                    : (repeatSelected ? btnColor : Colors.grey[200]),
-                onPressed: state.isDJMode
-                    ? null
-                    : () => _deferAsyncAction(
-                        () => context
-                            .read<PlaybackCoordinator>()
-                            .toggleRepeat(),
-                      ),
               ),
             ],
           );
@@ -1796,17 +1744,44 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   Widget _buildPlaybackControls(
     BuildContext context,
     global_audio_player.WispAudioHandler player,
+    Color btnColor,
   ) {
+    final shuffleSelected = !player.isDJMode && player.shuffleEnabled;
+    final repeatSelected =
+        !player.isDJMode &&
+        player.repeatMode != global_audio_player.RepeatMode.off;
+
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceAround,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        // Shuffle
+        GenericIconButton(
+          style: AppStyle.AppleMusic,
+          icon: const Icon(CupertinoIcons.shuffle),
+          iconSize: 22,
+          color: player.isDJMode
+              ? Colors.grey[600]
+              : (shuffleSelected ? btnColor : Colors.grey[200]),
+          padding: const EdgeInsets.all(6),
+          minimumSize: const Size(38, 38),
+          alignment: Alignment.center,
+          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+          onPressed: player.isDJMode
+              ? null
+              : () => _deferAsyncAction(
+                  () => context.read<PlaybackCoordinator>().toggleShuffle(),
+                ),
+        ),
         // Previous
         GenericIconButton(
           style: AppStyle.AppleMusic,
           icon: const Icon(CupertinoIcons.backward_fill),
-          iconSize: 36,
+          iconSize: 42,
           color: Colors.white,
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(6),
+          minimumSize: const Size(48, 48),
+          alignment: Alignment.center,
           onPressed: player.queueTracks.isEmpty
               ? null
               : () {
@@ -1819,14 +1794,38 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
         GenericIconButton(
           style: AppStyle.AppleMusic,
           icon: const Icon(CupertinoIcons.forward_fill),
-          iconSize: 36,
+          iconSize: 42,
           color: Colors.white,
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(6),
+          minimumSize: const Size(48, 48),
+          alignment: Alignment.center,
           onPressed: player.queueTracks.isEmpty
               ? null
               : () {
                   context.read<PlaybackCoordinator>().skipNext();
                 },
+        ),
+        // Repeat
+        GenericIconButton(
+          style: AppStyle.AppleMusic,
+          icon: Icon(
+            player.repeatMode == global_audio_player.RepeatMode.one
+                ? CupertinoIcons.repeat_1
+                : CupertinoIcons.repeat,
+          ),
+          iconSize: 22,
+          color: player.isDJMode
+              ? Colors.grey[600]
+              : (repeatSelected ? btnColor : Colors.grey[200]),
+          padding: const EdgeInsets.all(6),
+          minimumSize: const Size(38, 38),
+          alignment: Alignment.center,
+          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+          onPressed: player.isDJMode
+              ? null
+              : () => _deferAsyncAction(
+                  () => context.read<PlaybackCoordinator>().toggleRepeat(),
+                ),
         ),
       ],
     );
@@ -1842,8 +1841,8 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final isLoading = _isUiLoading(player, useHandoffState);
     if (isLoading) {
       return const SizedBox(
-        width: 72,
-        height: 72,
+        width: 76,
+        height: 76,
         child: DecoratedBox(
           decoration: BoxDecoration(shape: BoxShape.circle),
           child: Center(
@@ -1861,16 +1860,18 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     );
 
     return Container(
-      width: 72,
-      height: 72,
+      width: 76,
+      height: 76,
       decoration: const BoxDecoration(shape: BoxShape.circle),
       child: GenericIconButton(
         style: AppStyle.AppleMusic,
         icon: Icon(
           isPlaying ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
         ),
-        iconSize: 48,
+        iconSize: 54,
         color: Colors.white,
+        minimumSize: const Size.square(76),
+        alignment: Alignment.center,
         padding: EdgeInsets.zero,
         onPressed: () {
           if (isPlaying) {
@@ -2118,10 +2119,11 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                                             builder: (ctx, lyricsCartridge, _) =>
                                                 _buildSingleLyricsLine(
                                                   ctx,
-                                                  player, lyricsCartridge,
+                                                  player,
+                                                  lyricsCartridge,
                                                 ),
                                           ),
-                                          const SizedBox(height: 12),
+                                          const Spacer(),
                                           _buildTrackInfo(
                                             context,
                                             currentTrack,
@@ -2388,59 +2390,56 @@ class _AppleSingleLineLyricsGateState
       return const SizedBox.shrink();
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 320),
-        switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
-        switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
-        layoutBuilder: (currentChild, previousChildren) {
-          return Stack(
-            alignment: Alignment.centerLeft,
-            children: [...previousChildren, ?currentChild],
-          );
-        },
-        transitionBuilder: (child, animation) {
-          final isRemoving = animation.status == AnimationStatus.reverse;
-          final tween = isRemoving
-              ? Tween<Offset>(begin: Offset.zero, end: const Offset(0, -0.2))
-              : Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
+      switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: Alignment.centerLeft,
+          children: [...previousChildren, ?currentChild],
+        );
+      },
+      transitionBuilder: (child, animation) {
+        final isRemoving = animation.status == AnimationStatus.reverse;
+        final tween = isRemoving
+            ? Tween<Offset>(begin: Offset.zero, end: const Offset(0, -0.2))
+            : Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero);
 
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: tween.animate(animation),
-              child: child,
-            ),
-          );
-        },
-        child: line == null
-            ? const SizedBox(
-                key: ValueKey<String>('lyrics-waiting-placeholder'),
-                width: double.infinity,
-                height: 18,
-              )
-            : WordFillLyricsLine(
-                key: ValueKey<String>(
-                  '${line.startTimeMs}_${line.content.trim()}',
-                ),
-                line: line,
-                positionMs: effectivePosition,
-                isActive: effectivePosition >= line.startTimeMs,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.left,
-                textStyle: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-                activeColor: Colors.white,
-                inactiveColor: Colors.grey[400]!,
-                enableTicker: true,
-                pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: tween.animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: line == null
+          ? const SizedBox(
+              key: ValueKey<String>('lyrics-waiting-placeholder'),
+              width: double.infinity,
+              height: 18,
+            )
+          : WordFillLyricsLine(
+              key: ValueKey<String>(
+                '${line.startTimeMs}_${line.content.trim()}',
               ),
-      ),
+              line: line,
+              positionMs: effectivePosition,
+              isActive: effectivePosition >= line.startTimeMs,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+              textStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+              activeColor: Colors.white,
+              inactiveColor: Colors.grey[400]!,
+              enableTicker: true,
+              pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+            ),
     );
   }
 }

@@ -229,6 +229,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
   Widget build(BuildContext context) {
     return AnimatedList(
       key: _listKey,
+      padding: EdgeInsets.zero,
       clipBehavior: Clip.hardEdge,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),

@@ -1203,10 +1203,11 @@ class _OriginalMobileFullScreenPlayerState
                                         builder: (ctx, lyricsCartridge, _) =>
                                             _buildSingleLyricsLine(
                                               ctx,
-                                              player, lyricsCartridge,
+                                              player,
+                                              lyricsCartridge,
                                             ),
                                       ),
-                                      const SizedBox(height: 12),
+                                      const Spacer(),
                                       _buildTrackInfo(
                                         context,
                                         currentTrack,
@@ -1510,27 +1511,24 @@ class _OriginalSingleLineLyricsGateState
     }
     final effectivePosition = _current.effectivePosition;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 280),
-        child: WordFillLyricsLine(
-          key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
-          line: line,
-          positionMs: effectivePosition,
-          isActive: effectivePosition >= line.startTimeMs,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textStyle: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-          activeColor: Colors.white,
-          inactiveColor: Colors.white.withValues(alpha: 0.45),
-          enableTicker: true,
-          pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 280),
+      child: WordFillLyricsLine(
+        key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
+        line: line,
+        positionMs: effectivePosition,
+        isActive: effectivePosition >= line.startTimeMs,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
         ),
+        activeColor: Colors.white,
+        inactiveColor: Colors.white.withValues(alpha: 0.45),
+        enableTicker: true,
+        pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
       ),
     );
   }

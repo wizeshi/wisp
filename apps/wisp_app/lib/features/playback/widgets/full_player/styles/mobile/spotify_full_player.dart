@@ -1208,43 +1208,69 @@ class _SpotifyMobileFullScreenPlayerState
                                     children: [
                                       _buildHeader(ctx),
                                       Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Expanded(
-                                              child: Center(
-                                                child: hasCanvas
-                                                    ? _buildHiddenArtworkPlaceholder(
-                                                        context,
-                                                      )
-                                                    : _buildAlbumArt(
-                                                        ctx,
-                                                        imageUrl,
-                                                      ),
-                                              ),
-                                            ),
-                                            Consumer<LyricsCartridge>(
-                                              builder: (ctx, lyricsCartridge, _) =>
-                                                  _buildSingleLyricsLine(
-                                                    ctx,
-                                                    player, lyricsCartridge,
+                                        child: LayoutBuilder(
+                                          builder: (ctx, constraints) {
+                                            final availableForCover = math.max(
+                                              160.0,
+                                              constraints.maxHeight - 124.0,
+                                            );
+                                            final coverSize = math.min(
+                                              constraints.maxWidth,
+                                              availableForCover,
+                                            );
+                                            final topSpacerHeight = math.max(
+                                              0.0,
+                                              (availableForCover - coverSize) /
+                                                  2.0,
+                                            );
+
+                                            return Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                SizedBox(
+                                                  height: topSpacerHeight,
+                                                ),
+                                                SizedBox(
+                                                  width: constraints.maxWidth,
+                                                  height: coverSize,
+                                                  child: Center(
+                                                    child: hasCanvas
+                                                        ? _buildHiddenArtworkPlaceholder(
+                                                            ctx,
+                                                          )
+                                                        : _buildAlbumArt(
+                                                            ctx,
+                                                            imageUrl,
+                                                          ),
                                                   ),
-                                            ),
-                                            const SizedBox(height: 12),
-                                            _buildTrackInfo(
-                                              ctx,
-                                              currentTrack,
-                                              btnColor,
-                                              (currentTrack
-                                                          ?.thumbnailUrl
-                                                          .isNotEmpty ==
-                                                      true &&
-                                                  hasCanvas &&
-                                                  useCanvas),
-                                            ),
-                                            const SizedBox(height: 10),
-                                          ],
+                                                ),
+                                                const Spacer(),
+                                                Consumer<LyricsCartridge>(
+                                                  builder:
+                                                      (ctx, lyricsCartridge, _) =>
+                                                          _buildSingleLyricsLine(
+                                                            ctx,
+                                                            player,
+                                                            lyricsCartridge,
+                                                          ),
+                                                ),
+                                                const Spacer(),
+                                                _buildTrackInfo(
+                                                  ctx,
+                                                  currentTrack,
+                                                  btnColor,
+                                                  (currentTrack
+                                                              ?.thumbnailUrl
+                                                              .isNotEmpty ==
+                                                          true &&
+                                                      hasCanvas &&
+                                                      useCanvas),
+                                                ),
+                                                const SizedBox(height: 10),
+                                              ],
+                                            );
+                                          },
                                         ),
                                       ),
                                       _buildPlayerControls(
@@ -1288,7 +1314,22 @@ class _SpotifyMobileFullScreenPlayerState
                     )
                   : CoverGradientContainer(child: content);
 
-              return foreground;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                        child: ColoredBox(
+                          color: Colors.black.withValues(alpha: 0.16),
+                        ),
+                      ),
+                    ),
+                  ),
+                  foreground,
+                ],
+              );
             }
 
             if (!canUseCanvas || canvasFuture == null) {
@@ -1473,64 +1514,61 @@ class _SpotifySingleLineLyricsGateState
       return const SizedBox.shrink();
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 320),
-        switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
-        switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
-        layoutBuilder: (currentChild, previousChildren) {
-          return Stack(
-            alignment: Alignment.centerLeft,
-            children: [...previousChildren, ?currentChild],
-          );
-        },
-        transitionBuilder: (child, animation) {
-          final isRemoving = animation.status == AnimationStatus.reverse;
-          final tween = isRemoving
-              ? Tween<Offset>(
-                  begin: Offset.zero,
-                  end: const Offset(0, -0.2),
-                )
-              : Tween<Offset>(
-                  begin: const Offset(0, 0.2),
-                  end: Offset.zero,
-                );
-
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: tween.animate(animation),
-              child: child,
-            ),
-          );
-        },
-        child: line == null
-            ? const SizedBox(
-                key: ValueKey<String>('lyrics-waiting-placeholder'),
-                width: double.infinity,
-                height: 19,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
+      switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: Alignment.centerLeft,
+          children: [...previousChildren, ?currentChild],
+        );
+      },
+      transitionBuilder: (child, animation) {
+        final isRemoving = animation.status == AnimationStatus.reverse;
+        final tween = isRemoving
+            ? Tween<Offset>(
+                begin: Offset.zero,
+                end: const Offset(0, -0.2),
               )
-            : WordFillLyricsLine(
-                key: ValueKey<String>(
-                  '${line.startTimeMs}_${line.content.trim()}',
-                ),
-                line: line,
-                positionMs: effectivePosition,
-                isActive: effectivePosition >= line.startTimeMs,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textStyle: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-                activeColor: Colors.white,
-                inactiveColor: Colors.grey[400]!,
-                enableTicker: true,
-                pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+            : Tween<Offset>(
+                begin: const Offset(0, 0.2),
+                end: Offset.zero,
+              );
+
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: tween.animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: line == null
+          ? const SizedBox(
+              key: ValueKey<String>('lyrics-waiting-placeholder'),
+              width: double.infinity,
+              height: 19,
+            )
+          : WordFillLyricsLine(
+              key: ValueKey<String>(
+                '${line.startTimeMs}_${line.content.trim()}',
               ),
-      ),
+              line: line,
+              positionMs: effectivePosition,
+              isActive: effectivePosition >= line.startTimeMs,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              activeColor: Colors.white,
+              inactiveColor: Colors.grey[400]!,
+              enableTicker: true,
+              pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+            ),
     );
   }
 }
@@ -1632,7 +1670,7 @@ class _SpotifyPreviewPositionGateState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 12.0),
+            padding: const EdgeInsets.only(bottom: 8.0),
             child: Row(
               children: [
                 const Expanded(
@@ -1652,6 +1690,12 @@ class _SpotifyPreviewPositionGateState
                   icon: const Icon(Icons.lyrics_outlined),
                   iconSize: 20,
                   color: Colors.white,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  visualDensity: VisualDensity.compact,
                   splashRadius: 18,
                 ),
               ],
