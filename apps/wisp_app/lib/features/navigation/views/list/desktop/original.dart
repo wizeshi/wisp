@@ -16,7 +16,12 @@ import 'package:wisp/shared/widgets/display/hover_underline.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
-import '../view.dart' show SharedListType, ListSortMethod;
+import '../view.dart'
+    show
+        SharedListType,
+        ListSortMethod,
+        formatListTrackCount,
+        formatListTotalDuration;
 
 class DesktopOriginalListView extends StatefulWidget {
   final String id;
@@ -193,15 +198,6 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     if (shouldShow != _showStickyBarNotifier.value) {
       _showStickyBarNotifier.value = shouldShow;
     }
-  }
-
-  String _formatDuration(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    if (hours > 0) {
-      return '$hours hr $minutes min';
-    }
-    return '$minutes min';
   }
 
   @override
@@ -387,7 +383,9 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                   overflow: TextOverflow.ellipsis,
                 ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 4,
                 children: [
                   if (widget.subtitleUser != null) ...[
                     ArtworkThumbnail(
@@ -415,6 +413,28 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                         ),
                       ),
                     ),
+                  ] else if (widget.subtitleArtists != null &&
+                      widget.subtitleArtists!.isNotEmpty) ...[
+                    for (int i = 0; i < widget.subtitleArtists!.length; i++) ...[
+                      HoverUnderline(
+                        cursor: SystemMouseCursors.click,
+                        onTap: () => widget.onOpenArtist?.call(
+                          widget.subtitleArtists![i],
+                        ),
+                        builder: (hovering) => Text(
+                          widget.subtitleArtists![i].name,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                            decoration: hovering
+                                ? TextDecoration.underline
+                                : TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                      if (i < widget.subtitleArtists!.length - 1)
+                        Text(', ', style: TextStyle(color: colors.textPrimary)),
+                    ],
                   ] else if (widget.subtitle != null &&
                       widget.subtitle!.isNotEmpty)
                     Text(
@@ -427,14 +447,14 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                   if (widget.totalTracks > 0) ...[
                     Text(' • ', style: TextStyle(color: colors.textMuted)),
                     Text(
-                      '${widget.totalTracks} songs',
+                      formatListTrackCount(widget.totalTracks),
                       style: TextStyle(color: colors.textMuted),
                     ),
                   ],
                   if (widget.totalDurationSecs > 0) ...[
                     Text(', ', style: TextStyle(color: colors.textMuted)),
                     Text(
-                      _formatDuration(widget.totalDurationSecs),
+                      formatListTotalDuration(widget.totalDurationSecs),
                       style: TextStyle(color: colors.textMuted),
                     ),
                   ],
@@ -569,20 +589,25 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: 0,
           children: [
+            if (widget.type == SharedListType.album)
+              GenericIconButton(
+                onPressed: widget.onToggleLike,
+                icon: Icon(
+                  widget.isLiked ? Icons.favorite : Icons.favorite_border,
+                  color: widget.isLiked
+                      ? colorScheme.primary
+                      : colors.textSecondary,
+                  size: 24,
+                ),
+              ),
             Builder(
               builder: (buttonContext) {
-                return GestureDetector(
-                  onTapDown: (details) => widget.onContextMenu(
-                    buttonContext,
-                    details.globalPosition,
-                  ),
-                  child: GenericIconButton(
-                    onPressed: () => widget.onContextMenu(buttonContext, null),
-                    icon: Icon(
-                      Icons.more_horiz,
-                      color: colors.textSecondary,
-                      size: 24,
-                    ),
+                return GenericIconButton(
+                  onPressed: () => widget.onContextMenu(buttonContext, null),
+                  icon: Icon(
+                    Icons.more_horiz,
+                    color: colors.textSecondary,
+                    size: 24,
                   ),
                 );
               },
@@ -765,7 +790,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 ListSortMethod.album,
               ),
             ),
-          if (isPlaylist && availableWidth > 800)
+          if (isPlaylist && availableWidth > 800 && widget.datesAdded != null)
             SizedBox(
               width: 120,
               child: _buildSortableColumn(
@@ -846,7 +871,8 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
 
   Widget _buildSongList(double availableWidth) {
     final isPlaylist = widget.type == SharedListType.playlist;
-    final showDate = availableWidth > 800 && widget.datesAdded != null;
+    final showDate =
+        isPlaylist && availableWidth > 800 && widget.datesAdded != null;
 
     return SliverFixedExtentList(
       itemExtent: 64.0,

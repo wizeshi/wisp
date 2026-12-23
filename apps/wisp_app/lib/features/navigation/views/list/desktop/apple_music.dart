@@ -19,7 +19,12 @@ import 'package:wisp/shared/widgets/display/hover_underline.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
-import '../view.dart' show SharedListType, ListSortMethod;
+import '../view.dart'
+    show
+        SharedListType,
+        ListSortMethod,
+        formatListTrackCount,
+        formatListTotalDuration;
 
 class DesktopAppleMusicListView extends StatelessWidget {
   final String id;
@@ -113,15 +118,6 @@ class DesktopAppleMusicListView extends StatelessWidget {
     this.onOpenUser,
     required this.scrollController,
   });
-
-  String _formatDuration(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    if (hours > 0) {
-      return '$hours hr $minutes min';
-    }
-    return '$minutes min';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -250,31 +246,44 @@ class DesktopAppleMusicListView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Text(
-                          '$totalTracks ${totalTracks == 1 ? "item" : "items"}',
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
-                        Text(' • ', style: TextStyle(color: colors.textSecondary)),
-                        Text(
-                          _formatDuration(totalDurationSecs),
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
-                      ],
-                    ),
+                    if (totalTracks > 0 || totalDurationSecs > 0)
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: 4,
+                        children: [
+                          if (totalTracks > 0)
+                            Text(
+                              formatListTrackCount(totalTracks),
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          if (totalTracks > 0 && totalDurationSecs > 0)
+                            Text(
+                              ' • ',
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          if (totalDurationSecs > 0)
+                            Text(
+                              formatListTotalDuration(totalDurationSecs),
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                        ],
+                      ),
                     const SizedBox(height: 8),
-                    Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: 4,
                       children: [
-                        ArtworkThumbnail(
-                          source: ArtworkSource.network(subtitleImageUrl ?? ''),
-                          size: ArtworkSize.tiny,
-                          sizeOverride: 20.0,
-                          semanticLabel:
-                              'Profile Picture of ${subtitleUser?.displayName ?? subtitle ?? ''}',
-                          shape: ArtworkShape.circle,
-                        ),
-                        const SizedBox(width: 6),
+                        if ((subtitleImageUrl ?? '').isNotEmpty) ...[
+                          ArtworkThumbnail(
+                            source: ArtworkSource.network(subtitleImageUrl!),
+                            size: ArtworkSize.tiny,
+                            sizeOverride: 20.0,
+                            semanticLabel:
+                                'Profile Picture of ${subtitleUser?.displayName ?? subtitle ?? ''}',
+                            shape: ArtworkShape.circle,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         if (subtitleUser != null)
                           HoverUnderline(
                             cursor: SystemMouseCursors.click,
@@ -289,8 +298,8 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                     : TextDecoration.none,
                               ),
                             ),
-                          ),
-                        if (subtitleArtists != null &&
+                          )
+                        else if (subtitleArtists != null &&
                             subtitleArtists!.isNotEmpty)
                           ...subtitleArtists!.asMap().entries.map((entry) {
                             final index = entry.key;
@@ -316,7 +325,15 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                   style: TextStyle(color: colors.textPrimary),
                                 ),
                             ];
-                          }).expand((item) => item).toList(),
+                          }).expand((item) => item)
+                        else if (subtitle != null && subtitle!.isNotEmpty)
+                          Text(
+                            subtitle!,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -363,6 +380,17 @@ class DesktopAppleMusicListView extends StatelessWidget {
                         ),
                         Row(
                           children: [
+                            if (type == SharedListType.album)
+                              GenericIconButton(
+                                onPressed: onToggleLike,
+                                icon: Icon(
+                                  isLiked
+                                      ? CupertinoIcons.heart_fill
+                                      : CupertinoIcons.heart,
+                                  color: Theme.of(context).colorScheme.primary,
+                                  size: 24,
+                                ),
+                              ),
                             GenericIconButton(
                               onPressed: () async {
                                 final metadataManager = context.read<MetadataManager>();
@@ -398,21 +426,15 @@ class DesktopAppleMusicListView extends StatelessWidget {
                             ),
                             Builder(
                               builder: (buttonContext) {
-                                return GestureDetector(
-                                  onTapDown: (details) => onContextMenu(
-                                    buttonContext,
-                                    details.globalPosition,
-                                  ),
-                                  child: GenericIconButton(
-                                    onPressed: () =>
-                                        onContextMenu(buttonContext, null),
-                                    icon: Icon(
-                                      context.tokens.moreIcon,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.primary,
-                                      size: 26,
-                                    ),
+                                return GenericIconButton(
+                                  onPressed: () =>
+                                      onContextMenu(buttonContext, null),
+                                  icon: Icon(
+                                    context.tokens.moreIcon,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    size: 26,
                                   ),
                                 );
                               },

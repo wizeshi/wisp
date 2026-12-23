@@ -104,6 +104,10 @@ class _UpdateWidgetState extends State<UpdateWidget> {
           return Text('Error: ${snapshot.error}');
         } else if (snapshot.hasData) {
           final isUpdated = snapshot.data!;
+          final colors = context.colors;
+          final statusColor = isUpdated
+              ? (colors.isDark ? Colors.greenAccent : Colors.green.shade700)
+              : (colors.isDark ? Colors.orange[300]! : Colors.orange.shade800);
           return Row(
             spacing: _isDesktop ? 8 : 0,
             children: [
@@ -114,7 +118,7 @@ class _UpdateWidgetState extends State<UpdateWidget> {
                   Text(
                     updateText,
                     style: TextStyle(
-                      color: isUpdated ? Colors.green : Colors.orange,
+                      color: statusColor,
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),
@@ -132,10 +136,10 @@ class _UpdateWidgetState extends State<UpdateWidget> {
               isUpdated
                   ? Icon(
                       Icons.check_circle,
-                      color: Colors.green,
+                      color: statusColor,
                       size: iconSize,
                     )
-                  : Icon(Icons.update, color: Colors.orange, size: iconSize),
+                  : Icon(Icons.update, color: statusColor, size: iconSize),
             ],
           );
         } else {

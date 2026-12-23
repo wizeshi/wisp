@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/overlay/hover.dart';
 import 'package:wisp/shared/widgets/overlay/waveform.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -63,7 +64,9 @@ class PlaybackAffordance extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     iconSize: iconSize,
                     icon: Icon(
-                      isPlaying ? Icons.pause : Icons.play_arrow,
+                      isPlaying
+                          ? context.tokens.pauseIcon
+                          : context.tokens.playIcon,
                       color: Theme.of(context).colorScheme.onPrimary,
                     ),
                     onPressed: onPressed,
@@ -126,7 +129,7 @@ class _CoverPlayOverlayState extends State<CoverPlayOverlay> {
           AnimatedOpacity(
             opacity: showScrim ? 1 : 0,
             duration: const Duration(milliseconds: 130),
-            child: Container(color: widget.scrimColor),
+            child: ColoredBox(color: widget.scrimColor),
           ),
           if (showButton)
             Positioned.fill(
@@ -135,7 +138,9 @@ class _CoverPlayOverlayState extends State<CoverPlayOverlay> {
                 child: InkWell(
                   onTap: widget.onPressed,
                   child: Icon(
-                    widget.isPlaying ? Icons.pause : Icons.play_arrow,
+                    widget.isPlaying
+                        ? context.tokens.pauseIcon
+                        : context.tokens.playIcon,
                     color: Colors.white,
                     size: widget.iconSize,
                   ),

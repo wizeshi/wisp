@@ -43,7 +43,7 @@ class _AppleMusicDesktopPlayerBar extends StatelessWidget {
     );
 
     final barContent = Container(
-      height: 88,
+      height: desktopPlayerBarHeight,
       decoration: BoxDecoration(
         color: colors.playerBar,
         border: Border(
@@ -198,7 +198,9 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
           },
           builder: (context, data, child) {
             final coordinator = context.read<PlaybackCoordinator>();
+            final shuffleActive = !data.isDJMode && data.shuffleEnabled;
             final repeatActive =
+                !data.isDJMode &&
                 data.repeatMode != global_audio_player.RepeatMode.off;
             final repeatIcon =
                 data.repeatMode == global_audio_player.RepeatMode.one
@@ -213,9 +215,9 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                 _controlButton(
                   context,
                   icon: tokens.shuffleIcon,
-                  tooltip: 'Shuffle',
+                  tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
                   size: 20,
-                  active: data.shuffleEnabled,
+                  active: shuffleActive,
                   onPressed: data.isDJMode ? null : coordinator.toggleShuffle,
                 ),
                 Column(
@@ -225,26 +227,38 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                       children: [
                         GenericIconButton(
                           style: AppStyle.AppleMusic,
-                          mouseCursor: SystemMouseCursors.click,
+                          mouseCursor: data.queueNotEmpty
+                              ? SystemMouseCursors.click
+                              : SystemMouseCursors.basic,
                           tooltip: 'Previous',
                           icon: Icon(
                             tokens.playPrevIcon,
-                            color: colors.textPrimary,
+                            color: data.queueNotEmpty
+                                ? colors.textPrimary
+                                : colors.textMuted,
                             size: 22,
                           ),
-                          onPressed: coordinator.skipPrevious,
+                          onPressed: data.queueNotEmpty
+                              ? coordinator.skipPrevious
+                              : null,
                         ),
                         const _AppleMusicDesktopPlayPauseButton(),
                         GenericIconButton(
                           style: AppStyle.AppleMusic,
-                          mouseCursor: SystemMouseCursors.click,
+                          mouseCursor: data.queueNotEmpty
+                              ? SystemMouseCursors.click
+                              : SystemMouseCursors.basic,
                           tooltip: 'Next',
                           icon: Icon(
                             tokens.playNextIcon,
-                            color: colors.textPrimary,
+                            color: data.queueNotEmpty
+                                ? colors.textPrimary
+                                : colors.textMuted,
                             size: 22,
                           ),
-                          onPressed: coordinator.skipNext,
+                          onPressed: data.queueNotEmpty
+                              ? coordinator.skipNext
+                              : null,
                         ),
                       ],
                     ),
@@ -313,6 +327,7 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                                   ),
                                 ),
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (icon != null) ...[
                                       icon,
@@ -386,16 +401,20 @@ class _AppleMusicDesktopPlayPauseButton extends StatelessWidget {
         );
       },
       builder: (context, data, child) {
-        final coordinator = context.read<PlaybackCoordinator>();
+        final useHandoffState = context.select<PlaybackCoordinator, bool>(
+          (coordinator) => coordinator.useLinkedPlaybackState,
+        );
+        final isOfflineBlocked = _isPlayPauseOfflineBlocked(
+          data,
+          useHandoffState,
+        );
         final isLoading =
-            data.isLoading || data.isBuffering || data.isTransitioning;
+            !useHandoffState &&
+            (data.isLoading || data.isBuffering || data.isTransitioning);
 
-        VoidCallback? onPressed;
-        if (data.isPlaying) {
-          onPressed = () => coordinator.pause();
-        } else if (data.currentTrackId != null || data.queueNotEmpty) {
-          onPressed = () => coordinator.play();
-        }
+        final VoidCallback? onPressed = isLoading
+            ? null
+            : _resolvePlayPauseAction(context, data, useHandoffState);
 
         final IconData icon = data.isPlaying
             ? tokens.pauseIcon
@@ -423,8 +442,14 @@ class _AppleMusicDesktopPlayPauseButton extends StatelessWidget {
           mouseCursor: SystemMouseCursors.click,
           padding: EdgeInsets.zero,
           iconSize: 44,
-          icon: Icon(icon, color: colors.textPrimary),
+          icon: Icon(
+            icon,
+            color: isOfflineBlocked ? colors.textMuted : colors.textPrimary,
+          ),
           onPressed: onPressed,
+          tooltip: isOfflineBlocked
+              ? 'Offline: track not cached'
+              : (data.isPlaying ? 'Pause' : 'Play'),
         );
       },
     );
@@ -463,16 +488,20 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
         );
       },
       builder: (context, data, child) {
-        final coordinator = context.read<PlaybackCoordinator>();
+        final useHandoffState = context.select<PlaybackCoordinator, bool>(
+          (coordinator) => coordinator.useLinkedPlaybackState,
+        );
+        final isOfflineBlocked = _isPlayPauseOfflineBlocked(
+          data,
+          useHandoffState,
+        );
         final isLoading =
-            data.isLoading || data.isBuffering || data.isTransitioning;
+            !useHandoffState &&
+            (data.isLoading || data.isBuffering || data.isTransitioning);
 
-        VoidCallback? onPressed;
-        if (data.isPlaying) {
-          onPressed = () => coordinator.pause();
-        } else if (data.currentTrackId != null || data.queueNotEmpty) {
-          onPressed = () => coordinator.play();
-        }
+        final VoidCallback? onPressed = isLoading
+            ? null
+            : _resolvePlayPauseAction(context, data, useHandoffState);
 
         final IconData icon = data.isPlaying
             ? context.tokens.pauseIcon
@@ -501,8 +530,16 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
                   style: AppStyle.AppleMusic,
                   padding: EdgeInsets.zero,
                   iconSize: 20,
-                  icon: Icon(icon, color: colors.textPrimary),
+                  icon: Icon(
+                    icon,
+                    color: isOfflineBlocked
+                        ? colors.textMuted
+                        : colors.textPrimary,
+                  ),
                   onPressed: onPressed,
+                  tooltip: isOfflineBlocked
+                      ? 'Offline: track not cached'
+                      : (data.isPlaying ? 'Pause' : 'Play'),
                 ),
               ),
             ],
@@ -531,6 +568,10 @@ class _AppleMusicMobilePlayerBarState
     final swipePreview = context
         .select<global_audio_player.WispAudioHandler, _SwipePreviewData>(
           _selectSwipePreview,
+        );
+    final quality = context
+        .select<global_audio_player.WispAudioHandler, ActiveTrackQualityInfo?>(
+          (player) => player.activeTrackQuality,
         );
     final playback = context.read<PlaybackCoordinator>();
     final primary = Theme.of(context).colorScheme.primary;
@@ -584,12 +625,14 @@ class _AppleMusicMobilePlayerBarState
                           currentChild: _buildMobileTrackInfo(
                             builderContext,
                             widget.currentTrack,
+                            quality: quality,
                           ),
                           previewChild: swipe.previewTrack == null
                               ? null
                               : _buildMobileTrackInfo(
                                   builderContext,
                                   swipe.previewTrack,
+                                  quality: quality,
                                 ),
                         ),
                       ),
@@ -664,7 +707,11 @@ class _AppleMusicMobilePlayerBarState
     );
   }
 
-  Widget _buildMobileTrackInfo(BuildContext context, dynamic currentTrack) {
+  Widget _buildMobileTrackInfo(
+    BuildContext context,
+    dynamic currentTrack, {
+    ActiveTrackQualityInfo? quality,
+  }) {
     final colors = context.colors;
     if (currentTrack == null || currentTrack is! GenericSong) {
       return Text(
@@ -674,6 +721,7 @@ class _AppleMusicMobilePlayerBarState
     }
 
     final GenericSong track = currentTrack;
+    final qualityLabel = _formatTrackQualityLabel(quality);
 
     return ConnectDeviceIndicator(
       builder: (context, showConnectStatus, connectStatusWidget) {
@@ -698,7 +746,8 @@ class _AppleMusicMobilePlayerBarState
                     ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
-                          text: track.artists.map((a) => a.name).join(', '),
+                          text:
+                              "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12,

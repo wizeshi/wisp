@@ -17,15 +17,14 @@ class DesktopSpotifyHome extends StatelessWidget {
     required this.actions,
   });
 
-  Widget? _buildDesktopQuickRows() {
-    if (data.homeSections.isEmpty) return null;
-    final firstSection = data.homeSections.entries.first;
+  Widget? _buildDesktopQuickRows(List<dynamic> items) {
+    if (items.isEmpty) return null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
         final itemsPerRow = (maxWidth / 220).floor().clamp(1, 4);
         final maxItems = min(itemsPerRow * 2, 8);
-        final cards = firstSection.value
+        final cards = items
             .map<Widget?>(
               (item) => buildHomeQuickTile(
                 context,
@@ -113,8 +112,10 @@ class DesktopSpotifyHome extends StatelessWidget {
     const minWidthForSpecialCard = 1600.0;
     final canShowSpecialCard = viewWidth >= minWidthForSpecialCard;
 
-    final quickRows = _buildDesktopQuickRows();
-    final dynamicEntries = ((quickRows != null)
+    final quickItems = buildHomeQuickTileItems(data);
+    final quickRows = _buildDesktopQuickRows(quickItems);
+    final hasHomeFirstSection = data.homeSections.isNotEmpty;
+    final dynamicEntries = (hasHomeFirstSection
             ? data.homeSections.entries.skip(1)
             : data.homeSections.entries)
         .toList(growable: false);
@@ -160,7 +161,7 @@ class DesktopSpotifyHome extends StatelessWidget {
     }
 
     final dynamicSections = _buildDynamicSections(
-      skipFirst: quickRows != null,
+      skipFirst: hasHomeFirstSection,
       skipEntryIndexes: skipDynamicIndexes,
       allowSpecialCardStyle: canShowSpecialCard,
     );

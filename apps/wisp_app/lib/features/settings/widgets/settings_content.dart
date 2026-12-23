@@ -62,14 +62,23 @@ class _SettingsContentState extends State<SettingsContent> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, GlobalKey> _sectionKeys = {
     'accounts': GlobalKey(),
-    'preferences': GlobalKey(),
-    'audio': GlobalKey(),
-    'handoff': GlobalKey(),
-    'social': GlobalKey(),
-    'cache': GlobalKey(),
-    'trash': GlobalKey(),
-    'debug': GlobalKey(),
-    'credits': GlobalKey(),
+    'appearance': GlobalKey(),
+    'playback': GlobalKey(),
+    'connections': GlobalKey(),
+    'storage': GlobalKey(),
+    'developer': GlobalKey(),
+    'about': GlobalKey(),
+  };
+
+  static const Map<String, String> _sectionAliases = {
+    'preferences': 'appearance',
+    'audio': 'playback',
+    'handoff': 'connections',
+    'social': 'connections',
+    'cache': 'storage',
+    'trash': 'storage',
+    'debug': 'developer',
+    'credits': 'about',
   };
 
   @override
@@ -95,11 +104,12 @@ class _SettingsContentState extends State<SettingsContent> {
   void _scheduleScrollToSection(String? section) {
     final normalized = section?.trim().toLowerCase();
     if (normalized == null || normalized.isEmpty) return;
-    if (!_sectionKeys.containsKey(normalized)) return;
+    final resolved = _sectionAliases[normalized] ?? normalized;
+    if (!_sectionKeys.containsKey(resolved)) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final targetContext = _sectionKeys[normalized]?.currentContext;
+      final targetContext = _sectionKeys[resolved]?.currentContext;
       if (targetContext == null) return;
       Scrollable.ensureVisible(
         targetContext,
@@ -167,9 +177,18 @@ class _SettingsContentState extends State<SettingsContent> {
               ...cartridgeCards,
               _buildMarketplaceRow(context),
               const SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: widget.buildAllowWritingRow(),
+              ),
+              const SizedBox(height: 16),
               Text(
-                'PREFERENCES',
-                key: _sectionKeys['preferences'],
+                'APPEARANCE',
+                key: _sectionKeys['appearance'],
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -197,8 +216,6 @@ class _SettingsContentState extends State<SettingsContent> {
                     ],
                     const SizedBox(height: 12),
                     widget.buildAnimatedCanvasRow(),
-                    const SizedBox(height: 12),
-                    widget.buildAllowWritingRow(),
                     if (!isMobilePlatform) ...[
                       const SizedBox(height: 12),
                       widget.buildPausedBackgroundWidgetsRow(context),
@@ -208,8 +225,8 @@ class _SettingsContentState extends State<SettingsContent> {
               ),
               const SizedBox(height: 16),
               Text(
-                'AUDIO',
-                key: _sectionKeys['audio'],
+                'PLAYBACK',
+                key: _sectionKeys['playback'],
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -221,8 +238,8 @@ class _SettingsContentState extends State<SettingsContent> {
               widget.buildAudioPreferenceRow(),
               const SizedBox(height: 16),
               Text(
-                'HANDOFF',
-                key: _sectionKeys['handoff'],
+                'CONNECTIONS',
+                key: _sectionKeys['connections'],
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -234,23 +251,12 @@ class _SettingsContentState extends State<SettingsContent> {
               widget.buildHandoffPreferenceRow(),
               if (widget.buildSocialSection != null) ...[
                 const SizedBox(height: 16),
-                Text(
-                  'SOCIAL',
-                  key: _sectionKeys['social'],
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: colors.textMuted,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 16),
                 widget.buildSocialSection!(context),
               ],
               const SizedBox(height: 16),
               Text(
-                'CACHE',
-                key: _sectionKeys['cache'],
+                'STORAGE & DOWNLOADS',
+                key: _sectionKeys['storage'],
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -260,18 +266,7 @@ class _SettingsContentState extends State<SettingsContent> {
               ),
               const SizedBox(height: 16),
               widget.buildCacheSettingsCard(context),
-              const SizedBox(height: 16),
-              Text(
-                'TRASH',
-                key: _sectionKeys['trash'],
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: colors.textMuted,
-                  letterSpacing: 1.5,
-                ),
-              ),
-        const SizedBox(height: 12),
+              const SizedBox(height: 12),
         Consumer<LocalPlaylistState>(
           builder: (context, trashState, child) {
             final trashed = trashState.trashedPlaylists;
@@ -389,109 +384,138 @@ class _SettingsContentState extends State<SettingsContent> {
             );
           },
         ),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          padding: const EdgeInsets.all(12),
-          child: Row(
+        KeyedSubtree(
+          key: _sectionKeys['developer'],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Recover a cartridge playlist by ID',
-                      style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                    ),
-                    Text(
-                      'If you accidentally hid (not deleted) a playlist, and you know its cartridge ID, you can unhide it here. This is inteded for advanced users.',
-                      style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              GenericOutlinedButton(
-                onPressed: () async {
-                  final String? rawId = await showDialog<String>(
-                    context: context,
-                    builder: (ctx) => OwnedTextControllerBuilder(
-                      builder: (ctx, idController) {
-                        final dialogColors = ctx.colors;
-                        return AlertDialog(
-                          backgroundColor: dialogColors.surfaceElevated,
-                          title: Text(
-                            'Unhide Cartridge Playlist',
-                            style: TextStyle(color: dialogColors.textPrimary),
-                          ),
-                          content: TextField(
-                            controller: idController,
-                            style: TextStyle(color: dialogColors.textPrimary),
-                            decoration: InputDecoration(
-                              labelText: 'Cartridge playlist id',
-                              labelStyle: TextStyle(
-                                color: dialogColors.textSecondary,
-                              ),
-                              hintText: 'e.g. spotify:playlist:... or playlist id',
-                            ),
-                          ),
-                          actions: [
-                            GenericTextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: Text(
-                                'Cancel',
-                                style: TextStyle(
-                                  color: dialogColors.textSecondary,
+              widget.buildDebugSection(),
+              Selector<PreferencesProvider, bool>(
+                selector: (_, p) => p.debugModeEnabled,
+                builder: (context, debugModeEnabled, _) {
+                  if (isDesktopPlatform && !debugModeEnabled) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Recover a cartridge playlist by ID',
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 14,
+                                  ),
                                 ),
-                              ),
+                                Text(
+                                  'If you accidentally hid (not deleted) a playlist, and you know its cartridge ID, you can unhide it here. This is intended for advanced users.',
+                                  style: TextStyle(
+                                    color: colors.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                            GenericElevatedButton(
-                              onPressed: () =>
-                                  Navigator.pop(ctx, idController.text),
-                              child: const Text('Unhide'),
-                            ),
-                          ],
-                        );
-                      },
+                          ),
+                          const SizedBox(width: 12),
+                          GenericOutlinedButton(
+                            onPressed: () async {
+                              final String? rawId = await showDialog<String>(
+                                context: context,
+                                builder: (ctx) => OwnedTextControllerBuilder(
+                                  builder: (ctx, idController) {
+                                    final dialogColors = ctx.colors;
+                                    return AlertDialog(
+                                      backgroundColor:
+                                          dialogColors.surfaceElevated,
+                                      title: Text(
+                                        'Unhide Cartridge Playlist',
+                                        style: TextStyle(
+                                          color: dialogColors.textPrimary,
+                                        ),
+                                      ),
+                                      content: TextField(
+                                        controller: idController,
+                                        style: TextStyle(
+                                          color: dialogColors.textPrimary,
+                                        ),
+                                        decoration: InputDecoration(
+                                          labelText: 'Cartridge playlist ID',
+                                          labelStyle: TextStyle(
+                                            color: dialogColors.textSecondary,
+                                          ),
+                                          hintText:
+                                              'e.g. spotify:playlist:... or playlist ID',
+                                        ),
+                                      ),
+                                      actions: [
+                                        GenericTextButton(
+                                          onPressed: () => Navigator.pop(ctx),
+                                          child: Text(
+                                            'Cancel',
+                                            style: TextStyle(
+                                              color:
+                                                  dialogColors.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        GenericElevatedButton(
+                                          onPressed: () => Navigator.pop(
+                                            ctx,
+                                            idController.text,
+                                          ),
+                                          child: const Text('Unhide'),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              );
+                              if (rawId != null) {
+                                if (!context.mounted) return;
+                                final cartridgeId = rawId.trim();
+                                if (cartridgeId.isEmpty) {
+                                  context.showWarningAlert('No ID entered');
+                                  widget.showSnackBar?.call('No ID entered');
+                                  return;
+                                }
+                                if (!context.mounted) return;
+                                await context
+                                    .read<LocalPlaylistState>()
+                                    .unhideCartridgePlaylist(cartridgeId);
+                                if (!context.mounted) return;
+                                const msg =
+                                    'Cartridge ID unhidden - open cartridge playlist to restore';
+                                context.showSuccessAlert(msg);
+                                widget.showSnackBar?.call(msg);
+                              }
+                            },
+                            child: const Text('Unhide'),
+                          ),
+                        ],
+                      ),
                     ),
                   );
-                if (rawId != null) {
-                  if (!context.mounted) return;
-                  final cartridgeId = rawId.trim();
-                  if (cartridgeId.isEmpty) {
-                    context.showWarningAlert('No id entered');
-                    widget.showSnackBar?.call('No id entered');
-                    return;
-                  }
-                  if (!context.mounted) return;
-                  await context
-                      .read<LocalPlaylistState>()
-                      .unhideCartridgePlaylist(cartridgeId);
-                  if (!context.mounted) return;
-                  const msg =
-                      'Cartridge id unhidden - open cartridge playlist to restore';
-                  context.showSuccessAlert(msg);
-                  widget.showSnackBar?.call(msg);
-                }
-              },
-              child: const Text('Unhide'),
-            ),
-          ],
-        ),
-      ),
-
-        KeyedSubtree(
-          key: _sectionKeys['debug'],
-          child: widget.buildDebugSection(),
+                },
+              ),
+            ],
+          ),
         ),
 
         const SizedBox(height: 16),
         Text(
-          'CREDITS',
-          key: _sectionKeys['credits'],
+          'ABOUT',
+          key: _sectionKeys['about'],
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.bold,

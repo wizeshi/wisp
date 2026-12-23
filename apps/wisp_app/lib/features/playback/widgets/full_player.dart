@@ -194,7 +194,28 @@ class FullScreenPlayer extends StatelessWidget {
       data: darkTheme,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: body,
+        child: _isDesktop
+            ? Focus(
+                autofocus: true,
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.escape) {
+                    if (FocusManager.instance.primaryFocus?.context?.widget
+                        is EditableText) {
+                      return KeyEventResult.ignored;
+                    }
+                    if (AppNavigation.instance.isInitialized) {
+                      unawaited(AppNavigation.instance.closeFullPlayer());
+                    } else {
+                      unawaited(Navigator.of(context).maybePop());
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: body,
+              )
+            : body,
       ),
     );
   }

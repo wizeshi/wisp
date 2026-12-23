@@ -17,7 +17,12 @@ import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'mobile_sort_header.dart';
-import '../view.dart' show SharedListType, ListSortMethod;
+import '../view.dart'
+    show
+        SharedListType,
+        ListSortMethod,
+        formatListTrackCount,
+        formatListTotalDuration;
 
 class MobileAppleMusicListView extends StatefulWidget {
   final String id;
@@ -25,6 +30,7 @@ class MobileAppleMusicListView extends StatefulWidget {
   final String title;
   final String? subtitle;
   final GenericSimpleUser? subtitleUser;
+  final List<GenericSimpleArtist>? subtitleArtists;
   final String imageUrl;
   final String? subtitleImageUrl;
   final String? description;
@@ -74,6 +80,7 @@ class MobileAppleMusicListView extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.subtitleUser,
+    this.subtitleArtists,
     required this.imageUrl,
     this.subtitleImageUrl,
     this.description,
@@ -151,15 +158,6 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
     }
   }
 
-  String _formatDuration(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    if (hours > 0) {
-      return '$hours hr $minutes min';
-    }
-    return '$minutes min';
-  }
-
   @override
   Widget build(BuildContext context) {
     final isLikedPlaylist =
@@ -167,115 +165,113 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
         isLikedSongsPlaylistId(widget.id);
 
     final colors = context.colors;
-    return SafeArea(
-      child: Scaffold(
-        backgroundColor: colors.canvas,
-        appBar: AppBar(
-          leading: GenericIconButton(
-            icon: Icon(CupertinoIcons.back, color: colors.textPrimary),
-            onPressed: () => NavigationHistory.instance.goBack(),
-          ),
-          title: AnimatedOpacity(
-            opacity: _showTitle ? 1.0 : 0.0,
-            duration: const Duration(milliseconds: 200),
-            child: Text(
-              widget.title,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          centerTitle: true,
-          backgroundColor: colors.canvas,
-          elevation: _showTitle ? 1 : 0,
+    return Scaffold(
+      backgroundColor: colors.canvas,
+      appBar: AppBar(
+        leading: GenericIconButton(
+          icon: Icon(CupertinoIcons.back, color: colors.textPrimary),
+          onPressed: () => NavigationHistory.instance.goBack(),
         ),
-        body: CustomScrollView(
-          key: PageStorageKey('apple_mobile_${widget.type}_${widget.id}'),
-          controller: widget.scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
+        title: AnimatedOpacity(
+          opacity: _showTitle ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            widget.title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        centerTitle: true,
+        backgroundColor: colors.canvas,
+        elevation: _showTitle ? 1 : 0,
+      ),
+      body: CustomScrollView(
+        key: PageStorageKey('apple_mobile_${widget.type}_${widget.id}'),
+        controller: widget.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+              child: _buildHeader(context, isLikedPlaylist),
+            ),
+          ),
+          if (widget.songs.isNotEmpty)
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                child: _buildHeader(context, isLikedPlaylist),
+              child: MobileListSortHeader(
+                type: widget.type,
+                sortMethod: widget.sortMethod,
+                sortAscending: widget.sortAscending,
+                onSort: widget.onSort,
+                style: AppStyle.AppleMusic,
               ),
             ),
-            if (widget.songs.isNotEmpty)
-              SliverToBoxAdapter(
-                child: MobileListSortHeader(
-                  type: widget.type,
-                  sortMethod: widget.sortMethod,
-                  sortAscending: widget.sortAscending,
-                  onSort: widget.onSort,
-                  style: AppStyle.AppleMusic,
-                ),
-              ),
-            SliverFixedExtentList(
-              itemExtent: 64.0,
-              delegate: SliverChildBuilderDelegate((context, rowIndex) {
-                if (rowIndex >= widget.sortedIndices.length) return null;
-                final originalIndex = widget.sortedIndices[rowIndex];
-                if (originalIndex >= widget.songs.length) return null;
-                final song = widget.songs[originalIndex];
+          SliverFixedExtentList(
+            itemExtent: 64.0,
+            delegate: SliverChildBuilderDelegate((context, rowIndex) {
+              if (rowIndex >= widget.sortedIndices.length) return null;
+              final originalIndex = widget.sortedIndices[rowIndex];
+              if (originalIndex >= widget.songs.length) return null;
+              final song = widget.songs[originalIndex];
 
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 4,
-                    horizontal: 8,
-                  ),
-                  child: TrackRow(
-                    track: song,
-                    style: AppStyle.AppleMusic,
-                    viewContext: widget.viewContext,
-                    index: null,
-                    playIconLocation: PlayIconLocation.art,
-                    showAlbumName: false,
-                    showDuration: false,
-                    showArtistInline: true,
-                    trailing: SizedBox(
-                      width: 36,
-                      child: Center(
-                        child: LikeButton(
-                          track: song,
-                          hoverOnlyWhenUnliked: false,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 4,
+                  horizontal: 8,
+                ),
+                child: TrackRow(
+                  track: song,
+                  style: AppStyle.AppleMusic,
+                  viewContext: widget.viewContext,
+                  index: null,
+                  playIconLocation: PlayIconLocation.art,
+                  showAlbumName: false,
+                  showDuration: false,
+                  showArtistInline: true,
+                  trailing: SizedBox(
+                    width: 36,
+                    child: Center(
+                      child: LikeButton(
+                        track: song,
+                        hoverOnlyWhenUnliked: false,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
-                    onTap: () => widget.onPlayTrack(rowIndex),
-                    onPlayPause: () => widget.onPlayTrack(rowIndex),
-                    onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-                    onArtistTap: (artist) =>
-                        widget.onOpenArtist?.call(artist),
-                    onMoreTap: (buttonContext) =>
-                        widget.onTrackContextMenu(buttonContext, song, null),
-                    onLongPress: () =>
-                        widget.onTrackContextMenu(context, song, null),
                   ),
-                );
-              }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
-            ),
-            if (widget.showRecommendations)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
-                  child: _buildRecommendations(context),
+                  onTap: () => widget.onPlayTrack(rowIndex),
+                  onPlayPause: () => widget.onPlayTrack(rowIndex),
+                  onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                  onArtistTap: (artist) =>
+                      widget.onOpenArtist?.call(artist),
+                  onMoreTap: (buttonContext) =>
+                      widget.onTrackContextMenu(buttonContext, song, null),
+                  onLongPress: () =>
+                      widget.onTrackContextMenu(context, song, null),
                 ),
+              );
+            }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
+          ),
+          if (widget.showRecommendations)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
+                child: _buildRecommendations(context),
               ),
-            const MobileBottomPaddingSliver(extra: 0),
-          ],
-        ),
+            ),
+          const MobileBottomPaddingSliver(extra: 0),
+        ],
       ),
     );
   }
 
   Widget _buildHeader(BuildContext context, bool isLikedPlaylist) {
     final width = MediaQuery.of(context).size.width;
-    final artWidth = (width * 0.85).clamp(160.0, double.infinity);
+    final artWidth = (width * 0.85).clamp(160.0, 300.0);
     final descriptionText = widget.description?.trim();
     final hasDescription =
         descriptionText != null && descriptionText.isNotEmpty;
@@ -319,8 +315,10 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
           children: [
             if (widget.subtitleUser != null)
               GestureDetector(
@@ -334,7 +332,28 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                   ),
                 ),
               )
-            else if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+            else if (widget.subtitleArtists != null &&
+                widget.subtitleArtists!.isNotEmpty) ...[
+              for (int i = 0; i < widget.subtitleArtists!.length; i++) ...[
+                GestureDetector(
+                  onTap: () =>
+                      widget.onOpenArtist?.call(widget.subtitleArtists![i]),
+                  child: Text(
+                    widget.subtitleArtists![i].name,
+                    style: TextStyle(
+                      color: primaryColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (i < widget.subtitleArtists!.length - 1)
+                  Text(
+                    ', ',
+                    style: TextStyle(color: primaryColor, fontSize: 14),
+                  ),
+              ],
+            ] else if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
               Text(
                 widget.subtitle!,
                 style: TextStyle(
@@ -346,14 +365,14 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
             if (widget.totalTracks > 0) ...[
               Text(' • ', style: TextStyle(color: colors.textSecondary)),
               Text(
-                '${widget.totalTracks} songs',
+                formatListTrackCount(widget.totalTracks),
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
             ],
             if (widget.totalDurationSecs > 0) ...[
               Text(', ', style: TextStyle(color: colors.textSecondary)),
               Text(
-                _formatDuration(widget.totalDurationSecs),
+                formatListTotalDuration(widget.totalDurationSecs),
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
             ],
@@ -422,6 +441,22 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
               },
             ),
             const SizedBox(width: 6),
+            if (widget.type == SharedListType.album) ...[
+              GenericIconButton.filled(
+                onPressed: widget.onToggleLike,
+                icon: Icon(
+                  widget.isLiked
+                      ? CupertinoIcons.heart_fill
+                      : CupertinoIcons.heart,
+                  color: widget.isLiked ? colorScheme.onPrimary : primaryColor,
+                  size: 20,
+                ),
+                backgroundColor: widget.isLiked
+                    ? primaryColor
+                    : (colors.isDark ? colors.surface : colors.surfaceElevated),
+              ),
+              const SizedBox(width: 6),
+            ],
             Builder(
               builder: (buttonContext) {
                 return GenericIconButton.filled(
@@ -524,9 +559,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                             isAdded
                                 ? CupertinoIcons.check_mark_circled
                                 : CupertinoIcons.add_circled,
-                            color: isAdded
-                                ? Colors.green
-                                : Theme.of(context).colorScheme.primary,
+                            color: Theme.of(context).colorScheme.primary,
                             size: 22,
                           ),
                   ),

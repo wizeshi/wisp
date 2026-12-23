@@ -224,7 +224,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
     }
 
     final isMobile = isMobilePlatform;
-    const padding = 16.0;
+    final padding = isMobile ? 20.0 : 16.0;
     final folderState = context.watch<LibraryFolderState>();
     final library = context.watch<LibraryState>();
     final colors = context.colors;
@@ -235,7 +235,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(padding, padding, padding, 0),
+            padding: EdgeInsets.fromLTRB(padding, 16.0, padding, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -253,7 +253,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                         ),
                       ),
                       _buildSortMenuButton(folderState, library, isMobile: true),
-                      _buildCreateMenuButton(),
+                      _buildCreateMenuButton(isMobile: true),
                     ],
                   )
                 else
@@ -275,7 +275,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                         isMobile: false,
                       ),
                       _buildRefreshButton(library),
-                      _buildCreateMenuButton(),
+                      _buildCreateMenuButton(isMobile: false),
                     ],
                   ),
                 const SizedBox(height: 12),
@@ -322,7 +322,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
       icon: Icon(
         Icons.refresh,
         color: library.isRefreshing ? colors.textMuted : colors.textSecondary,
-        size: 18,
+        size: 20,
       ),
       onPressed: library.isRefreshing
           ? null
@@ -345,42 +345,128 @@ class LibraryTabViewState extends State<LibraryTabView> {
         icon: Icon(
           Icons.sort,
           color: colors.textSecondary,
-          size: isMobile ? 22 : 18,
+          size: isMobile ? 22 : 20,
         ),
         color: colors.surfaceElevated,
         onSelected: (mode) {
           unawaited(library.setSortModeAndReload(mode));
         },
         itemBuilder: (menuContext) {
-          final menuText = TextStyle(color: menuContext.colors.textPrimary);
+          final menuColors = menuContext.colors;
+          final primary = Theme.of(menuContext).colorScheme.primary;
+          PopupMenuItem<LibrarySortMode> buildSortItem(
+            LibrarySortMode mode,
+            String label,
+          ) {
+            final selected = folderState.sortMode == mode;
+            return PopupMenuItem(
+              value: mode,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: selected ? primary : menuColors.textPrimary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                  ),
+                  if (selected) ...[
+                    const SizedBox(width: 12),
+                    Icon(Icons.check, size: 16, color: primary),
+                  ],
+                ],
+              ),
+            );
+          }
+
           return [
-            PopupMenuItem(
-              value: LibrarySortMode.recent,
-              child: Text('Recent', style: menuText),
-            ),
-            PopupMenuItem(
-              value: LibrarySortMode.recentlyAdded,
-              child: Text('Recently added', style: menuText),
-            ),
-            PopupMenuItem(
-              value: LibrarySortMode.alphabetical,
-              child: Text('Alphabetical', style: menuText),
-            ),
+            buildSortItem(LibrarySortMode.recent, 'Recent'),
+            buildSortItem(LibrarySortMode.recentlyAdded, 'Recently added'),
+            buildSortItem(LibrarySortMode.alphabetical, 'Alphabetical'),
           ];
         },
       ),
     );
   }
 
-  Widget _buildCreateMenuButton() {
-    return GenericIconButton(
-      tooltip: 'Create',
-      icon: Icon(Icons.add, color: context.colors.textSecondary),
-      onPressed: _showCreateMenu,
+  Widget _buildCreateMenuButton({required bool isMobile}) {
+    return Builder(
+      builder: (buttonContext) => GenericIconButton(
+        tooltip: 'Create',
+        icon: Icon(
+          Icons.add,
+          color: context.colors.textSecondary,
+          size: isMobile ? 22 : 20,
+        ),
+        onPressed: () => _showCreateMenu(buttonContext),
+      ),
     );
   }
 
-  Future<void> _showCreateMenu() async {
+  Future<void> _showCreateMenu(BuildContext buttonContext) async {
+    if (isDesktopPlatform) {
+      final overlay =
+          Overlay.of(context, rootOverlay: true).context.findRenderObject()
+              as RenderBox;
+      final button = buttonContext.findRenderObject() as RenderBox;
+      final position = RelativeRect.fromRect(
+        Rect.fromPoints(
+          button.localToGlobal(Offset.zero, ancestor: overlay),
+          button.localToGlobal(
+            button.size.bottomRight(Offset.zero),
+            ancestor: overlay,
+          ),
+        ),
+        Offset.zero & overlay.size,
+      );
+      final colors = context.colors;
+      final choice = await showMenu<String>(
+        context: context,
+        position: position,
+        color: colors.surfaceElevated,
+        items: [
+          PopupMenuItem(
+            value: 'folder',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.create_new_folder_outlined,
+                  size: 18,
+                  color: colors.textPrimary,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Create folder',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'playlist',
+            child: Row(
+              children: [
+                Icon(Icons.playlist_add, size: 18, color: colors.textPrimary),
+                const SizedBox(width: 10),
+                Text(
+                  'Create playlist',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      if (!mounted || choice == null) return;
+      if (choice == 'folder') {
+        await PlaylistFolderModals.showCreateFolderDialog(context);
+      } else if (choice == 'playlist') {
+        await PlaylistFolderModals.showCreatePlaylistDialog(context);
+      }
+      return;
+    }
+
     await showModalBottomSheet(
       context: context,
       useRootNavigator: true,

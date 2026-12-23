@@ -78,6 +78,7 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
     required int followers,
     required int? monthlyListeners,
   }) {
+    final colors = context.colors;
     final subtitle = (monthlyListeners != null && monthlyListeners > 0)
         ? '${formatNumber(monthlyListeners)} monthly listeners'
         : '${formatNumber(followers)} followers';
@@ -94,19 +95,19 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
               height: 430,
               width: double.infinity,
               borderRadius: BorderRadius.zero,
-              errorWidget: Container(color: Colors.grey[900]),
+              errorWidget: Container(color: colors.artworkPlaceholder),
             )
           else
-            Container(color: Colors.grey[900]),
+            Container(color: colors.artworkPlaceholder),
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withValues(alpha: 0.08),
-                  Colors.black.withValues(alpha: 0.72),
-                  Colors.black,
+                  Colors.black.withValues(alpha: 0.12),
+                  Colors.black.withValues(alpha: 0.68),
+                  colors.canvas,
                 ],
                 stops: const [0, 0.72, 1],
               ),
@@ -115,7 +116,7 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
           SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+              padding: const EdgeInsets.fromLTRB(20, 48, 20, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -124,8 +125,8 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
                     name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: colors.isDark ? Colors.white : colors.textPrimary,
                       fontSize: 48,
                       height: 1.04,
                       fontWeight: FontWeight.w700,
@@ -134,7 +135,12 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
                   const SizedBox(height: 8),
                   Text(
                     subtitle,
-                    style: TextStyle(color: Colors.grey[300], fontSize: 15),
+                    style: TextStyle(
+                      color: colors.isDark
+                          ? Colors.grey[300]
+                          : colors.textSecondary,
+                      fontSize: 15,
+                    ),
                   ),
                 ],
               ),

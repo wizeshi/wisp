@@ -330,18 +330,24 @@ class UserDetailViewState extends State<UserDetailView> {
         return wrappedContent;
       }
 
+      final colors = context.colors;
       return Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: colors.canvas,
         appBar: AppBar(
-          backgroundColor: Colors.transparent,
+          backgroundColor: colors.canvas,
           elevation: 0,
           leading: GenericIconButton(
-            icon: Icon(Icons.arrow_back, color: context.colors.textPrimary),
+            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
             onPressed: () => NavigationHistory.instance.goBack(),
           ),
           title: Text(
             title,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         extendBodyBehindAppBar: false,
@@ -351,6 +357,10 @@ class UserDetailViewState extends State<UserDetailView> {
 
     if (_errorMessage != null && user == null) {
       final colors = context.colors;
+      final errorCenter = Center(child: Text(_errorMessage!));
+      if (_isDesktop) {
+        return errorCenter;
+      }
       return Scaffold(
         backgroundColor: colors.canvas,
         appBar: AppBar(
@@ -359,9 +369,14 @@ class UserDetailViewState extends State<UserDetailView> {
             icon: Icon(Icons.arrow_back, color: colors.textPrimary),
             onPressed: () => NavigationHistory.instance.goBack(),
           ),
-          title: Text(title),
+          title: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: colors.textPrimary),
+          ),
         ),
-        body: Center(child: Text(_errorMessage!)),
+        body: errorCenter,
       );
     }
 
@@ -397,17 +412,20 @@ class UserDetailViewState extends State<UserDetailView> {
     final followingLabel = '${_formatNumber(user.followingCount)} following';
 
     if (!_isDesktop) {
+      final horizontalPad = useAppleChrome ? 16.0 : 12.0;
+      final avatarWidth =
+          (MediaQuery.sizeOf(context).width * 0.65).clamp(140.0, 240.0);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        padding: EdgeInsets.fromLTRB(horizontalPad, 12, horizontalPad, 12),
         child: Column(
           children: [
             Center(
               child: SizedBox(
-                width: MediaQuery.of(context).size.width * 0.8,
+                width: avatarWidth,
                 child: AspectRatio(
                   aspectRatio: 1,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(useAppleChrome ? 12 : 8),
                     child: _buildHeaderImage(user.avatarUrl),
                   ),
                 ),
@@ -417,34 +435,40 @@ class UserDetailViewState extends State<UserDetailView> {
             Align(
               alignment: Alignment.centerLeft,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.symmetric(
+                  horizontal: useAppleChrome ? 0 : 16,
+                ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user.displayName,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.colors.textPrimary,
-                            fontSize: useAppleChrome ? 28 : 28,
-                            height: 1.05,
-                            fontWeight: FontWeight.w800,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.displayName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.colors.textPrimary,
+                              fontSize: 28,
+                              height: 1.05,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '$followerLabel • $followingLabel',
-                          style: TextStyle(
-                            color: context.colors.textSecondary,
-                            fontSize: 14,
+                          const SizedBox(height: 6),
+                          Text(
+                            '$followerLabel • $followingLabel',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.colors.textSecondary,
+                              fontSize: 14,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 12),
                     _buildFollowButton(
                       foregroundColor: context.colors.textPrimary,
                       borderColor: context.colors.border,
@@ -498,30 +522,34 @@ class UserDetailViewState extends State<UserDetailView> {
                     children: [
                       _buildAvatar(user.avatarUrl, size: 180),
                       const SizedBox(width: 16),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            user.displayName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: headerInk,
-                              fontSize: useAppleChrome ? 36 : 38,
-                              height: 1.05,
-                              fontWeight: FontWeight.w800,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.displayName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: headerInk,
+                                fontSize: useAppleChrome ? 36 : 38,
+                                height: 1.05,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '$followerLabel • $followingLabel',
-                            style: TextStyle(
-                              color: headerInk.withValues(alpha: 0.82),
-                              fontSize: 14,
+                            const SizedBox(height: 8),
+                            Text(
+                              '$followerLabel • $followingLabel',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: headerInk.withValues(alpha: 0.82),
+                                fontSize: 14,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
+                            const SizedBox(height: 14),
+                          ],
+                        ),
                       ),
                     ],
                   ),

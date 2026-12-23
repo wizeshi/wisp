@@ -14,18 +14,23 @@ Widget buildMobileAppleMusicUserContent(
   UserDetailViewState view,
   GenericUser user,
 ) {
-  final children = <Widget>[];
-  children.add(view.buildHeroCard(user, useAppleChrome: true));
+  final children = <Widget>[
+    view.buildHeroCard(user, useAppleChrome: true),
+    const SizedBox(height: 16),
+  ];
 
   if (user.publicPlaylists.isNotEmpty) {
     children.add(
-      CardRail<GenericSimplePlaylist>(
-        title: 'Public Playlists',
-        items: user.publicPlaylists,
-        itemWidth: 180,
-        itemBuilder: (context, playlist) => PlaylistCard(
-          playlist: playlist.toPlaylist(),
-          subtitle: view.playlistSubtitle(playlist),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: CardRail<GenericSimplePlaylist>(
+          title: 'Public Playlists',
+          items: user.publicPlaylists,
+          itemWidth: 180,
+          itemBuilder: (context, playlist) => PlaylistCard(
+            playlist: playlist.toPlaylist(),
+            subtitle: view.playlistSubtitle(playlist),
+          ),
         ),
       ),
     );
@@ -33,12 +38,15 @@ Widget buildMobileAppleMusicUserContent(
 
   if (user.recentArtists.isNotEmpty) {
     children.add(
-      CardRail<GenericSimpleArtist>(
-        title: 'Recently Played Artists',
-        items: user.recentArtists,
-        itemWidth: 180,
-        itemBuilder: (context, artist) => ArtistCard(
-          artist: artist,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: CardRail<GenericSimpleArtist>(
+          title: 'Recently Played Artists',
+          items: user.recentArtists,
+          itemWidth: 180,
+          itemBuilder: (context, artist) => ArtistCard(
+            artist: artist,
+          ),
         ),
       ),
     );
@@ -46,13 +54,16 @@ Widget buildMobileAppleMusicUserContent(
 
   if (user.followers.isNotEmpty) {
     children.add(
-      CardRail<GenericSimpleUser>(
-        title: 'Followers',
-        items: user.followers,
-        itemWidth: 180,
-        itemBuilder: (context, follower) => UserCard(
-          user: follower,
-          style: view.effectiveStyle,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: CardRail<GenericSimpleUser>(
+          title: 'Followers',
+          items: user.followers,
+          itemWidth: 180,
+          itemBuilder: (context, follower) => UserCard(
+            user: follower,
+            style: view.effectiveStyle,
+          ),
         ),
       ),
     );
@@ -60,26 +71,29 @@ Widget buildMobileAppleMusicUserContent(
 
   if (user.following.isNotEmpty) {
     children.add(
-      CardRail<GenericSimpleUser>(
-        title: 'Following',
-        items: user.following,
-        itemWidth: 180,
-        itemBuilder: (context, follower) => UserCard(
-          user: follower,
-          style: view.effectiveStyle,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: CardRail<GenericSimpleUser>(
+          title: 'Following',
+          items: user.following,
+          itemWidth: 180,
+          itemBuilder: (context, follower) => UserCard(
+            user: follower,
+            style: view.effectiveStyle,
+          ),
         ),
       ),
     );
   }
 
   return WispListView(
-    key: PageStorageKey('user_apple_${view.widget.userId}'),
+    key: PageStorageKey('user_mobile_apple_${view.widget.userId}'),
     controller: view.scrollController,
     padding: EdgeInsets.fromLTRB(
-      24,
-      24,
-      24,
-      mobileBottomBarPadding(view.context, extra: 24),
+      0,
+      8,
+      0,
+      mobileBottomBarPadding(view.context, extra: 16),
     ),
     children: children,
   );

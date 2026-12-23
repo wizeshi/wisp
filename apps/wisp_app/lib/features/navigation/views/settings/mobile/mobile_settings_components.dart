@@ -225,7 +225,6 @@ class MobileSettingsToggleTile extends StatelessWidget {
               value: value,
               onChanged: onChanged,
               activeThumbColor: Theme.of(context).colorScheme.primary,
-              inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
             ),
           ],
         ),

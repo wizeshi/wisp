@@ -6,7 +6,6 @@ import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/cards/user_card.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
-import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import '../view.dart';
 
@@ -14,8 +13,13 @@ Widget buildDesktopAppleMusicUserContent(
   UserDetailViewState view,
   GenericUser user,
 ) {
-  final children = <Widget>[];
-  children.add(view.buildHeroCard(user, useAppleChrome: true));
+  final children = <Widget>[
+    ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: view.buildHeroCard(user, useAppleChrome: true),
+    ),
+    const SizedBox(height: 24),
+  ];
 
   if (user.publicPlaylists.isNotEmpty) {
     children.add(
@@ -73,14 +77,9 @@ Widget buildDesktopAppleMusicUserContent(
   }
 
   return WispListView(
-    key: PageStorageKey('user_apple_${view.widget.userId}'),
+    key: PageStorageKey('user_desktop_apple_${view.widget.userId}'),
     controller: view.scrollController,
-    padding: EdgeInsets.fromLTRB(
-      24,
-      24,
-      24,
-      mobileBottomBarPadding(view.context, extra: 24),
-    ),
+    padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
     children: children,
   );
 }

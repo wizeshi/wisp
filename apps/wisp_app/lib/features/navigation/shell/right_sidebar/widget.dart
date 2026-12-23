@@ -28,6 +28,7 @@ import 'package:wisp/features/navigation/views/list/view.dart'
     show SharedListType;
 import 'package:wisp/features/playback/widgets/full_player.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
+import 'package:wisp/shared/widgets/layout/pane_resize_handle.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
@@ -74,17 +75,11 @@ class _RightSidebarState extends State<RightSidebar> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ResizeHandle(onResize: widget.onResize),
+            PaneResizeHandle(onResize: widget.onResize),
             Expanded(
               child: Material(
                 color: colors.sidebar,
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(color: colors.borderSubtle, width: 1),
-                    ),
-                  ),
-                  child: SafeArea(
+                child: SafeArea(
                     left: false,
                     right: true,
                     top: false,
@@ -156,42 +151,8 @@ class _RightSidebarState extends State<RightSidebar> {
                     ),
                   ),
                 ),
-              ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ResizeHandle extends StatelessWidget {
-  final ValueChanged<double> onResize;
-
-  const _ResizeHandle({required this.onResize});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeLeftRight,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragUpdate: (details) => onResize(details.delta.dx),
-        child: Container(
-          color: colors.chrome,
-          width: 8,
-          child: Align(
-            alignment: Alignment.center,
-            child: Container(
-              width: 2,
-              height: 48,
-              decoration: BoxDecoration(
-                color: colors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -420,6 +381,8 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                             : null,
                         builder: (isHovering) => Text(
                           headerText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: primaryText,
                             fontSize: 14,
@@ -445,7 +408,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                               return GenericIconButton(
                                 tooltip: 'More',
                                 icon: Icon(
-                                  Icons.more_horiz,
+                                  context.tokens.moreIcon,
                                   color: primaryText,
                                 ),
                                 iconSize: 18,
@@ -1324,7 +1287,9 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                       Stack(
                         children: [
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(14),
+                            ),
                             child: AspectRatio(
                               aspectRatio: 1,
                               child: ArtworkThumbnail(
@@ -1332,7 +1297,9 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                                 size: ArtworkSize.large,
                                 width: double.infinity,
                                 height: double.infinity,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(14),
+                                ),
                                 errorWidget: Container(
                                   color: colors.artworkPlaceholder,
                                 ),
@@ -1342,12 +1309,16 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                           Positioned.fill(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(14),
+                                ),
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.center,
                                   colors: [
-                                    Colors.black.withValues(alpha: 0.45),
+                                    Colors.black.withValues(
+                                      alpha: imageUrl.isEmpty ? 0.62 : 0.45,
+                                    ),
                                     Colors.transparent,
                                   ],
                                 ),

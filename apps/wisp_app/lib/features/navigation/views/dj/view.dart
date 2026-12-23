@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
@@ -678,13 +679,20 @@ class _DJViewState extends State<DJView> {
           (h) => (h.hasEnoughData, h.hasEnoughData ? 15 : h.history.length),
         );
 
+    final isDesktop = isDesktopPlatform;
+
     if (!isAvailable) {
       const targetCount = ListeningHabitsService.minRequiredTracksForDJ;
       final theme = Theme.of(context);
 
-      return Center(
+      final emptyContent = Center(
         child: Padding(
-          padding: const EdgeInsets.all(32.0),
+          padding: EdgeInsets.fromLTRB(
+            32.0,
+            32.0,
+            32.0,
+            isDesktop ? 32.0 : mobileBottomBarPadding(context, extra: 24.0),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -721,13 +729,42 @@ class _DJViewState extends State<DJView> {
           ),
         ),
       );
+
+      if (isDesktop) {
+        return emptyContent;
+      }
+
+      return SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
+              child: Row(
+                children: [
+                  GenericIconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => NavigationHistory.instance.goBack(),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'DJ',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: emptyContent),
+          ],
+        ),
+      );
     }
 
     ListeningHabitsService.instance.bindMetadataManager(
       context.read<MetadataManager>(),
     );
-
-    final isDesktop = isDesktopPlatform;
 
     final viewInsetsBottom =
         isDesktop ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
@@ -745,10 +782,33 @@ class _DJViewState extends State<DJView> {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16.0, 16.0, 16.0, bottomPadding),
+        padding: EdgeInsets.fromLTRB(
+          16.0,
+          isDesktop ? 16.0 : 8.0,
+          16.0,
+          bottomPadding,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!isDesktop) ...[
+              Row(
+                children: [
+                  GenericIconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => NavigationHistory.instance.goBack(),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'DJ',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8.0),
+            ],
             // ─── Upper "Now Playing" banner ───────────────────────────────
             Selector<WispAudioHandler, (GenericSong?, bool)>(
               selector: (context, h) => (h.currentTrack, h.isPlaying),
@@ -839,21 +899,14 @@ class _DJViewState extends State<DJView> {
                       return SizedBox(
                         width: buttonWidth,
                         height: buttonHeight,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            right: entry.key != _randomSuggestions.keys.last
-                                ? 8.0
-                                : 0.0,
-                          ),
-                          child: GenericElevatedButton(
-                            onPressed: _isBlocked
-                                ? null
-                                : () => _handleSubmitted(entry.value),
-                            child: Text(
-                              entry.value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        child: GenericElevatedButton(
+                          onPressed: _isBlocked
+                              ? null
+                              : () => _handleSubmitted(entry.value),
+                          child: Text(
+                            entry.value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       );
@@ -908,65 +961,77 @@ class _DJViewState extends State<DJView> {
                           ),
                     const SizedBox(width: 8.0),
                     Expanded(
-                      child: TextField(
-                        controller: _textSubmissionController,
-                        enabled: !_isBlocked,
-                        decoration: InputDecoration(
-                          hintText: _isBlocked
-                              ? 'DJ is thinking...'
-                              : _randomHint,
-                          border: const OutlineInputBorder(),
-                          suffixIcon: _isBlocked
-                              ? const Padding(
-                                  padding: EdgeInsets.all(12.0),
-                                  child: SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48.0),
+                        child: TextField(
+                          controller: _textSubmissionController,
+                          enabled: !_isBlocked,
+                          decoration: InputDecoration(
+                            hintText: _isBlocked
+                                ? 'DJ is thinking...'
+                                : _randomHint,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12.0,
+                              vertical: 12.0,
+                            ),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: _isBlocked
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12.0),
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     ),
+                                  )
+                                : GenericIconButton(
+                                    icon: const Icon(Symbols.send),
+                                    onPressed: () {
+                                      _handleSubmitted(
+                                        _textSubmissionController.text,
+                                      );
+                                    },
                                   ),
-                                )
-                              : GenericIconButton(
-                                  icon: const Icon(Symbols.send),
-                                  onPressed: () {
-                                    _handleSubmitted(
-                                      _textSubmissionController.text,
-                                    );
-                                  },
-                                ),
+                          ),
+                          onSubmitted: (query) {
+                            _handleSubmitted(query);
+                          },
                         ),
-                        onSubmitted: (query) {
-                          _handleSubmitted(query);
-                        },
                       ),
                     ),
                     const SizedBox(width: 8.0),
-                    GenericIconButton.filled(
-                      icon: const Icon(Symbols.info),
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) {
-                            return AlertDialog(
-                              title: const Text('DJ Feature Info'),
-                              content: const Text(
-                                'The DJ feature generates music suggestions based on your listening habits and preferences.\n'
-                                'You can select from the suggested buttons or enter your own query to discover new music.\n'
-                                'Keep in mind: this feature does not use any type of AI or ML. It\'s based on your listened songs and their tags.\n'
-                                'It also tries to find similar songs from known platforms, so it may take some time to learn your taste.\n'
-                                'So, the more you listen, the better the suggestions will be!',
-                              ),
-                              actions: [
-                                GenericTextButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  child: const Text('Close'),
+                    SizedBox(
+                      width: 48.0,
+                      height: 48.0,
+                      child: GenericIconButton.filled(
+                        icon: const Icon(Symbols.info),
+                        onPressed: () {
+                          showDialog(
+                            context: context,
+                            builder: (context) {
+                              return AlertDialog(
+                                title: const Text('DJ Feature Info'),
+                                content: const Text(
+                                  'The DJ feature generates music suggestions based on your listening habits and preferences.\n'
+                                  'You can select from the suggested buttons or enter your own query to discover new music.\n'
+                                  'Keep in mind: this feature does not use any type of AI or ML. It\'s based on your listened songs and their tags.\n'
+                                  'It also tries to find similar songs from known platforms, so it may take some time to learn your taste.\n'
+                                  'So, the more you listen, the better the suggestions will be!',
                                 ),
-                              ],
-                            );
-                          },
-                        );
-                      },
+                                actions: [
+                                  GenericTextButton(
+                                    onPressed: () => Navigator.of(context).pop(),
+                                    child: const Text('Close'),
+                                  ),
+                                ],
+                              );
+                            },
+                          );
+                        },
+                      ),
                     ),
                   ],
                 ),

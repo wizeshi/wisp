@@ -2,8 +2,6 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-import 'package:wisp/core/utils/liked_songs.dart';
-import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import '../home_view_data.dart';
@@ -20,62 +18,19 @@ class MobileSpotifyHome extends StatelessWidget {
   });
 
   List<Widget> _buildQuickGridTiles(BuildContext context) {
-    final sourceItems = <dynamic>[];
-
-    final likedPlaylist = data.savedPlaylists.cast<GenericPlaylist?>().firstWhere(
-      (p) => isLikedSongsPlaylistId(p?.id),
-      orElse: () => null,
-    );
-    if (likedPlaylist != null) {
-      sourceItems.add(likedPlaylist);
-    }
-
-    if (data.homeSections.isNotEmpty) {
-      sourceItems.addAll(data.homeSections.entries.first.value);
-    }
-
-    final seen = <String>{};
-    final tiles = <Widget>[];
-    for (final item in sourceItems) {
-      final key = _itemKey(item);
-      if (key == null || seen.contains(key)) continue;
-      seen.add(key);
-
-      final tile = buildHomeQuickTile(
-        context,
-        item,
-        isMobile: true,
-        actions: actions,
-      );
-      if (tile != null) {
-        tiles.add(
-          Padding(padding: const EdgeInsets.only(bottom: 12), child: tile),
-        );
-      }
-      if (tiles.length >= 8) break;
-    }
-
-    if (tiles.isNotEmpty) {
-      return tiles;
-    }
-
+    final quickItems = buildHomeQuickTileItems(data);
     return [
-      for (final playlist in data.savedPlaylists.take(4))
-        if (buildHomeQuickTile(context, playlist, isMobile: true, actions: actions) case final tile?)
-          Padding(padding: const EdgeInsets.only(bottom: 12), child: tile),
-      for (final album in data.savedAlbums.take(4))
-        if (buildHomeQuickTile(context, album, isMobile: true, actions: actions) case final tile?)
+      for (final item in quickItems)
+        if (buildHomeQuickTile(
+              context,
+              item,
+              isMobile: true,
+              actions: actions,
+            )
+            case final tile?)
           Padding(padding: const EdgeInsets.only(bottom: 12), child: tile),
     ];
   }
-
-  String? _itemKey(dynamic item) => switch (item) {
-    GenericPlaylist(:final id) => 'playlist:$id',
-    GenericAlbum(:final id) => 'album:$id',
-    GenericSimpleArtist(:final id) => 'artist:$id',
-    GenericSong(:final id) => 'song:$id',
-    _ => null,
-  };
 
   List<Widget> _buildDynamicSections() {
     if (data.homeSections.isEmpty) return const [];
@@ -141,25 +96,26 @@ class MobileSpotifyHome extends StatelessWidget {
           ),
 
           // 2-column grid for playlists and albums
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Column(children: leftQuickTiles)),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(children: rightQuickTiles)),
-                ],
+          if (quickTiles.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Column(children: leftQuickTiles)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(children: rightQuickTiles)),
+                  ],
+                ),
               ),
             ),
-          ),
 
           // Dynamic Sections
           ...dynamicSections.map(
             (section) => SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: section,
               ),
             ),

@@ -358,30 +358,62 @@ class TrackRow extends StatelessWidget {
     if (track.artists.isEmpty) {
       return const SizedBox.shrink();
     }
+    final textStyle = TextStyle(
+      color: colors.textSecondary,
+      fontSize: 12 * _fontScaling,
+    );
     if (onArtistTap == null) {
       return Text(
         _artistNames,
-        style: TextStyle(color: colors.textSecondary, fontSize: 12 * _fontScaling),
+        style: textStyle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
     }
-    return ClipRect(
-      clipBehavior: Clip.hardEdge,
-      child: Row(
-        children: [
-          for (var i = 0; i < track.artists.length; i++) ...[
-            HoverUnderline(
-              onTap: () => onArtistTap!(track.artists[i]),
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        if (!maxWidth.isFinite || maxWidth <= 0) {
+          return Text(
+            _artistNames,
+            style: textStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        }
+
+        final textDirection = Directionality.of(context);
+        final textScaler = MediaQuery.textScalerOf(context);
+        final sepWidth = _measureSingleLineWidth(
+          ', ',
+          textStyle,
+          textDirection,
+          textScaler,
+        );
+
+        final fittedChildren = <Widget>[];
+        var usedWidth = 0.0;
+        for (var i = 0; i < track.artists.length; i++) {
+          final artist = track.artists[i];
+          final needsLeadingSep = i > 0;
+          final leadingWidth = needsLeadingSep ? sepWidth : 0.0;
+          final artistWidth = _measureSingleLineWidth(
+            artist.name,
+            textStyle,
+            textDirection,
+            textScaler,
+          );
+
+          Widget buildArtistItem({required bool flex}) {
+            final item = HoverUnderline(
+              onTap: () => onArtistTap!(artist),
               onSecondaryTapDown: onArtistSecondaryTapDown == null
                   ? null
-                  : (details) =>
-                        onArtistSecondaryTapDown!(track.artists[i], details),
+                  : (details) => onArtistSecondaryTapDown!(artist, details),
               builder: (hovering) => Text(
-                track.artists[i].name,
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 12 * _fontScaling,
+                artist.name,
+                style: textStyle.copyWith(
                   decoration: hovering
                       ? TextDecoration.underline
                       : TextDecoration.none,
@@ -389,19 +421,51 @@ class TrackRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-            ),
-            if (i < track.artists.length - 1)
-              Text(
-                ', ',
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 12 * _fontScaling,
-                ),
-              ),
-          ],
-        ],
-      ),
+            );
+            return flex ? Flexible(child: item) : item;
+          }
+
+          if (usedWidth + leadingWidth + artistWidth <= maxWidth) {
+            if (needsLeadingSep) {
+              fittedChildren.add(Text(', ', style: textStyle));
+              usedWidth += sepWidth;
+            }
+            fittedChildren.add(buildArtistItem(flex: false));
+            usedWidth += artistWidth;
+          } else {
+            if (needsLeadingSep && usedWidth + sepWidth < maxWidth) {
+              fittedChildren.add(Text(', ', style: textStyle));
+            }
+            if (!needsLeadingSep || usedWidth + sepWidth < maxWidth) {
+              fittedChildren.add(buildArtistItem(flex: true));
+            }
+            break;
+          }
+        }
+
+        return Row(mainAxisSize: MainAxisSize.min, children: fittedChildren);
+      },
     );
+  }
+
+  static double _measureSingleLineWidth(
+    String text,
+    TextStyle style,
+    TextDirection textDirection,
+    TextScaler textScaler,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    );
+    try {
+      painter.layout();
+      return painter.width;
+    } finally {
+      painter.dispose();
+    }
   }
 
   Widget _buildAlbumText(WispColors colors) {
@@ -534,6 +598,7 @@ class TrackRow extends StatelessWidget {
                               effectivePlayIconLocation ==
                               PlayIconLocation.number,
                           fontScaling: _fontScaling,
+                          tokens: tokens,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -664,13 +729,7 @@ class TrackRow extends StatelessWidget {
                               color: isApple
                                   ? Theme.of(context).colorScheme.primary
                                   : colors.textSecondary,
-                              icon: Icon(
-                                tokens.moreIcon,
-                                color: isApple
-                                    ? Theme.of(context).colorScheme.primary
-                                    : colors.textSecondary,
-                                size: 18,
-                              ),
+                              icon: Icon(tokens.moreIcon, size: 18),
                               onPressed: () => onMoreTap!(buttonContext),
                             ),
                           ),
@@ -700,6 +759,7 @@ class _IndexOrPlayButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool canTogglePlay;
   final double fontScaling;
+  final WispStyleTokens tokens;
 
   const _IndexOrPlayButton({
     required this.index,
@@ -707,6 +767,7 @@ class _IndexOrPlayButton extends StatelessWidget {
     required this.onPressed,
     required this.canTogglePlay,
     required this.fontScaling,
+    required this.tokens,
   });
 
   @override
@@ -734,7 +795,7 @@ class _IndexOrPlayButton extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           minimumSize: const Size(32, 32),
           iconSize: 18,
-          icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+          icon: Icon(isPlaying ? tokens.pauseIcon : tokens.playIcon),
           color: colors.textPrimary,
           onPressed: onPressed,
         ),

@@ -46,16 +46,20 @@ class _OriginalCircularPlayButton extends StatelessWidget {
         );
       },
       builder: (context, data, child) {
-        final coordinator = context.read<PlaybackCoordinator>();
+        final useHandoffState = context.select<PlaybackCoordinator, bool>(
+          (coordinator) => coordinator.useLinkedPlaybackState,
+        );
+        final isOfflineBlocked = _isPlayPauseOfflineBlocked(
+          data,
+          useHandoffState,
+        );
         final isLoading =
-            data.isLoading || data.isBuffering || data.isTransitioning;
+            !useHandoffState &&
+            (data.isLoading || data.isBuffering || data.isTransitioning);
 
-        VoidCallback? onPressed;
-        if (data.isPlaying) {
-          onPressed = () => coordinator.pause();
-        } else if (data.currentTrackId != null || data.queueNotEmpty) {
-          onPressed = () => coordinator.play();
-        }
+        final VoidCallback? onPressed = isLoading
+            ? null
+            : _resolvePlayPauseAction(context, data, useHandoffState);
 
         final IconData icon = data.isPlaying
             ? context.tokens.pauseIcon
@@ -80,11 +84,15 @@ class _OriginalCircularPlayButton extends StatelessWidget {
                 shape: M3EIconButtonShapeVariant.round,
                 icon: Icon(
                   icon,
-                  color: Theme.of(context).colorScheme.onPrimary,
+                  color: isOfflineBlocked
+                      ? context.colors.textMuted
+                      : Theme.of(context).colorScheme.onPrimary,
                   size: 18,
                 ),
                 onPressed: onPressed,
-                tooltip: data.isPlaying ? 'Pause' : 'Play',
+                tooltip: isOfflineBlocked
+                    ? 'Offline: track not cached'
+                    : (data.isPlaying ? 'Pause' : 'Play'),
               ),
             ],
           ),
@@ -110,7 +118,7 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
     );
 
     final barContent = Container(
-      height: 88,
+      height: desktopPlayerBarHeight,
       decoration: BoxDecoration(
         color: colors.playerBar,
         border: Border(
@@ -141,13 +149,15 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
                 Expanded(
                   child: Row(
                     children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: _DesktopTrackInfo(
-                            currentTrack: currentTrack,
-                            appStyle: AppStyle.Original,
+                      Flexible(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 16),
+                            child: _DesktopTrackInfo(
+                              currentTrack: currentTrack,
+                              appStyle: AppStyle.Original,
+                            ),
                           ),
                         ),
                       ),
@@ -232,6 +242,7 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
                                             : null,
                                       ),
                                       child: Row(
+                                        mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (icon != null) ...[
                                             icon,
@@ -342,17 +353,22 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
         final colors = context.colors;
 
         // Shuffle button
-        final shuffleActive = data.shuffleEnabled;
-        final shuffleColor = shuffleActive
-            ? Theme.of(context).colorScheme.onPrimary
-            : colors.textSecondary;
+        final shuffleActive = !data.isDJMode && data.shuffleEnabled;
+        final shuffleColor = data.isDJMode
+            ? colors.textMuted
+            : (shuffleActive
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : colors.textSecondary);
 
         // Repeat button
         final repeatActive =
+            !data.isDJMode &&
             data.repeatMode != global_audio_player.RepeatMode.off;
-        final repeatColor = repeatActive
-            ? Theme.of(context).colorScheme.onPrimary
-            : colors.textSecondary;
+        final repeatColor = data.isDJMode
+            ? colors.textMuted
+            : (repeatActive
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : colors.textSecondary);
 
         final repeatIcon = data.repeatMode == global_audio_player.RepeatMode.one
             ? tokens.repeatOneIcon
@@ -384,7 +400,7 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
               decoration: shuffleDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.sm,
-              tooltip: 'Shuffle',
+              tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
               icon: Icon(tokens.shuffleIcon, color: shuffleColor, size: 20),
               onPressed: data.isDJMode ? null : coordinator.toggleShuffle,
             ),
@@ -399,10 +415,12 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
               tooltip: 'Previous',
               icon: Icon(
                 tokens.playPrevIcon,
-                color: colors.textPrimary,
+                color: data.queueNotEmpty
+                    ? colors.textPrimary
+                    : colors.textMuted,
                 size: 22,
               ),
-              onPressed: coordinator.skipPrevious,
+              onPressed: data.queueNotEmpty ? coordinator.skipPrevious : null,
             ),
             const SizedBox(width: 12),
 
@@ -419,10 +437,12 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
               tooltip: 'Next',
               icon: Icon(
                 tokens.playNextIcon,
-                color: colors.textPrimary,
+                color: data.queueNotEmpty
+                    ? colors.textPrimary
+                    : colors.textMuted,
                 size: 22,
               ),
-              onPressed: coordinator.skipNext,
+              onPressed: data.queueNotEmpty ? coordinator.skipNext : null,
             ),
             const SizedBox(width: 8),
 
@@ -477,16 +497,20 @@ class _OriginalDesktopPlayPauseButton extends StatelessWidget {
         );
       },
       builder: (context, data, child) {
-        final coordinator = context.read<PlaybackCoordinator>();
+        final useHandoffState = context.select<PlaybackCoordinator, bool>(
+          (coordinator) => coordinator.useLinkedPlaybackState,
+        );
+        final isOfflineBlocked = _isPlayPauseOfflineBlocked(
+          data,
+          useHandoffState,
+        );
         final isLoading =
-            data.isLoading || data.isBuffering || data.isTransitioning;
+            !useHandoffState &&
+            (data.isLoading || data.isBuffering || data.isTransitioning);
 
-        VoidCallback? onPressed;
-        if (data.isPlaying) {
-          onPressed = () => coordinator.pause();
-        } else if (data.currentTrackId != null || data.queueNotEmpty) {
-          onPressed = () => coordinator.play();
-        }
+        final VoidCallback? onPressed = isLoading
+            ? null
+            : _resolvePlayPauseAction(context, data, useHandoffState);
 
         final IconData icon = data.isPlaying
             ? tokens.pauseIcon
@@ -512,11 +536,15 @@ class _OriginalDesktopPlayPauseButton extends StatelessWidget {
           shape: M3EIconButtonShapeVariant.round,
           icon: Icon(
             icon,
-            color: Theme.of(context).colorScheme.onPrimary,
+            color: isOfflineBlocked
+                ? context.colors.textMuted
+                : Theme.of(context).colorScheme.onPrimary,
             size: 28,
           ),
           onPressed: onPressed,
-          tooltip: data.isPlaying ? 'Pause' : 'Play',
+          tooltip: isOfflineBlocked
+              ? 'Offline: track not cached'
+              : (data.isPlaying ? 'Pause' : 'Play'),
         );
       },
     );
@@ -964,6 +992,10 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
         .select<global_audio_player.WispAudioHandler, _SwipePreviewData>(
           _selectSwipePreview,
         );
+    final quality = context
+        .select<global_audio_player.WispAudioHandler, ActiveTrackQualityInfo?>(
+          (player) => player.activeTrackQuality,
+        );
     final playback = context.read<PlaybackCoordinator>();
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
@@ -1046,6 +1078,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
                           currentChild: _buildMobileTrackInfo(
                             builderContext,
                             widget.currentTrack,
+                            quality: quality,
                             fgPrimary: fgPrimary,
                             fgSecondary: fgSecondary,
                           ),
@@ -1054,6 +1087,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
                               : _buildMobileTrackInfo(
                                   builderContext,
                                   swipe.previewTrack,
+                                  quality: quality,
                                   fgPrimary: fgPrimary,
                                   fgSecondary: fgSecondary,
                                 ),
@@ -1141,6 +1175,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
   Widget _buildMobileTrackInfo(
     BuildContext context,
     dynamic currentTrack, {
+    ActiveTrackQualityInfo? quality,
     required Color fgPrimary,
     required Color fgSecondary,
   }) {
@@ -1152,6 +1187,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
     }
 
     final GenericSong track = currentTrack;
+    final qualityLabel = _formatTrackQualityLabel(quality);
 
     return ConnectDeviceIndicator(
       builder: (context, showConnectStatus, connectStatusWidget) {
@@ -1176,7 +1212,8 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
                     ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
-                          text: track.artists.map((a) => a.name).join(', '),
+                          text:
+                              "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
                           style: TextStyle(
                             color: fgSecondary,
                             fontSize: 12,

@@ -349,7 +349,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Queue'), findsOneWidget);
-        expect(find.text('queue is empty'), findsOneWidget);
+        expect(find.text('Queue is empty'), findsOneWidget);
 
         final headerTitle = tester.widget<Text>(find.text('Queue'));
         expect(headerTitle.style?.color, expectedColors.textPrimary);

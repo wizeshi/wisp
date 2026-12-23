@@ -373,7 +373,7 @@ void main() {
           findsNothing,
         );
         // Hover-only play and like buttons are not mounted before hover; only the more button is mounted.
-        expect(find.byIcon(Icons.play_arrow), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
         expect(find.byIcon(Icons.favorite_border), findsNothing);
         expect(
           find.descendant(
@@ -392,7 +392,7 @@ void main() {
         await gesture.moveTo(tester.getCenter(find.byType(TrackRow)));
         await tester.pumpAndSettle();
 
-        expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
         expect(find.byIcon(Icons.favorite_border), findsOneWidget);
         expect(
           find.descendant(
@@ -402,7 +402,7 @@ void main() {
           findsNothing,
         );
 
-        await tester.tap(find.byIcon(Icons.play_arrow));
+        await tester.tap(find.byIcon(Icons.play_arrow_rounded));
         await tester.pumpAndSettle();
         expect(playPauseTapped, isTrue);
 

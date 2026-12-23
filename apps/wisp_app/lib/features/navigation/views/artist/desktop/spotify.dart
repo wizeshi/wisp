@@ -54,32 +54,36 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
                         semanticLabel: 'Photo of $name',
                       ),
                       const SizedBox(width: 28),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            name,
-                            style: TextStyle(
-                              color: headerInk,
-                              fontSize: 58,
-                              height: 0.95,
-                              fontWeight: FontWeight.w800,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              name,
+                              style: TextStyle(
+                                color: headerInk,
+                                fontSize: 58,
+                                height: 0.95,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            monthlyListeners != null && monthlyListeners > 0
-                                ? '${formatNumber(monthlyListeners)} monthly listeners'
-                                : '${formatNumber(followers)} followers',
-                            style: TextStyle(
-                              color: headerSubtleInk,
-                              fontSize: 15,
+                            const SizedBox(height: 14),
+                            Text(
+                              monthlyListeners != null && monthlyListeners > 0
+                                  ? '${formatNumber(monthlyListeners)} monthly listeners'
+                                  : '${formatNumber(followers)} followers',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: headerSubtleInk,
+                                fontSize: 15,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),

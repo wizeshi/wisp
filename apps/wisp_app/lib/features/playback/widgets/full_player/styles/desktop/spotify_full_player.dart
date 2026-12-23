@@ -433,7 +433,8 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     ),
                   ),
 
-                  if (song != null)
+                  if (song != null &&
+                      desktopState.preferredMode != _SpotifyDisplayMode.lyrics)
                     Positioned(
                       left: 32,
                       right: 32,
@@ -453,9 +454,10 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                                 song.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
                               Row(
@@ -467,6 +469,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                                       style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w400,
+                                        color: Colors.white70,
                                       ),
                                     ),
                                   ),

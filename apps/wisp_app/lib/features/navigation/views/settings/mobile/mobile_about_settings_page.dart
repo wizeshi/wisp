@@ -1,13 +1,18 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
+
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/update_widget.dart'
     show removeAlphabetFromString;
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 
 import 'mobile_settings_components.dart';
@@ -28,11 +33,39 @@ class MobileAboutSettingsPage extends StatefulWidget {
 
 class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
   _UpdateCheckStatus _status = _UpdateCheckStatus.loading;
+  int _logoTapCount = 0;
+  Timer? _logoTapResetTimer;
 
   @override
   void initState() {
     super.initState();
     _checkForUpdates();
+  }
+
+  @override
+  void dispose() {
+    _logoTapResetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleLogoTap() {
+    final prefs = context.read<PreferencesProvider>();
+    if (prefs.debugModeEnabled) {
+      return;
+    }
+
+    _logoTapResetTimer?.cancel();
+    _logoTapResetTimer = Timer(const Duration(seconds: 2), () {
+      _logoTapCount = 0;
+    });
+
+    _logoTapCount++;
+    if (_logoTapCount >= 7) {
+      _logoTapResetTimer?.cancel();
+      _logoTapCount = 0;
+      prefs.setDebugModeEnabled(true);
+      context.showSuccessAlert('Developer mode enabled');
+    }
   }
 
   Future<void> _checkForUpdates() async {
@@ -113,11 +146,15 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
           padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
           child: Column(
             children: [
-              Image.asset(
-                WispIcons.logo,
-                width: 72,
-                height: 72,
-                filterQuality: FilterQuality.high,
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _handleLogoTap,
+                child: Image.asset(
+                  WispIcons.logo,
+                  width: 72,
+                  height: 72,
+                  filterQuality: FilterQuality.high,
+                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -174,9 +211,9 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
       case _UpdateCheckStatus.upToDate:
         final label = isPreRelease ? 'Pre-Release' : 'Up to date';
         subtitle = 'Version $cleanVersion · $label';
-        trailing = const Icon(
+        trailing = Icon(
           Icons.check_circle_outline_rounded,
-          color: Colors.green,
+          color: colors.isDark ? Colors.greenAccent : Colors.green.shade700,
           size: 20,
         );
       case _UpdateCheckStatus.updateAvailable:

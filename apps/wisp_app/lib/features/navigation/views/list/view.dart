@@ -51,6 +51,18 @@ enum SharedListType { playlist, album }
 
 enum ListSortMethod { position, title, author, album, addedAt, duration, source }
 
+String formatListTrackCount(int count) =>
+    '$count ${count == 1 ? 'song' : 'songs'}';
+
+String formatListTotalDuration(int seconds) {
+  final hours = seconds ~/ 3600;
+  final minutes = (seconds % 3600) ~/ 60;
+  if (hours > 0) {
+    return '$hours hr $minutes min';
+  }
+  return '$minutes min';
+}
+
 typedef _ListItem = Object;
 
 class SharedListDetailView extends StatefulWidget {
@@ -1241,8 +1253,9 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     if (widget.type == SharedListType.playlist) {
       return isLikedSongsPlaylistId(widget.id);
     }
-    final library = context.read<LibraryState>();
-    return library.isAlbumSaved(widget.id);
+    return context.select<LibraryState, bool>(
+      (library) => library.isAlbumSaved(widget.id),
+    );
   }
 
   void _toggleTrackLike(GenericSong song) {
@@ -1378,7 +1391,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       children: [
         content,
         Positioned(
-          top: 0,
+          top: isDesktop ? 0.0 : MediaQuery.paddingOf(context).top,
           left: 0,
           right: 0,
           child: IgnorePointer(
@@ -1400,8 +1413,12 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       ],
     );
 
+    if (!isDesktop) {
+      return wrappedContent;
+    }
+
     return Scaffold(
-      backgroundColor: isDesktop ? Colors.transparent : null,
+      backgroundColor: Colors.transparent,
       body: wrappedContent,
     );
   }
@@ -1481,6 +1498,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 title: title,
                 subtitle: subtitle,
                 subtitleUser: subtitleUser,
+                subtitleArtists: subtitleArtists,
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
@@ -1565,6 +1583,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 title: title,
                 subtitle: subtitle,
                 subtitleUser: subtitleUser,
+                subtitleArtists: subtitleArtists,
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
@@ -1655,6 +1674,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 title: title,
                 subtitle: subtitle,
                 subtitleUser: subtitleUser,
+                subtitleArtists: subtitleArtists,
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,

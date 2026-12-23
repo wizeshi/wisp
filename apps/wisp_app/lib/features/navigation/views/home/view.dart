@@ -385,26 +385,26 @@ class HomePageState extends State<HomePage> {
       (p) => p.style,
     );
 
-    final content = RefreshIndicator(
-      onRefresh: () => refresh(),
-      child: isDesktop
-          ? switch (style) {
-              AppStyle.AppleMusic =>
-                DesktopAppleMusicHome(data: data, actions: actions),
-              AppStyle.Original =>
-                DesktopOriginalHome(data: data, actions: actions),
-              AppStyle.Spotify =>
-                DesktopSpotifyHome(data: data, actions: actions),
-            }
-          : switch (style) {
-              AppStyle.AppleMusic =>
-                MobileAppleMusicHome(data: data, actions: actions),
-              AppStyle.Original =>
-                MobileOriginalHome(data: data, actions: actions),
-              AppStyle.Spotify =>
-                MobileSpotifyHome(data: data, actions: actions),
-            },
-    );
+    final styleView = isDesktop
+        ? switch (style) {
+            AppStyle.AppleMusic =>
+              DesktopAppleMusicHome(data: data, actions: actions),
+            AppStyle.Original =>
+              DesktopOriginalHome(data: data, actions: actions),
+            AppStyle.Spotify =>
+              DesktopSpotifyHome(data: data, actions: actions),
+          }
+        : switch (style) {
+            AppStyle.AppleMusic =>
+              MobileAppleMusicHome(data: data, actions: actions),
+            AppStyle.Original =>
+              MobileOriginalHome(data: data, actions: actions),
+            AppStyle.Spotify =>
+              MobileSpotifyHome(data: data, actions: actions),
+          };
+    final content = isDesktop
+        ? styleView
+        : RefreshIndicator(onRefresh: () => refresh(), child: styleView);
 
     return Stack(
       children: [
@@ -490,24 +490,45 @@ class HomePageState extends State<HomePage> {
   }
 
   Widget _buildUnauthenticatedView() {
-    final colors = context.colors;
+    final theme = Theme.of(context);
+    final cartridgeName =
+        context.read<MetadataManager>().activeCatalogCartridge?.displayName ??
+            'music service';
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.music_note, size: 64, color: colors.textMuted),
-          const SizedBox(height: 16),
-          Text(
-            'Not connected to ${context.read<MetadataManager>().activeCatalogCartridge?.displayName ?? 'music service'}',
-            style: TextStyle(fontSize: 18, color: colors.textMuted),
-          ),
-          const SizedBox(height: 24),
-          GenericElevatedButton.icon(
-            onPressed: () => AppNavigation.instance.openSettings(),
-            icon: const Icon(Icons.settings),
-            label: const Text('Go to Settings'),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Symbols.music_note_rounded,
+              size: 64,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Not connected to $cartridgeName',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Sign in to $cartridgeName in Settings to view your personalized home feed.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            GenericFilledButton.icon(
+              onPressed: () => AppNavigation.instance.openSettings(),
+              icon: const Icon(Symbols.settings_rounded),
+              label: const Text('Open Settings'),
+            ),
+          ],
+        ),
       ),
     );
   }

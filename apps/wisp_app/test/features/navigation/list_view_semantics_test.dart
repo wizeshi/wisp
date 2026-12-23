@@ -540,7 +540,7 @@ void main() {
         }
         final playBtn0 = find.descendant(
           of: row0Again,
-          matching: find.byIcon(Icons.play_arrow),
+          matching: find.byIcon(Icons.play_arrow_rounded),
         );
         final playBtn0Center = tester.getCenter(playBtn0.first);
         await gesture.moveTo(playBtn0Center);

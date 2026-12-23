@@ -550,12 +550,16 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                   children: [
                                     Row(
                                       children: [
-                                        Text(
-                                          pkg.name,
-                                          style: TextStyle(
-                                            color: context.colors.textPrimary,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
+                                        Flexible(
+                                          child: Text(
+                                            pkg.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: context.colors.textPrimary,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
@@ -868,9 +872,10 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                             BorderRadius.circular(12),
                                         border: Border.all(
                                           color: isConnected
-                                              ? Colors.green.withValues(
-                                                  alpha: 0.4,
-                                                )
+                                              ? (colors.isDark
+                                                        ? Colors.green[400]!
+                                                        : Colors.green[700]!)
+                                                    .withValues(alpha: 0.45)
                                               : colors.borderSubtle,
                                           width: 1,
                                         ),
@@ -896,23 +901,34 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                   children: [
                                                     Row(
                                                       children: [
-                                                        Text(
-                                                          auth.displayName,
-                                                          style: TextStyle(
-                                                            color: colors
-                                                                .textPrimary,
-                                                            fontSize: 16,
-                                                            fontWeight:
-                                                                FontWeight.bold,
+                                                        Flexible(
+                                                          child: Text(
+                                                            auth.displayName,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              color: colors
+                                                                  .textPrimary,
+                                                              fontSize: 16,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                            ),
                                                           ),
                                                         ),
                                                         if (isConnected) ...[
                                                           const SizedBox(
                                                             width: 6,
                                                           ),
-                                                          const Icon(
+                                                          Icon(
                                                             Icons.check_circle,
-                                                            color: Colors.green,
+                                                            color: colors.isDark
+                                                                ? Colors
+                                                                      .green[400]
+                                                                : Colors
+                                                                      .green[700],
                                                             size: 16,
                                                           ),
                                                         ],
@@ -974,7 +990,15 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                         strokeWidth: 2,
                                                         color: auth.id ==
                                                                 'spotify'
-                                                            ? Colors.white
+                                                            ? colors.onColor(
+                                                                colors.isDark
+                                                                    ? const Color(
+                                                                        0xFF1DB954,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFF159A43,
+                                                                      ),
+                                                              )
                                                             : Theme.of(context)
                                                                   .colorScheme
                                                                   .onPrimary,
@@ -987,15 +1011,29 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                               label: Text(
                                                 isLoggingIn
                                                     ? 'Connecting...'
-                                                    : 'Log in to ${auth.displayName}',
+                                                    : 'Sign in with ${auth.displayName}',
                                               ),
                                               backgroundColor:
                                                   auth.id == 'spotify'
-                                                      ? const Color(0xFF1DB954)
+                                                      ? (colors.isDark
+                                                            ? const Color(
+                                                                0xFF1DB954,
+                                                              )
+                                                            : const Color(
+                                                                0xFF159A43,
+                                                              ))
                                                       : primaryColor,
                                               foregroundColor:
                                                   auth.id == 'spotify'
-                                                      ? Colors.white
+                                                      ? colors.onColor(
+                                                          colors.isDark
+                                                              ? const Color(
+                                                                  0xFF1DB954,
+                                                                )
+                                                              : const Color(
+                                                                  0xFF159A43,
+                                                                ),
+                                                        )
                                                       : Theme.of(context)
                                                             .colorScheme
                                                             .onPrimary,

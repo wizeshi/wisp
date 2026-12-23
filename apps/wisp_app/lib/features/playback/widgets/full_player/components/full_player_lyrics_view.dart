@@ -216,6 +216,8 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
   bool _userInteracting = false;
+  bool _autoScrollPaused = false;
+  int _programmaticScrollDepth = 0;
   Timer? _resumeAutoScrollTimer;
   double _avgLineHeight = 56.0;
   final List<TapGestureRecognizer> _attributionRecognizers = [];
@@ -482,9 +484,40 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     );
   }
 
+  void _runProgrammaticJump(double offset) {
+    _programmaticScrollDepth++;
+    try {
+      _scrollController.jumpTo(offset);
+    } finally {
+      if (_programmaticScrollDepth > 0) {
+        _programmaticScrollDepth--;
+      }
+    }
+  }
+
+  Future<void> _runProgrammaticAnimateTo(
+    double offset, {
+    required Duration duration,
+    required Curve curve,
+  }) async {
+    _programmaticScrollDepth++;
+    try {
+      await _scrollController.animateTo(
+        offset,
+        duration: duration,
+        curve: curve,
+      );
+    } finally {
+      if (_programmaticScrollDepth > 0) {
+        _programmaticScrollDepth--;
+      }
+    }
+  }
+
   void _scrollToLine(int focusIndex, {bool instant = false, int retries = 3}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
+      if (_userInteracting || _autoScrollPaused) return;
       if (focusIndex < 0 || focusIndex >= _lineKeys.length) return;
       final lineContext = _lineKeys[focusIndex].currentContext;
       final listContext = _listKey.currentContext;
@@ -499,7 +532,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
             pos.maxScrollExtent,
           );
           if ((_scrollController.offset - estimatedOffset).abs() > 1.0) {
-            _scrollController.jumpTo(estimatedOffset);
+            _runProgrammaticJump(estimatedOffset);
           }
           _scrollToLine(focusIndex, instant: instant, retries: retries - 1);
         }
@@ -534,12 +567,14 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
       );
 
       if (instant) {
-        _scrollController.jumpTo(clampedOffset);
+        _runProgrammaticJump(clampedOffset);
       } else {
-        _scrollController.animateTo(
-          clampedOffset,
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
+        unawaited(
+          _runProgrammaticAnimateTo(
+            clampedOffset,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          ),
         );
       }
     });
@@ -585,13 +620,20 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
+              if (_programmaticScrollDepth > 0 &&
+                  !(notification is ScrollStartNotification &&
+                      notification.dragDetails != null)) {
+                return false;
+              }
               if (notification is ScrollStartNotification &&
                   notification.dragDetails != null) {
                 _userInteracting = true;
+                _autoScrollPaused = true;
                 _resumeAutoScrollTimer?.cancel();
               } else if (notification is UserScrollNotification) {
                 if (notification.direction != ScrollDirection.idle) {
                   _userInteracting = true;
+                  _autoScrollPaused = true;
                   _resumeAutoScrollTimer?.cancel();
                 } else if (_userInteracting) {
                   _userInteracting = false;
@@ -605,6 +647,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                                 LyricsSyncMode.unsynced) {
                           return;
                         }
+                        _autoScrollPaused = false;
                         final focusIndex = _lastFocusIndex >= 0
                             ? _lastFocusIndex
                             : 0;
@@ -626,6 +669,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                                 LyricsSyncMode.unsynced) {
                           return;
                         }
+                        _autoScrollPaused = false;
                         final focusIndex = _lastFocusIndex >= 0
                             ? _lastFocusIndex
                             : 0;
@@ -1075,13 +1119,16 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
           crossAxisAlignment: isRight
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
-          children: [_buildWaitingDots(timing.progressToNext), lineWidget],
+          children: [
+            _buildWaitingDots(timing.progressToNext, isRight: isRight),
+            lineWidget,
+          ],
         );
       },
     );
   }
 
-  Widget _buildWaitingDots(double progress) {
+  Widget _buildWaitingDots(double progress, {required bool isRight}) {
     const dotSize = 13.0;
     final dots = List<Widget>.generate(3, (index) {
       final start = index / 3;
@@ -1108,7 +1155,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
         child: Row(mainAxisSize: MainAxisSize.min, children: dots),
       ),
     );

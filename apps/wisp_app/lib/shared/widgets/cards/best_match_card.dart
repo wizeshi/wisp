@@ -235,12 +235,12 @@ class BestMatchCard extends StatelessWidget {
       onLongPress: onLongPress,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.tokens.cardRadius,
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: context.colors.surfaceSubtle,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: context.tokens.cardRadius,
           ),
           child: Row(
             children: [
@@ -255,7 +255,9 @@ class BestMatchCard extends StatelessWidget {
                     source: ArtworkSource.fromUrl(imageUrl),
                     size: ArtworkSize.medium,
                     shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
-                    fallbackIcon: isArtist ? Icons.person : Icons.music_note,
+                    fallbackIcon: isArtist
+                        ? context.tokens.personIcon
+                        : Icons.music_note,
                     semanticLabel: 'Artwork for $title',
                   ),
                 ),
@@ -310,6 +312,7 @@ class BestMatchCard extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final colors = context.colors;
+    final tokens = context.tokens;
 
     return HoverRegion(
       onTap: onTap,
@@ -317,7 +320,7 @@ class BestMatchCard extends StatelessWidget {
       onLongPress: isDesktopPlatform
           ? null
           : onLongPress,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: tokens.cardRadius,
       child: Builder(
         builder: (context) {
           final isHovered = HoverRegion.of(context) ?? false;
@@ -327,7 +330,7 @@ class BestMatchCard extends StatelessWidget {
             height: height ?? double.infinity,
             decoration: BoxDecoration(
               color: isHovered ? colors.hoverOverlay : colors.surfaceSubtle,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: tokens.cardRadius,
               border: isApple ? Border.all(color: colors.borderSubtle) : null,
             ),
             child: Stack(
@@ -351,7 +354,7 @@ class BestMatchCard extends StatelessWidget {
                                   ? ArtworkShape.circle
                                   : ArtworkShape.rounded,
                               fallbackIcon: isArtist
-                                  ? Icons.person
+                                  ? tokens.personIcon
                                   : Icons.music_note,
                               semanticLabel: 'Artwork for $title',
                             ),
@@ -436,7 +439,7 @@ class BestMatchCard extends StatelessWidget {
                                 width: 48,
                                 height: 48,
                                 child: Icon(
-                                  isPlaying ? Icons.pause : Icons.play_arrow,
+                                  isPlaying ? tokens.pauseIcon : tokens.playIcon,
                                   color: theme.colorScheme.onPrimary,
                                   size: 28,
                                 ),

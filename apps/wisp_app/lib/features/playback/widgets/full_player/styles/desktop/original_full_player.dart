@@ -3,14 +3,15 @@
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/services.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/lyrics_view.dart';
@@ -24,12 +25,13 @@ import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
-import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
+import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
 import '../../components/inline_delay_editor.dart';
 import '../../components/rotating_blurred_cover_background.dart';
+import '../mobile/apple_music_full_player.dart';
 
 /// Available modes for the Original desktop player mode area.
 enum OriginalDesktopMode { disc, queue, lyrics }
@@ -55,10 +57,31 @@ class _OriginalDesktopFullScreenPlayerState
   late final AnimationController _vinylRotationController;
   late final AnimationController _tonearmController;
   late final Animation<double> _tonearmAnimation;
-  final FocusNode _focusNode = FocusNode();
   Timer? _inactivityTimer;
   final ValueNotifier<bool> _controlsVisibleNotifier = ValueNotifier<bool>(true);
   DateTime? _lastHoverResetAt;
+  final Map<String, Future<String?>> _canvasUrlFutureCache = {};
+
+  Future<String?>? _getCanvasUrlFuture(
+    MetadataManager metadataManager,
+    GenericSong? currentTrack,
+    bool canUseCanvas,
+  ) {
+    if (!canUseCanvas || currentTrack == null || currentTrack.id.isEmpty) {
+      return null;
+    }
+    final cached = _canvasUrlFutureCache[currentTrack.id];
+    if (cached != null) return cached;
+    while (_canvasUrlFutureCache.length >= 24) {
+      _canvasUrlFutureCache.remove(_canvasUrlFutureCache.keys.first);
+    }
+    final future = metadataManager.getCanvasUrl(
+      currentTrack.id,
+      source: currentTrack.source,
+    );
+    _canvasUrlFutureCache[currentTrack.id] = future;
+    return future;
+  }
 
   @override
   void initState() {
@@ -107,7 +130,6 @@ class _OriginalDesktopFullScreenPlayerState
     _vinylRotationController.dispose();
     _tonearmController.dispose();
     _controlsVisibleNotifier.dispose();
-    _focusNode.dispose();
     super.dispose();
   }
 
@@ -219,13 +241,6 @@ class _OriginalDesktopFullScreenPlayerState
     }
   }
 
-  void _handleKeyEvent(KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      unawaited(AppNavigation.instance.closeFullPlayer());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final currentTrack = context.select<global_audio_player.WispAudioHandler, GenericSong?>(
@@ -270,75 +285,105 @@ class _OriginalDesktopFullScreenPlayerState
     }
 
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
+    final useCanvas = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.animatedCanvasEnabled,
+    );
+    final metadataManager = context.read<MetadataManager>();
+    final canUseCanvas =
+        useCanvas &&
+        currentTrack != null &&
+        metadataManager.hasCapability(
+          MetadataCapability.canvas,
+          source: currentTrack.source,
+        );
+    final canvasFuture = _getCanvasUrlFuture(
+      metadataManager,
+      currentTrack,
+      canUseCanvas,
+    );
 
-    return KeyboardListener(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: _handleKeyEvent,
-      child: MouseRegion(
-        onEnter: (_) => _resetInactivityTimer(),
-        onHover: (_) => _resetInactivityTimer(fromHover: true),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. Rotating blurred background cover (not animated canvas)
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: RotatingBlurredCoverBackground(
-                  imageUrl: imageUrl,
-                  blurSigma: 80,
-                ),
+    return FutureBuilder<String?>(
+      future: canvasFuture,
+      builder: (context, canvasSnapshot) {
+        final canvasUrl =
+            canUseCanvas &&
+                canvasFuture != null &&
+                canvasSnapshot.connectionState == ConnectionState.done
+            ? (canvasSnapshot.data ?? '')
+            : '';
+        final useCanvasBg = canvasUrl.isNotEmpty;
+
+        return MouseRegion(
+          onEnter: (_) => _resetInactivityTimer(),
+          onHover: (_) => _resetInactivityTimer(fromHover: true),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Animated canvas when available, otherwise rotating blurred cover
+              Positioned.fill(
+                child: useCanvasBg
+                    ? CanvasVideo(url: canvasUrl, fallbackUrl: imageUrl)
+                    : RepaintBoundary(
+                        child: RotatingBlurredCoverBackground(
+                          imageUrl: imageUrl,
+                          blurSigma: 80,
+                        ),
+                      ),
               ),
-            ),
 
-            // 2. Dark tint overlay for readability & contrast
-            Positioned.fill(
-              child: Container(color: Colors.black.withValues(alpha: 0.50)),
-            ),
+              // 2. Dark tint overlay for readability & contrast
+              Positioned.fill(
+                child: Container(color: Colors.black.withValues(alpha: 0.50)),
+              ),
 
-            // 3. Foreground content column
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Top Bar with collapse action on the top right (auto-hides on inactivity)
-                _buildTopBar(context),
+              // 3. Foreground content column
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Top Bar with collapse action on the top right (auto-hides on inactivity)
+                  _buildTopBar(context),
 
-                // Main Body: Left Now Playing area and Right Mode area
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(48, 4, 48, 16),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Left Now Playing Area (Always pinned to left side)
-                            Expanded(
-                              child: Center(
-                                child: _buildNowPlayingArea(
-                                  context,
-                                  currentTrack,
-                                  constraints,
+                  // Main Body: Left Now Playing area and Right Mode area
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(48, 4, 48, 16),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Left Now Playing Area (Always pinned to left side)
+                              Expanded(
+                                child: Center(
+                                  child: _buildNowPlayingArea(
+                                    context,
+                                    currentTrack,
+                                    constraints,
+                                  ),
                                 ),
                               ),
-                            ),
 
-                            // Right Mode Area (Always pinned to right side, enlarged width)
-                            _buildModeArea(context, currentTrack, constraints),
-                          ],
-                        );
-                      },
+                              // Right Mode Area (Always pinned to right side, enlarged width)
+                              _buildModeArea(
+                                context,
+                                currentTrack,
+                                constraints,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
 
-                // Bottom Player Bar: animated slide/fade on inactivity timeout
-                _buildAnimatedBottomPlayerBar(),
-              ],
-            ),
-          ],
-        ),
-      ),
+                  // 4. Auto-hiding persistent bottom player bar
+                  _buildAnimatedBottomPlayerBar(),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -536,9 +581,11 @@ class _OriginalDesktopFullScreenPlayerState
                       size: 22,
                     ),
                     onPressed: track != null
-                        ? () => EntityContextMenus.showTrackMenu(
-                            context,
-                            track: track,
+                        ? () => unawaited(
+                            AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+                              context,
+                              track: track,
+                            ),
                           )
                         : null,
                     tooltip: 'More options',
@@ -679,7 +726,9 @@ class _OriginalDesktopFullScreenPlayerState
               Icon(
                 icon,
                 size: 18,
-                color: isSelected ? Colors.white : Colors.white70,
+                color: isSelected
+                    ? context.colors.onColor(primaryColor)
+                    : Colors.white70,
               ),
               const SizedBox(width: 8),
               Text(
@@ -687,7 +736,9 @@ class _OriginalDesktopFullScreenPlayerState
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected ? Colors.white : Colors.white70,
+                  color: isSelected
+                      ? context.colors.onColor(primaryColor)
+                      : Colors.white70,
                 ),
               ),
             ],
@@ -756,7 +807,10 @@ class _OriginalLyricsContainerState extends State<_OriginalLyricsContainer> {
         children: [
           const ClipRRect(
             borderRadius: BorderRadius.all(Radius.circular(16)),
-            child: LyricsView(hideHeader: true),
+            child: LyricsView(
+              hideHeader: true,
+              transparentBackground: true,
+            ),
           ),
           if (widget.trackId != null)
             Positioned(
@@ -1281,7 +1335,7 @@ class _AutoHideOriginalPlayerBarState
   @override
   Widget build(BuildContext context) {
     if (_isSettledHidden && !_visible) {
-      return const SizedBox(height: 88);
+      return const SizedBox(height: desktopPlayerBarHeight);
     }
 
     return IgnorePointer(

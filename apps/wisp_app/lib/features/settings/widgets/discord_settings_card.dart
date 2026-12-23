@@ -231,8 +231,6 @@ class DiscordSettingsCard extends StatelessWidget {
                             .setDiscordPresenceEnabled(value);
                       },
                       activeThumbColor: Theme.of(context).colorScheme.primary,
-                      inactiveThumbColor:
-                          Theme.of(context).colorScheme.onPrimary,
                     ),
                   ],
                 ),
@@ -291,11 +289,11 @@ class DiscordSettingsCard extends StatelessWidget {
     } else {
       switch (discord.connectionState) {
         case DiscordConnectionState.connected:
-          badgeColor = Colors.green;
+          badgeColor = colors.isDark ? Colors.greenAccent : Colors.green.shade700;
           label = 'Connected';
           break;
         case DiscordConnectionState.connecting:
-          badgeColor = Colors.amber;
+          badgeColor = colors.isDark ? Colors.amber : Colors.amber.shade800;
           label = 'Connecting';
           break;
         case DiscordConnectionState.offline:

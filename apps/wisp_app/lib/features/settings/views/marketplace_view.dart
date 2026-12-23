@@ -304,29 +304,39 @@ class _MarketplaceViewState extends State<MarketplaceView> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.colors.surfaceElevated,
-        title: Text('Uninstall ${pkg.name}?'),
-        content: Text(
-          activeDependents.isNotEmpty
-              ? 'Warning: The following active cartridges depend on ${pkg.name} and will stop functioning:\n\n'
-                    '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
-                    'Are you sure you want to remove ${pkg.name}?'
-              : 'Are you sure you want to remove ${pkg.name}?',
-        ),
-        actions: [
-          GenericFilledButton(
-            backgroundColor: Colors.red[700],
-            foregroundColor: Colors.white,
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Uninstall'),
+      builder: (ctx) {
+        final dialogColors = ctx.colors;
+        return AlertDialog(
+          backgroundColor: dialogColors.surfaceElevated,
+          title: Text(
+            'Uninstall ${pkg.name}?',
+            style: TextStyle(color: dialogColors.textPrimary),
           ),
-          GenericTextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+          content: Text(
+            activeDependents.isNotEmpty
+                ? 'Warning: The following active cartridges depend on ${pkg.name} and will stop functioning:\n\n'
+                      '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
+                      'Are you sure you want to remove ${pkg.name}?'
+                : 'Are you sure you want to remove ${pkg.name}?',
+            style: TextStyle(color: dialogColors.textSecondary),
           ),
-        ],
-      ),
+          actions: [
+            GenericTextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: dialogColors.textSecondary),
+              ),
+            ),
+            GenericFilledButton(
+              backgroundColor: Colors.red[700],
+              foregroundColor: Colors.white,
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Uninstall'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirm != true || !mounted) return;
@@ -712,7 +722,11 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 18),
+          Icon(
+            Icons.warning_amber_rounded,
+            color: colors.isDark ? Colors.redAccent : Colors.red[700],
+            size: 18,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -846,27 +860,37 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       if (activeDependents.isNotEmpty && mounted) {
         final proceed = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: ctx.colors.surfaceElevated,
-            title: Text('Disable ${pkg.name}?'),
-            content: Text(
-              'The following active cartridges depend on ${pkg.name} and will also be disabled:\n\n'
-              '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
-              'Do you want to proceed?',
-            ),
-            actions: [
-              GenericFilledButton(
-                backgroundColor: Colors.red[700],
-                foregroundColor: Colors.white,
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Disable All'),
+          builder: (ctx) {
+            final dialogColors = ctx.colors;
+            return AlertDialog(
+              backgroundColor: dialogColors.surfaceElevated,
+              title: Text(
+                'Disable ${pkg.name}?',
+                style: TextStyle(color: dialogColors.textPrimary),
               ),
-              GenericTextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
+              content: Text(
+                'The following active cartridges depend on ${pkg.name} and will also be disabled:\n\n'
+                '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
+                'Do you want to proceed?',
+                style: TextStyle(color: dialogColors.textSecondary),
               ),
-            ],
-          ),
+              actions: [
+                GenericTextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: dialogColors.textSecondary),
+                  ),
+                ),
+                GenericFilledButton(
+                  backgroundColor: Colors.red[700],
+                  foregroundColor: Colors.white,
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Disable All'),
+                ),
+              ],
+            );
+          },
         );
         if (proceed != true) return;
         for (final dep in activeDependents) {
@@ -1308,9 +1332,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                   const SizedBox(width: 8),
                   GenericIconButton(
                     tooltip: 'Uninstall',
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.delete_outline,
-                      color: Colors.redAccent,
+                      color: colors.isDark ? Colors.redAccent : Colors.red[700],
                       size: 20,
                     ),
                     onPressed: () => _uninstall(pkg),
@@ -1337,6 +1361,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     required bool isMobile,
   }) {
     final colors = context.colors;
+    final destructiveRed = colors.isDark ? Colors.redAccent : Colors.red[700]!;
     return Selector<PreferencesProvider, bool>(
       selector: (_, p) => p.isCartridgeEnabled(pkg.id, type: pkg.type),
       builder: (context, isEnabled, _) {
@@ -1351,9 +1376,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
               ),
               GenericIconButton(
                 tooltip: 'Uninstall',
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_outline,
-                  color: Colors.redAccent,
+                  color: destructiveRed,
                   size: 20,
                 ),
                 onPressed: () => _uninstall(pkg),
@@ -1390,15 +1415,15 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 horizontal: 8,
                 vertical: 6,
               ),
-              icon: const Icon(
+              icon: Icon(
                 Icons.delete_outline,
-                color: Colors.redAccent,
+                color: destructiveRed,
                 size: 18,
               ),
-              label: const Text(
+              label: Text(
                 'Uninstall',
                 style: TextStyle(
-                  color: Colors.redAccent,
+                  color: destructiveRed,
                   fontSize: 12,
                 ),
               ),
@@ -1468,7 +1493,11 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
       backgroundColor: colors.surfaceElevated,
       title: Row(
         children: [
-          const Icon(Icons.security_rounded, color: Colors.orange, size: 22),
+          Icon(
+            Icons.security_rounded,
+            color: colors.isDark ? Colors.orange[300] : Colors.orange[800],
+            size: 22,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1557,7 +1586,9 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: Colors.orange[300],
+                    color: colors.isDark
+                        ? Colors.orange[300]
+                        : Colors.orange[800],
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1574,7 +1605,9 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: Colors.orange[300],
+                    color: colors.isDark
+                        ? Colors.orange[300]
+                        : Colors.orange[800],
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1602,19 +1635,25 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
         ),
       ),
       actions: [
-        GenericFilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            confirmed: true,
-            trustRepo: _trustRepo,
-          )),
-          child: Text(plan.replacements.isNotEmpty ? 'Switch & Install' : 'Install'),
-        ),
         GenericTextButton(
           onPressed: () => Navigator.of(context).pop((
             confirmed: false,
             trustRepo: false,
           )),
-          child: const Text('Cancel'),
+          child: Text(
+            'Cancel',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+        ),
+        GenericFilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            confirmed: true,
+            trustRepo: _trustRepo,
+          )),
+          child: Text(
+            plan.replacements.isNotEmpty ? 'Switch & Install' : 'Install',
+            style: TextStyle(color: Theme.of(context).colorScheme.onPrimary),
+          ),
         ),
       ],
     );
@@ -1661,25 +1700,39 @@ class _RepositoriesManagerDialogState
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.colors.surfaceElevated,
-        title: const Text('Add Third-Party Repository?'),
-        content: Text(
-          'Repository: ${parsed.shortLocation}\n\n'
-          'Cartridges installed from external repositories execute actual JavaScript code inside wisp. Only add repositories maintained by authors you trust.',
-          style: TextStyle(color: ctx.colors.textSecondary, fontSize: 13),
-        ),
-        actions: [
-          GenericFilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Add Repository'),
+      builder: (ctx) {
+        final dialogColors = ctx.colors;
+        return AlertDialog(
+          backgroundColor: dialogColors.surfaceElevated,
+          title: Text(
+            'Add Third-Party Repository?',
+            style: TextStyle(color: dialogColors.textPrimary),
           ),
-          GenericTextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+          content: Text(
+            'Repository: ${parsed.shortLocation}\n\n'
+            'Cartridges installed from external repositories execute actual JavaScript code inside wisp. Only add repositories maintained by authors you trust.',
+            style: TextStyle(color: dialogColors.textSecondary, fontSize: 13),
           ),
-        ],
-      ),
+          actions: [
+            GenericTextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: dialogColors.textSecondary),
+              ),
+            ),
+            GenericFilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(
+                'Add Repository',
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.onPrimary,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirm == true && mounted) {
@@ -1783,7 +1836,9 @@ class _RepositoriesManagerDialogState
                             repo.isOfficial ? Icons.verified : Icons.public,
                             size: 20,
                             color: repo.isOfficial
-                                ? Colors.green
+                                ? (colors.isDark
+                                      ? Colors.greenAccent
+                                      : Colors.green[700])
                                 : colors.textSecondary,
                           ),
                           const SizedBox(width: 10),
@@ -1811,7 +1866,9 @@ class _RepositoriesManagerDialogState
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
-                                          color: Colors.green[400],
+                                          color: colors.isDark
+                                              ? Colors.green[400]
+                                              : Colors.green[700],
                                         ),
                                       ),
                                     ] else if (repo.isTrusted) ...[
@@ -1821,7 +1878,9 @@ class _RepositoriesManagerDialogState
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
-                                          color: Colors.blue[300],
+                                          color: colors.isDark
+                                              ? Colors.blue[300]
+                                              : Colors.blue[700],
                                         ),
                                       ),
                                     ],
@@ -1838,9 +1897,11 @@ class _RepositoriesManagerDialogState
                                 if (error != null)
                                   Text(
                                     error,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.redAccent,
+                                      color: colors.isDark
+                                          ? Colors.redAccent
+                                          : Colors.red[700],
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -1859,7 +1920,9 @@ class _RepositoriesManagerDialogState
                                     : Icons.verified_user_outlined,
                                 size: 18,
                                 color: repo.isTrusted
-                                    ? Colors.blue[300]
+                                    ? (colors.isDark
+                                          ? Colors.blue[300]
+                                          : Colors.blue[700])
                                     : colors.textMuted,
                               ),
                               onPressed: () => context
@@ -1877,9 +1940,11 @@ class _RepositoriesManagerDialogState
                             ),
                             IconButton(
                               tooltip: 'Remove repository',
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline,
-                                color: Colors.redAccent,
+                                color: colors.isDark
+                                    ? Colors.redAccent
+                                    : Colors.red[700],
                                 size: 18,
                               ),
                               onPressed: () => context

@@ -325,6 +325,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
             _buildWaitingDots(
               progress: timing.progressToNext,
               isDesktop: widget.isDesktop,
+              isRight: isRight,
             ),
             lineWidget,
           ],
@@ -336,6 +337,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
   Widget _buildWaitingDots({
     required double progress,
     required bool isDesktop,
+    required bool isRight,
   }) {
     final dotColor =
         ThemeData.estimateBrightnessForColor(widget.backgroundColor) ==
@@ -365,7 +367,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 18),
       child: Align(
-        alignment: Alignment.centerLeft,
+        alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: dots,

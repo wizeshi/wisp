@@ -30,19 +30,11 @@ import 'mobile/spotify.dart';
 import 'mobile/original.dart';
 import 'mobile/apple_music.dart';
 
-Widget widgetForThumbnail(Widget child, bool isArtist) {
-  if (isArtist) {
-    return ClipOval(child: child);
-  }
-  return ClipRRect(borderRadius: BorderRadius.circular(4), child: child);
-}
-
 class WispNavigation extends StatefulWidget {
   final LibraryView selectedView;
   final ValueChanged<LibraryView> onViewChanged;
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
-  final List<dynamic> libraryItems;
   final ValueChanged<dynamic> onLibraryItemSelected;
   final double expandedWidth;
   final double collapsedWidth;
@@ -54,7 +46,6 @@ class WispNavigation extends StatefulWidget {
     required this.onViewChanged,
     required this.selectedIndex,
     required this.onDestinationSelected,
-    this.libraryItems = const [],
     required this.onLibraryItemSelected,
     this.expandedWidth = 240,
     this.collapsedWidth = 88,
@@ -336,33 +327,28 @@ class _WispNavigationState extends State<WispNavigation> {
                       curve: Curves.easeOut,
                       width: _isHoveringHeader ? 24 : 0,
                       child: ClipRect(
-                        child: AnimatedSlide(
+                        child: AnimatedOpacity(
                           duration: const Duration(milliseconds: 100),
-                          curve: Curves.easeIn,
-                          offset: Offset.zero,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 100),
-                            opacity: _isHoveringHeader ? 1 : 0,
-                            child: IgnorePointer(
-                              ignoring: !_isHoveringHeader,
-                              child: GenericIconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minHeight: 24,
-                                  minWidth: 24,
-                                  maxHeight: 24,
-                                  maxWidth: 24,
-                                ),
-                                tooltip: 'Collapse Sidebar',
-                                icon: Icon(
-                                  Symbols.left_panel_close,
-                                  color: colors.textPrimary,
-                                  size: 20,
-                                ),
-                                onPressed: () {
-                                  setState(() => _isCollapsed = !_isCollapsed);
-                                },
+                          opacity: _isHoveringHeader ? 1 : 0,
+                          child: IgnorePointer(
+                            ignoring: !_isHoveringHeader,
+                            child: GenericIconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minHeight: 24,
+                                minWidth: 24,
+                                maxHeight: 24,
+                                maxWidth: 24,
                               ),
+                              tooltip: 'Collapse Sidebar',
+                              icon: Icon(
+                                Symbols.left_panel_close,
+                                color: colors.textPrimary,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                setState(() => _isCollapsed = !_isCollapsed);
+                              },
                             ),
                           ),
                         ),

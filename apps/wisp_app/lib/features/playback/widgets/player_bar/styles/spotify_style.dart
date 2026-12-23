@@ -240,15 +240,7 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
 
     final GenericSong track = currentTrack;
 
-    final qualityLabel = quality == null
-        ? 'Standard'
-        : quality.isHiRes
-        ? 'Hi-Res Lossless'
-        : quality.isLossless
-        ? 'Lossless'
-        : quality.bitrate != null && quality.bitrate! >= 320
-        ? 'High Quality'
-        : 'Standard';
+    final qualityLabel = _formatTrackQualityLabel(quality);
 
     return ConnectDeviceIndicator(
       detailedBuilder:
@@ -571,12 +563,12 @@ class _DesktopPlayerBar extends StatelessWidget {
     );
 
     return SizedBox(
-      height: 90,
+      height: desktopPlayerBarHeight,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Container(
-            height: 90,
+            height: desktopPlayerBarHeight,
             decoration: BoxDecoration(
               color: colors.playerBar,
               border: Border(

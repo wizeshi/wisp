@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
@@ -45,6 +46,58 @@ Widget buildHomeSection(
         buildHomeCard(item, useSpecialCardStyle: useSpecialCardStyle) ??
         const SizedBox.shrink(),
   );
+}
+
+String? _homeQuickTileKey(dynamic item) => switch (item) {
+  GenericPlaylist(:final id) => 'playlist:$id',
+  GenericAlbum(:final id) => 'album:$id',
+  GenericSimpleArtist(:final id) => 'artist:$id',
+  GenericSong(:final id) => 'song:$id',
+  _ => null,
+};
+
+List<dynamic> buildHomeQuickTileItems(HomeViewData data, {int limit = 8}) {
+  final sourceItems = <dynamic>[];
+
+  final likedPlaylist = data.savedPlaylists.cast<GenericPlaylist?>().firstWhere(
+    (p) => isLikedSongsPlaylistId(p?.id),
+    orElse: () => null,
+  );
+  if (likedPlaylist != null) {
+    sourceItems.add(likedPlaylist);
+  }
+
+  if (data.homeSections.isNotEmpty) {
+    sourceItems.addAll(data.homeSections.entries.first.value);
+  }
+
+  final seen = <String>{};
+  final items = <dynamic>[];
+  for (final item in sourceItems) {
+    final key = _homeQuickTileKey(item);
+    if (key == null || seen.contains(key)) continue;
+    seen.add(key);
+    items.add(item);
+    if (items.length >= limit) break;
+  }
+
+  if (items.isNotEmpty) {
+    return items;
+  }
+
+  for (final playlist in data.savedPlaylists.take(4)) {
+    final key = _homeQuickTileKey(playlist);
+    if (key != null && seen.add(key)) {
+      items.add(playlist);
+    }
+  }
+  for (final album in data.savedAlbums.take(4)) {
+    final key = _homeQuickTileKey(album);
+    if (key != null && seen.add(key) && items.length < limit) {
+      items.add(album);
+    }
+  }
+  return items;
 }
 
 Widget? buildHomeQuickTile(

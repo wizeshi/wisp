@@ -90,6 +90,55 @@ class WispPlayerBar extends StatelessWidget {
   }
 }
 
+const double desktopPlayerBarHeight = 90.0;
+
+String _formatTrackQualityLabel(ActiveTrackQualityInfo? quality) {
+  if (quality == null) return 'Standard';
+  if (quality.isHiRes) return 'Hi-Res Lossless';
+  if (quality.isLossless) return 'Lossless';
+  if (quality.bitrate != null && quality.bitrate! >= 320) {
+    return 'High Quality';
+  }
+  return 'Standard';
+}
+
+bool _isPlayPauseOfflineBlocked(
+  _PlayPauseData data,
+  bool useHandoffState,
+) {
+  return !useHandoffState &&
+      !data.isOnline &&
+      data.currentTrackId != null &&
+      !data.currentTrackCached;
+}
+
+VoidCallback? _resolvePlayPauseAction(
+  BuildContext context,
+  _PlayPauseData data,
+  bool useHandoffState,
+) {
+  if (_isPlayPauseOfflineBlocked(data, useHandoffState)) {
+    return null;
+  }
+  final coordinator = context.read<PlaybackCoordinator>();
+  if (data.isPlaying) {
+    return () => coordinator.pause();
+  }
+  if (data.currentTrackId != null || data.queueNotEmpty) {
+    return () {
+      final audio = context.read<global_audio_player.WispAudioHandler>();
+      if (!useHandoffState &&
+          (audio.isLoading ||
+              audio.isBuffering ||
+              audio.isTrackTransitioning)) {
+        return;
+      }
+      coordinator.play();
+    };
+  }
+  return null;
+}
+
 class _SwipePreviewData {
   final GenericSong? previousTrack;
   final GenericSong? nextTrack;
@@ -641,7 +690,9 @@ class _DesktopPlaybackControls extends StatelessWidget {
               constraints: const BoxConstraints(),
               icon: Icon(
                 tokens.playPrevIcon,
-                color: colors.textPrimary,
+                color: data.queueNotEmpty
+                    ? colors.textPrimary
+                    : colors.textMuted,
                 size: 24,
               ),
               onPressed: data.queueNotEmpty
@@ -665,7 +716,9 @@ class _DesktopPlaybackControls extends StatelessWidget {
               constraints: const BoxConstraints(),
               icon: Icon(
                 tokens.playNextIcon,
-                color: colors.textPrimary,
+                color: data.queueNotEmpty
+                    ? colors.textPrimary
+                    : colors.textMuted,
                 size: 24,
               ),
               onPressed: data.queueNotEmpty

@@ -130,10 +130,10 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
                 height: 360,
                 width: double.infinity,
                 borderRadius: BorderRadius.zero,
-                errorWidget: Container(color: Colors.grey[900]),
+                errorWidget: Container(color: context.colors.artworkPlaceholder),
               )
             else
-              Container(color: Colors.grey[900]),
+              Container(color: context.colors.artworkPlaceholder),
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(

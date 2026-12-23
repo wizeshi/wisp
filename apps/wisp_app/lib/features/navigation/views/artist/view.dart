@@ -114,6 +114,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   );
   final ValueNotifier<List<Color>?> _actionsColorsNotifier =
       ValueNotifier<List<Color>?>(null);
+  final ValueNotifier<bool> _showMobileAppleTitle = ValueNotifier<bool>(false);
   String? _lastPaletteImageUrl;
   Brightness? _lastPaletteBrightness;
   int _paletteRequestId = 0;
@@ -186,12 +187,22 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_handleArtistScroll);
     _loadArtist();
+  }
+
+  void _handleArtistScroll() {
+    if (!_scrollController.hasClients) return;
+    final showTitle = _scrollController.offset > 280;
+    if (showTitle != _showMobileAppleTitle.value) {
+      _showMobileAppleTitle.value = showTitle;
+    }
   }
 
   @override
   void dispose() {
     _revalidationToken.cancel();
+    _scrollController.removeListener(_handleArtistScroll);
     if (_scrollController.hasClients) {
       NavigationHistory.instance.saveScrollOffset(
         'artist_${widget.artistId}',
@@ -200,6 +211,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     }
     _appleTopSongsPageController.dispose();
     _actionsColorsNotifier.dispose();
+    _showMobileAppleTitle.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -395,6 +407,61 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
           return wrappedContent;
         }
 
+        if (appStyle == AppStyle.AppleMusic) {
+          return Scaffold(
+            backgroundColor: colors.canvas,
+            extendBodyBehindAppBar: true,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(kToolbarHeight),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showMobileAppleTitle,
+                builder: (context, showTitle, _) {
+                  return AppBar(
+                    backgroundColor: showTitle
+                        ? colors.canvas
+                        : Colors.transparent,
+                    elevation: 0,
+                    leading: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: showTitle
+                              ? Colors.transparent
+                              : Colors.black.withValues(alpha: 0.35),
+                          shape: BoxShape.circle,
+                        ),
+                        child: GenericIconButton(
+                          icon: Icon(
+                            CupertinoIcons.back,
+                            color: showTitle ? colors.textPrimary : Colors.white,
+                          ),
+                          onPressed: () => NavigationHistory.instance.goBack(),
+                        ),
+                      ),
+                    ),
+                    centerTitle: true,
+                    title: AnimatedOpacity(
+                      opacity: showTitle ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            body: wrappedContent,
+          );
+        }
+
         return Scaffold(
           backgroundColor: colors.canvas,
           appBar: AppBar(
@@ -406,6 +473,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             ),
             title: Text(
               name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontWeight: FontWeight.bold,
@@ -493,8 +562,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        /* _buildSectionTitle('Top Songs'),
-        const SizedBox(height: 14), */
+        _buildSectionTitle('Top Songs'),
+        const SizedBox(height: 14),
         LayoutBuilder(
           builder: (context, constraints) {
             final maxColumnsByWidth = (constraints.maxWidth / 340).floor();
@@ -1087,6 +1156,29 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                 );
               },
             ),
+            const SizedBox(width: 8),
+            Selector<LibraryState, bool>(
+              selector: (context, library) =>
+                  library.isArtistFollowed(widget.artistId),
+              builder: (context, isFollowed, _) {
+                return GenericOutlinedButton(
+                  onPressed: () => _toggleFollowArtist(isFollowed),
+                  foregroundColor: onDarkMedia
+                      ? Colors.white
+                      : colors.textPrimary,
+                  side: BorderSide(
+                    color: onDarkMedia ? Colors.white38 : colors.border,
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  child: Text(isFollowed ? 'Following' : 'Follow'),
+                );
+              },
+            ),
+            const SizedBox(width: 4),
             Builder(
               builder: (buttonContext) {
                 return GenericIconButton(
@@ -1470,9 +1562,11 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
           const SizedBox(height: 16),
           if (isMobile)
             Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
                   spacing: 16,
+                  runSpacing: 12,
                   children: [
                     if (listeners != null && listeners > 0)
                       _buildAboutStat(

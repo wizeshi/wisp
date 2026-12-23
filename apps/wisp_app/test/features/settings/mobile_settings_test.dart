@@ -191,55 +191,66 @@ void main() {
   });
 
   group('MobileSettingsHome', () {
-    testWidgets('renders all 8 categories and handles taps', (tester) async {
-      final prefs = await _createLoadedPreferences();
-      final tappedCategories = <MobileSettingsCategory>[];
-      var marketplaceTapped = false;
+    testWidgets(
+      'hides Developer when disabled and reveals it when debug mode is enabled',
+      (tester) async {
+        final prefs = await _createLoadedPreferences();
+        final tappedCategories = <MobileSettingsCategory>[];
+        var marketplaceTapped = false;
 
-      await tester.pumpWidget(
-        _wrapTestApp(
-          prefs: prefs,
-          child: MobileSettingsHome(
-            checkForUpdatesOnInit: false,
-            onOpenCategory: tappedCategories.add,
-            onOpenMarketplace: () => marketplaceTapped = true,
+        await tester.pumpWidget(
+          _wrapTestApp(
+            prefs: prefs,
+            child: MobileSettingsHome(
+              checkForUpdatesOnInit: false,
+              onOpenCategory: tappedCategories.add,
+              onOpenMarketplace: () => marketplaceTapped = true,
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('Settings')),
-        findsOneWidget,
-      );
-      expect(find.text('SERVICES'), findsNothing);
-      expect(find.text('APP & MEDIA'), findsNothing);
-      expect(find.text('SYSTEM'), findsNothing);
-      expect(find.byType(Divider), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Settings'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('SERVICES'), findsNothing);
+        expect(find.text('APP & MEDIA'), findsNothing);
+        expect(find.text('SYSTEM'), findsNothing);
+        expect(find.byType(Divider), findsNothing);
 
-      for (final title in [
-        'Accounts',
-        'Marketplace',
-        'Appearance',
-        'Playback',
-        'Connections',
-        'Storage & Downloads',
-        'Developer',
-        'About',
-      ]) {
-        await tester.scrollUntilVisible(find.text(title), 200);
-        expect(find.text(title), findsOneWidget);
-      }
+        for (final title in [
+          'Accounts',
+          'Marketplace',
+          'Appearance',
+          'Playback',
+          'Connections',
+          'Storage & Downloads',
+          'About',
+        ]) {
+          await tester.scrollUntilVisible(find.text(title), 200);
+          expect(find.text(title), findsOneWidget);
+        }
+        expect(find.text('Developer'), findsNothing);
 
-      await tester.scrollUntilVisible(find.text('Accounts'), -200);
-      await tester.tap(find.text('Accounts'));
-      await tester.pump();
-      expect(tappedCategories, [MobileSettingsCategory.accounts]);
+        await prefs.setDebugModeEnabled(true);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('Developer'), 200);
+        expect(find.text('Developer'), findsOneWidget);
 
-      await tester.tap(find.text('Marketplace'));
-      await tester.pump();
-      expect(marketplaceTapped, isTrue);
-    });
+        await tester.scrollUntilVisible(find.text('Accounts'), -200);
+        await tester.tap(find.text('Accounts'));
+        await tester.pump();
+        expect(tappedCategories, [MobileSettingsCategory.accounts]);
+
+        await tester.tap(find.text('Marketplace'));
+        await tester.pump();
+        expect(marketplaceTapped, isTrue);
+      },
+    );
 
     testWidgets('shows marketplace update pill when updates are available', (
       tester,

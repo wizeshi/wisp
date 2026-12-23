@@ -988,17 +988,28 @@ class EntityContextMenus {
           final confirm = await showDialog<bool>(
             context: context,
             builder: (dialogContext) {
+              final dialogColors = dialogContext.colors;
               return AlertDialog(
-                title: const Text('Delete playlist?'),
+                backgroundColor: dialogColors.surfaceElevated,
+                title: Text(
+                  'Delete playlist?',
+                  style: TextStyle(color: dialogColors.textPrimary),
+                ),
                 content: Text(
                   'Are you sure you want to delete "${playlist.title}"? This cannot be undone.',
+                  style: TextStyle(color: dialogColors.textSecondary),
                 ),
                 actions: [
                   GenericTextButton(
                     onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: const Text('Cancel'),
+                    child: Text(
+                      'Cancel',
+                      style: TextStyle(color: dialogColors.textSecondary),
+                    ),
                   ),
                   GenericFilledButton(
+                    backgroundColor: Colors.red[700],
+                    foregroundColor: Colors.white,
                     onPressed: () => Navigator.of(dialogContext).pop(true),
                     child: const Text('Delete'),
                   ),

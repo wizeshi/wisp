@@ -30,6 +30,9 @@ class CoverArtPaletteProvider extends ChangeNotifier {
   ColorScheme? paletteForBrightness(Brightness brightness) =>
       brightness == Brightness.light ? _lightPalette : _darkPalette;
 
+  Color? primaryColorForBrightness(Brightness brightness) =>
+      paletteForBrightness(brightness)?.primary ?? _primaryColor;
+
   void updateForTrack(GenericSong? track) {
     final nextTrackId = track?.id;
     final nextImageUrl = track?.thumbnailUrl ?? '';

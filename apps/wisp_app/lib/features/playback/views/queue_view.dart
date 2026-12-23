@@ -217,7 +217,7 @@ class _QueueViewState extends State<QueueView> {
           Icon(Icons.queue_music, size: 64, color: colors.textMuted),
           const SizedBox(height: 16),
           Text(
-            'queue is empty',
+            'Queue is empty',
             style: TextStyle(color: colors.textMuted, fontSize: 18),
           ),
           const SizedBox(height: 8),

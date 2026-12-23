@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
@@ -52,6 +53,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
 
   Widget buildBrandedArea(BuildContext context) {
     final colors = context.colors;
+    final cachePx = (16 * MediaQuery.devicePixelRatioOf(context)).round();
     Widget icon = SizedBox(
       height: 16,
       width: 16,
@@ -59,32 +61,28 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
         WispIcons.logo,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.high,
-        cacheWidth: 16,
-        cacheHeight: 16,
+        cacheWidth: cachePx,
+        cacheHeight: cachePx,
       ),
     );
 
     if (Platform.isMacOS) {
       return icon;
     } else {
-      return Padding(
-        padding: EdgeInsets.zero,
-        child: Row(
-          spacing: 8,
-          children: [
-            // Serves as padding
-            const SizedBox.shrink(),
-            icon,
-            Text(
-              'wisp',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
+      return Row(
+        spacing: 8,
+        children: [
+          const SizedBox(width: 4),
+          icon,
+          Text(
+            'wisp',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
             ),
-          ],
-        ),
+          ),
+        ],
       );
     }
   }
@@ -96,6 +94,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     Route<dynamic>? route,
   ) {
     final isHome = route?.settings.name == "/home";
+    final tokens = context.tokens;
 
     return Row(
       children: [
@@ -106,7 +105,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
             children: [
               _buildNavButton(
                 context,
-                isHome ? context.tokens.homeIcon : Icons.home_outlined,
+                isHome ? tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
               ),
@@ -133,7 +132,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
               const SizedBox(width: 8),
               _buildNavButton(
                 context,
-                isHome ? context.tokens.homeIcon : Icons.home_outlined,
+                isHome ? tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
               ),
@@ -151,6 +150,9 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     }
 
     final colors = context.colors;
+    final debugModeEnabled = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.debugModeEnabled,
+    );
 
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
@@ -158,6 +160,10 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
         final canGoBack = NavigationHistory.instance.canGoBack;
         final canGoForward = NavigationHistory.instance.canGoForward;
         final isMac = Platform.isMacOS;
+        final leadingReserved = isMac ? 84.0 : 204.0;
+        final trailingReserved = isMac
+            ? (debugModeEnabled ? 204.0 : 172.0)
+            : (debugModeEnabled ? 224.0 : 192.0);
 
         return Container(
           height: 32,
@@ -167,112 +173,106 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
               bottom: BorderSide(color: colors.borderSubtle, width: 1),
             ),
           ),
-          child: Stack(
-            children: [
-              // Full-bar draggable background. Painted first (bottom of the
-              // stack) so any real control drawn on top of it intercepts
-              // taps before they reach this layer.
-              Positioned.fill(child: _buildDragArea()),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final barWidth = constraints.maxWidth;
+              final canCenterGlobally =
+                  (barWidth - 400.0) / 2.0 >=
+                  math.max(leadingReserved, trailingReserved) + 12.0;
+              final responsivePillWidth =
+                  (barWidth - leadingReserved - trailingReserved - 16.0)
+                      .clamp(120.0, 400.0);
+              final searchWidget = _TitleBarSearchHistory(
+                controller: searchController,
+                focusNode: searchFocusNode,
+                onSearchChanged: onSearchChanged,
+                onSearchSubmitted: onSearchSubmitted,
+                onSearchCleared: onSearchCleared,
+                availableSources: availableSources,
+                selectedSource: selectedSource,
+                onSourceChanged: onSourceChanged,
+                pillWidth: canCenterGlobally ? 400.0 : responsivePillWidth,
+              );
 
-              // Leading edge. Left empty on macOS — that space belongs to
-              // the native traffic lights, which this widget can't
-              // reposition, so nothing should be drawn under them.
-              if (!isMac)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: Row(
-                    spacing: 16,
-                    children: [
-                      buildBrandedArea(context),
-                      buildNavButtons(context, canGoBack, canGoForward, route),
-                    ],
-                  ),
-                ),
+              return Stack(
+                children: [
+                  Positioned.fill(child: _buildDragArea()),
 
-              // Search field: centered on the *whole* bar width, not just
-              // the space between the leading/trailing content, so it stays
-              // put even when those two sides are different widths.
-              Center(
-                child: _TitleBarSearchHistory(
-                  controller: searchController,
-                  focusNode: searchFocusNode,
-                  onSearchChanged: onSearchChanged,
-                  onSearchSubmitted: onSearchSubmitted,
-                  onSearchCleared: onSearchCleared,
-                  availableSources: availableSources,
-                  selectedSource: selectedSource,
-                  onSourceChanged: onSourceChanged,
-                ),
-              ),
-
-              // Trailing edge.
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Notifications button
-                    _buildNotificationButton(context),
-
-                    Selector<PreferencesProvider, bool>(
-                      selector: (context, prefs) => prefs.debugModeEnabled,
-                      builder: (context, debugModeEnabled, child) {
-                        if (!debugModeEnabled) {
-                          return const SizedBox.shrink();
-                        }
-                        return Row(
-                          children: [
-                            const SizedBox(width: 8),
-                            _buildDebugButton(context),
-                          ],
-                        );
-                      },
+                  if (!isMac)
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Row(
+                        spacing: 16,
+                        children: [
+                          buildBrandedArea(context),
+                          buildNavButtons(
+                            context,
+                            canGoBack,
+                            canGoForward,
+                            route,
+                          ),
+                        ],
+                      ),
                     ),
 
-                    const SizedBox(width: 8),
+                  if (canCenterGlobally)
+                    Center(child: searchWidget)
+                  else
+                    Positioned(
+                      left: leadingReserved + 8.0,
+                      right: trailingReserved + 8.0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(child: searchWidget),
+                    ),
 
-                    // Settings button
-                    _buildActionButton(context, context.tokens.settingsIcon, () {
-                      if (onSettingsTap != null) {
-                        onSettingsTap!();
-                      }
-                    }),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildNotificationButton(context),
 
-                    // Nav buttons move here on macOS since the left side is
-                    // reserved for the traffic lights.
-                    if (isMac) ...[
-                      buildNavButtons(context, canGoBack, canGoForward, route),
-                    ],
-                    // The traffic lights already provide minimize/maximize/
-                    // close on macOS, so the custom window buttons only
-                    // make sense on platforms without their own window
-                    // chrome.
-                    if (!isMac) ...[
-                      const SizedBox(width: 8),
-                      _buildWindowButton(context, Icons.minimize, () async {
-                        await windowManager.minimize();
-                      }),
-                      _buildWindowButton(context, Icons.crop_square, () async {
-                        bool isMaximized = await windowManager.isMaximized();
-                        if (isMaximized) {
-                          await windowManager.unmaximize();
-                        } else {
-                          await windowManager.maximize();
-                        }
-                      }),
-                      _buildWindowButton(context, Icons.close, () async {
-                        await windowManager.close();
-                      }, isClose: true),
-                    ] else
-                      const SizedBox(width: 12),
-                  ],
-                ),
-              ),
-            ],
+                        if (debugModeEnabled) ...[
+                          const SizedBox(width: 8),
+                          _buildDebugButton(context),
+                        ],
+
+                        const SizedBox(width: 8),
+
+                        _buildActionButton(
+                          context,
+                          context.tokens.settingsIcon,
+                          () {
+                            if (onSettingsTap != null) {
+                              onSettingsTap!();
+                            }
+                          },
+                        ),
+
+                        if (isMac) ...[
+                          buildNavButtons(
+                            context,
+                            canGoBack,
+                            canGoForward,
+                            route,
+                          ),
+                        ],
+                        if (!isMac) ...[
+                          const SizedBox(width: 8),
+                          const _TitleBarWindowControls(),
+                        ] else
+                          const SizedBox(width: 12),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
@@ -282,10 +282,9 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
   Widget _buildDragArea() {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => windowManager.startDragging(),
       onPanStart: (_) => windowManager.startDragging(),
       onDoubleTap: () async {
-        bool isMaximized = await windowManager.isMaximized();
+        final isMaximized = await windowManager.isMaximized();
         if (isMaximized) {
           await windowManager.unmaximize();
         } else {
@@ -434,23 +433,139 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
       ],
     );
   }
+}
 
-  Widget _buildWindowButton(
-    BuildContext context,
-    IconData icon,
-    VoidCallback onPressed, {
-    bool isClose = false,
-  }) {
+class _TitleBarWindowControls extends StatefulWidget {
+  const _TitleBarWindowControls();
+
+  @override
+  State<_TitleBarWindowControls> createState() =>
+      _TitleBarWindowControlsState();
+}
+
+class _TitleBarWindowControlsState extends State<_TitleBarWindowControls>
+    with WindowListener {
+  bool _isMaximized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    unawaited(_syncMaximizedState());
+  }
+
+  Future<void> _syncMaximizedState() async {
+    try {
+      final maximized = await windowManager.isMaximized();
+      if (mounted && maximized != _isMaximized) {
+        setState(() => _isMaximized = maximized);
+      }
+    } catch (_) {
+      // Ignore in test environments where window_manager isn't backed by a host window.
+    }
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() {
+    if (mounted && !_isMaximized) {
+      setState(() => _isMaximized = true);
+    }
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    if (mounted && _isMaximized) {
+      setState(() => _isMaximized = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _TitleBarWindowButton(
+          icon: Icons.minimize,
+          tooltip: 'Minimize',
+          onPressed: () => unawaited(windowManager.minimize()),
+        ),
+        _TitleBarWindowButton(
+          icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
+          iconSize: _isMaximized ? 14 : 16,
+          tooltip: _isMaximized ? 'Restore' : 'Maximize',
+          onPressed: () async {
+            final isMaximized = await windowManager.isMaximized();
+            if (isMaximized) {
+              await windowManager.unmaximize();
+            } else {
+              await windowManager.maximize();
+            }
+          },
+        ),
+        _TitleBarWindowButton(
+          icon: Icons.close,
+          tooltip: 'Close',
+          isClose: true,
+          onPressed: () => unawaited(windowManager.close()),
+        ),
+      ],
+    );
+  }
+}
+
+class _TitleBarWindowButton extends StatefulWidget {
+  final IconData icon;
+  final double iconSize;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool isClose;
+
+  const _TitleBarWindowButton({
+    required this.icon,
+    this.iconSize = 16,
+    required this.tooltip,
+    required this.onPressed,
+    this.isClose = false,
+  });
+
+  @override
+  State<_TitleBarWindowButton> createState() => _TitleBarWindowButtonState();
+}
+
+class _TitleBarWindowButtonState extends State<_TitleBarWindowButton> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colors;
-    return GenericIconButton(
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 40, height: 32),
-      icon: Icon(icon, color: colors.textSecondary, size: 16),
-      onPressed: onPressed,
-      borderRadius: BorderRadius.zero,
-      hoverColor: isClose
-          ? Colors.red.withValues(alpha: 0.8)
-          : colors.hoverOverlay,
+    final iconColor = widget.isClose && _hovering
+        ? Colors.white
+        : colors.textSecondary;
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovering) setState(() => _hovering = true);
+      },
+      onExit: (_) {
+        if (_hovering) setState(() => _hovering = false);
+      },
+      child: GenericIconButton(
+        tooltip: widget.tooltip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 40, height: 32),
+        icon: Icon(widget.icon, color: iconColor, size: widget.iconSize),
+        onPressed: widget.onPressed,
+        borderRadius: BorderRadius.zero,
+        hoverColor: widget.isClose
+            ? Colors.red.withValues(alpha: 0.85)
+            : colors.hoverOverlay,
+      ),
     );
   }
 }
@@ -470,6 +585,7 @@ class _TitleBarSearchHistory extends StatefulWidget {
   final List<String> availableSources;
   final String selectedSource;
   final ValueChanged<String>? onSourceChanged;
+  final double pillWidth;
 
   const _TitleBarSearchHistory({
     this.controller,
@@ -480,6 +596,7 @@ class _TitleBarSearchHistory extends StatefulWidget {
     this.availableSources = const <String>[],
     this.selectedSource = '',
     this.onSourceChanged,
+    this.pillWidth = 400,
   });
 
   @override
@@ -494,9 +611,11 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
   // Pill dimensions — must match the values used in _buildPill().
   static const double _pillHeight = 22;
-  static const double _pillWidth = 400;
 
   final LayerLink _layerLink = LayerLink();
+  late final ValueNotifier<double> _pillWidthNotifier = ValueNotifier<double>(
+    widget.pillWidth,
+  );
   OverlayEntry? _overlayEntry;
   Timer? _hideOverlayTimer;
 
@@ -511,8 +630,17 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
   }
 
   @override
+  void didUpdateWidget(covariant _TitleBarSearchHistory oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pillWidth != widget.pillWidth) {
+      _pillWidthNotifier.value = widget.pillWidth;
+    }
+  }
+
+  @override
   void dispose() {
     _hideOverlayTimer?.cancel();
+    _pillWidthNotifier.dispose();
     _focusNode?.removeListener(_onFocusChange);
     _controller?.removeListener(_onControllerChange);
     _removeOverlay();
@@ -575,11 +703,14 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
         offset: const Offset(0, _pillHeight + 4),
         child: Align(
           alignment: Alignment.topLeft,
-          child: _TitleBarHistoryDropdown(
-            searchState: searchState,
-            dropdownLimit: _dropdownLimit,
-            pillWidth: _pillWidth,
-            onQuerySelected: _runHistoryQuery,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _pillWidthNotifier,
+            builder: (_, pillWidth, _) => _TitleBarHistoryDropdown(
+              searchState: searchState,
+              dropdownLimit: _dropdownLimit,
+              pillWidth: pillWidth,
+              onQuerySelected: _runHistoryQuery,
+            ),
           ),
         ),
       ),
@@ -612,7 +743,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
     final colors = context.colors;
     return Container(
       height: _pillHeight,
-      width: _pillWidth,
+      width: widget.pillWidth,
       decoration: BoxDecoration(
         color: colors.inputFill,
         borderRadius: BorderRadius.circular(500),
@@ -645,7 +776,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
     return Container(
       height: _pillHeight,
-      width: _pillWidth,
+      width: widget.pillWidth,
       decoration: BoxDecoration(
         color: colors.inputFill,
         borderRadius: BorderRadius.circular(500),

@@ -131,15 +131,15 @@ class _OriginalMobileFullScreenPlayerState
         final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.75;
         return SafeArea(
           top: false,
-          child: Container(
-            height: maxHeight,
-            decoration: const BoxDecoration(
-              color: Color(0xFF171717),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: ConnectMenu(
-              compact: true,
-              onClose: () => Navigator.of(sheetContext).pop(),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: Container(
+              height: maxHeight,
+              color: sheetContext.colors.surfaceElevated,
+              child: ConnectMenu(
+                compact: true,
+                onClose: () => Navigator.of(sheetContext).pop(),
+              ),
             ),
           ),
         );
@@ -556,7 +556,12 @@ class _OriginalMobileFullScreenPlayerState
     );
   }
 
-  Widget _buildTrackInfo(BuildContext context, GenericSong? currentTrack) {
+  Widget _buildTrackInfo(
+    BuildContext context,
+    GenericSong? currentTrack, {
+    bool showMiniCover = false,
+    String imageUrl = '',
+  }) {
     final title = currentTrack?.title ?? 'No track playing';
     final artists = currentTrack?.artists ?? const <GenericSimpleArtist>[];
     final album = currentTrack?.album;
@@ -565,6 +570,18 @@ class _OriginalMobileFullScreenPlayerState
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        if (showMiniCover) ...[
+          PlayerArtworkHero(
+            enabled: true,
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: _buildCoverImage(imageUrl, 10, isLarge: false),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1190,7 +1207,12 @@ class _OriginalMobileFullScreenPlayerState
                                             ),
                                       ),
                                       const SizedBox(height: 12),
-                                      _buildTrackInfo(context, currentTrack),
+                                      _buildTrackInfo(
+                                        context,
+                                        currentTrack,
+                                        showMiniCover: useCanvasBg,
+                                        imageUrl: imageUrl,
+                                      ),
                                       const SizedBox(height: 12),
                                     ] else ...[
                                       const SizedBox(height: 12),

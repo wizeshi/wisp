@@ -25,7 +25,7 @@ class WispMobileOriginalNavBar extends StatelessWidget {
         label: 'Home',
       ),
       M3ENavigationBarDestination(
-        icon: const Icon(Icons.search_outlined),
+        icon: Icon(tokens.searchIcon),
         selectedIcon: Icon(tokens.searchIcon, color: colorScheme.primary),
         label: 'Search',
       ),
@@ -41,6 +41,7 @@ class WispMobileOriginalNavBar extends StatelessWidget {
       selectedIndex: safeIndex,
       onDestinationSelected: onDestinationSelected,
       destinations: destinations,
+      backgroundColor: context.colors.chrome,
       indicatorColor: colorScheme.primary.withValues(alpha: 0.2),
       indicatorStyle: M3ENavBarIndicatorStyle.pill,
       shapeFamily: M3ENavBarShapeFamily.square,

@@ -33,8 +33,13 @@ import '_lyrics_line_item.dart';
 
 class LyricsView extends StatefulWidget {
   final bool hideHeader;
+  final bool transparentBackground;
 
-  const LyricsView({super.key, this.hideHeader = false});
+  const LyricsView({
+    super.key,
+    this.hideHeader = false,
+    this.transparentBackground = false,
+  });
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
@@ -60,6 +65,7 @@ class _LyricsViewState extends State<LyricsView>
   LyricsTimingState? _timingState;
   int? _previousWaitingDotsIndex;
   bool _userInteracting = false;
+  int _programmaticScrollDepth = 0;
   Timer? _resumeAutoScrollTimer;
 
   String? _trackId;
@@ -210,7 +216,7 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   void _handleScroll() {
-    if (_userInteracting) return;
+    if (_userInteracting || _programmaticScrollDepth > 0) return;
     if (_syncMode == LyricsSyncMode.unsynced) return;
     final visible = _isCurrentLineVisible();
     if (!visible && _autoScrollEnabled) {
@@ -220,13 +226,43 @@ class _LyricsViewState extends State<LyricsView>
     }
   }
 
+  void _runProgrammaticJump(double offset) {
+    _programmaticScrollDepth++;
+    try {
+      _scrollController.jumpTo(offset);
+    } finally {
+      if (_programmaticScrollDepth > 0) {
+        _programmaticScrollDepth--;
+      }
+    }
+  }
+
+  Future<void> _runProgrammaticAnimateTo(
+    double offset, {
+    required Duration duration,
+    required Curve curve,
+  }) async {
+    _programmaticScrollDepth++;
+    try {
+      await _scrollController.animateTo(
+        offset,
+        duration: duration,
+        curve: curve,
+      );
+    } finally {
+      if (_programmaticScrollDepth > 0) {
+        _programmaticScrollDepth--;
+      }
+    }
+  }
+
   bool _isCurrentLineVisible() {
     if (_currentLineIndex < 0 || _currentLineIndex >= _lineKeys.length) {
       return true;
     }
     final lineContext = _lineKeys[_currentLineIndex].currentContext;
     final listContext = _listKey.currentContext;
-    if (lineContext == null || listContext == null) return true;
+    if (lineContext == null || listContext == null) return false;
 
     final lineBox = lineContext.findRenderObject() as RenderBox?;
     final listBox = listContext.findRenderObject() as RenderBox?;
@@ -441,10 +477,13 @@ class _LyricsViewState extends State<LyricsView>
       _scrollController.position.maxScrollExtent,
     );
 
-    _scrollController.animateTo(
-      clampedOffset,
-      duration: _lineScrollDuration,
-      curve: Curves.easeInOutCubic,
+    _resumeAutoScrollTimer?.cancel();
+    unawaited(
+      _runProgrammaticAnimateTo(
+        clampedOffset,
+        duration: _lineScrollDuration,
+        curve: Curves.easeInOutCubic,
+      ),
     );
   }
 
@@ -498,7 +537,7 @@ class _LyricsViewState extends State<LyricsView>
 
       _didInitialCenter = true;
       _pendingInitialCenterIndex = -1;
-      _scrollController.jumpTo(
+      _runProgrammaticJump(
         targetOffset.clamp(
           _scrollController.position.minScrollExtent,
           _scrollController.position.maxScrollExtent,
@@ -536,11 +575,11 @@ class _LyricsViewState extends State<LyricsView>
     });
 
     if (_scrollController.hasClients) {
-      _scrollController.jumpTo(0);
+      _runProgrammaticJump(0);
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollController.hasClients) {
-          _scrollController.jumpTo(0);
+          _runProgrammaticJump(0);
         }
       });
     }
@@ -589,7 +628,7 @@ class _LyricsViewState extends State<LyricsView>
         _autoScrollEnabled = true;
       });
       if (_scrollController.hasClients) {
-        _scrollController.jumpTo(0);
+        _runProgrammaticJump(0);
       }
     });
   }
@@ -733,8 +772,12 @@ class _LyricsViewState extends State<LyricsView>
     final colors = context.colors;
     final theme = Theme.of(context);
     final dominantColor = theme.colorScheme.primary;
-    final backgroundColor = _tintedDominantColor(dominantColor, colors);
-    final ink = colors.onColor(backgroundColor);
+    final backgroundColor = widget.transparentBackground
+        ? Colors.transparent
+        : _tintedDominantColor(dominantColor, colors);
+    final ink = widget.transparentBackground
+        ? Colors.white
+        : colors.onColor(backgroundColor);
 
     return Selector<WispAudioHandler, GenericSong?>(
       selector: (context, player) => player.currentTrack,
@@ -752,12 +795,14 @@ class _LyricsViewState extends State<LyricsView>
 
         final content = _buildLyricsContent(track, player, backgroundColor, ink);
 
-        final backgroundLayer = SlidingTrackBackground(
-          transitionToken: player.trackChangeToken,
-          trackId: track.id,
-          queueIndex: player.currentIndex,
-          child: ColoredBox(color: backgroundColor),
-        );
+        final backgroundLayer = widget.transparentBackground
+            ? const SizedBox.shrink()
+            : SlidingTrackBackground(
+                transitionToken: player.trackChangeToken,
+                trackId: track.id,
+                queueIndex: player.currentIndex,
+                child: ColoredBox(color: backgroundColor),
+              );
 
         final appBarColor = _tintedDominantColor(
           dominantColor,
@@ -1045,6 +1090,11 @@ class _LyricsViewState extends State<LyricsView>
                       ).copyWith(scrollbars: false),
                       child: NotificationListener<ScrollNotification>(
                         onNotification: (notification) {
+                          if (_programmaticScrollDepth > 0 &&
+                              !(notification is ScrollStartNotification &&
+                                  notification.dragDetails != null)) {
+                            return false;
+                          }
                           if (notification is ScrollStartNotification) {
                             if (notification.dragDetails != null) {
                               _userInteracting = true;

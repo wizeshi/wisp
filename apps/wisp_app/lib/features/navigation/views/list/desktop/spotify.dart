@@ -16,7 +16,12 @@ import 'package:wisp/shared/widgets/display/hover_underline.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
-import '../view.dart' show SharedListType, ListSortMethod;
+import '../view.dart'
+    show
+        SharedListType,
+        ListSortMethod,
+        formatListTrackCount,
+        formatListTotalDuration;
 
 class DesktopSpotifyListView extends StatefulWidget {
   final String id;
@@ -194,16 +199,6 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
         _showStickyBar = shouldShow;
       });
     }
-  }
-
-  String _formatDuration(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    final secs = seconds % 60;
-    if (hours > 0) {
-      return '$hours hr $minutes min';
-    }
-    return '$minutes min $secs sec';
   }
 
   @override
@@ -394,7 +389,9 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 const SizedBox(height: 8),
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: 4,
                   children: [
                     if (widget.subtitleUser != null) ...[
                       ArtworkThumbnail(
@@ -422,6 +419,28 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                           ),
                         ),
                       ),
+                    ] else if (widget.subtitleArtists != null &&
+                        widget.subtitleArtists!.isNotEmpty) ...[
+                      for (int i = 0; i < widget.subtitleArtists!.length; i++) ...[
+                        HoverUnderline(
+                          cursor: SystemMouseCursors.click,
+                          onTap: () => widget.onOpenArtist?.call(
+                            widget.subtitleArtists![i],
+                          ),
+                          builder: (hovering) => Text(
+                            widget.subtitleArtists![i].name,
+                            style: TextStyle(
+                              color: headerInk,
+                              fontWeight: FontWeight.w600,
+                              decoration: hovering
+                                  ? TextDecoration.underline
+                                  : TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                        if (i < widget.subtitleArtists!.length - 1)
+                          Text(', ', style: TextStyle(color: headerInk)),
+                      ],
                     ] else if (widget.subtitle != null &&
                         widget.subtitle!.isNotEmpty)
                       Text(
@@ -434,14 +453,14 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                     if (widget.totalTracks > 0) ...[
                       Text(' • ', style: TextStyle(color: headerSubtleInk)),
                       Text(
-                        '${widget.totalTracks} ${widget.totalTracks == 1 ? "song" : "songs"}',
+                        formatListTrackCount(widget.totalTracks),
                         style: TextStyle(color: headerSubtleInk),
                       ),
                     ],
                     if (widget.totalDurationSecs > 0) ...[
                       Text(', ', style: TextStyle(color: headerSubtleInk)),
                       Text(
-                        _formatDuration(widget.totalDurationSecs),
+                        formatListTotalDuration(widget.totalDurationSecs),
                         style: TextStyle(color: headerSubtleInk),
                       ),
                     ],
@@ -553,18 +572,27 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
             ),
           ),
           const SizedBox(width: 8),
+          if (widget.type == SharedListType.album) ...[
+            GenericIconButton(
+              onPressed: widget.onToggleLike,
+              icon: Icon(
+                widget.isLiked ? Icons.favorite : Icons.favorite_border,
+                color: widget.isLiked
+                    ? colorScheme.primary
+                    : colors.textSecondary,
+                size: 26,
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Builder(
             builder: (buttonContext) {
-              return GestureDetector(
-                onTapDown: (details) =>
-                    widget.onContextMenu(buttonContext, details.globalPosition),
-                child: GenericIconButton(
-                  onPressed: () => widget.onContextMenu(buttonContext, null),
-                  icon: Icon(
-                    Icons.more_horiz,
-                    color: colors.textSecondary,
-                    size: 26,
-                  ),
+              return GenericIconButton(
+                onPressed: () => widget.onContextMenu(buttonContext, null),
+                icon: Icon(
+                  Icons.more_horiz,
+                  color: colors.textSecondary,
+                  size: 26,
                 ),
               );
             },

@@ -19,6 +19,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -66,6 +67,20 @@ class DebugView extends StatefulWidget {
 
 const int _sidebarPercentage = 15;
 
+bool _isDebugCompactLayout(BuildContext context) =>
+    isMobilePlatform || context.isCompactWidth;
+
+double _debugBottomPadding(BuildContext context) =>
+    _isDebugCompactLayout(context)
+    ? mobileBottomBarPadding(context, extra: 16)
+    : 16.0;
+
+Color _debugSuccessColor(BuildContext context) =>
+    context.colors.isDark ? Colors.greenAccent : Colors.green.shade700;
+
+Color _debugErrorColor(BuildContext context) =>
+    context.colors.isDark ? Colors.redAccent : Colors.red.shade700;
+
 class _DebugViewState extends State<DebugView> {
   DebugViewTab _selectedTab = DebugViewTab.PlayerState;
   bool _isSidebarExpanded = false;
@@ -74,8 +89,7 @@ class _DebugViewState extends State<DebugView> {
     setState(() {
       _selectedTab = tab;
 
-      final isMobile = context.isCompactWidth;
-      if (isMobile) {
+      if (_isDebugCompactLayout(context)) {
         _isSidebarExpanded = false;
       }
     });
@@ -110,19 +124,23 @@ class _DebugViewState extends State<DebugView> {
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    buildButton("Navigation", DebugViewTab.NavigationHistory),
-                    const SizedBox(height: 6),
-                    buildButton("Player", DebugViewTab.PlayerState),
-                    const SizedBox(height: 6),
-                    buildButton("Cartridges", DebugViewTab.CartridgeState),
-                    const SizedBox(height: 6),
-                    buildButton("Handoff", DebugViewTab.Handoff),
-                    const SizedBox(height: 6),
-                    buildButton("Genres & Habits", DebugViewTab.Genres),
-                  ],
+                child: WispSingleChildScrollView(
+                  scrollDirection: Axis.vertical,
+                  padding: EdgeInsets.only(bottom: _debugBottomPadding(context)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      buildButton("Navigation", DebugViewTab.NavigationHistory),
+                      const SizedBox(height: 6),
+                      buildButton("Player", DebugViewTab.PlayerState),
+                      const SizedBox(height: 6),
+                      buildButton("Cartridges", DebugViewTab.CartridgeState),
+                      const SizedBox(height: 6),
+                      buildButton("Handoff", DebugViewTab.Handoff),
+                      const SizedBox(height: 6),
+                      buildButton("Genres & Habits", DebugViewTab.Genres),
+                    ],
+                  ),
                 ),
               ),
 
@@ -144,7 +162,7 @@ class _DebugViewState extends State<DebugView> {
   @override
   Widget build(BuildContext context) {
     final highlightColor = Theme.of(context).colorScheme.primary;
-    final isMobile = isMobilePlatform;
+    final isMobile = _isDebugCompactLayout(context);
 
     return Scaffold(
       body: SafeArea(
@@ -155,17 +173,20 @@ class _DebugViewState extends State<DebugView> {
         child: Container(
           color: Theme.of(context).colorScheme.surface,
           padding: isMobile
-              ? const EdgeInsets.fromLTRB(12, 8, 12, 12)
+              ? const EdgeInsets.fromLTRB(12, 8, 12, 0)
               : const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: isMobile
-                    ? MainAxisAlignment.spaceBetween
-                    : MainAxisAlignment.start,
                 children: [
-                  if (isMobile)
+                  if (isMobile) ...[
+                    GenericIconButton(
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => NavigationHistory.instance.goBack(),
+                    ),
+                    const SizedBox(width: 4),
                     SizedBox(
                       width: 32,
                       height: 32,
@@ -178,12 +199,13 @@ class _DebugViewState extends State<DebugView> {
                                 ? Icons.chevron_left
                                 : Icons.chevron_right,
                             key: ValueKey(_isSidebarExpanded),
-                            size: 32,
+                            size: 28,
                           ),
                         ),
                         onPressed: _toggleSidebar,
                       ),
                     ),
+                  ],
 
                   const SizedBox(width: 8),
 
@@ -270,7 +292,7 @@ class NavigationHistoryView extends StatelessWidget {
       builder: (context, route, child) {
         return WispSingleChildScrollView(
           scrollDirection: Axis.vertical,
-          padding: const EdgeInsets.only(right: 16),
+          padding: EdgeInsets.fromLTRB(0, 0, 16, _debugBottomPadding(context)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 24,
@@ -321,7 +343,7 @@ class PlayerStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = isMobilePlatform;
+    final isMobile = _isDebugCompactLayout(context);
 
     final player = context.watch<WispAudioHandler>();
 
@@ -431,7 +453,7 @@ class PlayerStateView extends StatelessWidget {
         Expanded(
           child: WispSingleChildScrollView(
             scrollDirection: Axis.vertical,
-            padding: const EdgeInsets.only(right: 16),
+            padding: EdgeInsets.fromLTRB(0, 0, 16, _debugBottomPadding(context)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 32,
@@ -763,44 +785,12 @@ class PlayerStateView extends StatelessWidget {
                               SimpleRowWithEqualHeight(
                                 children: [
                                   PlayerStateViewElement(
-                                    flex: 2,
+                                    flex: 1,
                                     label: "Is Track Transitioning?",
                                     value: _uppercaseFirstLetter(
                                       playerInfo['isTrackTransitioning']
                                           .toString(),
                                     ),
-                                  ),
-
-                                  PlayerStateViewElement(
-                                    flex: 2,
-                                    label: "Preloaded Next Index",
-                                    value: _uppercaseFirstLetter(
-                                      playerInfo['preloadedNextIndex']
-                                          .toString(),
-                                    ),
-                                  ),
-
-                                  PlayerStateViewElement(
-                                    flex: 6,
-                                    label: "Preloaded Next Track",
-                                    value: _uppercaseFirstLetter(
-                                      playerInfo['preloadedNextTrack']
-                                              ?.toString() ??
-                                          "None",
-                                    ),
-                                    valueOverride:
-                                        playerInfo['preloadedNextTrack'] != null
-                                        ? Container(
-                                            padding: const EdgeInsets.only(
-                                              top: 8.0,
-                                            ),
-                                            child: SimpleTrackRow(
-                                              track: GenericSong.fromJson(
-                                                playerInfo['preloadedNextTrack'],
-                                              ),
-                                            ),
-                                          )
-                                        : null,
                                   ),
                                 ],
                               ),
@@ -1580,15 +1570,23 @@ class PlayerStateViewRow extends StatelessWidget {
             label,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
           ),
-
-          valueOverride ??
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child:
+                  valueOverride ??
+                  Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+            ),
+          ),
         ],
       ),
     );
@@ -1694,7 +1692,7 @@ class CartridgeStateView extends StatelessWidget {
         Expanded(
           child: WispSingleChildScrollView(
             scrollDirection: Axis.vertical,
-            padding: const EdgeInsets.only(right: 16),
+            padding: EdgeInsets.fromLTRB(0, 0, 16, _debugBottomPadding(context)),
             child: Column(
               spacing: 32,
               children: [
@@ -1747,11 +1745,15 @@ class CartridgeStateView extends StatelessWidget {
                                           cartridge.isAuthenticated.toString(),
                                         ),
                                         valueStyle: cartridge.isAuthenticated
-                                            ? const TextStyle(
-                                                color: Colors.green,
+                                            ? TextStyle(
+                                                color: _debugSuccessColor(
+                                                  context,
+                                                ),
                                               )
-                                            : const TextStyle(
-                                                color: Colors.red,
+                                            : TextStyle(
+                                                color: _debugErrorColor(
+                                                  context,
+                                                ),
                                               ),
                                       ),
                                     ),
@@ -1770,8 +1772,8 @@ class CartridgeStateView extends StatelessWidget {
                                   CartridgeStateViewRow(
                                     label: "Error Message",
                                     value: cartridge.errorMessage!,
-                                    valueStyle: const TextStyle(
-                                      color: Colors.red,
+                                    valueStyle: TextStyle(
+                                      color: _debugErrorColor(context),
                                     ),
                                   ),
                                 if (cartridge.userId != null)
@@ -1893,15 +1895,23 @@ class CartridgeStateViewRow extends StatelessWidget {
                 labelStyle ??
                 const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
           ),
-
-          overrideWidget ??
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w400,
-                ).merge(valueStyle),
-              ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child:
+                  overrideWidget ??
+                  Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                    ).merge(valueStyle),
+                  ),
+            ),
+          ),
         ],
       ),
     );
@@ -1973,7 +1983,7 @@ class HandoffView extends StatelessWidget {
     final connect = context.watch<ConnectSessionProvider>();
     return WispSingleChildScrollView(
       scrollDirection: Axis.vertical,
-      padding: const EdgeInsets.only(right: 16),
+      padding: EdgeInsets.fromLTRB(0, 0, 16, _debugBottomPadding(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 24,
@@ -2132,7 +2142,12 @@ class _GenresDebugViewState extends State<GenresDebugView> {
         }
 
         return WispListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            _debugBottomPadding(context),
+          ),
           children: [
             // Top Summary Cards
             Wrap(
@@ -2297,8 +2312,8 @@ class _GenresDebugViewState extends State<GenresDebugView> {
                       const SizedBox(height: 8),
                       Text(
                         "Error: $_liveLookupError",
-                        style: const TextStyle(
-                          color: Colors.redAccent,
+                        style: TextStyle(
+                          color: _debugErrorColor(context),
                           fontSize: 13,
                         ),
                       ),
@@ -2700,33 +2715,42 @@ class SimpleTrackRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              ArtworkThumbnail(
-                source: ArtworkSource.fromUrl(track.thumbnailUrl),
-                size: ArtworkSize.small,
-                sizeOverride: 50,
-              ),
-              const SizedBox(width: 16),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+          Expanded(
+            child: Row(
+              children: [
+                ArtworkThumbnail(
+                  source: ArtworkSource.fromUrl(track.thumbnailUrl),
+                  size: ArtworkSize.small,
+                  sizeOverride: 50,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track.title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        track.artists.map((artist) => artist.name).join(", "),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: colors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  Text(
-                    track.artists.map((artist) => artist.name).join(", "),
-                    style: TextStyle(fontSize: 14, color: colors.textSecondary),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
 
           const SizedBox(width: 16),

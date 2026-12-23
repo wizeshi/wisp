@@ -200,9 +200,11 @@ class PlaylistFolderModals {
                           icon: Icons.folder,
                           label: folder.title,
                           trailing: currentFolderId == folder.id
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check,
-                                  color: Colors.greenAccent,
+                                  color: Theme.of(overlayContext)
+                                      .colorScheme
+                                      .primary,
                                   size: 18,
                                 )
                               : null,

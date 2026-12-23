@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:ui' show lerpDouble;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -81,7 +83,7 @@ class WispStyleTokens extends ThemeExtension<WispStyleTokens> {
   final double trackRowDurationWidth;
   
   final bool isAppleMode;
-  bool get isApple => isAppleMode;
+  bool get isApple => style == AppStyle.AppleMusic;
   bool get isSpotify => style == AppStyle.Spotify;
   bool get isOriginal => style == AppStyle.Original;
 
@@ -135,7 +137,7 @@ class WispStyleTokens extends ThemeExtension<WispStyleTokens> {
           settingsIcon: CupertinoIcons.settings,
           searchIcon: CupertinoIcons.search,
           libraryIcon: CupertinoIcons.music_albums_fill,
-          homeIcon: CupertinoIcons.house,
+          homeIcon: CupertinoIcons.house_fill,
           cardRadius: BorderRadius.all(Radius.circular(10)),
           artworkRadius: BorderRadius.all(Radius.circular(8)),
           buttonRadius: BorderRadius.all(Radius.circular(8)),
@@ -294,14 +296,34 @@ class WispStyleTokens extends ThemeExtension<WispStyleTokens> {
     double t,
   ) {
     if (other is! WispStyleTokens) return this;
-    return t < 0.5 ? this : other;
+    final snap = t < 0.5 ? this : other;
+    return snap.copyWith(
+      cardRadius: BorderRadius.lerp(cardRadius, other.cardRadius, t),
+      artworkRadius: BorderRadius.lerp(artworkRadius, other.artworkRadius, t),
+      buttonRadius: BorderRadius.lerp(buttonRadius, other.buttonRadius, t),
+      playerControlSpacing: lerpDouble(
+        playerControlSpacing,
+        other.playerControlSpacing,
+        t,
+      ),
+      playerVolumeSpacing: lerpDouble(
+        playerVolumeSpacing,
+        other.playerVolumeSpacing,
+        t,
+      ),
+      trackRowDurationWidth: lerpDouble(
+        trackRowDurationWidth,
+        other.trackRowDurationWidth,
+        t,
+      ),
+    );
   }
 }
 
 extension WispStyleContext on BuildContext {
   WispStyleTokens get tokens =>
       Theme.of(this).extension<WispStyleTokens>() ??
-      WispStyleTokens.fromStyle(AppStyle.Spotify);
+      WispStyleTokens.fromStyle(AppStyle.platformDefault);
   AppStyle get appStyle => tokens.style;
   WispColors get colors =>
       Theme.of(this).extension<WispColors>() ??
@@ -641,22 +663,23 @@ class AppTheme {
   }) {
     final colors = WispColors.fromTheme(brightness, appStyle);
     final styleBrandColor = _brandColorForBrightness(appStyle, brightness);
+    final onBrandColor = colors.onColor(styleBrandColor);
 
     final fallback = brightness == Brightness.dark
         ? ColorScheme.dark(
             primary: styleBrandColor,
             secondary: styleBrandColor,
             surface: colors.canvas,
-            onPrimary: Colors.white,
-            onSecondary: Colors.white,
+            onPrimary: onBrandColor,
+            onSecondary: onBrandColor,
             onSurface: colors.textPrimary,
           )
         : ColorScheme.light(
             primary: styleBrandColor,
             secondary: styleBrandColor,
             surface: colors.canvas,
-            onPrimary: Colors.white,
-            onSecondary: Colors.white,
+            onPrimary: onBrandColor,
+            onSecondary: onBrandColor,
             onSurface: colors.textPrimary,
           );
 

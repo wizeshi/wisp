@@ -32,22 +32,36 @@ class ConnectMenu extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        final dialogColors = dialogContext.colors;
         return AlertDialog(
-          title: const Text('Request Failed'),
-          content: const Text(
+          backgroundColor: dialogColors.surfaceElevated,
+          title: Text(
+            'Request Failed',
+            style: TextStyle(color: dialogColors.textPrimary),
+          ),
+          content: Text(
             "Target device's connection security level is too low. Retry with lower, but equal, level security?",
+            style: TextStyle(color: dialogColors.textSecondary),
           ),
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: dialogColors.textSecondary),
+              ),
             ),
             GenericFilledButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
                 connect.retryRejectedPairingWithLowerSecurity();
               },
-              child: const Text('Retry'),
+              child: Text(
+                'Retry',
+                style: TextStyle(
+                  color: Theme.of(dialogContext).colorScheme.onPrimary,
+                ),
+              ),
             ),
           ],
         );
@@ -99,7 +113,9 @@ class ConnectMenu extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: _ConnectNoticeCard(
-                    accent: Colors.amber,
+                    accent: context.colors.isDark
+                        ? Colors.amber
+                        : Colors.amber.shade800,
                     icon: Icons.info_outline,
                     title: 'Security warning',
                     message: connect.pendingSecurityWarningMessage!,
@@ -112,7 +128,9 @@ class ConnectMenu extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: _ConnectNoticeCard(
-                    accent: Colors.redAccent,
+                    accent: context.colors.isDark
+                        ? Colors.redAccent
+                        : Colors.red.shade700,
                     icon: Icons.error_outline,
                     title: 'Request Failed',
                     message: errorMessage,

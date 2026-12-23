@@ -254,17 +254,15 @@ class _SpotifyMobileFullScreenPlayerState
         final maxHeight = mediaQuery.size.height * 0.75;
         return SafeArea(
           top: false,
-          child: Container(
-            height: maxHeight,
-            decoration: BoxDecoration(
-              color: const Color(0xFF171717),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            child: Container(
+              height: maxHeight,
+              color: sheetContext.colors.surfaceElevated,
+              child: ConnectMenu(
+                compact: true,
+                onClose: () => Navigator.of(sheetContext).pop(),
               ),
-            ),
-            child: ConnectMenu(
-              compact: true,
-              onClose: () => Navigator.of(sheetContext).pop(),
             ),
           ),
         );
@@ -484,6 +482,7 @@ class _SpotifyMobileFullScreenPlayerState
                   Expanded(
                     child: ClickableArtistNames(
                       artists: artists,
+                      album: album,
                       emptyText: 'No Artist',
                       style: TextStyle(color: Colors.grey[400], fontSize: 16),
                     ),
@@ -656,106 +655,115 @@ class _SpotifyMobileFullScreenPlayerState
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        ConnectDeviceIndicator(
-          detailedBuilder:
-              (
-                context,
-                showConnectStatus,
-                connectStatusWidget,
-                deviceName,
-                deviceIcon,
-              ) {
-                final connectMenuIcon = showConnectStatus
-                    ? deviceIcon
-                    : Icons.cast_connected;
+        Flexible(
+          child: ConnectDeviceIndicator(
+            detailedBuilder:
+                (
+                  context,
+                  showConnectStatus,
+                  connectStatusWidget,
+                  deviceName,
+                  deviceIcon,
+                ) {
+                  final connectMenuIcon = showConnectStatus
+                      ? deviceIcon
+                      : Icons.cast_connected;
 
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    GenericIconButton(
-                      style: AppStyle.Spotify,
-                      icon: Icon(connectMenuIcon),
-                      iconSize: 24,
-                      color: showConnectStatus
-                          ? Colors.white
-                          : Colors.grey[400],
-                      onPressed: () {
-                        unawaited(_openHandoffSheet(context));
-                      },
-                    ),
-                    AudioQualityBadge(
-                      preferredColor: Colors.white,
-                      child:
-                          Selector<
-                            global_audio_player.WispAudioHandler,
-                            ActiveTrackQualityInfo?
-                          >(
-                            selector: (context, player) =>
-                                player.activeTrackQuality,
-                            builder: (context, quality, child) {
-                              if (quality == null) {
-                                return const SizedBox.shrink();
-                              }
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: [
+                      GenericIconButton(
+                        style: AppStyle.Spotify,
+                        icon: Icon(connectMenuIcon),
+                        iconSize: 24,
+                        color: showConnectStatus
+                            ? Colors.white
+                            : Colors.grey[400],
+                        onPressed: () {
+                          unawaited(_openHandoffSheet(context));
+                        },
+                      ),
+                      Flexible(
+                        child: AudioQualityBadge(
+                          preferredColor: Colors.white,
+                          child:
+                              Selector<
+                                global_audio_player.WispAudioHandler,
+                                ActiveTrackQualityInfo?
+                              >(
+                                selector: (context, player) =>
+                                    player.activeTrackQuality,
+                                builder: (context, quality, child) {
+                                  if (quality == null) {
+                                    return const SizedBox.shrink();
+                                  }
 
-                              String label = 'Standard';
+                                  String label = 'Standard';
 
-                              if (quality.isHiRes) {
-                                label = 'Hi-Res Lossless';
-                              } else if (quality.isLossless) {
-                                label = 'Lossless';
-                              } else if (quality.bitrate != null) {
-                                if (quality.bitrate! >= 320) {
-                                  label = 'High Quality';
-                                } else if (quality.bitrate! < 320) {
-                                  label = 'Standard';
-                                }
-                              }
+                                  if (quality.isHiRes) {
+                                    label = 'Hi-Res Lossless';
+                                  } else if (quality.isLossless) {
+                                    label = 'Lossless';
+                                  } else if (quality.bitrate != null) {
+                                    if (quality.bitrate! >= 320) {
+                                      label = 'High Quality';
+                                    } else if (quality.bitrate! < 320) {
+                                      label = 'Standard';
+                                    }
+                                  }
 
-                              Widget? icon;
+                                  Widget? icon;
 
-                              if (quality.isHiRes || quality.isLossless) {
-                                icon = SvgPicture.network(
-                                  "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                                  fit: BoxFit.fill,
-                                  colorFilter: ColorFilter.mode(
-                                    Colors.white,
-                                    BlendMode.srcIn,
-                                  ),
-                                );
-                              } else if (quality.bitrate != null &&
-                                  quality.bitrate! >= 320) {
-                                icon = Icon(
-                                  CupertinoIcons.checkmark_seal_fill,
-                                  color: Colors.white,
-                                  size: 12,
-                                );
-                              }
-
-                              return Row(
-                                children: [
-                                  Text(
-                                    showConnectStatus
-                                        ? '$deviceName • $label'
-                                        : label,
-                                    style: const TextStyle(
+                                  if (quality.isHiRes || quality.isLossless) {
+                                    icon = SvgPicture.network(
+                                      "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
+                                      fit: BoxFit.fill,
+                                      colorFilter: ColorFilter.mode(
+                                        Colors.white,
+                                        BlendMode.srcIn,
+                                      ),
+                                    );
+                                  } else if (quality.bitrate != null &&
+                                      quality.bitrate! >= 320) {
+                                    icon = Icon(
+                                      CupertinoIcons.checkmark_seal_fill,
                                       color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
+                                      size: 12,
+                                    );
+                                  }
 
-                                  if (icon != null) ...[
-                                    const SizedBox(width: 4),
-                                    icon,
-                                  ],
-                                ],
-                              );
-                            },
-                          ),
-                    ),
-                  ],
-                );
-              },
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          showConnectStatus
+                                              ? '$deviceName • $label'
+                                              : label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+
+                                      if (icon != null) ...[
+                                        const SizedBox(width: 4),
+                                        icon,
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+          ),
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,

@@ -37,9 +37,7 @@ class GenericSwitch extends StatelessWidget {
           ),
         );
       case AppStyle.Spotify:
-        final spotifyActive = colors.isDark
-            ? Colors.greenAccent
-            : const Color(0xFF1DB954);
+        final spotifyActive = Theme.of(context).colorScheme.primary;
         return Switch(
           value: value,
           onChanged: onChanged,

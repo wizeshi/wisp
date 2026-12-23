@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playlist_playback_helper.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
@@ -69,9 +70,9 @@ class PlaylistRow extends StatelessWidget {
       trailing: trailing,
       title: playlist.title,
       subtitle: playlistSubtitle(playlist),
-      artwork: (playlist.title == "Liked Songs" || isLikedSongsPlaylistId(playlist.id))
+      artwork: isLikedSongsPlaylistId(playlist.id)
           ? ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: context.tokens.artworkRadius,
               child: LikedSongsArt(size: height),
             )
           : ArtworkThumbnail(

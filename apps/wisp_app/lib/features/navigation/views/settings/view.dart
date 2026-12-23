@@ -791,7 +791,6 @@ class _SettingsPageState extends State<SettingsPage> {
           value: value,
           onChanged: onChanged,
           activeThumbColor: Theme.of(context).colorScheme.primary,
-          inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
         ),
       ],
     );
@@ -845,9 +844,11 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                             if (isConnected) ...[
                               const SizedBox(width: 8),
-                              const Icon(
+                              Icon(
                                 Icons.check_circle,
-                                color: Colors.green,
+                                color: colors.isDark
+                                    ? Colors.greenAccent
+                                    : Colors.green.shade700,
                                 size: 16,
                               ),
                             ],
@@ -863,13 +864,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         GenericIconButton(
                           icon: Icon(Icons.logout, color: colors.textSecondary),
                           onPressed: () => _handleAuthLogout(auth),
-                          tooltip: 'Logout',
+                          tooltip: 'Sign out',
                         ),
                       ] else ...[
                         GenericIconButton(
                           icon: Icon(Icons.login, color: accentColor),
                           onPressed: () => _handleAuthLogin(auth),
-                          tooltip: 'Login',
+                          tooltip: 'Sign in',
                         ),
                       ],
                     ],
@@ -879,7 +880,7 @@ class _SettingsPageState extends State<SettingsPage> {
               if (!isConnected) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Log in to sync your library and lyrics',
+                  'Sign in to sync your library and lyrics',
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
               ],
@@ -940,9 +941,11 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                             if (isConnected) ...[
                               const SizedBox(width: 8),
-                              const Icon(
+                              Icon(
                                 Icons.check_circle,
-                                color: Colors.green,
+                                color: colors.isDark
+                                    ? Colors.greenAccent
+                                    : Colors.green.shade700,
                                 size: 16,
                               ),
                             ],
@@ -968,13 +971,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         GenericIconButton(
                           icon: Icon(Icons.logout, color: colors.textSecondary),
                           onPressed: () => _handleYouTubeLogout(yt),
-                          tooltip: 'Logout',
+                          tooltip: 'Sign out',
                         ),
                       ] else ...[
                         GenericIconButton(
                           icon: const Icon(Icons.login, color: accentColor),
                           onPressed: () => _handleYouTubeLogin(yt),
-                          tooltip: 'Login',
+                          tooltip: 'Sign in',
                         ),
                       ],
                     ],
@@ -984,7 +987,7 @@ class _SettingsPageState extends State<SettingsPage> {
               if (!isConnected) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Log in to sync your YouTube Music library and liked tracks',
+                  'Sign in to sync your YouTube Music library and liked tracks',
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
               ],
@@ -1503,7 +1506,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
-                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1544,7 +1546,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
-                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1586,7 +1587,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       }
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
-                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1729,7 +1729,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           .setLanConnectEnabled(value);
                     },
                     activeThumbColor: Theme.of(context).colorScheme.primary,
-                    inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ],
               ),
@@ -1952,7 +1951,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 );
               },
               activeThumbColor: Theme.of(context).colorScheme.primary,
-              inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
             ),
           ],
         );
@@ -1982,81 +1980,102 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(width: 8),
         GenericFilledButton(
           onPressed: () {
+            final initialWidgets = List<PausedBackgroundWidget>.from(
+              context.read<PreferencesProvider>().pausedBackgroundWidgetsEnabled,
+            );
             showDialog(
               context: context,
               builder: (dialogContext) {
                 final dialogColors = dialogContext.colors;
                 final onPrimary = Theme.of(dialogContext).colorScheme.onPrimary;
-                return AlertDialog(
-                  title: const Text('Paused Background Widgets'),
-                  content: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 420),
-                    child: WispSingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            'Some background widgets are paused when the app is not in focus.\n'
-                            'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
-                            'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
-                          ),
-                          const SizedBox(height: 16),
-                          Selector<
-                            PreferencesProvider,
-                            List<PausedBackgroundWidget>
-                          >(
-                            selector: (context, prefs) =>
-                                prefs.pausedBackgroundWidgetsEnabled,
-                            builder: (context, selectedWidgets, child) {
-                              return Column(
+                var draftWidgets = initialWidgets;
+                return StatefulBuilder(
+                  builder: (dialogContext, setDialogState) {
+                    return AlertDialog(
+                      backgroundColor: dialogColors.surfaceElevated,
+                      title: Text(
+                        'Paused Background Widgets',
+                        style: TextStyle(color: dialogColors.textPrimary),
+                      ),
+                      content: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 420),
+                        child: WispSingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Some background widgets are paused when the app is not in focus.\n'
+                                'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
+                                'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
+                                style: TextStyle(
+                                  color: dialogColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Column(
                                 children: PausedBackgroundWidget.values.map((
-                                  widget,
+                                  widgetItem,
                                 ) {
-                                  final isSelected = selectedWidgets.contains(
-                                    widget,
+                                  final isSelected = draftWidgets.contains(
+                                    widgetItem,
                                   );
                                   return CheckboxListTile(
                                     title: Text(
-                                      widget.displayName,
+                                      widgetItem.displayName,
                                       style: TextStyle(
                                         color: dialogColors.textPrimary,
                                       ),
                                     ),
                                     value: isSelected,
                                     onChanged: (value) {
-                                      final prefs = context
-                                          .read<PreferencesProvider>();
-                                      prefs.setPausedBackgroundWidgetsEnabled(
-                                        isSelected
-                                            ? selectedWidgets
-                                                  .where((w) => w != widget)
+                                      setDialogState(() {
+                                        draftWidgets = isSelected
+                                            ? draftWidgets
+                                                  .where(
+                                                    (w) => w != widgetItem,
+                                                  )
                                                   .toList()
-                                            : [...selectedWidgets, widget],
-                                      );
+                                            : [...draftWidgets, widgetItem];
+                                      });
                                     },
                                     activeColor: Theme.of(
-                                      context,
+                                      dialogContext,
                                     ).colorScheme.primary,
                                     checkColor: onPrimary,
                                   );
                                 }).toList(),
-                              );
-                            },
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                  actions: [
-                    GenericFilledButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                    GenericFilledButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      child: const Text('Save'),
-                    ),
-                  ],
+                      actions: [
+                        GenericTextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              color: dialogColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        GenericFilledButton(
+                          onPressed: () {
+                            dialogContext
+                                .read<PreferencesProvider>()
+                                .setPausedBackgroundWidgetsEnabled(
+                                  draftWidgets,
+                                );
+                            Navigator.of(dialogContext).pop();
+                          },
+                          child: Text(
+                            'Save',
+                            style: TextStyle(color: onPrimary),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             );
@@ -2104,7 +2123,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 context.read<PreferencesProvider>().setAllowWriting(value);
               },
               activeThumbColor: Theme.of(context).colorScheme.primary,
-              inactiveThumbColor: Theme.of(context).colorScheme.onPrimary,
             ),
           ],
         );
@@ -2135,7 +2153,7 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             const SizedBox(height: 16),
             Text(
-              'DEBUG',
+              'DEVELOPER',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
@@ -2154,7 +2172,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   _buildToggleSetting(
                     'Debug Mode',
-                    'Enables debug features, such as the menu on the titlebar.\n A certain code is required to enable this feature.',
+                    'Enables debug features, such as the menu on the titlebar.\nA certain code is required to enable this feature.',
                     debugModeEnabled,
                     (value) {
                       context.read<PreferencesProvider>().setDebugModeEnabled(

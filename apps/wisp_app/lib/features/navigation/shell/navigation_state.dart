@@ -34,6 +34,24 @@ class NavigationState extends ChangeNotifier {
   double get rightSidebarWidth => _rightSidebarWidth;
   double get leftSidebarWidth => _leftSidebarWidth;
 
+  static int? tabIndexForLocation(String location, {required bool isDesktop}) {
+    final path = Uri.tryParse(location)?.path ?? location;
+    if (path == '/home') return 0;
+    if (path == '/search') return 1;
+    if (path == '/library') return 2;
+    if (path == '/settings' || path.startsWith('/settings/')) {
+      return isDesktop ? 3 : null;
+    }
+    return null;
+  }
+
+  void syncNavIndexFromLocation(String location, {required bool isDesktop}) {
+    final resolved = tabIndexForLocation(location, isDesktop: isDesktop);
+    if (resolved == null || resolved == _selectedNavIndex) return;
+    _selectedNavIndex = resolved;
+    notifyListeners();
+  }
+
   void setNavIndex(int index) {
     final collapsedSidebar = _leftSidebarExpanded;
     if (collapsedSidebar) {

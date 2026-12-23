@@ -62,7 +62,7 @@ class FullPlayerVolumeQuickPanel extends StatelessWidget {
                   vertical: 0,
                 ),
                 child: Selector<global_audio_player.WispAudioHandler, double>(
-                  selector: (context, player) => player.volume,
+                  selector: (context, player) => player.userVolume,
                   builder: (context, volume, child) {
                     final audio = context
                         .read<global_audio_player.WispAudioHandler>();

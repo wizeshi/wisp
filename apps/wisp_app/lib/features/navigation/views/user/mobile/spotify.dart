@@ -69,13 +69,13 @@ Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user)
   }
 
   return WispListView(
-    key: PageStorageKey('user_spotify_${view.widget.userId}'),
+    key: PageStorageKey('user_mobile_spotify_${view.widget.userId}'),
     controller: view.scrollController,
     padding: EdgeInsets.fromLTRB(
       0,
       0,
       0,
-      mobileBottomBarPadding(view.context, extra: 0),
+      mobileBottomBarPadding(view.context, extra: 16),
     ),
     children: [
       view.buildHeroCard(user, useAppleChrome: false),

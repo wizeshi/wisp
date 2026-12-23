@@ -63,6 +63,9 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final debugModeEnabled = context.select<PreferencesProvider, bool>(
+      (p) => p.debugModeEnabled,
+    );
 
     return Scaffold(
       backgroundColor: colors.canvas,
@@ -104,12 +107,13 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
           ),
           _buildConnectionsTile(context),
           _buildStorageTile(context),
-          MobileSettingsCategoryTile(
-            icon: Icons.code_rounded,
-            title: 'Developer',
-            description: 'Debug mode, cartridge tools',
-            onTap: () => _openCategory(MobileSettingsCategory.developer),
-          ),
+          if (debugModeEnabled)
+            MobileSettingsCategoryTile(
+              icon: Icons.code_rounded,
+              title: 'Developer',
+              description: 'Debug mode, cartridge tools',
+              onTap: () => _openCategory(MobileSettingsCategory.developer),
+            ),
           MobileSettingsCategoryTile(
             icon: Icons.info_outline_rounded,
             title: 'About',

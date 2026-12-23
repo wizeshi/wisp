@@ -1,7 +1,19 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+
+/// Base mobile overlay height (60px player bar + 8px gap + style-specific nav bar),
+/// excluding system bottom safe-area inset and caller [extra] spacing.
+double mobileBottomBarBaseHeight(AppStyle style) {
+  final navHeight = switch (style) {
+    AppStyle.AppleMusic => 74.0,
+    AppStyle.Original => 80.0,
+    AppStyle.Spotify => 56.0,
+  };
+  return 60.0 + 8.0 + navHeight;
+}
 
 /// Calculates the bottom padding required on mobile so that scrollable content
 /// can scroll underneath the floating player bar and bottom navigation bar,
@@ -14,8 +26,7 @@ double mobileBottomBarPadding(BuildContext context, {double extra = 20.0}) {
   if (keyboardHeight > 0) return extra;
 
   final systemBottom = MediaQuery.paddingOf(context).bottom;
-  // Player bar (56) + margin (8) + Nav bar (56) + system bottom safe area
-  return 56.0 + 8.0 + 56.0 + systemBottom + extra;
+  return mobileBottomBarBaseHeight(context.appStyle) + systemBottom + extra;
 }
 
 /// A sliver that provides bottom padding on mobile to clear the floating

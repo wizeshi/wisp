@@ -37,7 +37,7 @@ extension MobileSpotifyArtistStyle on ArtistDetailViewState {
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: padding,
-                      vertical: padding / 2,
+                      vertical: 8,
                     ),
                     color: context.colors.canvas,
                     child: buildMobileActionsRow(useAppleIcons: false),

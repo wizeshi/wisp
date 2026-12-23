@@ -428,43 +428,45 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
             style: TextStyle(fontSize: 13, color: colors.textSecondary),
           );
 
-    final searchField = SizedBox(
-      width: 240,
-      height: 36,
-      child: TextField(
-        controller: _searchController,
-        onChanged: (value) => setState(() => _searchQuery = value),
-        style: TextStyle(fontSize: 13, color: colors.textPrimary),
-        decoration: InputDecoration(
-          hintText: 'Search in $searchScope',
-          hintStyle: TextStyle(fontSize: 13, color: colors.textMuted),
-          prefixIcon: Icon(Icons.search, size: 16, color: colors.textMuted),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 34,
-            minHeight: 34,
-          ),
-          suffixIcon: _searchQuery.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  icon: Icon(Icons.close, size: 16, color: colors.textMuted),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchQuery = '');
-                  },
-                ),
-          isDense: true,
-          filled: true,
-          fillColor: colors.inputFill,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide.none,
+    final searchField = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 240),
+      child: SizedBox(
+        height: 36,
+        child: TextField(
+          controller: _searchController,
+          onChanged: (value) => setState(() => _searchQuery = value),
+          style: TextStyle(fontSize: 13, color: colors.textPrimary),
+          decoration: InputDecoration(
+            hintText: 'Search in $searchScope',
+            hintStyle: TextStyle(fontSize: 13, color: colors.textMuted),
+            prefixIcon: Icon(Icons.search, size: 16, color: colors.textMuted),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 34,
+              minHeight: 34,
+            ),
+            suffixIcon: _searchQuery.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    padding: EdgeInsets.zero,
+                    iconSize: 16,
+                    icon: Icon(Icons.close, size: 16, color: colors.textMuted),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  ),
+            isDense: true,
+            filled: true,
+            fillColor: colors.inputFill,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(18),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
       ),
@@ -521,14 +523,37 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
       ),
     );
 
-    return Row(
-      children: [
-        Expanded(child: leftControls),
-        const SizedBox(width: 12),
-        searchField,
-        const SizedBox(width: 10),
-        sortButton,
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              leftControls,
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 10),
+                  sortButton,
+                ],
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: leftControls),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: (constraints.maxWidth * 0.35).clamp(160.0, 240.0),
+              child: searchField,
+            ),
+            const SizedBox(width: 10),
+            sortButton,
+          ],
+        );
+      },
     );
   }
 

@@ -26,6 +26,7 @@ import 'package:wisp/features/navigation/shell/navigation_bar/expanded_library_v
 import 'package:wisp/features/playback/widgets/player_bar.dart';
 import 'package:wisp/features/navigation/shell/right_sidebar/widget.dart';
 import 'package:wisp/features/navigation/shell/title_bar/widget.dart';
+import 'package:wisp/shared/widgets/layout/pane_resize_handle.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 
@@ -57,14 +58,31 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    NavigationHistory.instance.currentRoute.addListener(_syncNavIndexFromRoute);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncNavIndexFromRoute();
+    });
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    NavigationHistory.instance.currentRoute.removeListener(
+      _syncNavIndexFromRoute,
+    );
     _searchAutoSwitchTimer?.cancel();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  void _syncNavIndexFromRoute() {
+    if (!mounted) return;
+    final routeName = NavigationHistory.instance.currentRoute.value?.settings.name;
+    if (routeName == null || routeName.isEmpty) return;
+    context.read<NavigationState>().syncNavIndexFromLocation(
+      routeName,
+      isDesktop: _isDesktop,
+    );
   }
 
   final _allowedDebugKeys = [
@@ -201,7 +219,9 @@ class _AppShellState extends State<AppShell> {
   void _pushTab(int index) {
     final navState = context.read<NavigationState>();
     navState.setLeftSidebarExpanded(false);
-    navState.setNavIndex(index);
+    if (_isDesktop || index != 3) {
+      navState.setNavIndex(index);
+    }
     AppNavigation.instance.pushTab(index);
   }
 
@@ -402,7 +422,7 @@ class _AppShellState extends State<AppShell> {
                                   navState.toggleLeftSidebarExpanded,
                             ),
                           ),
-                          _LeftResizeHandle(
+                          PaneResizeHandle(
                             onResize: navState.adjustLeftSidebarWidth,
                           ),
                           Expanded(
@@ -536,34 +556,6 @@ class _UnscaledWindowsTitleBar extends StatelessWidget {
   }
 }
 
-class _LeftResizeHandle extends StatelessWidget {
-  final ValueChanged<double> onResize;
-
-  const _LeftResizeHandle({required this.onResize});
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragUpdate: (details) => onResize(details.delta.dx),
-        child: SizedBox(
-          width: 8,
-          child: Center(
-            child: Container(
-              width: 1,
-              color: context.colors.borderSubtle,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Smoothly animates the desktop library between the normal sidebar + content
-/// split layout and the full-width expanded grid library view.
 class DesktopLibraryExpandHost extends StatefulWidget {
   final bool isExpanded;
   final double leftSidebarWidth;
@@ -653,7 +645,9 @@ class _DesktopLibraryExpandHostState extends State<DesktopLibraryExpandHost>
                   Positioned.fill(
                     child: IgnorePointer(
                       child: ColoredBox(
-                        color: Colors.black.withValues(alpha: 0.25 * t),
+                        color: colors.isDark
+                            ? Colors.black.withValues(alpha: 0.25 * t)
+                            : colors.shadow.withValues(alpha: 0.16 * t),
                       ),
                     ),
                   ),
@@ -669,8 +663,9 @@ class _DesktopLibraryExpandHostState extends State<DesktopLibraryExpandHost>
                         boxShadow: t < 0.99
                             ? [
                                 BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: 0.28 * (1 - t * 0.5),
+                                  color: colors.shadow.withValues(
+                                    alpha: (colors.isDark ? 0.28 : 0.18) *
+                                        (1 - t * 0.5),
                                   ),
                                   blurRadius: 18,
                                   offset: const Offset(4, 0),

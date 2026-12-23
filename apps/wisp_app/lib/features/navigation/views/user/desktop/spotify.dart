@@ -6,7 +6,6 @@ import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/cards/user_card.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
-import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import '../view.dart';
 
@@ -69,14 +68,9 @@ Widget buildDesktopSpotifyUserContent(UserDetailViewState view, GenericUser user
   }
 
   return WispListView(
-    key: PageStorageKey('user_spotify_${view.widget.userId}'),
+    key: PageStorageKey('user_desktop_spotify_${view.widget.userId}'),
     controller: view.scrollController,
-    padding: EdgeInsets.fromLTRB(
-      0,
-      0,
-      0,
-      mobileBottomBarPadding(view.context, extra: 0),
-    ),
+    padding: const EdgeInsets.only(bottom: 24),
     children: [
       view.buildHeroCard(user, useAppleChrome: false),
       Padding(
