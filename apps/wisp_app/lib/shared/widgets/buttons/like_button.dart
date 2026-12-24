@@ -57,18 +57,32 @@ class LikeButton extends StatefulWidget {
 }
 
 class _LikeButtonState extends State<LikeButton> {
+  void _ensureLikedTracksLoaded() {
+    final track = widget.track;
+    if (track == null) return;
+    final manager = context.read<MetadataManager>();
+    if (!manager.hasLoadedLikedTracksFor(source: track.source)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<MetadataManager>().ensureLikedTracksLoaded(
+          source: track.source,
+        );
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    final track = widget.track;
-    if (track != null) {
-      final manager = context.read<MetadataManager>();
-      if (!manager.hasLoadedLikedTracksFor(source: track.source)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          context.read<MetadataManager>().ensureLikedTracksLoaded(source: track.source);
-        });
-      }
+    _ensureLikedTracksLoaded();
+  }
+
+  @override
+  void didUpdateWidget(covariant LikeButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track?.source != widget.track?.source ||
+        (oldWidget.track == null && widget.track != null)) {
+      _ensureLikedTracksLoaded();
     }
   }
 
@@ -115,7 +129,9 @@ class _LikeButtonState extends State<LikeButton> {
               color: color,
               fontWeight: FontWeight.bold,
             ),
-            tooltip: isLiked ? 'Remove from Likes' : 'Add to Likes',
+            tooltip: widget.showTooltip
+                ? (isLiked ? 'Remove from Likes' : 'Add to Likes')
+                : null,
             onPressed: () async {
               await context.read<MetadataManager>().toggleTrackLike(track);
             },

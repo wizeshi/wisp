@@ -40,15 +40,17 @@ class DiscordActivityMapper {
     String type,
     Map<String, dynamic> element,
   ) {
-    if (!element.containsKey('source') || !element.containsKey('id')) {
+    final rawSource = element['source'];
+    final rawId = element['id'];
+    if (rawSource == null || rawId == null) {
       throw ArgumentError('Element must have source and id properties');
     }
-    final parsedSource = normalizeSource(element['source']);
-    final parsedId = element['id'] as String;
+    final parsedSource = normalizeSource(rawSource).toLowerCase();
+    final parsedId = rawId.toString();
     final cleanId = parsedId.startsWith('spotify:')
-        ? parsedId.split(':')[2]
+        ? parsedId.split(':').last
         : parsedId;
-    return 'wisp://play/$type/$cleanId?source=${parsedSource.toLowerCase()}';
+    return 'wisp://play/${Uri.encodeComponent(type)}/${Uri.encodeComponent(cleanId)}?source=${Uri.encodeComponent(parsedSource)}';
   }
 
   /// Maps [track] and current playback state into a [DiscordActivity].
@@ -70,9 +72,7 @@ class DiscordActivityMapper {
         .map((a) => a.name.trim())
         .where((name) => name.isNotEmpty)
         .join(', ');
-    final albumName = (track.album?.title.trim().isNotEmpty ?? false)
-        ? track.album!.title.trim()
-        : 'Unknown';
+    final albumName = track.album?.title.trim() ?? '';
     final coverUrl = track.thumbnailUrl.isNotEmpty
         ? track.thumbnailUrl
         : fallbackCoverUrl;
@@ -85,7 +85,7 @@ class DiscordActivityMapper {
 
     final assets = DiscordActivityAssets(
       largeImage: coverUrl,
-      largeText: 'From $albumName',
+      largeText: albumName.isNotEmpty ? 'From $albumName' : track.title,
       smallImage: isPlaying ? _playIconKey : _pauseIconKey,
       smallText: isPlaying ? 'Playing' : 'Paused',
     );
@@ -111,6 +111,11 @@ class DiscordActivityMapper {
     );
   }
 
+  static String _truncateButtonLabel(String label) {
+    if (label.length <= 32) return label;
+    return '${label.substring(0, 31)}…';
+  }
+
   Future<List<DiscordActivityButton>> _buildButtons({
     required GenericSong track,
     required String normalizedSource,
@@ -120,11 +125,18 @@ class DiscordActivityMapper {
     final buttons = <DiscordActivityButton>[];
 
     final sourceDisplayName = _resolveSourceDisplayName(normalizedSource);
-    final trackShareUrl = await _resolveShareUrl(
-      source: normalizedSource,
-      type: 'track',
-      id: track.id,
+    final listenOnSourceLabel = _truncateButtonLabel(
+      'Listen on $sourceDisplayName',
     );
+    final needsTrackShareUrl =
+        !includeWispSchemeButton || contextId == null || contextId.trim().isEmpty;
+    final trackShareUrl = needsTrackShareUrl
+        ? await _resolveShareUrl(
+            source: normalizedSource,
+            type: 'track',
+            id: track.id,
+          )
+        : null;
 
     if (includeWispSchemeButton) {
       final wispTrackUrl = buildWispUrlForElement('track', track.toJson());
@@ -134,15 +146,20 @@ class DiscordActivityMapper {
     } else if (trackShareUrl != null) {
       buttons.add(
         DiscordActivityButton(
-          label: 'Listen on $sourceDisplayName',
+          label: listenOnSourceLabel,
           url: trackShareUrl,
         ),
       );
     }
 
     if (contextId != null && contextId.trim().isNotEmpty) {
+      final normalizedAlbumId = track.album?.id.split(':').last;
+      final normalizedContextId = contextId.split(':').last;
       final isAlbumContext =
-          track.album != null && track.album!.id == contextId;
+          track.album != null &&
+          normalizedAlbumId != null &&
+          normalizedAlbumId.isNotEmpty &&
+          normalizedAlbumId == normalizedContextId;
       if (includeWispSchemeButton) {
         if (isAlbumContext) {
           final albumUrl = buildWispUrlForElement(
@@ -179,7 +196,7 @@ class DiscordActivityMapper {
     } else if (includeWispSchemeButton && trackShareUrl != null) {
       buttons.add(
         DiscordActivityButton(
-          label: 'Listen on $sourceDisplayName',
+          label: listenOnSourceLabel,
           url: trackShareUrl,
         ),
       );
@@ -280,6 +297,10 @@ class DiscordActivityMapper {
   }) async {
     final cartridge = _findCartridge(source);
     if (cartridge == null) return null;
-    return cartridge.getShareUrl(type: type, id: id);
+    try {
+      return await cartridge.getShareUrl(type: type, id: id);
+    } catch (_) {
+      return null;
+    }
   }
 }

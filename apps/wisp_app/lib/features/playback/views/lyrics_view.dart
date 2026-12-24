@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:io' show File;
 import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
@@ -697,9 +698,10 @@ class _LyricsViewState extends State<LyricsView>
     GenericSong track,
   ) async {
     try {
+      final useMobilePicker = isMobilePlatform;
       final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['ttml', 'xml'],
+        type: useMobilePicker ? FileType.any : FileType.custom,
+        allowedExtensions: useMobilePicker ? null : ['ttml', 'xml'],
         dialogTitle: 'Select TTML Lyrics File',
       );
       if (files.isEmpty) return;
@@ -714,11 +716,31 @@ class _LyricsViewState extends State<LyricsView>
           content = await f.readAsString();
         }
       }
+      if (content == null || content.trim().isEmpty) {
+        final bytes = await file.readAsBytes();
+        if (bytes.isNotEmpty) {
+          content = utf8.decode(bytes, allowMalformed: true);
+        }
+      }
 
       if (content == null || content.trim().isEmpty) {
         if (!mounted) return;
         context.showWarningAlert('Selected file is empty or could not be read.');
         return;
+      }
+
+      if (useMobilePicker) {
+        final lowerName = file.name.toLowerCase();
+        final trimmed = content.trimLeft();
+        final looksLikeXml =
+            trimmed.startsWith('<?xml') || trimmed.startsWith('<tt');
+        if (!lowerName.endsWith('.ttml') &&
+            !lowerName.endsWith('.xml') &&
+            !looksLikeXml) {
+          if (!mounted) return;
+          context.showWarningAlert('Please select a valid .ttml or .xml file.');
+          return;
+        }
       }
 
       final imported = await lyricsCartridge.importCustomLyrics(track, content);
@@ -1484,7 +1506,7 @@ class _LyricsViewState extends State<LyricsView>
             isCompact: isCompact,
             ink: ink,
           ),
-          if (_isDesktop) ...[
+          if (_isDesktop && !isCompact) ...[
             SizedBox(width: isCompact ? 4 : 6),
             if (hasCustom) ...[
               GenericIconButton(
@@ -1523,6 +1545,59 @@ class _LyricsViewState extends State<LyricsView>
               ),
               onPressed: () =>
                   _handleImportTtmlLyrics(lyricsCartridge, track),
+            ),
+          ] else ...[
+            PopupMenuButton<String>(
+              icon: Icon(
+                Icons.more_vert,
+                size: iconSize,
+                color: ink.withValues(alpha: 0.85),
+              ),
+              padding: EdgeInsets.zero,
+              constraints: BoxConstraints(
+                minWidth: btnMinSize,
+                minHeight: btnMinSize,
+              ),
+              tooltip: 'Lyrics actions',
+              onSelected: (value) {
+                if (value == 'import') {
+                  unawaited(_handleImportTtmlLyrics(lyricsCartridge, track));
+                } else if (value == 'revert') {
+                  unawaited(_handleRemoveCustomLyrics(lyricsCartridge, track));
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem<String>(
+                  value: 'import',
+                  child: Row(
+                    children: [
+                      Icon(
+                        hasCustom
+                            ? Icons.file_upload
+                            : Icons.file_upload_outlined,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        hasCustom
+                            ? 'Replace TTML lyrics'
+                            : 'Import TTML lyrics',
+                      ),
+                    ],
+                  ),
+                ),
+                if (hasCustom)
+                  const PopupMenuItem<String>(
+                    value: 'revert',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_outline, size: 18),
+                        SizedBox(width: 8),
+                        Text('Revert to online lyrics'),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ],
         ],

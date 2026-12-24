@@ -12,6 +12,7 @@ import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_switch.dart';
 
 class ConnectMenu extends StatelessWidget {
   final VoidCallback onClose;
@@ -152,6 +153,15 @@ class ConnectMenu extends StatelessWidget {
                 ),
               if (connect.pendingPairRequest != null)
                 const SizedBox(height: 12),
+              if (connect.hasPendingTrustPrompt)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: _PendingTrustPromptCard(
+                    connect: connect,
+                    accent: accent,
+                  ),
+                ),
+              if (connect.hasPendingTrustPrompt) const SizedBox(height: 12),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: _CurrentOutputCard(
@@ -683,6 +693,25 @@ class _HandoffModeSection extends StatelessWidget {
               connect.setNextOutgoingLinkMode(selection.first);
             },
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Remember for next session',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              GenericSwitch(
+                value: connect.rememberModeForNextLink,
+                onChanged: connect.setRememberModeForNextLink,
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -904,6 +933,98 @@ class _PendingPairRequestCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: const Text(
                     'Accept',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PendingTrustPromptCard extends StatelessWidget {
+  final ConnectSessionProvider connect;
+  final Color accent;
+
+  const _PendingTrustPromptCard({
+    required this.connect,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final deviceName = connect.pendingTrustPromptDeviceName ?? 'This device';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.verified_user_outlined, color: accent, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Trust device?',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Allow $deviceName to connect automatically next time.',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: GenericOutlinedButton(
+                  onPressed: connect.clearPendingTrustPrompt,
+                  side: BorderSide(color: colors.border),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    'Not now',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: GenericFilledButton(
+                  onPressed: () {
+                    connect.trustPendingIncomingDevice();
+                  },
+                  backgroundColor: accent,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: const Text(
+                    'Trust device',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),

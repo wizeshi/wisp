@@ -38,6 +38,7 @@ class MobileSpotifyListView extends StatefulWidget {
   final bool isLiked;
   final bool isLoading;
   final PlaybackContext viewContext;
+  final PlaybackContext? recommendationsViewContext;
 
   final List<GenericSong> songs;
   final List<int> sortedIndices;
@@ -62,6 +63,7 @@ class MobileSpotifyListView extends StatefulWidget {
   onTrackContextMenu;
   final void Function(ListSortMethod method) onSort;
   final void Function(GenericSong song) onAddRecommendedTrack;
+  final void Function(GenericSong song)? onPlayRecommendedTrack;
   final VoidCallback onRefreshRecommendations;
   final void Function(GenericSimpleAlbum? album)? onOpenAlbum;
   final void Function(GenericSimpleArtist artist)? onOpenArtist;
@@ -84,6 +86,7 @@ class MobileSpotifyListView extends StatefulWidget {
     required this.isLiked,
     required this.isLoading,
     required this.viewContext,
+    this.recommendationsViewContext,
     required this.songs,
     required this.sortedIndices,
     required this.sortMethod,
@@ -103,6 +106,7 @@ class MobileSpotifyListView extends StatefulWidget {
     required this.onTrackContextMenu,
     required this.onSort,
     required this.onAddRecommendedTrack,
+    this.onPlayRecommendedTrack,
     required this.onRefreshRecommendations,
     this.onOpenAlbum,
     this.onOpenArtist,
@@ -597,7 +601,7 @@ class _MobileSpotifyListViewState extends State<MobileSpotifyListView> {
             child: TrackRow(
               track: song,
               style: AppStyle.Spotify,
-              viewContext: widget.viewContext,
+              viewContext: widget.recommendationsViewContext ?? widget.viewContext,
               index: null,
               playIconLocation: PlayIconLocation.art,
               showAlbumName: false,
@@ -628,8 +632,12 @@ class _MobileSpotifyListViewState extends State<MobileSpotifyListView> {
                   ),
                 ),
               ),
-              onTap: () => widget.onAddRecommendedTrack(song),
-              onPlayPause: () => widget.onAddRecommendedTrack(song),
+              onTap: widget.onPlayRecommendedTrack != null
+                  ? () => widget.onPlayRecommendedTrack!(song)
+                  : null,
+              onPlayPause: widget.onPlayRecommendedTrack != null
+                  ? () => widget.onPlayRecommendedTrack!(song)
+                  : null,
               onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
               onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
               onLongPress: () => widget.onTrackContextMenu(

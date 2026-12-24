@@ -37,16 +37,12 @@ class LibraryPlaylistGroups {
 class LibraryFolderState extends ChangeNotifier {
   static const String _prefsFolders = 'library_folders';
   static const String _prefsAssignments = 'library_folder_assignments';
-  static const String _prefsPlaylistOrder = 'library_custom_playlist_order';
-  static const String _prefsFolderOrder = 'library_custom_folder_order';
   static const String _prefsLastPlayed = 'library_playlist_last_played';
   static const String _prefsSortMode = 'library_sort_mode';
   static const String _prefsCollapsedFolders = 'library_collapsed_folders';
 
   final List<PlaylistFolder> _folders = [];
   final Map<String, String?> _playlistFolderIds = {};
-  final List<String> _customPlaylistOrder = [];
-  final List<String> _customFolderOrder = [];
   final Map<String, DateTime> _playlistLastPlayed = {};
   final List<String> _originalPlaylistOrder = [];
   final List<String> _originalFolderOrder = [];
@@ -63,8 +59,6 @@ class LibraryFolderState extends ChangeNotifier {
   LibrarySortMode get sortMode => _sortMode;
   bool isFolderCollapsed(String folderId) =>
       _collapsedFolderIds.contains(folderId);
-
-  bool get isCustomSort => false;
 
   List<GenericPlaylist> sortPlaylists(List<GenericPlaylist> playlists) {
     return _orderPlaylists(playlists);
@@ -95,22 +89,6 @@ class LibraryFolderState extends ChangeNotifier {
       _playlistFolderIds
         ..clear()
         ..addAll(map.map((key, value) => MapEntry(key, value as String?)));
-    }
-
-    final playlistOrderJson = prefs.getString(_prefsPlaylistOrder);
-    if (playlistOrderJson != null) {
-      final list = json.decode(playlistOrderJson) as List;
-      _customPlaylistOrder
-        ..clear()
-        ..addAll(list.map((e) => e.toString()));
-    }
-
-    final folderOrderJson = prefs.getString(_prefsFolderOrder);
-    if (folderOrderJson != null) {
-      final list = json.decode(folderOrderJson) as List;
-      _customFolderOrder
-        ..clear()
-        ..addAll(list.map((e) => e.toString()));
     }
 
     final lastPlayedJson = prefs.getString(_prefsLastPlayed);
@@ -160,15 +138,6 @@ class LibraryFolderState extends ChangeNotifier {
     if (shouldWrite(_prefsAssignments)) {
       await prefs.setString(_prefsAssignments, json.encode(_playlistFolderIds));
     }
-    if (shouldWrite(_prefsPlaylistOrder)) {
-      await prefs.setString(
-        _prefsPlaylistOrder,
-        json.encode(_customPlaylistOrder),
-      );
-    }
-    if (shouldWrite(_prefsFolderOrder)) {
-      await prefs.setString(_prefsFolderOrder, json.encode(_customFolderOrder));
-    }
     if (shouldWrite(_prefsLastPlayed)) {
       await prefs.setString(
         _prefsLastPlayed,
@@ -202,20 +171,11 @@ class LibraryFolderState extends ChangeNotifier {
         .map((p) => p.id)
         .toSet();
 
-    _customPlaylistOrder.removeWhere((id) => !playlistIds.contains(id));
-    for (final id in _originalPlaylistOrder) {
-      if (!_customPlaylistOrder.contains(id)) {
-        _customPlaylistOrder.add(id);
-      }
-    }
-
     _playlistFolderIds.removeWhere((key, value) => !playlistIds.contains(key));
     _playlistLastPlayed.removeWhere((key, value) => !playlistIds.contains(key));
 
     notifyListeners();
-    _savePrefs(
-      keys: const {_prefsPlaylistOrder, _prefsAssignments, _prefsLastPlayed},
-    );
+    _savePrefs(keys: const {_prefsAssignments, _prefsLastPlayed});
   }
 
   PlaylistFolder? getFolderById(String folderId) {
@@ -259,12 +219,9 @@ class LibraryFolderState extends ChangeNotifier {
     );
 
     _folders.add(folder);
-    if (!_customFolderOrder.contains(id)) {
-      _customFolderOrder.add(id);
-    }
 
     notifyListeners();
-    await _savePrefs(keys: const {_prefsFolders, _prefsFolderOrder});
+    await _savePrefs(keys: const {_prefsFolders});
     return folder;
   }
 
@@ -280,7 +237,6 @@ class LibraryFolderState extends ChangeNotifier {
     final index = _folders.indexWhere((f) => f.id == folderId);
     if (index < 0) return;
     final folder = _folders.removeAt(index);
-    _customFolderOrder.remove(folderId);
     _collapsedFolderIds.remove(folderId);
 
     for (final entry in _playlistFolderIds.entries.toList()) {
@@ -294,7 +250,6 @@ class LibraryFolderState extends ChangeNotifier {
     await _savePrefs(
       keys: const {
         _prefsFolders,
-        _prefsFolderOrder,
         _prefsCollapsedFolders,
         _prefsAssignments,
       },
@@ -389,71 +344,6 @@ class LibraryFolderState extends ChangeNotifier {
     await _savePrefs(keys: const {_prefsSortMode});
   }
 
-  Future<void> movePlaylistBefore(String draggedId, String targetId) async {
-    if (isLikedSongsPlaylistId(draggedId) || isLikedSongsPlaylistId(targetId)) {
-      return;
-    }
-    if (draggedId == targetId) return;
-    _customPlaylistOrder.remove(draggedId);
-    final targetIndex = _customPlaylistOrder.indexOf(targetId);
-    if (targetIndex >= 0) {
-      _customPlaylistOrder.insert(targetIndex, draggedId);
-    } else {
-      _customPlaylistOrder.add(draggedId);
-    }
-    notifyListeners();
-    await _savePrefs(keys: const {_prefsPlaylistOrder});
-  }
-
-  Future<void> moveFolderBefore(String draggedId, String targetId) async {
-    if (draggedId == targetId) return;
-    _customFolderOrder.remove(draggedId);
-    final targetIndex = _customFolderOrder.indexOf(targetId);
-    if (targetIndex >= 0) {
-      _customFolderOrder.insert(targetIndex, draggedId);
-    } else {
-      _customFolderOrder.add(draggedId);
-    }
-
-    final draggedPlaylists = _customPlaylistOrder
-        .where((id) => _playlistFolderIds[id] == draggedId)
-        .toList();
-    if (draggedPlaylists.isNotEmpty) {
-      _customPlaylistOrder.removeWhere(draggedPlaylists.contains);
-      final targetPlaylistIndex = _customPlaylistOrder.indexWhere(
-        (id) => _playlistFolderIds[id] == targetId,
-      );
-      final insertIndex = targetPlaylistIndex >= 0
-          ? targetPlaylistIndex
-          : _customPlaylistOrder.length;
-      _customPlaylistOrder.insertAll(insertIndex, draggedPlaylists);
-    }
-    notifyListeners();
-    await _savePrefs(keys: const {_prefsFolderOrder, _prefsPlaylistOrder});
-  }
-
-  Future<void> moveFolderBeforePlaylist(
-    String folderId,
-    String targetPlaylistId,
-  ) async {
-    if (isLikedSongsPlaylistId(targetPlaylistId)) return;
-    if (_playlistFolderIds[targetPlaylistId] == folderId) return;
-
-    final folderPlaylists = _customPlaylistOrder
-        .where((id) => _playlistFolderIds[id] == folderId)
-        .toList();
-    if (folderPlaylists.isEmpty) return;
-
-    _customPlaylistOrder.removeWhere(folderPlaylists.contains);
-    final targetIndex = _customPlaylistOrder.indexOf(targetPlaylistId);
-    final insertIndex = targetIndex >= 0
-        ? targetIndex
-        : _customPlaylistOrder.length;
-    _customPlaylistOrder.insertAll(insertIndex, folderPlaylists);
-    notifyListeners();
-    await _savePrefs(keys: const {_prefsPlaylistOrder});
-  }
-
   /// Import remote folders (e.g. from Spotify). Adds any folders that don't
   /// yet exist locally. Uses the remote id as the local `PlaylistFolder.id`.
   Future<void> importRemoteFolders(List<PlaylistFolder> remoteFolders) async {
@@ -466,9 +356,6 @@ class LibraryFolderState extends ChangeNotifier {
       final index = _folders.indexWhere((f) => f.id == folder.id);
       if (index < 0) {
         _folders.add(folder);
-        if (!_customFolderOrder.contains(folder.id)) {
-          _customFolderOrder.add(folder.id);
-        }
         changed = true;
       } else {
         final existing = _folders[index];
@@ -484,7 +371,7 @@ class LibraryFolderState extends ChangeNotifier {
     }
     if (changed) {
       notifyListeners();
-      await _savePrefs(keys: const {_prefsFolders, _prefsFolderOrder});
+      await _savePrefs(keys: const {_prefsFolders});
     }
   }
 
@@ -534,9 +421,8 @@ class LibraryFolderState extends ChangeNotifier {
   ) async {
     if (isLikedSongsPlaylistId(playlistId)) return;
     _playlistFolderIds[playlistId] = folderId;
-    _movePlaylistToGroupEnd(playlistId, folderId);
     notifyListeners();
-    await _savePrefs(keys: const {_prefsAssignments, _prefsPlaylistOrder});
+    await _savePrefs(keys: const {_prefsAssignments});
   }
 
   Future<void> setFolderCollapsed(String folderId, bool collapsed) async {
@@ -750,36 +636,6 @@ class LibraryFolderState extends ChangeNotifier {
       }
     }
     return latest;
-  }
-
-  void _movePlaylistToGroupEnd(String playlistId, String? folderId) {
-    _customPlaylistOrder.remove(playlistId);
-    if (folderId == null) {
-      _customPlaylistOrder.add(playlistId);
-      return;
-    }
-
-    final playlistIdsInFolder = _playlistFolderIds.entries
-        .where((entry) => entry.value == folderId)
-        .map((e) => e.key)
-        .toList();
-
-    if (playlistIdsInFolder.isEmpty) {
-      _customPlaylistOrder.add(playlistId);
-      return;
-    }
-
-    var lastIndex = -1;
-    for (final id in playlistIdsInFolder) {
-      final idx = _customPlaylistOrder.indexOf(id);
-      if (idx > lastIndex) lastIndex = idx;
-    }
-
-    if (lastIndex < 0 || lastIndex >= _customPlaylistOrder.length) {
-      _customPlaylistOrder.add(playlistId);
-    } else {
-      _customPlaylistOrder.insert(lastIndex + 1, playlistId);
-    }
   }
 
   String _generateId() {

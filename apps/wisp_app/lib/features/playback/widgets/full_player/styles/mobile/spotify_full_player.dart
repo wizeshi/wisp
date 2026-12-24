@@ -5,12 +5,10 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
-import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/views/list/view.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
@@ -32,6 +30,7 @@ import 'package:wisp/features/playback/views/lyrics_view.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
@@ -646,12 +645,16 @@ class _SpotifyMobileFullScreenPlayerState
         const SizedBox(height: 16),
         _buildPlaybackControls(context, player, bgColor),
         const SizedBox(height: 16),
-        _buildSecondaryControls(context),
+        _buildSecondaryControls(context, player),
       ],
     );
   }
 
-  Widget _buildSecondaryControls(BuildContext context) {
+  Widget _buildSecondaryControls(
+    BuildContext context,
+    global_audio_player.WispAudioHandler player,
+  ) {
+    final currentTrack = player.currentTrack;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -686,78 +689,12 @@ class _SpotifyMobileFullScreenPlayerState
                       Flexible(
                         child: AudioQualityBadge(
                           preferredColor: Colors.white,
-                          child:
-                              Selector<
-                                global_audio_player.WispAudioHandler,
-                                ActiveTrackQualityInfo?
-                              >(
-                                selector: (context, player) =>
-                                    player.activeTrackQuality,
-                                builder: (context, quality, child) {
-                                  if (quality == null) {
-                                    return const SizedBox.shrink();
-                                  }
-
-                                  String label = 'Standard';
-
-                                  if (quality.isHiRes) {
-                                    label = 'Hi-Res Lossless';
-                                  } else if (quality.isLossless) {
-                                    label = 'Lossless';
-                                  } else if (quality.bitrate != null) {
-                                    if (quality.bitrate! >= 320) {
-                                      label = 'High Quality';
-                                    } else if (quality.bitrate! < 320) {
-                                      label = 'Standard';
-                                    }
-                                  }
-
-                                  Widget? icon;
-
-                                  if (quality.isHiRes || quality.isLossless) {
-                                    icon = SvgPicture.network(
-                                      "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                                      fit: BoxFit.fill,
-                                      colorFilter: ColorFilter.mode(
-                                        Colors.white,
-                                        BlendMode.srcIn,
-                                      ),
-                                    );
-                                  } else if (quality.bitrate != null &&
-                                      quality.bitrate! >= 320) {
-                                    icon = Icon(
-                                      CupertinoIcons.checkmark_seal_fill,
-                                      color: Colors.white,
-                                      size: 12,
-                                    );
-                                  }
-
-                                  return Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          showConnectStatus
-                                              ? '$deviceName • $label'
-                                              : label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-
-                                      if (icon != null) ...[
-                                        const SizedBox(width: 4),
-                                        icon,
-                                      ],
-                                    ],
-                                  );
-                                },
-                              ),
+                          child: AudioQualityPill(
+                            foregroundColor: Colors.white,
+                            fontSize: 12,
+                            labelPrefix: showConnectStatus ? deviceName : null,
+                            showContainer: false,
+                          ),
                         ),
                       ),
                     ],
@@ -773,7 +710,16 @@ class _SpotifyMobileFullScreenPlayerState
               icon: const Icon(Icons.share),
               iconSize: 24,
               color: Colors.grey[400],
-              onPressed: () => {},
+              onPressed: currentTrack == null
+                  ? null
+                  : () => unawaited(
+                      EntityContextMenus.copyShareUrl(
+                        context,
+                        source: currentTrack.source,
+                        type: 'track',
+                        id: currentTrack.id,
+                      ),
+                    ),
             ),
             GenericIconButton(
               style: AppStyle.Spotify,

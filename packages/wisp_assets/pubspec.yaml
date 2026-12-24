@@ -26,6 +26,7 @@ flutter:
   assets:
     - assets/wisp.png
     - assets/wisp.ico
+    - assets/apple_lossless_logo.svg
     - certs/cacert.pem
   fonts:
     - family: SpotifyMixUI

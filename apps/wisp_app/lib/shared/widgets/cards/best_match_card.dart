@@ -85,7 +85,7 @@ class BestMatchCard extends StatelessWidget {
         final track = bestMatch.track;
         if (track == null) return;
         final album = track.album;
-        if (album != null) {
+        if (album != null && album.id.trim().isNotEmpty) {
           AppNavigation.instance.openSharedList(
             context,
             id: album.id,
@@ -93,6 +93,16 @@ class BestMatchCard extends StatelessWidget {
             initialTitle: album.title,
             initialThumbnailUrl: album.thumbnailUrl,
             source: album.source.isNotEmpty ? album.source : track.source,
+          );
+        } else if (onPlay != null) {
+          onPlay!();
+        } else if (track.artists.isNotEmpty) {
+          final artist = track.artists.first;
+          AppNavigation.instance.openArtist(
+            context,
+            artistId: artist.id,
+            initialArtist: artist,
+            source: artist.source.isNotEmpty ? artist.source : track.source,
           );
         }
       case SearchBestMatchKind.artist:

@@ -11,6 +11,7 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 
 /// Represents a single recorded track playback completion event.
@@ -715,13 +716,15 @@ class ListeningHabitsService extends ChangeNotifier {
         ? sourceTitle
         : 'playlist';
 
-    DesktopNotificationCenter.instance.showProgress(
-      id: notifId,
-      title: 'Adding ${uniqueTracks.length} songs to your tastes...',
-      body: '0 of ${uniqueTracks.length} processed',
-      progress: 0,
-      maxProgress: uniqueTracks.length,
-    );
+    if (!isMobilePlatform) {
+      DesktopNotificationCenter.instance.showProgress(
+        id: notifId,
+        title: 'Adding ${uniqueTracks.length} songs to your tastes...',
+        body: '0 of ${uniqueTracks.length} processed',
+        progress: 0,
+        maxProgress: uniqueTracks.length,
+      );
+    }
 
     _ingestionQueue.add(
       _TasteIngestionBatch(
@@ -765,13 +768,15 @@ class ListeningHabitsService extends ChangeNotifier {
 
       if (existingIndex >= 0 && _history[existingIndex].genres.isNotEmpty) {
         processed++;
-        DesktopNotificationCenter.instance.showProgress(
-          id: batch.notificationId,
-          title: 'Adding $total songs to your tastes...',
-          body: '$processed of $total processed • ${_history[existingIndex].title}',
-          progress: processed,
-          maxProgress: total,
-        );
+        if (!isMobilePlatform && (processed % 10 == 0 || processed == total)) {
+          DesktopNotificationCenter.instance.showProgress(
+            id: batch.notificationId,
+            title: 'Adding $total songs to your tastes...',
+            body: '$processed of $total processed • ${_history[existingIndex].title}',
+            progress: processed,
+            maxProgress: total,
+          );
+        }
         continue;
       }
 
@@ -848,13 +853,15 @@ class ListeningHabitsService extends ChangeNotifier {
         unsavedChanges = 0;
       }
 
-      DesktopNotificationCenter.instance.showProgress(
-        id: batch.notificationId,
-        title: 'Adding $total songs to your tastes...',
-        body: '$processed of $total processed • $resolvedTitle',
-        progress: processed,
-        maxProgress: total,
-      );
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.showProgress(
+          id: batch.notificationId,
+          title: 'Adding $total songs to your tastes...',
+          body: '$processed of $total processed • $resolvedTitle',
+          progress: processed,
+          maxProgress: total,
+        );
+      }
 
       // Rate limit delay: ~350ms (~2.8 requests/sec) to avoid 429
       await Future.delayed(const Duration(milliseconds: 350));
@@ -865,11 +872,13 @@ class ListeningHabitsService extends ChangeNotifier {
       notifyListeners();
     }
 
-    DesktopNotificationCenter.instance.showComplete(
-      id: batch.notificationId,
-      title: 'Added $total songs to your tastes',
-      body: 'Finished updating your listening habits from ${batch.sourceTitle}',
-    );
+    if (!isMobilePlatform) {
+      DesktopNotificationCenter.instance.showComplete(
+        id: batch.notificationId,
+        title: 'Added $total songs to your tastes',
+        body: 'Finished updating your listening habits from ${batch.sourceTitle}',
+      );
+    }
   }
 }
 

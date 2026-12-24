@@ -9,17 +9,45 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_about_settings_page.dart';
+import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
+import 'package:wisp/features/playback/widgets/full_player/components/inline_delay_editor.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
+
+class _RecordingLyricsCartridge extends ChangeNotifier
+    implements LyricsCartridge {
+  double cachedDelay;
+  int setDelayCalls = 0;
+
+  _RecordingLyricsCartridge({this.cachedDelay = 1.25});
+
+  @override
+  double getDelaySecondsCached(String trackId) => cachedDelay;
+
+  @override
+  Future<void> ensureDelayLoaded(String trackId) async {}
+
+  @override
+  Future<void> setDelaySeconds(String trackId, double seconds) async {
+    setDelayCalls++;
+    cachedDelay = seconds;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeAudioHandler extends Fake implements WispAudioHandler {
   @override
@@ -343,6 +371,136 @@ void main() {
         find.byType(AnimatedList),
       );
       expect(animatedList.padding, EdgeInsets.zero);
+    });
+  });
+
+  group('isAppVersionUpToDate', () {
+    test('handles v-prefixes, titled releases, and pre-release comparisons', () {
+      expect(
+        isAppVersionUpToDate(
+          currentVersion: 'pre-26.12.1',
+          latestVersion: 'v26.12.1',
+        ),
+        isFalse,
+      );
+      expect(
+        isAppVersionUpToDate(
+          currentVersion: '26.12.1',
+          latestVersion: 'Wisp v26.12.2 (Hotfix)',
+        ),
+        isFalse,
+      );
+      expect(
+        isAppVersionUpToDate(
+          currentVersion: '26.12.2',
+          latestVersion: 'v26.12.1',
+        ),
+        isTrue,
+      );
+      expect(
+        isAppVersionUpToDate(
+          currentVersion: '26.12.1',
+          latestVersion: '26.12.1',
+        ),
+        isTrue,
+      );
+      expect(
+        isAppVersionUpToDate(
+          currentVersion: '26.12.1',
+          latestVersion: 'invalid',
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('InlineDelayEditor dirty tracking', () {
+    testWidgets('does not overwrite saved delay on unmodified blur', (
+      tester,
+    ) async {
+      final cartridge = _RecordingLyricsCartridge(cachedDelay: 1.5);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Spotify),
+          home: Scaffold(
+            body: InlineDelayEditor(
+              lyricsCartridge: cartridge,
+              trackId: 't1',
+              visible: true,
+            ),
+          ),
+        ),
+      );
+
+      final textField = find.byType(TextField);
+      await tester.tap(textField);
+      await tester.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      expect(cartridge.setDelayCalls, 0);
+      expect(cartridge.cachedDelay, 1.5);
+    });
+  });
+
+  group('GenericSwitch and GenericSlider style support', () {
+    testWidgets('supports disabled GenericSwitch across all styles', (
+      tester,
+    ) async {
+      for (final style in AppStyle.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: style),
+            home: Scaffold(
+              body: GenericSwitch(
+                style: style,
+                value: true,
+                onChanged: null,
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      final appleSwitch = find.byType(LiquidGlassSwitch);
+      expect(appleSwitch, findsOneWidget);
+      final opacity = tester.widget<Opacity>(
+        find.ancestor(of: appleSwitch, matching: find.byType(Opacity)).first,
+      );
+      expect(opacity.opacity, 0.5);
+    });
+
+    testWidgets('snaps Apple Music GenericSlider values to divisions', (
+      tester,
+    ) async {
+      double? lastValue;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.AppleMusic),
+          home: Scaffold(
+            body: SizedBox(
+              width: 240,
+              child: GenericSlider(
+                style: AppStyle.AppleMusic,
+                value: 0,
+                min: 0,
+                max: 100,
+                divisions: 4,
+                onChanged: (v) => lastValue = v,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final slider = tester.widget<LiquidGlassSlider>(
+        find.byType(LiquidGlassSlider),
+      );
+      slider.onChanged(36);
+      expect(lastValue, 25);
+      slider.onChanged(64);
+      expect(lastValue, 75);
     });
   });
 }

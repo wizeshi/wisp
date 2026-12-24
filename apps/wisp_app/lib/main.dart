@@ -41,10 +41,8 @@ import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
-import 'package:wisp/services/notifications/notification_service.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
-import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
@@ -151,12 +149,6 @@ void main() async {
   // Initialize network connectivity monitoring service
   await ConnectivityService.instance.initialize();
 
-  // Initialize notification service for download progress (mobile only)
-  await NotificationService.instance.initialize();
-
-  // Initialize foreground service for background downloads (Android)
-  await DownloadForegroundService.initialize();
-
   // Initialize audio cache manager
   await AudioCacheManager.instance.initialize();
 
@@ -204,11 +196,6 @@ void main() async {
           appLinks: appLinks,
         ),
       );
-
-      // Request notification permission on Android 13+ after UI is ready
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        NotificationService.instance.requestPermissionIfNeeded();
-      });
     },
     (error, stack) {
       logger.e('[Main] Uncaught async error', error: error, stackTrace: stack);
@@ -418,11 +405,6 @@ class _WispAppState extends State<WispApp> with WindowListener {
       _safeStep(
         'discord',
         () => DiscordService.instance.dispose(),
-        timeout: const Duration(milliseconds: 500),
-      ),
-      _safeStep(
-        'downloadForegroundService',
-        () => DownloadForegroundService.stop(),
         timeout: const Duration(milliseconds: 500),
       ),
     ]);

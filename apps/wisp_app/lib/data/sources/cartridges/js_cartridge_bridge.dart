@@ -825,14 +825,6 @@ class JsCartridgeBridge {
             throw ArgumentError('url and cbId are required for wisp_auth_open_login');
           }
 
-          if (Platform.isLinux) {
-            resolveJsCallback(runtime, cbId, {
-              'error':
-                  'UNSUPPORTED_PLATFORM: Embedded webview login is not available on Linux',
-            });
-            return;
-          }
-
           final isMobile = isMobilePlatform;
           final navigator = isMobile
               ? (NavigationHistory.instance.rootNavigatorKey.currentState ??

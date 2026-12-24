@@ -85,7 +85,8 @@ class _SearchViewState extends State<SearchView> {
   List<GenericPlaylist> _playlists = [];
   SearchBestMatch? _bestMatch;
 
-  String? _activePlayContext;
+  int _searchRequestSeq = 0;
+  bool _showAllDesktopSongs = false;
   SearchTab _selectedTab = SearchTab.tracks;
 
   static const int _desktopTopSongsCount = 4;
@@ -178,12 +179,15 @@ class _SearchViewState extends State<SearchView> {
 
   void _onSearchChanged() {
     _debounceTimer?.cancel();
+    final immediateQuery = _searchController.text.trim();
+    if (immediateQuery.isEmpty) {
+      if (_lastQuery.isNotEmpty || _isLoading) {
+        _clearResults();
+      }
+      return;
+    }
     _debounceTimer = Timer(const Duration(milliseconds: 700), () {
       final query = _searchController.text.trim();
-      if (query.isEmpty && _lastQuery.isNotEmpty) {
-        _clearResults();
-        return;
-      }
       if (query.isNotEmpty && query != _lastQuery) {
         _performSearch(query);
       }
@@ -211,6 +215,7 @@ class _SearchViewState extends State<SearchView> {
 
   Future<void> _performSearch(String query) async {
     if (!mounted) return;
+    final requestSeq = ++_searchRequestSeq;
 
     final metadataManager = context.read<MetadataManager>();
     final availableSources = _availableSources(metadataManager);
@@ -236,6 +241,7 @@ class _SearchViewState extends State<SearchView> {
       _isLoading = true;
       _error = null;
       _lastQuery = query;
+      _showAllDesktopSongs = false;
     });
 
     SearchResults results = SearchResults(
@@ -256,7 +262,7 @@ class _SearchViewState extends State<SearchView> {
       fetchError = e.toString();
     }
 
-    if (!mounted) return;
+    if (!mounted || requestSeq != _searchRequestSeq) return;
 
     setState(() {
       _tracks = results.tracks;
@@ -291,7 +297,10 @@ class _SearchViewState extends State<SearchView> {
   }
 
   void _clearResults() {
+    _searchRequestSeq++;
     setState(() {
+      _isLoading = false;
+      _showAllDesktopSongs = false;
       _lastQuery = '';
       _tracks = [];
       _artists = [];
@@ -408,12 +417,18 @@ class _SearchViewState extends State<SearchView> {
         hintText: 'What do you want to listen to?',
         hintStyle: TextStyle(color: colors.textMuted),
         prefixIcon: Icon(Icons.search, color: colors.textSecondary),
-        suffixIcon: _searchController.text.isNotEmpty
-            ? GenericIconButton(
-                icon: Icon(Icons.clear, color: colors.textSecondary),
-                onPressed: _clearSearch,
-              )
-            : null,
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _searchController,
+          builder: (context, value, _) {
+            if (value.text.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            return GenericIconButton(
+              icon: Icon(Icons.clear, color: colors.textSecondary),
+              onPressed: _clearSearch,
+            );
+          },
+        ),
         filled: true,
         fillColor: colors.inputFill,
         border: OutlineInputBorder(
@@ -476,19 +491,22 @@ class _SearchViewState extends State<SearchView> {
       case SearchBestMatchKind.artist:
         final artist = best.artist!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'artist:${artist.id}',
+              contextType: PlaybackContextType.artist,
+              contextId: artist.id,
               playAction: () => _playArtist(context, artist.id),
             );
       case SearchBestMatchKind.album:
         final album = best.album!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'album:${album.id}',
+              contextType: PlaybackContextType.album,
+              contextId: album.id,
               playAction: () => _playAlbum(context, album.id),
             );
       case SearchBestMatchKind.playlist:
         final playlist = best.playlist!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'playlist:${playlist.id}',
+              contextType: PlaybackContextType.playlist,
+              contextId: playlist.id,
               playAction: () => _playPlaylist(context, playlist.id),
             );
     }
@@ -731,11 +749,31 @@ class _SearchViewState extends State<SearchView> {
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 1060;
         final effectiveHeight = _desktopTopPanelHeight();
+        final hasMoreSongs = songs.length > _desktopTopSongsCount;
+        final songsMaxItems =
+            _showAllDesktopSongs ? songs.length : _desktopTopSongsCount;
 
-        final songsPanelWithHeight = SizedBox(
-          height: effectiveHeight,
-          child: _buildSongsPanel(songs, maxItems: _desktopTopSongsCount),
+        final songsHeader = Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            _buildSectionTitle('Songs'),
+            if (hasMoreSongs)
+              GenericTextButton(
+                onPressed: () {
+                  setState(() => _showAllDesktopSongs = !_showAllDesktopSongs);
+                },
+                child: Text(_showAllDesktopSongs ? 'Show less' : 'See all'),
+              ),
+          ],
         );
+
+        final songsPanel = _showAllDesktopSongs
+            ? _buildSongsPanel(songs, maxItems: songsMaxItems)
+            : SizedBox(
+                height: effectiveHeight,
+                child: _buildSongsPanel(songs, maxItems: songsMaxItems),
+              );
 
         final topResultPanel = SizedBox(
           height: effectiveHeight,
@@ -750,9 +788,9 @@ class _SearchViewState extends State<SearchView> {
               const SizedBox(height: 16),
               topResultPanel,
               const SizedBox(height: 24),
-              _buildSectionTitle('Songs'),
+              songsHeader,
               const SizedBox(height: 10),
-              songsPanelWithHeight,
+              songsPanel,
             ],
           );
         }
@@ -777,9 +815,9 @@ class _SearchViewState extends State<SearchView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildSectionTitle('Songs'),
+                  songsHeader,
                   const SizedBox(height: 20),
-                  songsPanelWithHeight,
+                  songsPanel,
                 ],
               ),
             ),
@@ -815,19 +853,22 @@ class _SearchViewState extends State<SearchView> {
       case SearchBestMatchKind.artist:
         final artist = best.artist!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'artist:${artist.id}',
+              contextType: PlaybackContextType.artist,
+              contextId: artist.id,
               playAction: () => _playArtist(context, artist.id),
             );
       case SearchBestMatchKind.album:
         final album = best.album!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'album:${album.id}',
+              contextType: PlaybackContextType.album,
+              contextId: album.id,
               playAction: () => _playAlbum(context, album.id),
             );
       case SearchBestMatchKind.playlist:
         final playlist = best.playlist!;
         onPlay = () => _toggleContextPlayback(
-              contextKey: 'playlist:${playlist.id}',
+              contextType: PlaybackContextType.playlist,
+              contextId: playlist.id,
               playAction: () => _playPlaylist(context, playlist.id),
             );
     }
@@ -1180,7 +1221,6 @@ class _SearchViewState extends State<SearchView> {
     if (queue.isEmpty || index < 0 || index >= queue.length) return;
 
     final playback = context.read<PlaybackCoordinator>();
-    setState(() => _activePlayContext = 'song:${queue[index].id}');
 
     unawaited(
       playback.setQueue(
@@ -1215,13 +1255,18 @@ class _SearchViewState extends State<SearchView> {
   }
 
   void _toggleContextPlayback({
-    required String contextKey,
+    required PlaybackContextType contextType,
+    required String contextId,
     required Future<void> Function() playAction,
   }) {
     final player = context.read<WispAudioHandler>();
     final playback = context.read<PlaybackCoordinator>();
+    final currentContext = player.playbackContext;
 
-    if (_activePlayContext == contextKey) {
+    if (currentContext != null &&
+        currentContext.type == contextType &&
+        currentContext.id == contextId &&
+        player.currentTrack != null) {
       if (player.isPlaying) {
         unawaited(playback.pause());
         return;
@@ -1246,10 +1291,6 @@ class _SearchViewState extends State<SearchView> {
       );
       final tracks = album.songs ?? [];
       if (tracks.isEmpty) return;
-
-      if (mounted) {
-        setState(() => _activePlayContext = 'album:$albumId');
-      }
 
       await playback.setQueue(
         tracks,
@@ -1276,10 +1317,6 @@ class _SearchViewState extends State<SearchView> {
       );
       final items = playlist.songs ?? [];
       if (items.isEmpty) return;
-
-      if (mounted) {
-        setState(() => _activePlayContext = 'playlist:$playlistId');
-      }
 
       final tracks = items
           .map(
@@ -1325,10 +1362,6 @@ class _SearchViewState extends State<SearchView> {
       );
       final tracks = artist.topSongs;
       if (tracks.isEmpty) return;
-
-      if (mounted) {
-        setState(() => _activePlayContext = 'artist:$artistId');
-      }
 
       await playback.setQueue(
         tracks,

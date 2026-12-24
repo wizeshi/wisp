@@ -253,6 +253,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
         playbackContextName: player.playbackContext?.name,
         playbackContextType: player.playbackContext?.type,
         playbackContextID: player.playbackContext?.id,
+        playbackContextSource: player.playbackContext?.source,
       ),
       builder: (context, data, child) {
         final useCanvas = context.select<PreferencesProvider, bool>(
@@ -367,6 +368,9 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                                 data.playbackContextType!,
                                 data.playbackContextID!,
                                 resolvedContextName,
+                                source:
+                                    data.playbackContextSource ??
+                                    data.track?.source,
                               )
                             : null,
                         onSecondaryTapDown: canOpenContext
@@ -760,6 +764,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
       type: SharedListType.album,
       initialTitle: album.title,
       initialThumbnailUrl: album.thumbnailUrl,
+      source: album.source,
     );
   }
 
@@ -768,6 +773,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
       context,
       artistId: artist.id,
       initialArtist: artist,
+      source: artist.source,
     );
   }
 
@@ -775,13 +781,15 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
     BuildContext context,
     PlaybackContextType contextType,
     String contextId,
-    String? contextName,
-  ) {
+    String? contextName, {
+    String? source,
+  }) {
     AppNavigation.instance.openPlaybackContext(
       context,
       contextType: contextType,
       contextId: contextId,
       contextName: contextName,
+      source: source,
     );
   }
 
@@ -1433,9 +1441,13 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
         return null;
       }
       if (trackId.isEmpty) {
-        return await metadata.getArtistInfo(artist.id);
+        return await metadata.getArtistInfo(artist.id, source: artist.source);
       }
-      return await metadata.getNpvArtistInfo(artist.id, trackId);
+      return await metadata.getNpvArtistInfo(
+        artist.id,
+        trackId,
+        source: artist.source,
+      );
     } catch (_) {
       throw Exception('Failed to load artist info');
     }
@@ -1468,6 +1480,7 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
       context,
       artistId: artist.id,
       initialArtist: artist,
+      source: artist.source,
     );
   }
 }
@@ -1971,12 +1984,14 @@ class _NowPlayingData {
   final String? playbackContextName;
   final PlaybackContextType? playbackContextType;
   final String? playbackContextID;
+  final String? playbackContextSource;
 
   const _NowPlayingData({
     required this.track,
     required this.playbackContextName,
     required this.playbackContextType,
     required this.playbackContextID,
+    this.playbackContextSource,
   });
 
   @override
@@ -1985,7 +2000,8 @@ class _NowPlayingData {
       other.track?.id == track?.id &&
       other.playbackContextName == playbackContextName &&
       other.playbackContextType == playbackContextType &&
-      other.playbackContextID == playbackContextID;
+      other.playbackContextID == playbackContextID &&
+      other.playbackContextSource == playbackContextSource;
 
   @override
   int get hashCode => Object.hash(
@@ -1993,6 +2009,7 @@ class _NowPlayingData {
     playbackContextName,
     playbackContextType,
     playbackContextID,
+    playbackContextSource,
   );
 }
 

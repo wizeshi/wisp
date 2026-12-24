@@ -162,106 +162,25 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
 
                       AudioQualityBadge(
                         preferredColor: colors.textPrimary,
-                        child:
-                            Selector<
-                              global_audio_player.WispAudioHandler,
-                              ActiveTrackQualityInfo?
-                            >(
-                              selector: (context, player) =>
-                                  player.activeTrackQuality,
-                              builder: (context, quality, child) {
-                                if (quality == null) {
-                                  return const SizedBox.shrink();
-                                }
-
-                                String label = 'Standard';
-
-                                if (quality.isHiRes) {
-                                  label = 'Hi-Res Lossless';
-                                } else if (quality.isLossless) {
-                                  label = 'Lossless';
-                                } else if (quality.bitrate != null) {
-                                  if (quality.bitrate! >= 320) {
-                                    label = 'High Quality';
-                                  } else if (quality.bitrate! < 320) {
-                                    label = 'Standard';
-                                  }
-                                }
-
-                                Widget? icon;
-
-                                if (quality.isHiRes || quality.isLossless) {
-                                  icon = SvgPicture.network(
-                                    "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                                    fit: BoxFit.fill,
-                                    colorFilter: ColorFilter.mode(
-                                      colors.textPrimary,
-                                      BlendMode.srcIn,
-                                    ),
-                                  );
-                                } else if (quality.bitrate != null &&
-                                    quality.bitrate! >= 320) {
-                                  icon = Icon(
-                                    Symbols.check_circle_filled,
-                                    fill: 1,
-                                    color: colors.textPrimary,
-                                    size: 12,
-                                  );
-                                }
-
-                                return Selector<
-                                  CoverArtPaletteProvider,
-                                  Color?
-                                >(
-                                  selector: (context, palette) =>
-                                      palette
-                                          .paletteForBrightness(
-                                            colors.brightness,
-                                          )
-                                          ?.primary,
-                                  builder: (context, primaryColor, child) {
-                                    return Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: primaryColor?.withValues(
-                                          alpha: 0.18,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: primaryColor != null
-                                            ? Border.all(
-                                                color: primaryColor.withValues(
-                                                  alpha: 0.35,
-                                                ),
-                                                width: 1,
-                                              )
-                                            : null,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (icon != null) ...[
-                                            icon,
-                                            const SizedBox(width: 4),
-                                          ],
-
-                                          Text(
-                                            label,
-                                            style: TextStyle(
-                                              color: colors.textPrimary,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
-                            ),
+                        child: Selector<CoverArtPaletteProvider, Color?>(
+                          selector: (context, palette) => palette
+                              .paletteForBrightness(colors.brightness)
+                              ?.primary,
+                          builder: (context, primaryColor, child) {
+                            return AudioQualityPill(
+                              foregroundColor: colors.textPrimary,
+                              backgroundColor: primaryColor?.withValues(
+                                alpha: 0.18,
+                              ),
+                              borderColor: primaryColor?.withValues(
+                                alpha: 0.35,
+                              ),
+                              fontSize: 12,
+                              highQualityIcon: Symbols.check_circle_filled,
+                              highQualityIconFill: 1,
+                            );
+                          },
+                        ),
                       ),
                     ],
                   ),

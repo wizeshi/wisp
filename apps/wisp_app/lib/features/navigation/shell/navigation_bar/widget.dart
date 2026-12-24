@@ -604,42 +604,11 @@ class _WispNavigationState extends State<WispNavigation> {
           ? widget.collapsedWidth
           : widget.expandedWidth;
 
-      final draggable = Draggable<_SidebarPlaylistDragData>(
+      return Draggable<_SidebarPlaylistDragData>(
         data: _SidebarPlaylistDragData(resolvedItem.id, entry.folderId),
         feedback: _SidebarDragFeedback(width: feedbackWidth, child: tile),
         childWhenDragging: Opacity(opacity: 0.4, child: tile),
         child: tile,
-      );
-
-      return DragTarget<_SidebarPlaylistDragData>(
-        onWillAcceptWithDetails: (details) =>
-            details.data.playlistId != resolvedItem.id,
-        onAcceptWithDetails: (details) {
-          final data = details.data;
-          final prevFolderId = data.folderId;
-          final targetFolderId = entry.folderId;
-          folderState.assignPlaylistToFolder(data.playlistId, targetFolderId);
-          folderState.movePlaylistBefore(data.playlistId, resolvedItem.id);
-          if (prevFolderId != null && targetFolderId == null) {
-            context.read<MetadataManager>().removePlaylistFromFolder(
-              playlistId: data.playlistId,
-            );
-          } else if (targetFolderId != null && targetFolderId != prevFolderId) {
-            context.read<MetadataManager>().addPlaylistToFolder(
-              playlistId: data.playlistId,
-              folderId: targetFolderId,
-            );
-          }
-        },
-        builder: (context, candidate, rejected) => Container(
-          decoration: candidate.isNotEmpty
-              ? BoxDecoration(
-                  color: context.colors.hoverOverlay,
-                  borderRadius: BorderRadius.circular(8),
-                )
-              : null,
-          child: draggable,
-        ),
       );
     }
 

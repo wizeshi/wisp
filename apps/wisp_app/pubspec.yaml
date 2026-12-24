@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+559
+version: 26.12.1+561
 
 environment:
   sdk: ^3.10.7
@@ -44,8 +44,6 @@ dependencies:
   http: ^1.2.0
   connectivity_plus: ^7.0.0
   shelf: ^1.4.1
-  flutter_local_notifications: ^22.0.0
-  flutter_foreground_task: ^11.0.1
 
   # Permissions
   flutter_multicast_lock: ^1.2.1

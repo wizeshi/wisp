@@ -267,86 +267,12 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
 
                     AudioQualityBadge(
                       preferredColor: colors.textPrimary,
-                      child:
-                          Selector<
-                            global_audio_player.WispAudioHandler,
-                            ActiveTrackQualityInfo?
-                          >(
-                            selector: (context, player) =>
-                                player.activeTrackQuality,
-                            builder: (context, quality, child) {
-                              if (quality == null) {
-                                return const SizedBox.shrink();
-                              }
-
-                              String label = 'Standard';
-
-                              if (quality.isHiRes) {
-                                label = 'Hi-Res Lossless';
-                              } else if (quality.isLossless) {
-                                label = 'Lossless';
-                              } else if (quality.bitrate != null) {
-                                if (quality.bitrate! >= 320) {
-                                  label = 'High Quality';
-                                } else if (quality.bitrate! < 320) {
-                                  label = 'Standard';
-                                }
-                              }
-
-                              Widget? icon;
-
-                              if (quality.isHiRes || quality.isLossless) {
-                                icon = SvgPicture.network(
-                                  "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                                  fit: BoxFit.fill,
-                                  colorFilter: ColorFilter.mode(
-                                    colors.textPrimary,
-                                    BlendMode.srcIn,
-                                  ),
-                                );
-                              } else if (quality.bitrate != null &&
-                                  quality.bitrate! >= 320) {
-                                icon = Icon(
-                                  CupertinoIcons.checkmark_seal_fill,
-                                  color: colors.textPrimary,
-                                  size: 12,
-                                );
-                              }
-
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.inputFill,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: colors.borderSubtle,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (icon != null) ...[
-                                      icon,
-                                      const SizedBox(width: 4),
-                                    ],
-
-                                    Text(
-                                      label,
-                                      style: TextStyle(
-                                        color: colors.textPrimary,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
+                      child: AudioQualityPill(
+                        foregroundColor: colors.textPrimary,
+                        backgroundColor: colors.inputFill,
+                        borderColor: colors.borderSubtle,
+                        fontSize: 10,
+                      ),
                     ),
                   ],
                 ),

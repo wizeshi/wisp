@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -135,7 +136,11 @@ class GenericSlider extends StatelessWidget {
         if (onChangeStart != null && onChanged != null) {
           slider = Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => onChangeStart!(effectiveValue),
+            onPointerDown: (event) {
+              if (event.buttons == kPrimaryButton) {
+                onChangeStart!(effectiveValue);
+              }
+            },
             child: slider,
           );
         }
@@ -191,6 +196,16 @@ class GenericSlider extends StatelessWidget {
         }
         final layoutHeight = math.max(liftedH + 4, (trackHeight ?? 6) + 12);
 
+        double snapValue(double raw) {
+          final count = divisions;
+          if (count == null || count <= 0) {
+            return raw.clamp(min, effectiveMax).toDouble();
+          }
+          final step = (effectiveMax - min) / count;
+          final snapped = min + ((raw - min) / step).round() * step;
+          return snapped.clamp(min, effectiveMax).toDouble();
+        }
+
         Widget glassSlider = LayoutBuilder(
           builder: (context, constraints) {
             final width =
@@ -204,8 +219,10 @@ class GenericSlider extends StatelessWidget {
               minimumValue: min,
               maximumValue: effectiveMax,
               onChangeStart: onChangeStart,
-              onChanged: onChanged ?? (_) {},
-              onChangeEnd: onChangeEnd,
+              onChanged: enabled ? (v) => onChanged!(snapValue(v)) : (_) {},
+              onChangeEnd: onChangeEnd != null
+                  ? (v) => onChangeEnd!(snapValue(v))
+                  : null,
               activeColor: activeTrackColor ?? theme.colorScheme.primary,
               inactiveColor: inactiveTrackColor ?? colors.trackInactive,
               thumbColor: thumbColor ?? colors.textSecondary,

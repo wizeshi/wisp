@@ -2,15 +2,47 @@
 
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class DownloadsSettingsPage extends StatelessWidget {
   const DownloadsSettingsPage({super.key});
+
+  GenericSong _songFromCacheEntry(CacheEntry entry) {
+    final title = (entry.trackTitle?.trim().isNotEmpty ?? false)
+        ? entry.trackTitle!
+        : entry.trackId;
+    final artist = (entry.artistName?.trim().isNotEmpty ?? false)
+        ? entry.artistName!
+        : 'Unknown artist';
+    return GenericSong(
+      id: entry.trackId,
+      source: entry.qualityInfo?.cartridgeId ?? 'local',
+      title: title,
+      artists: [
+        GenericSimpleArtist(
+          id: '',
+          source: '',
+          name: artist,
+          thumbnailUrl: '',
+        ),
+      ],
+      thumbnailUrl: '',
+      durationSecs: 0,
+      explicit: false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +70,10 @@ class DownloadsSettingsPage extends StatelessWidget {
             );
           }
 
+          final downloadedSongs = downloadedTracks
+              .map(_songFromCacheEntry)
+              .toList(growable: false);
+
           return WispListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
@@ -52,9 +88,13 @@ class DownloadsSettingsPage extends StatelessWidget {
               if (downloadedTracks.isNotEmpty) ...[
                 _buildSectionHeader(context, 'DOWNLOADED'),
                 const SizedBox(height: 10),
-                ...downloadedTracks.map(
-                  (entry) => _buildCompletedTile(context, entry),
-                ),
+                for (var i = 0; i < downloadedTracks.length; i++)
+                  _buildCompletedTile(
+                    context,
+                    downloadedTracks[i],
+                    downloadedSongs,
+                    i,
+                  ),
               ],
             ],
           );
@@ -103,16 +143,35 @@ class DownloadsSettingsPage extends StatelessWidget {
             size: 24,
           ),
         ),
-        trailing: Text(
-          '$statusLabel • $progressPercent%',
-          style: TextStyle(color: colors.textMuted, fontSize: 12),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$statusLabel • $progressPercent%',
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ),
+            const SizedBox(width: 4),
+            GenericIconButton(
+              tooltip: 'Cancel download',
+              icon: const Icon(Icons.close, size: 18),
+              color: colors.textSecondary,
+              onPressed: () {
+                AudioCacheManager.instance.cancelDownload(task.trackId);
+              },
+            ),
+          ],
         ),
         onTap: () {},
       ),
     );
   }
 
-  Widget _buildCompletedTile(BuildContext context, CacheEntry entry) {
+  Widget _buildCompletedTile(
+    BuildContext context,
+    CacheEntry entry,
+    List<GenericSong> queueSongs,
+    int index,
+  ) {
     final colors = context.colors;
     final title = (entry.trackTitle?.trim().isNotEmpty ?? false)
         ? entry.trackTitle!
@@ -143,7 +202,28 @@ class DownloadsSettingsPage extends StatelessWidget {
             size: 24,
           ),
         ),
-        onTap: () {},
+        trailing: GenericIconButton(
+          tooltip: 'Remove download',
+          icon: const Icon(Icons.delete_outline, size: 18),
+          color: colors.textSecondary,
+          onPressed: () {
+            unawaited(AudioCacheManager.instance.removeFromCache(entry.trackId));
+          },
+        ),
+        onTap: () {
+          unawaited(
+            context.read<PlaybackCoordinator>().setQueue(
+              queueSongs,
+              startIndex: index,
+              playbackContext: PlaybackContext(
+                type: PlaybackContextType.unknown,
+                id: 'downloads',
+                name: 'Downloads',
+                source: queueSongs[index].source,
+              ),
+            ),
+          );
+        },
       ),
     );
   }

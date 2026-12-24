@@ -65,8 +65,7 @@ class ArtistDetailView extends StatefulWidget {
 class ArtistDetailViewState extends State<ArtistDetailView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
-  final MetadataRevalidatorToken _revalidationToken =
-      MetadataRevalidatorToken();
+  MetadataRevalidatorToken _revalidationToken = MetadataRevalidatorToken();
   GenericArtist? _artist;
   final ScrollController _scrollController = ScrollController();
 
@@ -189,6 +188,32 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     super.initState();
     _scrollController.addListener(_handleArtistScroll);
     _loadArtist();
+  }
+
+  @override
+  void didUpdateWidget(covariant ArtistDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.artistId != widget.artistId ||
+        oldWidget.source != widget.source) {
+      if (_scrollController.hasClients) {
+        NavigationHistory.instance.saveScrollOffset(
+          'artist_${oldWidget.artistId}',
+          _scrollController.offset,
+        );
+        _scrollController.jumpTo(0);
+      }
+      _revalidationToken.cancel();
+      _revalidationToken = MetadataRevalidatorToken();
+      _artist = null;
+      _isLoading = true;
+      _isRefreshing = false;
+      _restoredScrollOffset = false;
+      _lastPaletteImageUrl = null;
+      _lastPaletteBrightness = null;
+      _paletteRequestId++;
+      _showMobileAppleTitle.value = false;
+      _loadArtist();
+    }
   }
 
   void _handleArtistScroll() {
@@ -318,10 +343,13 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }
 
   bool _isCurrentArtistPlaying(global_audio_player.WispAudioHandler player) {
-    final contextType = PlaybackContextType.artist;
-    final contextName = _artist?.name ?? '';
-    return player.playbackContext?.type == contextType &&
-        player.playbackContext?.name == contextName &&
+    final artistContext = PlaybackContext(
+      type: PlaybackContextType.artist,
+      id: _artist?.id ?? widget.artistId,
+      name: _artist?.name ?? '',
+      source: _artist?.source ?? widget.source ?? '',
+    );
+    return (player.playbackContext?.matches(artistContext) ?? false) &&
         player.currentTrack != null;
   }
 

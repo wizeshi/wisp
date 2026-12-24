@@ -160,9 +160,7 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
           return true;
 
         case 'metadata':
-          await MetadataCacheStore.instance.clearCartridge('spotify');
-          await MetadataCacheStore.instance.clearCartridge('spotify_internal');
-          await MetadataCacheStore.instance.clearCartridge('youtube');
+          await MetadataCacheStore.instance.clearAll();
           return true;
 
         case 'yt_link':

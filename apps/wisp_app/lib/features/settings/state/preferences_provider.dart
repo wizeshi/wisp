@@ -1028,22 +1028,13 @@ class PreferencesProvider extends ChangeNotifier {
   }) async {
     final now = DateTime.now();
     final existing = _trustedDevices.where((device) => device.id == id);
-    if (existing.isNotEmpty) {
-      await upsertTrustedDevice(
-        existing.first.copyWith(
-          name: name,
-          platform: platform,
-          lastConnectionAt: now,
-        ),
-      );
+    if (existing.isEmpty) {
       return;
     }
     await upsertTrustedDevice(
-      TrustedDevice(
-        id: id,
+      existing.first.copyWith(
         name: name,
         platform: platform,
-        trustedAt: now,
         lastConnectionAt: now,
       ),
     );

@@ -388,6 +388,33 @@ class GenericIconButton extends StatelessWidget {
         );
       }
 
+      if (padding != null && padding != EdgeInsets.zero) {
+        m3eButton = Padding(padding: padding!, child: m3eButton);
+      }
+
+      if (alignment != null) {
+        m3eButton = Align(
+          alignment: alignment!,
+          widthFactor: 1.0,
+          heightFactor: 1.0,
+          child: m3eButton,
+        );
+      }
+
+      if (mouseCursor != null) {
+        m3eButton = MouseRegion(
+          cursor: mouseCursor!,
+          child: m3eButton,
+        );
+      }
+
+      if (onPressed == null && onLongPress != null) {
+        m3eButton = IgnorePointer(
+          ignoring: false,
+          child: m3eButton,
+        );
+      }
+
       if (constraints != null) {
         m3eButton = ConstrainedBox(constraints: constraints!, child: m3eButton);
       }
@@ -759,10 +786,19 @@ class GenericFilledButton extends StatelessWidget {
       final effectiveDisabledFg = disabledForegroundColor ??
           context.colors.textMuted;
 
+      final resolvedRadius = switch (shape) {
+        CircleBorder() => BorderRadius.circular(999),
+        StadiumBorder() => BorderRadius.circular(999),
+        RoundedRectangleBorder(:final borderRadius)
+            when borderRadius is BorderRadius =>
+          borderRadius,
+        _ => effectiveRadius,
+      };
+
       Widget button = CupertinoButton(
         color: effectiveBgColor,
         disabledColor: effectiveDisabledBg,
-        borderRadius: effectiveRadius,
+        borderRadius: resolvedRadius,
         padding: padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         minimumSize: minimumSize ?? const Size(44, 36),
         pressedOpacity: pressedOpacity,
@@ -926,6 +962,15 @@ class GenericFilledButton extends StatelessWidget {
         return circularButton;
       }
 
+      final extractedRadius = switch (shape) {
+        StadiumBorder() => 999.0,
+        CircleBorder() => 999.0,
+        RoundedRectangleBorder(:final borderRadius)
+            when borderRadius is BorderRadius =>
+          borderRadius.topLeft.x,
+        _ => borderRadius?.topLeft.x,
+      };
+
       final m3eDecoration = M3EButtonDecoration.styleFrom(
         backgroundColor: effectiveBgColor,
         foregroundColor: effectiveFgColor,
@@ -939,7 +984,7 @@ class GenericFilledButton extends StatelessWidget {
         disabledMouseCursor: mouseCursor ?? SystemMouseCursors.basic,
         textStyle: textStyle,
         visualDensity: visualDensity,
-        borderRadius: borderRadius?.topLeft.x,
+        borderRadius: extractedRadius,
       );
 
       final m3eSize = visualDensity == VisualDensity.compact
@@ -1740,9 +1785,24 @@ class GenericButton extends StatelessWidget {
           break;
       }
 
+      final resolvedRadius = switch (shape) {
+        CircleBorder() => BorderRadius.circular(999),
+        StadiumBorder() => BorderRadius.circular(999),
+        RoundedRectangleBorder(:final borderRadius)
+            when borderRadius is BorderRadius =>
+          borderRadius,
+        _ => effectiveRadius,
+      };
+
+      final effectiveDisabledBg = disabledBackgroundColor ??
+          CupertinoColors.quaternarySystemFill;
+      final effectiveDisabledFg = disabledForegroundColor ??
+          context.colors.textMuted;
+
       Widget button = CupertinoButton(
         color: bg,
-        borderRadius: effectiveRadius,
+        disabledColor: effectiveDisabledBg,
+        borderRadius: resolvedRadius,
         padding: padding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         minimumSize: minimumSize ?? const Size(44, 36),
         pressedOpacity: pressedOpacity,
@@ -1753,12 +1813,12 @@ class GenericButton extends StatelessWidget {
         onLongPress: onLongPress,
         child: DefaultTextStyle.merge(
           style: TextStyle(
-            color: isEnabled ? fg : context.colors.textMuted,
+            color: isEnabled ? fg : effectiveDisabledFg,
             fontWeight: FontWeight.w600,
           ).merge(textStyle),
           child: IconTheme.merge(
             data: IconThemeData(
-              color: isEnabled ? fg : context.colors.textMuted,
+              color: isEnabled ? fg : effectiveDisabledFg,
               size: 18,
             ),
             child: buttonContent,
@@ -1817,6 +1877,15 @@ class GenericButton extends StatelessWidget {
         GenericButtonVariant.text => M3EButtonStyle.text,
       };
 
+      final extractedRadius = switch (shape) {
+        StadiumBorder() => 999.0,
+        CircleBorder() => 999.0,
+        RoundedRectangleBorder(:final borderRadius)
+            when borderRadius is BorderRadius =>
+          borderRadius.topLeft.x,
+        _ => borderRadius?.topLeft.x,
+      };
+
       final m3eDecoration = M3EButtonDecoration.styleFrom(
         backgroundColor: backgroundColor,
         foregroundColor: foregroundColor,
@@ -1830,7 +1899,7 @@ class GenericButton extends StatelessWidget {
         disabledMouseCursor: mouseCursor ?? SystemMouseCursors.basic,
         textStyle: textStyle,
         visualDensity: visualDensity,
-        borderRadius: borderRadius?.topLeft.x,
+        borderRadius: extractedRadius,
       );
 
       final m3eSize = visualDensity == VisualDensity.compact

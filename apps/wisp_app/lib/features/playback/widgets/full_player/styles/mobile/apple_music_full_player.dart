@@ -5,12 +5,10 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter_svg/svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
-import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
@@ -1586,83 +1584,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final duration = player.duration;
     final qualityBadge = AudioQualityBadge(
       preferredColor: Colors.white,
-      child:
-          Selector<
-            global_audio_player.WispAudioHandler,
-            ActiveTrackQualityInfo?
-          >(
-            selector: (context, player) => player.activeTrackQuality,
-            builder: (context, quality, child) {
-              if (quality == null) {
-                return const SizedBox.shrink();
-              }
-
-              String label = 'Standard';
-
-              if (quality.isHiRes) {
-                label = 'Hi-Res Lossless';
-              } else if (quality.isLossless) {
-                label = 'Lossless';
-              } else if (quality.bitrate != null) {
-                if (quality.bitrate! >= 320) {
-                  label = 'High Quality';
-                } else if (quality.bitrate! < 320) {
-                  label = 'Standard';
-                }
-              }
-
-              Widget? icon;
-
-              if (quality.isHiRes || quality.isLossless) {
-                icon = SvgPicture.network(
-                  "https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg",
-                  fit: BoxFit.fill,
-                  colorFilter: ColorFilter.mode(
-                    Colors.white,
-                    BlendMode.srcIn,
-                  ),
-                );
-              } else if (quality.bitrate != null && quality.bitrate! >= 320) {
-                icon = Icon(
-                  CupertinoIcons.checkmark_seal_fill,
-                  color: Colors.white,
-                  size: 12,
-                );
-              }
-
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    if (icon != null) ...[
-                      icon,
-                      const SizedBox(width: 4),
-                    ],
-
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+      child: AudioQualityPill(
+        foregroundColor: Colors.white,
+        backgroundColor: Colors.white.withValues(alpha: 0.2),
+        borderColor: Colors.white.withValues(alpha: 0.35),
+        fontSize: 12,
+      ),
     );
 
     return ValueListenableBuilder<Duration>(

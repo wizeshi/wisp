@@ -684,26 +684,6 @@ class LibraryTabViewState extends State<LibraryTabView> {
         playlist: item,
         horizontalPadding: padding,
         folderId: entry.folderId,
-        onPlaylistDrop: (data) {
-          final prevFolderId = data.folderId;
-          final targetFolderId = entry.folderId;
-          folderState.assignPlaylistToFolder(data.playlistId, targetFolderId);
-          folderState.movePlaylistBefore(data.playlistId, item.id);
-          if (prevFolderId != null && targetFolderId == null) {
-            unawaited(
-              context.read<MetadataManager>().removePlaylistFromFolder(
-                playlistId: data.playlistId,
-              ),
-            );
-          } else if (targetFolderId != null && targetFolderId != prevFolderId) {
-            unawaited(
-              context.read<MetadataManager>().addPlaylistToFolder(
-                playlistId: data.playlistId,
-                folderId: targetFolderId,
-              ),
-            );
-          }
-        },
       );
     }
 
@@ -802,13 +782,11 @@ class _DesktopDraggablePlaylistTile extends StatelessWidget {
   final GenericPlaylist playlist;
   final double horizontalPadding;
   final String? folderId;
-  final ValueChanged<_PlaylistDragData> onPlaylistDrop;
 
   const _DesktopDraggablePlaylistTile({
     required this.playlist,
     required this.horizontalPadding,
     required this.folderId,
-    required this.onPlaylistDrop,
   });
 
   @override
@@ -824,7 +802,7 @@ class _DesktopDraggablePlaylistTile extends StatelessWidget {
       ),
     );
 
-    final draggable = LongPressDraggable<_PlaylistDragData>(
+    return LongPressDraggable<_PlaylistDragData>(
       delay: const Duration(milliseconds: 150),
       data: _PlaylistDragData(playlist.id, folderId),
       feedback: Material(
@@ -839,23 +817,6 @@ class _DesktopDraggablePlaylistTile extends StatelessWidget {
       ),
       childWhenDragging: Opacity(opacity: 0.4, child: tile),
       child: tile,
-    );
-
-    return DragTarget<_PlaylistDragData>(
-      onWillAcceptWithDetails: (details) =>
-          details.data.playlistId != playlist.id,
-      onAcceptWithDetails: (details) => onPlaylistDrop(details.data),
-      builder: (context, candidate, rejected) {
-        return Container(
-          decoration: candidate.isNotEmpty
-              ? BoxDecoration(
-                  color: context.colors.hoverOverlay,
-                  borderRadius: BorderRadius.circular(8),
-                )
-              : null,
-          child: draggable,
-        );
-      },
     );
   }
 }

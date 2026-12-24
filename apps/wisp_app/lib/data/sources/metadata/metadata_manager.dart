@@ -1106,6 +1106,29 @@ class MetadataManager extends ChangeNotifier {
     return cartridge.getUserFollowing(userId, policy: policy);
   }
 
+  bool supportsUserFollow({String? cartridgeId, String? source}) {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.supportsUserFollow;
+  }
+
+  Future<void> followUser(
+    String userId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.followUser(userId);
+  }
+
+  Future<void> unfollowUser(
+    String userId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    await cartridge.unfollowUser(userId);
+  }
+
   Future<String> createPlaylist({
     required String name,
     String? description,

@@ -17,6 +17,7 @@ import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/cache/metadata_diff.dart';
 import 'package:wisp/data/cache/metadata_revalidator.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -66,10 +67,11 @@ class UserDetailView extends StatefulWidget {
 class UserDetailViewState extends State<UserDetailView> {
   bool _isLoading = true;
   bool _isRefreshing = false;
-  final MetadataRevalidatorToken _revalidationToken =
-      MetadataRevalidatorToken();
+  MetadataRevalidatorToken _revalidationToken = MetadataRevalidatorToken();
   String? _currentUserId;
   GenericUser? _user;
+  bool? _isFollowingOverride;
+  bool _isUpdatingFollow = false;
   String? _errorMessage;
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<List<Color>?> _actionsColorsNotifier =
@@ -93,9 +95,16 @@ class UserDetailViewState extends State<UserDetailView> {
     super.didUpdateWidget(oldWidget);
     if (widget.userId != oldWidget.userId ||
         widget.source != oldWidget.source) {
+      _revalidationToken.cancel();
+      _revalidationToken = MetadataRevalidatorToken();
       _user = widget.initialUser;
+      _isFollowingOverride = null;
+      _isUpdatingFollow = false;
       _isLoading = true;
+      _isRefreshing = false;
       _errorMessage = null;
+      _lastPaletteAvatarUrl = null;
+      _paletteRequestId++;
       _loadUser();
     }
   }
@@ -196,12 +205,61 @@ class UserDetailViewState extends State<UserDetailView> {
   bool get _isDesktop => isDesktopPlatform;
 
   bool get _isFollowedByCurrentUser {
+    if (_isFollowingOverride != null) {
+      return _isFollowingOverride!;
+    }
     final currentUserId = _currentUserId;
     final user = _user;
     if (currentUserId == null || currentUserId.isEmpty || user == null) {
       return false;
     }
     return user.followers.any((follower) => follower.id == currentUserId);
+  }
+
+  bool get _isOwnProfile {
+    final currentUserId = _currentUserId;
+    final user = _user;
+    return currentUserId != null &&
+        currentUserId.isNotEmpty &&
+        user != null &&
+        user.id == currentUserId;
+  }
+
+  Future<void> _toggleFollowUser() async {
+    final user = _user;
+    if (user == null || _isUpdatingFollow) return;
+    final metadataManager = context.read<MetadataManager>();
+    final source = user.source.isNotEmpty ? user.source : widget.source;
+    if (!metadataManager.supportsUserFollow(source: source)) return;
+
+    final wasFollowing = _isFollowedByCurrentUser;
+    final targetFollowing = !wasFollowing;
+    setState(() {
+      _isUpdatingFollow = true;
+      _isFollowingOverride = targetFollowing;
+    });
+
+    try {
+      if (targetFollowing) {
+        await metadataManager.followUser(user.id, source: source);
+      } else {
+        await metadataManager.unfollowUser(user.id, source: source);
+      }
+      if (!mounted) return;
+      context.showSuccessAlert(
+        targetFollowing ? 'Following ${user.displayName}' : 'Unfollowed ${user.displayName}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isFollowingOverride = wasFollowing);
+      context.showErrorAlert(
+        'Failed to ${targetFollowing ? 'follow' : 'unfollow'} user: $e',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingFollow = false);
+      }
+    }
   }
 
   String _formatNumber(int? value) {
@@ -556,27 +614,31 @@ class UserDetailViewState extends State<UserDetailView> {
                 ],
               ),
             ),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0, 1],
-                  colors: [actionsRowColor, Colors.transparent],
+            if (!_isOwnProfile &&
+                context.read<MetadataManager>().supportsUserFollow(
+                  source: user.source.isNotEmpty ? user.source : widget.source,
+                ))
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, 1],
+                    colors: [actionsRowColor, Colors.transparent],
+                  ),
                 ),
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: IntrinsicWidth(
-                  child: _buildFollowButton(
-                    foregroundColor: colors.textPrimary,
-                    borderColor: colors.border,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: IntrinsicWidth(
+                    child: _buildFollowButton(
+                      foregroundColor: colors.textPrimary,
+                      borderColor: colors.border,
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         );
       },
@@ -593,7 +655,7 @@ class UserDetailViewState extends State<UserDetailView> {
     final icon = isFollowing ? tokens.personIcon : tokens.personAddIcon;
 
     return GenericOutlinedButton.icon(
-      onPressed: null,
+      onPressed: _isUpdatingFollow ? null : () => unawaited(_toggleFollowUser()),
       icon: Icon(icon, size: 18),
       label: Text(label),
       foregroundColor: foregroundColor,

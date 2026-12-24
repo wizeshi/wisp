@@ -76,6 +76,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
   List<AudioTrackCandidate> _candidates = const [];
   bool _isLoading = true;
   String? _error;
+  int _searchSeq = 0;
 
   String get _artistNames => widget.track.artists.map((a) => a.name).join(', ');
   String get _canonicalKey => AudioMappingStore.canonicalKey(
@@ -83,28 +84,44 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
         artists: widget.track.artists.map((a) => a.name),
       );
 
+  String? _resolveInitialCartridgeId() {
+    final prefs = context.read<PreferencesProvider>();
+    final ordered = _sourceManager.getOrderedSources(prefs);
+    if (ordered.isEmpty) return null;
+    final existingMappings = _mappingStore.getMappings(_canonicalKey);
+    final override = existingMappings.where((m) => m.manualOverride).firstOrNull;
+    if (override != null && ordered.any((s) => s.id == override.cartridgeID)) {
+      return override.cartridgeID;
+    }
+    if (existingMappings.isNotEmpty &&
+        ordered.any((s) => s.id == existingMappings.first.cartridgeID)) {
+      return existingMappings.first.cartridgeID;
+    }
+    return ordered.first.id;
+  }
+
   @override
   void initState() {
     super.initState();
-    final prefs = context.read<PreferencesProvider>();
-    final ordered = _sourceManager.getOrderedSources(prefs);
-    if (ordered.isNotEmpty) {
-      // If there's an existing mapping or override, start on that cartridge
-      final existingMappings = _mappingStore.getMappings(_canonicalKey);
-      final override = existingMappings.where((m) => m.manualOverride).firstOrNull;
-      if (override != null && ordered.any((s) => s.id == override.cartridgeID)) {
-        _selectedCartridgeId = override.cartridgeID;
-      } else if (existingMappings.isNotEmpty &&
-          ordered.any((s) => s.id == existingMappings.first.cartridgeID)) {
-        _selectedCartridgeId = existingMappings.first.cartridgeID;
-      } else {
-        _selectedCartridgeId = ordered.first.id;
-      }
-    }
+    _selectedCartridgeId = _resolveInitialCartridgeId();
     _runSearch();
   }
 
+  @override
+  void didUpdateWidget(covariant AudioAlternativesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.id != widget.track.id ||
+        oldWidget.track.title != widget.track.title ||
+        oldWidget.track.source != widget.track.source) {
+      _selectedCartridgeId = _resolveInitialCartridgeId();
+      _candidates = const [];
+      _error = null;
+      _runSearch();
+    }
+  }
+
   Future<void> _runSearch() async {
+    final seq = ++_searchSeq;
     final cartridgeId = _selectedCartridgeId;
     if (cartridgeId == null) {
       setState(() {
@@ -142,13 +159,13 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
 
       final candidates = await source.searchAudio(query);
 
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _candidates = candidates;
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;

@@ -38,6 +38,7 @@ class DesktopSpotifyListView extends StatefulWidget {
   final bool isLiked;
   final bool isLoading;
   final PlaybackContext viewContext;
+  final PlaybackContext? recommendationsViewContext;
 
   final List<GenericSong> songs;
   final List<DateTime?>? datesAdded;
@@ -69,6 +70,7 @@ class DesktopSpotifyListView extends StatefulWidget {
   final void Function(GenericSimpleAlbum? album)? onOpenAlbum;
   final void Function(GenericSimpleArtist artist)? onOpenArtist;
   final void Function(GenericSong song) onAddRecommendedTrack;
+  final void Function(GenericSong song)? onPlayRecommendedTrack;
   final VoidCallback onRefreshRecommendations;
   final void Function(GenericSimpleUser user)? onOpenUser;
   final ScrollController scrollController;
@@ -89,6 +91,7 @@ class DesktopSpotifyListView extends StatefulWidget {
     required this.isLiked,
     required this.isLoading,
     required this.viewContext,
+    this.recommendationsViewContext,
     required this.songs,
     this.datesAdded,
     required this.sortedIndices,
@@ -115,6 +118,7 @@ class DesktopSpotifyListView extends StatefulWidget {
     this.onOpenAlbum,
     this.onOpenArtist,
     required this.onAddRecommendedTrack,
+    this.onPlayRecommendedTrack,
     required this.onRefreshRecommendations,
     this.onOpenUser,
     required this.scrollController,
@@ -976,13 +980,17 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
               child: TrackRow(
                 track: song,
                 style: AppStyle.Spotify,
-                viewContext: widget.viewContext,
+                viewContext: widget.recommendationsViewContext ?? widget.viewContext,
                 index: null,
                 playIconLocation: PlayIconLocation.art,
                 showAlbumName: true,
                 showDuration: false,
-                onTap: () => widget.onAddRecommendedTrack(song),
-                onPlayPause: () => widget.onPlayTrack(i),
+                onTap: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
+                onPlayPause: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
                 onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
                 onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
                 trailing: GenericFilledButton(

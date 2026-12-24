@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 class WispIcons {
   static const _base = "packages/wisp_assets/assets";
   static const logo = "$_base/wisp.png";
+  static const appleLossless = "$_base/apple_lossless_logo.svg";
 }
 
 class WispInfo {

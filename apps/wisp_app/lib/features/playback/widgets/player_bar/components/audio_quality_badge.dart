@@ -2,6 +2,8 @@
 
 library;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -9,6 +11,126 @@ import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp_assets/wisp_assets.dart';
+
+/// Shared audio quality badge pill using the bundled lossless icon asset.
+class AudioQualityPill extends StatelessWidget {
+  final Color foregroundColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final EdgeInsetsGeometry padding;
+  final double borderRadius;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final IconData highQualityIcon;
+  final double? highQualityIconFill;
+  final String? labelPrefix;
+  final bool showContainer;
+
+  const AudioQualityPill({
+    super.key,
+    required this.foregroundColor,
+    this.backgroundColor,
+    this.borderColor,
+    this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    this.borderRadius = 6,
+    this.fontSize = 11,
+    this.fontWeight = FontWeight.bold,
+    this.highQualityIcon = CupertinoIcons.checkmark_seal_fill,
+    this.highQualityIconFill,
+    this.labelPrefix,
+    this.showContainer = true,
+  });
+
+  static String formatLabel(ActiveTrackQualityInfo quality) {
+    if (quality.isHiRes) return 'Hi-Res Lossless';
+    if (quality.isLossless) return 'Lossless';
+    if (quality.bitrate != null && quality.bitrate! >= 320) {
+      return 'High Quality';
+    }
+    return 'Standard';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Selector<WispAudioHandler, ActiveTrackQualityInfo?>(
+      selector: (context, player) => player.activeTrackQuality,
+      builder: (context, quality, child) {
+        if (quality == null) {
+          return const SizedBox.shrink();
+        }
+
+        final label = formatLabel(quality);
+        final displayLabel =
+            (labelPrefix != null && labelPrefix!.isNotEmpty)
+                ? '$labelPrefix • $label'
+                : label;
+
+        Widget? icon;
+        if (quality.isHiRes || quality.isLossless) {
+          icon = SvgPicture.asset(
+            WispIcons.appleLossless,
+            height: 12,
+            colorFilter: ColorFilter.mode(foregroundColor, BlendMode.srcIn),
+          );
+        } else if (quality.bitrate != null && quality.bitrate! >= 320) {
+          icon = Icon(
+            highQualityIcon,
+            fill: highQualityIconFill,
+            color: foregroundColor,
+            size: 12,
+          );
+        }
+
+        final textWidget = Text(
+          displayLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: foregroundColor,
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+          ),
+        );
+
+        final row = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: showContainer
+              ? [
+                  if (icon != null) ...[
+                    icon,
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(child: textWidget),
+                ]
+              : [
+                  Flexible(child: textWidget),
+                  if (icon != null) ...[
+                    const SizedBox(width: 4),
+                    icon,
+                  ],
+                ],
+        );
+
+        if (!showContainer) {
+          return row;
+        }
+
+        return Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: borderColor != null
+                ? Border.all(color: borderColor!, width: 1)
+                : null,
+          ),
+          child: row,
+        );
+      },
+    );
+  }
+}
 
 /// Compact, interactive audio quality pill badge in the player bar.
 ///

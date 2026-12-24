@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
@@ -17,9 +18,12 @@ class GenericRadioOption<T> {
   });
 }
 
-/// Style-aware radio button that participates in an ancestor [RadioGroup].
+/// Style-aware radio button that participates in an ancestor [RadioGroup]
+/// (or uses [groupValue]/[onChanged] directly for [M3ERadio]).
 class GenericRadio<T> extends StatelessWidget {
   final T value;
+  final T? groupValue;
+  final ValueChanged<T?>? onChanged;
   final AppStyle? style;
   final Color? activeColor;
   final bool enabled;
@@ -27,6 +31,8 @@ class GenericRadio<T> extends StatelessWidget {
   const GenericRadio({
     super.key,
     required this.value,
+    this.groupValue,
+    this.onChanged,
     this.style,
     this.activeColor,
     this.enabled = true,
@@ -48,6 +54,33 @@ class GenericRadio<T> extends StatelessWidget {
           mouseCursor: cursor,
         );
       case AppStyle.Original:
+        Widget radio = M3ERadio<T>(
+          value: value,
+          groupValue: groupValue,
+          onChanged: enabled ? onChanged : null,
+        );
+        return Builder(
+          builder: (innerContext) {
+            final m3eTheme = M3ETheme.of(innerContext);
+            final overridden = activeColor != null
+                ? M3EColorScheme.fromColorScheme(
+                    Theme.of(innerContext).colorScheme.copyWith(
+                      primary: activeColor,
+                    ),
+                  )
+                : m3eTheme.colorScheme;
+            return M3ETheme(
+              data: m3eTheme.copyWith(
+                colorScheme: overridden,
+                radioTheme: m3eTheme.radioTheme.copyWith(
+                  targetSize: 32,
+                  hitSize: 28,
+                ),
+              ),
+              child: radio,
+            );
+          },
+        );
       case AppStyle.Spotify:
         return Radio<T>(
           value: value,
@@ -89,6 +122,100 @@ class GenericHorizontalRadioGroup<T> extends StatelessWidget {
     final radioClearance =
         effectiveStyle == AppStyle.AppleMusic ? 13.0 : 15.0;
 
+    final content = Stack(
+      children: [
+        if (showConnector && options.length > 1)
+          Positioned(
+            top: _itemVerticalPadding,
+            left: 0,
+            right: 0,
+            height: _radioSlotHeight,
+            child: IgnorePointer(
+              child: CustomPaint(
+                key: const ValueKey('generic-horizontal-radio-connector'),
+                painter: _HorizontalRadioDottedConnectorPainter(
+                  count: options.length,
+                  color: colors.border,
+                  radioClearance: radioClearance,
+                ),
+              ),
+            ),
+          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final option in options)
+              Expanded(
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    mouseCursor: SystemMouseCursors.click,
+                    onTap: () {
+                      if (option.value != groupValue) {
+                        onChanged(option.value);
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: _itemVerticalPadding,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            height: _radioSlotHeight,
+                            child: Center(
+                              child: GenericRadio<T>(
+                                value: option.value,
+                                groupValue: groupValue,
+                                onChanged: (value) {
+                                  if (value != null && value != groupValue) {
+                                    onChanged(value);
+                                  }
+                                },
+                                style: style,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            option.label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: option.value == groupValue
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: option.value == groupValue
+                                  ? primary
+                                  : colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+
+    if (effectiveStyle == AppStyle.Original) {
+      return M3ERadioGroup<T>(
+        groupValue: groupValue,
+        onChanged: (value) {
+          if (value != groupValue) {
+            onChanged(value);
+          }
+        },
+        child: content,
+      );
+    }
+
     return RadioGroup<T>(
       groupValue: groupValue,
       onChanged: (value) {
@@ -96,81 +223,7 @@ class GenericHorizontalRadioGroup<T> extends StatelessWidget {
           onChanged(value);
         }
       },
-      child: Stack(
-        children: [
-          if (showConnector && options.length > 1)
-            Positioned(
-              top: _itemVerticalPadding,
-              left: 0,
-              right: 0,
-              height: _radioSlotHeight,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  key: const ValueKey('generic-horizontal-radio-connector'),
-                  painter: _HorizontalRadioDottedConnectorPainter(
-                    count: options.length,
-                    color: colors.border,
-                    radioClearance: radioClearance,
-                  ),
-                ),
-              ),
-            ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final option in options)
-                Expanded(
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      mouseCursor: SystemMouseCursors.click,
-                      onTap: () {
-                        if (option.value != groupValue) {
-                          onChanged(option.value);
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: _itemVerticalPadding,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              height: _radioSlotHeight,
-                              child: Center(
-                                child: GenericRadio<T>(
-                                  value: option.value,
-                                  style: style,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              option.label,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: option.value == groupValue
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: option.value == groupValue
-                                    ? primary
-                                    : colors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
+      child: content,
     );
   }
 }

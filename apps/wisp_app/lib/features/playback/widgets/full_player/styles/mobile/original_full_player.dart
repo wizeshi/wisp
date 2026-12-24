@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter_svg/svg.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -12,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
-import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -796,73 +794,16 @@ class _OriginalMobileFullScreenPlayerState
         ),
         AudioQualityBadge(
           preferredColor: Colors.white,
-          child: Selector<
-            global_audio_player.WispAudioHandler,
-            ActiveTrackQualityInfo?
-          >(
-            selector: (context, player) => player.activeTrackQuality,
-            builder: (context, quality, child) {
-              if (quality == null) {
-                return const SizedBox.shrink();
-              }
-
-              var label = 'Standard';
-              if (quality.isHiRes) {
-                label = 'Hi-Res Lossless';
-              } else if (quality.isLossless) {
-                label = 'Lossless';
-              } else if (quality.bitrate != null && quality.bitrate! >= 320) {
-                label = 'High Quality';
-              }
-
-              Widget? icon;
-              if (quality.isHiRes || quality.isLossless) {
-                icon = SvgPicture.network(
-                  'https://upload.wikimedia.org/wikipedia/commons/0/0d/Apple_Lossless_logo.svg',
-                  fit: BoxFit.fill,
-                  colorFilter: const ColorFilter.mode(
-                    Colors.white,
-                    BlendMode.srcIn,
-                  ),
-                );
-              } else if (quality.bitrate != null && quality.bitrate! >= 320) {
-                icon = const Icon(
-                  Symbols.check_circle_filled,
-                  fill: 1,
-                  color: Colors.white,
-                  size: 12,
-                );
-              }
-
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: primaryColor.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: primaryColor.withValues(alpha: 0.4),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      icon,
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+          child: AudioQualityPill(
+            foregroundColor: Colors.white,
+            backgroundColor: primaryColor.withValues(alpha: 0.2),
+            borderColor: primaryColor.withValues(alpha: 0.4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            borderRadius: 999,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            highQualityIcon: Symbols.check_circle_filled,
+            highQualityIconFill: 1,
           ),
         ),
         Text(

@@ -5,7 +5,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 
 class GenericSwitch extends StatelessWidget {
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
   final Color? activeThumbColor;
   final Color? inactiveThumbColor;
   final Color? inactiveTrackColor;
@@ -28,13 +28,38 @@ class GenericSwitch extends StatelessWidget {
 
     switch (effectiveStyle) {
       case AppStyle.Original:
-        return M3ESwitch(
+        final switchWidget = M3ESwitch(
           value: value,
           onChanged: onChanged,
           selectedIcon: Icon(
             Icons.check,
-            color: Theme.of(context).colorScheme.primary,
+            color: onChanged != null
+                ? (activeThumbColor ?? Theme.of(context).colorScheme.primary)
+                : null,
           ),
+        );
+        if (activeThumbColor == null &&
+            inactiveThumbColor == null &&
+            inactiveTrackColor == null) {
+          return switchWidget;
+        }
+        return Builder(
+          builder: (innerContext) {
+            final m3eTheme = M3ETheme.of(innerContext);
+            final overridden = Theme.of(innerContext).colorScheme.copyWith(
+              primary: activeThumbColor ?? Theme.of(innerContext).colorScheme.primary,
+              outline: inactiveThumbColor ?? Theme.of(innerContext).colorScheme.outline,
+              surfaceContainerHighest:
+                  inactiveTrackColor ??
+                  Theme.of(innerContext).colorScheme.surfaceContainerHighest,
+            );
+            return M3ETheme(
+              data: m3eTheme.copyWith(
+                colorScheme: M3EColorScheme.fromColorScheme(overridden),
+              ),
+              child: switchWidget,
+            );
+          },
         );
       case AppStyle.Spotify:
         final spotifyActive = Theme.of(context).colorScheme.primary;
@@ -47,12 +72,17 @@ class GenericSwitch extends StatelessWidget {
         );
       case AppStyle.AppleMusic:
         final appleActive = Theme.of(context).colorScheme.primary;
-        return LiquidGlassSwitch(
+        final enabled = onChanged != null;
+        final glassSwitch = LiquidGlassSwitch(
           value: value,
-          onChanged: onChanged,
+          onChanged: onChanged ?? (_) {},
           activeColor: activeThumbColor ?? appleActive,
           inactiveColor: inactiveTrackColor ?? colors.trackInactive,
           thumbColor: inactiveThumbColor ?? Colors.white,
+        );
+        if (enabled) return glassSwitch;
+        return IgnorePointer(
+          child: Opacity(opacity: 0.5, child: glassSwitch),
         );
     }
   }

@@ -5,6 +5,22 @@ import 'dart:io';
 import 'package:win32_registry/win32_registry.dart';
 
 class ProtocolRegistrar {
+  static String _linuxDesktopFilePath(String scheme) {
+    final home = Platform.environment['HOME'] ?? '';
+    return '$home/.local/share/applications/wisp-$scheme.desktop';
+  }
+
+  static String _resolveLinuxExecutable(String? executablePath) {
+    final appImage = Platform.environment['APPIMAGE'];
+    if (executablePath != null && executablePath.isNotEmpty) {
+      return executablePath;
+    }
+    if (appImage != null && appImage.isNotEmpty) {
+      return appImage;
+    }
+    return Platform.resolvedExecutable;
+  }
+
   static Future<bool> isRegistered(String scheme) async {
     String? executablePath = Platform.resolvedExecutable;
 
@@ -45,6 +61,26 @@ class ProtocolRegistrar {
       }
     }
 
+    if (Platform.isMacOS) {
+      // macOS scheme handlers are declared in Info.plist CFBundleURLTypes.
+      return true;
+    }
+
+    if (Platform.isLinux) {
+      try {
+        final desktopFile = File(_linuxDesktopFilePath(scheme));
+        if (!await desktopFile.exists()) return false;
+        final result = await Process.run(
+          'xdg-mime',
+          ['query', 'default', 'x-scheme-handler/$scheme'],
+        );
+        return result.exitCode == 0 &&
+            result.stdout.toString().trim() == 'wisp-$scheme.desktop';
+      } catch (_) {
+        return false;
+      }
+    }
+
     return false;
   }
 
@@ -52,9 +88,8 @@ class ProtocolRegistrar {
     required String scheme,
     String? executablePath,
   }) async {
-    executablePath ??= Platform.resolvedExecutable;
-
     if (Platform.isWindows) {
+      executablePath ??= Platform.resolvedExecutable;
       RegistryKey? initialKey;
       RegistryKey? key;
       try {
@@ -70,12 +105,49 @@ class ProtocolRegistrar {
         key?.close();
         initialKey?.close();
       }
+      return;
+    }
+
+    if (Platform.isLinux) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return;
+      final exec = _resolveLinuxExecutable(executablePath);
+      final escapedExec = exec.contains(' ') ? '"$exec"' : exec;
+      final desktopFile = File(_linuxDesktopFilePath(scheme));
+      try {
+        await desktopFile.parent.create(recursive: true);
+        await desktopFile.writeAsString(
+          '[Desktop Entry]\n'
+          'Type=Application\n'
+          'Name=wisp\n'
+          'Exec=$escapedExec %u\n'
+          'Terminal=false\n'
+          'NoDisplay=true\n'
+          'MimeType=x-scheme-handler/$scheme;\n',
+        );
+        await Process.run(
+          'xdg-mime',
+          ['default', 'wisp-$scheme.desktop', 'x-scheme-handler/$scheme'],
+        );
+      } catch (_) {}
     }
   }
 
   static Future<void> unregister(String scheme) async {
     if (Platform.isWindows) {
-      CURRENT_USER.removeSubkey('Software\\Classes\\$scheme');
+      try {
+        CURRENT_USER.removeSubkey('Software\\Classes\\$scheme');
+      } catch (_) {}
+      return;
+    }
+
+    if (Platform.isLinux) {
+      try {
+        final desktopFile = File(_linuxDesktopFilePath(scheme));
+        if (await desktopFile.exists()) {
+          await desktopFile.delete();
+        }
+      } catch (_) {}
     }
   }
 }

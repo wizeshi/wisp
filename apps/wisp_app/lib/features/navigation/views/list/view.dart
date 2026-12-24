@@ -102,8 +102,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
   bool get _isDesktop => widget.isDesktopOverride ?? isDesktopPlatform;
   bool _isLoading = true;
   bool _isRefreshing = false;
-  final MetadataRevalidatorToken _revalidationToken =
-      MetadataRevalidatorToken();
+  MetadataRevalidatorToken _revalidationToken = MetadataRevalidatorToken();
   GenericPlaylist? _playlist;
   GenericAlbum? _album;
   List<int> _sortedIndices = [];
@@ -147,93 +146,114 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     _libraryState = context.read<LibraryState>();
     _syncPendingPlaybackModes();
     unawaited(_metadataManager.ensureLikedTracksLoaded());
-    if (widget.type == SharedListType.playlist) {
-      if (isLikedSongsPlaylistId(widget.id)) {
-        _likedTracksListener = () {
-          if (!mounted) return;
-          setState(_rebuildIndices);
-        };
-        _metadataManager.addListener(_likedTracksListener!);
-      } else {
-        _libraryListener = () {
-          if (!mounted) return;
-          GenericPlaylist? found;
-          for (final p in _libraryState.playlists) {
-            if (p.id == widget.id) {
-              found = p;
-              break;
-            }
-          }
-          final updated = found;
-          if (updated != null) {
-            final updatedSongs = updated.songs;
-            final hasIncomingTracks =
-                updatedSongs != null && updatedSongs.isNotEmpty;
-            final currentSongs = _playlist?.songs;
-
-            if (hasIncomingTracks) {
-              if (_playlist == null ||
-                  MetadataDiff.hasPlaylistItemListChanged(
-                    currentSongs,
-                    updatedSongs,
-                  )) {
-                setState(() {
-                  _playlist = (_playlist ?? updated).copyWith(
-                    title: updated.title,
-                    description: updated.description,
-                    thumbnailUrl: updated.thumbnailUrl,
-                    isPinned: updated.isPinned,
-                    songs: updatedSongs,
-                    total: updated.total ?? updatedSongs.length,
-                    durationSecs: updatedSongs.fold<int>(
-                      0,
-                      (acc, s) => acc + s.durationSecs,
-                    ),
-                  );
-                  _rebuildIndices();
-                });
-              }
-            } else if (_playlist != null) {
-              // Metadata-only update from library (e.g. pinned state, title)
-              // Preserve currently loaded tracks!
-              if (_playlist!.title != updated.title ||
-                  _playlist!.description != updated.description ||
-                  _playlist!.thumbnailUrl != updated.thumbnailUrl ||
-                  _playlist!.isPinned != updated.isPinned) {
-                setState(() {
-                  _playlist = _playlist!.copyWith(
-                    title: updated.title,
-                    description: updated.description,
-                    thumbnailUrl: updated.thumbnailUrl,
-                    isPinned: updated.isPinned,
-                  );
-                });
-              }
-            }
-          }
-        };
-        _libraryState.addListener(_libraryListener!);
-
-        _localPlaylistListener = () {
-          if (!mounted) return;
-          final updated = _localPlaylists.getGenericPlaylist(widget.id);
-          if (updated != null) {
-            if (_playlist == null ||
-                MetadataDiff.hasPlaylistItemListChanged(
-                  _playlist?.songs,
-                  updated.songs,
-                )) {
-              setState(() {
-                _playlist = updated;
-                _rebuildIndices();
-              });
-            }
-          }
-        };
-        _localPlaylists.addListener(_localPlaylistListener!);
-      }
-    }
+    _attachListListeners();
     _loadListDetails();
+  }
+
+  void _detachListListeners() {
+    if (_likedTracksListener != null) {
+      _metadataManager.removeListener(_likedTracksListener!);
+      _likedTracksListener = null;
+    }
+    if (_libraryListener != null) {
+      _libraryState.removeListener(_libraryListener!);
+      _libraryListener = null;
+    }
+    if (_localPlaylistListener != null) {
+      _localPlaylists.removeListener(_localPlaylistListener!);
+      _localPlaylistListener = null;
+    }
+  }
+
+  void _attachListListeners() {
+    _detachListListeners();
+    if (widget.type != SharedListType.playlist) return;
+
+    if (isLikedSongsPlaylistId(widget.id)) {
+      _likedTracksListener = () {
+        if (!mounted) return;
+        setState(_rebuildIndices);
+      };
+      _metadataManager.addListener(_likedTracksListener!);
+      return;
+    }
+
+    _libraryListener = () {
+      if (!mounted) return;
+      GenericPlaylist? found;
+      for (final p in _libraryState.playlists) {
+        if (p.id == widget.id) {
+          found = p;
+          break;
+        }
+      }
+      final updated = found;
+      if (updated != null) {
+        final updatedSongs = updated.songs;
+        final hasIncomingTracks =
+            updatedSongs != null && updatedSongs.isNotEmpty;
+        final currentSongs = _playlist?.songs;
+
+        if (hasIncomingTracks) {
+          if (_playlist == null ||
+              MetadataDiff.hasPlaylistItemListChanged(
+                currentSongs,
+                updatedSongs,
+              )) {
+            setState(() {
+              _playlist = (_playlist ?? updated).copyWith(
+                title: updated.title,
+                description: updated.description,
+                thumbnailUrl: updated.thumbnailUrl,
+                isPinned: updated.isPinned,
+                songs: updatedSongs,
+                total: updated.total ?? updatedSongs.length,
+                durationSecs: updatedSongs.fold<int>(
+                  0,
+                  (acc, s) => acc + s.durationSecs,
+                ),
+              );
+              _rebuildIndices();
+            });
+          }
+        } else if (_playlist != null) {
+          // Metadata-only update from library (e.g. pinned state, title)
+          // Preserve currently loaded tracks!
+          if (_playlist!.title != updated.title ||
+              _playlist!.description != updated.description ||
+              _playlist!.thumbnailUrl != updated.thumbnailUrl ||
+              _playlist!.isPinned != updated.isPinned) {
+            setState(() {
+              _playlist = _playlist!.copyWith(
+                title: updated.title,
+                description: updated.description,
+                thumbnailUrl: updated.thumbnailUrl,
+                isPinned: updated.isPinned,
+              );
+            });
+          }
+        }
+      }
+    };
+    _libraryState.addListener(_libraryListener!);
+
+    _localPlaylistListener = () {
+      if (!mounted) return;
+      final updated = _localPlaylists.getGenericPlaylist(widget.id);
+      if (updated != null) {
+        if (_playlist == null ||
+            MetadataDiff.hasPlaylistItemListChanged(
+              _playlist?.songs,
+              updated.songs,
+            )) {
+          setState(() {
+            _playlist = updated;
+            _rebuildIndices();
+          });
+        }
+      }
+    };
+    _localPlaylists.addListener(_localPlaylistListener!);
   }
 
   void _evictNonLibraryCacheFor(String id, SharedListType type, String? source) {
@@ -262,12 +282,17 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
   @override
   void didUpdateWidget(covariant SharedListDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id != widget.id || oldWidget.type != widget.type) {
+    if (oldWidget.id != widget.id ||
+        oldWidget.type != widget.type ||
+        oldWidget.source != widget.source) {
       _revalidationToken.cancel();
+      _revalidationToken = MetadataRevalidatorToken();
       _evictNonLibraryCacheFor(oldWidget.id, oldWidget.type, oldWidget.source);
+      _attachListListeners();
       _clearRecommendationsState();
       setState(() {
         _isLoading = true;
+        _isRefreshing = false;
         _playlist = null;
         _album = null;
         _sortedIndices = [];
@@ -327,15 +352,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       );
     }
     _evictNonLibraryCacheFor(widget.id, widget.type, widget.source);
-    if (_likedTracksListener != null) {
-      _metadataManager.removeListener(_likedTracksListener!);
-    }
-    if (_libraryListener != null) {
-      _libraryState.removeListener(_libraryListener!);
-    }
-    if (_localPlaylistListener != null) {
-      _localPlaylists.removeListener(_localPlaylistListener!);
-    }
+    _detachListListeners();
     _desktopScrollController.dispose();
     _mobileScrollController.dispose();
     super.dispose();
@@ -589,7 +606,9 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           compare = a.compareTo(b);
           break;
         case ListSortMethod.title:
-          compare = _getTitle(items[a]).compareTo(_getTitle(items[b]));
+          compare = _getTitle(
+            items[a],
+          ).toLowerCase().compareTo(_getTitle(items[b]).toLowerCase());
           break;
         case ListSortMethod.author:
           final authorA = _getAuthor(items[a]).toLowerCase();
@@ -609,7 +628,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         case ListSortMethod.album:
           compare = _getAlbumTitle(
             items[a],
-          ).compareTo(_getAlbumTitle(items[b]));
+          ).toLowerCase().compareTo(_getAlbumTitle(items[b]).toLowerCase());
           break;
         case ListSortMethod.addedAt:
           final addedA = _getAddedAt(items[a]);
@@ -628,7 +647,9 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           compare = _getDuration(items[a]).compareTo(_getDuration(items[b]));
           break;
         case ListSortMethod.source:
-          compare = _getSource(items[a]).compareTo(_getSource(items[b]));
+          compare = _getSource(
+            items[a],
+          ).toLowerCase().compareTo(_getSource(items[b]).toLowerCase());
           break;
       }
       return _ascending ? compare : -compare;
@@ -1249,15 +1270,6 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     }
   }
 
-  bool get _isListLiked {
-    if (widget.type == SharedListType.playlist) {
-      return isLikedSongsPlaylistId(widget.id);
-    }
-    return context.select<LibraryState, bool>(
-      (library) => library.isAlbumSaved(widget.id),
-    );
-  }
-
   void _toggleTrackLike(GenericSong song) {
     if (_metadataManager.isTrackLiked(song.id)) {
       unawaited(_metadataManager.unlikeTrack(song, source: song.source));
@@ -1317,6 +1329,47 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     }
   }
 
+  PlaybackContext get _recommendationsViewContext => PlaybackContext(
+    type: PlaybackContextType.playlist,
+    id: '${widget.id}:recommendations',
+    name: 'Recommended Tracks',
+    source: _playlist?.source ?? widget.source ?? '',
+  );
+
+  Future<void> _playRecommendedTrack(GenericSong song) async {
+    final player = context.read<global_audio_player.WispAudioHandler>();
+    final coordinator = context.read<PlaybackCoordinator>();
+    final recContext = _recommendationsViewContext;
+    final isRecActive = player.playbackContext?.matches(recContext) ?? false;
+
+    if (isRecActive && player.currentTrack?.id == song.id) {
+      if (_isDesktop) {
+        _toggleCurrentTrackPlayback(player);
+      } else {
+        await coordinator.seek(Duration.zero);
+        if (!player.isPlaying && !player.isLoading && !player.isBuffering) {
+          await coordinator.play();
+        }
+      }
+      return;
+    }
+
+    final recQueue = _cachedRecSongs.isNotEmpty
+        ? List<GenericSong>.from(_cachedRecSongs)
+        : <GenericSong>[song];
+    final startIndex = recQueue.indexWhere((s) => s.id == song.id);
+    final effectiveQueue = startIndex >= 0 ? recQueue : <GenericSong>[song];
+
+    await coordinator.setQueue(
+      effectiveQueue,
+      startIndex: startIndex >= 0 ? startIndex : 0,
+      play: true,
+      playbackContext: recContext,
+      shuffleEnabled: false,
+      repeatMode: _pendingRepeatMode,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isLocal = widget.type == SharedListType.playlist &&
@@ -1324,7 +1377,13 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         context.select<LocalPlaylistState, bool>(
           (l) => l.isLocalPlaylistId(widget.id),
         );
-
+    final isAlbumSaved = widget.type == SharedListType.album &&
+        context.select<LibraryState, bool>(
+          (library) => library.isAlbumSaved(widget.id),
+        );
+    final isListLiked = widget.type == SharedListType.playlist
+        ? isLikedSongsPlaylistId(widget.id)
+        : isAlbumSaved;
 
     final hasEnabledCartridges = context.select<MetadataManager, bool>(
       (m) => m.hasEnabledCartridges,
@@ -1337,13 +1396,14 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     );
 
     final isDesktop = _isDesktop;
-    final title =
-        widget.initialTitle ?? _playlist?.title ?? _album?.title ?? '';
-    final imageUrl =
-        widget.initialThumbnailUrl ??
-        _playlist?.thumbnailUrl ??
-        _album?.thumbnailUrl ??
-        '';
+    final loadedTitle = _playlist?.title ?? _album?.title;
+    final title = (loadedTitle != null && loadedTitle.isNotEmpty)
+        ? loadedTitle
+        : (widget.initialTitle ?? '');
+    final loadedImageUrl = _playlist?.thumbnailUrl ?? _album?.thumbnailUrl;
+    final imageUrl = (loadedImageUrl != null && loadedImageUrl.isNotEmpty)
+        ? loadedImageUrl
+        : (widget.initialThumbnailUrl ?? '');
     final subtitle = widget.type == SharedListType.playlist
         ? _playlist?.author.displayName
         : _album?.artists.map((a) => a.name).join(', ');
@@ -1385,6 +1445,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
             total: total,
             isDesktop: isDesktop,
             description: description,
+            isLiked: isListLiked,
           );
 
     final wrappedContent = Stack(
@@ -1434,11 +1495,12 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     required int total,
     required bool isDesktop,
     required String? description,
+    required bool isLiked,
   }) {
     final totalDurationSecs = _totalDurationSecs();
-    final isLiked = _isListLiked;
     final showRecs = _shouldShowRecommendations();
     final recSongs = _cachedRecSongs;
+    final recContext = _recommendationsViewContext;
     final songsList = _cachedSongsList;
     final datesAdded = _cachedDatesAdded;
     final scrollController =
@@ -1462,6 +1524,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 datesAdded: datesAdded,
                 sortedIndices: _sortedIndices,
@@ -1488,6 +1551,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenUser: _openUser,
                 scrollController: scrollController,
@@ -1507,6 +1571,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
@@ -1526,6 +1591,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onTrackContextMenu: (ctx, song, pos) => _showSongContextMenu(song, anchorContext: ctx, globalPosition: pos),
                 onSort: _sortBy,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
@@ -1549,6 +1615,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 datesAdded: datesAdded,
                 sortedIndices: _sortedIndices,
@@ -1573,6 +1640,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenUser: _openUser,
                 scrollController: scrollController,
@@ -1592,6 +1660,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 datesAdded: datesAdded,
                 sortedIndices: _sortedIndices,
@@ -1617,6 +1686,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenUser: _openUser,
                 scrollController: scrollController,
@@ -1638,6 +1708,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 datesAdded: datesAdded,
                 sortedIndices: _sortedIndices,
@@ -1662,6 +1733,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onSort: _sortBy,
                 onSearchQueryChanged: _handleSearchChanged,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
@@ -1683,6 +1755,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 isLiked: isLiked,
                 isLoading: _isLoading,
                 viewContext: _viewContext,
+                recommendationsViewContext: recContext,
                 songs: songsList,
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
@@ -1702,6 +1775,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 onTrackContextMenu: (ctx, song, pos) => _showSongContextMenu(song, anchorContext: ctx, globalPosition: pos),
                 onSort: _sortBy,
                 onAddRecommendedTrack: _addRecommendedTrack,
+                onPlayRecommendedTrack: _playRecommendedTrack,
                 onRefreshRecommendations: _refreshRecommendations,
                 onOpenAlbum: _openAlbum,
                 onOpenArtist: _openArtist,
@@ -1725,6 +1799,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       id: album.id,
       type: SharedListType.album,
       initialTitle: album.title,
+      source: album.source.isNotEmpty ? album.source : widget.source,
     );
   }
 
@@ -1733,6 +1808,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       context,
       artistId: artist.id,
       initialArtist: artist,
+      source: artist.source.isNotEmpty ? artist.source : widget.source,
     );
   }
 
@@ -1749,30 +1825,119 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     );
   }
 
-  Future<void> _showPlaylistDeletePlaceholder() async {
+  Future<void> _downloadListMetadata() async {
+    try {
+      if (widget.type == SharedListType.playlist) {
+        if (_localPlaylists.isLocalPlaylistId(widget.id)) {
+          final localEntry = _localPlaylists.getById(widget.id);
+          if (localEntry == null || !localEntry.isLinked) {
+            if (mounted) {
+              context.showInfoAlert(
+                'Local playlist metadata is already stored on device',
+              );
+            }
+            return;
+          }
+          await _metadataManager.fetchFullPlaylistWithTracks(
+            localEntry.linkedId!,
+            source: localEntry.linkedSource,
+          );
+          if (mounted) {
+            context.showSuccessAlert('Playlist metadata cached');
+          }
+          return;
+        }
+        final full = await _metadataManager.fetchFullPlaylistWithTracks(
+          widget.id,
+          source: _playlist?.source ?? widget.source,
+        );
+        if (!mounted) return;
+        setState(() {
+          _playlist = full;
+          _rebuildIndices();
+        });
+        context.showSuccessAlert('Playlist metadata cached');
+        return;
+      }
+
+      final full = await _metadataManager.fetchFullAlbumWithTracks(
+        widget.id,
+        source: _album?.source ?? widget.source,
+      );
+      if (!mounted) return;
+      setState(() {
+        _album = full;
+        _rebuildIndices();
+      });
+      context.showSuccessAlert('Album metadata cached');
+    } catch (e) {
+      if (!mounted) return;
+      context.showErrorAlert('Failed to download metadata: $e');
+    }
+  }
+
+  Future<void> _confirmAndDeletePlaylist() async {
+    if (isLikedSongsPlaylistId(widget.id)) return;
+    final colors = context.colors;
+    final title = _playlist?.title ?? widget.initialTitle ?? 'this playlist';
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Delete playlist?'),
-          content: const Text(
-            'Delete confirmation is still a placeholder for now.',
+          backgroundColor: dialogContext.colors.surfaceElevated,
+          title: Text(
+            'Delete playlist?',
+            style: TextStyle(color: dialogContext.colors.textPrimary),
+          ),
+          content: Text(
+            'Are you sure you want to delete "$title"?',
+            style: TextStyle(color: dialogContext.colors.textSecondary),
           ),
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
+              child: Text(
+                'Cancel',
+                style: TextStyle(color: dialogContext.colors.textSecondary),
+              ),
             ),
             GenericFilledButton(
+              backgroundColor: colors.isDark ? Colors.red[400] : Colors.red[700],
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Delete'),
+              child: const Text(
+                'Delete',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         );
       },
     );
     if (confirm != true || !mounted) return;
-    context.showInfoAlert('Delete playlist placeholder');
+
+    final folderState = context.read<LibraryFolderState>();
+    try {
+      if (_localPlaylists.isLocalPlaylistId(widget.id)) {
+        await PlaylistFolderModals.deletePlaylistWithSync(context, widget.id);
+      } else {
+        await _metadataManager.deletePlaylist(
+          widget.id,
+          source: _playlist?.source ?? widget.source,
+        );
+        _libraryState.removePlaylist(widget.id);
+      }
+      unawaited(folderState.assignPlaylistToFolder(widget.id, null));
+      if (!mounted) return;
+      context.showSuccessAlert('Playlist deleted');
+      if (NavigationHistory.instance.canGoBack) {
+        NavigationHistory.instance.goBack();
+      } else {
+        AppNavigation.instance.goLibrary();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      context.showErrorAlert('Failed to delete playlist: $e');
+    }
   }
 
   Future<void> _showListContextMenu({
@@ -1803,9 +1968,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         id: 'download-metadata',
         label: 'Download Metadata',
         icon: Icons.description_outlined,
-        onSelected: (_) async {
-          context.showInfoAlert('Download metadata placeholder');
-        },
+        onSelected: (_) => unawaited(_downloadListMetadata()),
       ),
       ContextMenuAction(
         id: 'download-cache',
@@ -1816,6 +1979,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     ];
 
     if (widget.type == SharedListType.playlist) {
+      final isLikedSongs = isLikedSongsPlaylistId(widget.id);
       final folderState = context.read<LibraryFolderState>();
       final folders = folderState.folders;
       final currentFolderId = folderState.folderIdForPlaylist(widget.id);
@@ -1873,31 +2037,34 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
             );
           },
         ),
-        ContextMenuAction(
-          id: 'edit-details',
-          label: 'Edit Details',
-          icon: Icons.edit,
-          onSelected: (_) async => _showEditDialog(),
-        ),
-        ContextMenuAction(
-          id: 'delete',
-          label: 'Delete',
-          icon: Icons.delete_outline,
-          destructive: true,
-          onSelected: (_) => _showPlaylistDeletePlaceholder(),
-        ),
+        if (!isLikedSongs) ...[
+          ContextMenuAction(
+            id: 'edit-details',
+            label: 'Edit Details',
+            icon: Icons.edit,
+            onSelected: (_) async => _showEditDialog(),
+          ),
+          ContextMenuAction(
+            id: 'delete',
+            label: 'Delete',
+            icon: Icons.delete_outline,
+            destructive: true,
+            onSelected: (_) => unawaited(_confirmAndDeletePlaylist()),
+          ),
+        ],
         ContextMenuAction(
           id: 'download',
           label: 'Download',
           icon: Icons.download,
           children: downloadSubmenu,
         ),
-        ContextMenuAction(
-          id: 'move-folder',
-          label: 'Move to Folder',
-          icon: Icons.folder_open,
-          children: moveToFolderChildren,
-        ),
+        if (!isLikedSongs)
+          ContextMenuAction(
+            id: 'move-folder',
+            label: 'Move to Folder',
+            icon: Icons.folder_open,
+            children: moveToFolderChildren,
+          ),
         ContextMenuAction(
           id: 'share',
           label: 'Share',

@@ -9,6 +9,7 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -421,7 +422,10 @@ class _DJViewState extends State<DJView> {
       final cleanId = track.id.startsWith('spotify:track:')
           ? track.id.split(':').last
           : track.id;
-      final info = await metadata.getTrackInfo(cleanId);
+      final info = await metadata.getTrackInfo(
+        cleanId,
+        source: track.source.isNotEmpty ? track.source : null,
+      );
       ListeningHabitsService.instance.updateRecordThumbnail(
         trackId: track.id,
         thumbnailUrl: info.thumbnailUrl,
@@ -482,9 +486,11 @@ class _DJViewState extends State<DJView> {
                   ? '$detectedArtist $detectedTag'
                   : detectedArtist)
             : (keywords.isNotEmpty ? keywords.first : (detectedTag ?? ''));
-        final searchResults = await metadata.search(queryTerm);
-        if (searchResults.tracks.isNotEmpty) {
-          rawSafeTrack = searchResults.tracks.first;
+        if (queryTerm.isNotEmpty) {
+          final searchResults = await metadata.search(queryTerm);
+          if (searchResults.tracks.isNotEmpty) {
+            rawSafeTrack = searchResults.tracks.first;
+          }
         }
       } catch (_) {}
     }
@@ -575,84 +581,82 @@ class _DJViewState extends State<DJView> {
     _chatMessagesNotifier.value = List.from(_messages);
     _scrollToBottom();
 
-    // Detect intent (artist and/or tag) and start queue building in background immediately
+    // Capture dependencies synchronously before any await so queue playback
+    // still completes even if the user navigates away mid-response.
     final intent = _detectIntent(query);
     final detectedTag = intent.tag;
     final detectedArtist = intent.artist;
     final metadata = context.read<MetadataManager>();
+    final coordinator = context.read<PlaybackCoordinator>();
     ListeningHabitsService.instance.bindMetadataManager(metadata);
-    Future<List<GenericSong>?>? queueFuture;
-    if (detectedTag != null || detectedArtist != null) {
-      queueFuture = _buildQueue(
-        detectedTag: detectedTag,
-        detectedArtist: detectedArtist,
-        metadata: metadata,
-      );
-    }
-
-    // 2. Artificial thinking period
-    await Future.delayed(
-      Duration(seconds: 1 + 2 * (DateTime.now().millisecondsSinceEpoch % 3)),
-    );
-    if (!mounted) return;
-
-    // 3. Response builds word by word
-    final responseText = _generateDJResponse(
-      detectedArtist: detectedArtist,
+    final queueFuture = _buildQueue(
       detectedTag: detectedTag,
+      detectedArtist: detectedArtist,
+      metadata: metadata,
     );
-    final words = responseText.split(' ');
 
-    final djMessage = DJChatMessage(
-      text: words.isNotEmpty ? words.first : '',
-      isUser: false,
-    );
-    _messages.add(djMessage);
-    _chatMessagesNotifier.value = List.from(_messages);
-    _scrollToBottom();
+    try {
+      // 2. Artificial thinking period
+      await Future.delayed(
+        Duration(seconds: 1 + 2 * (DateTime.now().millisecondsSinceEpoch % 3)),
+      );
 
-    for (int i = 1; i < words.length; i++) {
-      await Future.delayed(const Duration(milliseconds: 60));
-      if (!mounted) return;
+      // 3. Response builds word by word
+      final responseText = _generateDJResponse(
+        detectedArtist: detectedArtist,
+        detectedTag: detectedTag,
+      );
+      final words = responseText.split(' ');
 
-      djMessage.text = words.sublist(0, i + 1).join(' ');
-      _chatMessagesNotifier.value = List.from(_messages);
-      _scrollToBottom();
-    }
+      final djMessage = DJChatMessage(
+        text: words.isNotEmpty ? words.first : '',
+        isUser: false,
+      );
+      _messages.add(djMessage);
+      if (mounted) {
+        _chatMessagesNotifier.value = List.from(_messages);
+        _scrollToBottom();
+      }
 
-    // 4. Re-enable input
-    if (mounted) {
-      setState(() {
-        _isBlocked = false;
-      });
-    }
+      if (mounted) {
+        for (int i = 1; i < words.length; i++) {
+          await Future.delayed(const Duration(milliseconds: 60));
+          if (!mounted) {
+            djMessage.text = responseText;
+            break;
+          }
+          djMessage.text = words.sublist(0, i + 1).join(' ');
+          _chatMessagesNotifier.value = List.from(_messages);
+          _scrollToBottom();
+        }
+      } else {
+        djMessage.text = responseText;
+      }
 
-    // 5. Set queue once built (fire-and-forget with status feedback)
-    if (queueFuture != null && mounted) {
-      final audioHandler = context.read<WispAudioHandler>();
-
-      // Show "building queue" status
+      // 4. Show "building queue" status and resolve queue before unblocking
       final queueMsg = DJChatMessage(
         text: 'Finding tracks for you...',
         isUser: false,
       );
       _messages.add(queueMsg);
-      _chatMessagesNotifier.value = List.from(_messages);
-      _scrollToBottom();
-
-      final tracks = await queueFuture;
-      if (!mounted) return;
-
-      if (tracks != null && tracks.isNotEmpty) {
-        queueMsg.text = 'Loaded ${tracks.length} tracks — enjoy the session!';
+      if (mounted) {
         _chatMessagesNotifier.value = List.from(_messages);
         _scrollToBottom();
+      }
+
+      final tracks = await queueFuture;
+      if (tracks != null && tracks.isNotEmpty) {
+        queueMsg.text = 'Loaded ${tracks.length} tracks — enjoy the session!';
+        if (mounted) {
+          _chatMessagesNotifier.value = List.from(_messages);
+          _scrollToBottom();
+        }
 
         final contextId = detectedArtist != null
             ? 'dj_artist_${detectedArtist.toLowerCase().replaceAll(RegExp(r'\s+'), '_')}'
             : 'dj_${detectedTag ?? 'session'}';
 
-        await audioHandler.setQueue(
+        await coordinator.setQueue(
           tracks,
           startIndex: 0,
           play: true,
@@ -660,14 +664,22 @@ class _DJViewState extends State<DJView> {
             type: PlaybackContextType.dj,
             id: contextId,
             name: 'DJ',
-            source: 'spotify',
+            source: tracks.first.source,
           ),
         );
       } else {
         queueMsg.text =
             "Couldn't find enough tracks for that one. Try listening to more music first!";
-        _chatMessagesNotifier.value = List.from(_messages);
-        _scrollToBottom();
+        if (mounted) {
+          _chatMessagesNotifier.value = List.from(_messages);
+          _scrollToBottom();
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBlocked = false;
+        });
       }
     }
   }
@@ -931,15 +943,17 @@ class _DJViewState extends State<DJView> {
                             child: GenericFilledButton.icon(
                               label: const Text('Pick something for me'),
                               icon: const Icon(Symbols.shuffle),
-                              onPressed: () {
-                                final randomKey =
-                                    (_randomSuggestions.keys.toList()
-                                          ..shuffle())
-                                        .first;
-                                final randomValue =
-                                    _randomSuggestions[randomKey]!;
-                                _handleSubmitted(randomValue);
-                              },
+                              onPressed: _isBlocked
+                                  ? null
+                                  : () {
+                                      final randomKey =
+                                          (_randomSuggestions.keys.toList()
+                                                ..shuffle())
+                                              .first;
+                                      final randomValue =
+                                          _randomSuggestions[randomKey]!;
+                                      _handleSubmitted(randomValue);
+                                    },
                             ),
                           )
                         : SizedBox(
@@ -948,15 +962,17 @@ class _DJViewState extends State<DJView> {
                             child: GenericIconButton.filled(
                               icon: const Icon(Symbols.shuffle),
                               tooltip: 'Pick something for me',
-                              onPressed: () {
-                                final randomKey =
-                                    (_randomSuggestions.keys.toList()
-                                          ..shuffle())
-                                        .first;
-                                final randomValue =
-                                    _randomSuggestions[randomKey]!;
-                                _handleSubmitted(randomValue);
-                              },
+                              onPressed: _isBlocked
+                                  ? null
+                                  : () {
+                                      final randomKey =
+                                          (_randomSuggestions.keys.toList()
+                                                ..shuffle())
+                                              .first;
+                                      final randomValue =
+                                          _randomSuggestions[randomKey]!;
+                                      _handleSubmitted(randomValue);
+                                    },
                             ),
                           ),
                     const SizedBox(width: 8.0),

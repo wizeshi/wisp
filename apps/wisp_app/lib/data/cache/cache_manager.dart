@@ -5,20 +5,19 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/cache/audio/audio_storage_service.dart';
 import 'package:wisp/data/cache/audio/track_download_state_coordinator.dart';
 import 'package:wisp/data/cache/models/audio_cache_entry.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
-import 'package:wisp/services/notifications/download_foreground_service.dart';
-import 'package:wisp/services/notifications/notification_service.dart';
+import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
 
 export 'package:wisp/data/cache/audio/audio_storage_service.dart';
@@ -115,9 +114,6 @@ class AudioCacheManager extends ChangeNotifier {
   final Map<String, DateTime> _retryAfter = {};
   final Map<String, _PendingDownload> _pendingDownloads = {};
   bool _initialized = false;
-  int _lastOverallProgressPercent = -1;
-  int _batchTotalCount = 0;
-  int _batchCompletedCount = 0;
 
   // Connectivity
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
@@ -328,11 +324,9 @@ class AudioCacheManager extends ChangeNotifier {
       artistName: artistName,
       isUserDownload: isUserDownload,
     );
-    _batchTotalCount++;
 
     _coordinator.setQueued(key);
     notifyListeners();
-    _updateForegroundServiceProgress(force: true);
 
     _pendingDownloads[key] = _PendingDownload(
       resolveAndGetStream: resolveAndGetStream,
@@ -404,7 +398,6 @@ class AudioCacheManager extends ChangeNotifier {
       task.status = DownloadStatus.failed;
       task.errorMessage = 'Missing download resolver';
       _downloadQueue.remove(trackId);
-      _resetBatchCountersIfIdle();
       _coordinator.setFailed(trackId, task.errorMessage);
       onDownloadComplete?.call(trackId, false, task.errorMessage);
       notifyListeners();
@@ -419,11 +412,6 @@ class AudioCacheManager extends ChangeNotifier {
     _activeDownloads.add(trackId);
     _coordinator.setProgress(trackId, 0.0);
     notifyListeners();
-
-    await DownloadForegroundService.start(
-      title: 'Downloading audio',
-      text: _formatOverallProgressText(),
-    );
 
     if (!await _hasPreferredNetwork()) {
       task.status = DownloadStatus.queued;
@@ -440,7 +428,6 @@ class AudioCacheManager extends ChangeNotifier {
         _retryAfter.remove(trackId);
         _processDownloadQueue();
       });
-      await _updateForegroundService();
       return;
     }
 
@@ -463,13 +450,15 @@ class AudioCacheManager extends ChangeNotifier {
       tempPartPath = '$finalFilePath.part';
 
       final notificationId = trackId.hashCode;
-      await NotificationService.instance.showDownloadProgress(
-        id: notificationId,
-        title: task.trackTitle,
-        body: '${task.artistName} • 0%',
-        progress: 0,
-        maxProgress: 100,
-      );
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.showProgress(
+          id: notificationId,
+          title: task.trackTitle,
+          body: '${task.artistName} • 0%',
+          progress: 0,
+          maxProgress: 100,
+        );
+      }
 
       final sourceUri = Uri.tryParse(streamUrl);
       final isLocalSource = sourceUri != null && sourceUri.scheme == 'file';
@@ -501,17 +490,16 @@ class AudioCacheManager extends ChangeNotifier {
               _coordinator.setProgress(trackId, task.progress);
               onDownloadProgress?.call(trackId, task.progress);
 
-              // Update OS notification every 5%
+              // Update desktop notification every 5%
               final progressPercent = (task.progress * 100).toInt();
-              if (progressPercent % 5 == 0) {
-                NotificationService.instance.showDownloadProgress(
+              if (progressPercent % 5 == 0 && !isMobilePlatform) {
+                DesktopNotificationCenter.instance.showProgress(
                   id: notificationId,
                   title: task.trackTitle,
                   body: '${task.artistName} • $progressPercent%',
                   progress: progressPercent,
                   maxProgress: 100,
                 );
-                _updateForegroundServiceProgress();
               }
             }
           },
@@ -532,7 +520,6 @@ class AudioCacheManager extends ChangeNotifier {
 
       task.status = DownloadStatus.completed;
       task.progress = 1.0;
-      _batchCompletedCount++;
       _downloadQueue.remove(trackId);
       _coordinator.setCompleted(trackId);
 
@@ -540,13 +527,13 @@ class AudioCacheManager extends ChangeNotifier {
       onCacheChanged?.call();
       notifyListeners();
 
-      _updateForegroundServiceProgress(force: true);
-
-      await NotificationService.instance.showDownloadComplete(
-        id: notificationId,
-        title: 'Download complete',
-        body: '${task.trackTitle} • ${task.artistName}',
-      );
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.showComplete(
+          id: notificationId,
+          title: 'Download complete',
+          body: '${task.trackTitle} • ${task.artistName}',
+        );
+      }
 
       logger.i(
         '[AudioCacheManager] Downloaded: ${task.trackTitle} (${(entry.fileSize / 1024 / 1024).toStringAsFixed(1)}MB)',
@@ -555,7 +542,9 @@ class AudioCacheManager extends ChangeNotifier {
       _retryAfter.remove(trackId);
     } catch (e) {
       final notificationId = trackId.hashCode;
-      await NotificationService.instance.cancelNotification(notificationId);
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.dismiss(notificationId);
+      }
 
       // Clean up partial file on failure
       if (tempPartPath != null) {
@@ -609,80 +598,8 @@ class AudioCacheManager extends ChangeNotifier {
         _pendingDownloads.remove(trackId);
         _downloadQueue.remove(trackId);
       }
-      _resetBatchCountersIfIdle();
       notifyListeners();
       _processDownloadQueue();
-      await _updateForegroundServiceProgress(force: true);
-      await _updateForegroundService();
-    }
-  }
-
-  void _resetBatchCountersIfIdle() {
-    if (_downloadQueue.isEmpty && _activeDownloads.isEmpty) {
-      _batchTotalCount = 0;
-      _batchCompletedCount = 0;
-      _lastOverallProgressPercent = -1;
-    }
-  }
-
-  Future<void> _updateForegroundService() async {
-    if (_activeDownloads.isNotEmpty) return;
-    await DownloadForegroundService.stop();
-  }
-
-  String _formatOverallProgressText() {
-    final total = math.max(
-      _batchTotalCount,
-      _downloadQueue.length + _batchCompletedCount,
-    );
-    if (total == 0) return 'Preparing downloads…';
-    final completed = _batchCompletedCount +
-        _downloadQueue.values
-            .where((task) => task.status == DownloadStatus.completed)
-            .length;
-    final activeProgress = _downloadQueue.values.fold<double>(
-      0,
-      (sum, task) => sum + task.progress.clamp(0.0, 1.0),
-    );
-    final totalProgress = _batchCompletedCount + activeProgress;
-    final overallPercent =
-        ((totalProgress / total) * 100).clamp(0, 100).toInt();
-    final activeCount = _activeDownloads.length;
-    return '$activeCount active • $completed/$total ($overallPercent%)';
-  }
-
-  Future<void> _updateForegroundServiceProgress({bool force = false}) async {
-    if (_downloadQueue.isEmpty) {
-      if (!Platform.isAndroid) {
-        await NotificationService.instance.cancelDownloadGroupSummary();
-      }
-      return;
-    }
-    final total = math.max(
-      _batchTotalCount,
-      _downloadQueue.length + _batchCompletedCount,
-    );
-    final activeProgress = _downloadQueue.values.fold<double>(
-      0,
-      (sum, task) => sum + task.progress.clamp(0.0, 1.0),
-    );
-    final totalProgress = _batchCompletedCount + activeProgress;
-    final overallPercent =
-        ((totalProgress / total) * 100).clamp(0, 100).toInt();
-    if (!force && overallPercent == _lastOverallProgressPercent) return;
-    _lastOverallProgressPercent = overallPercent;
-
-    await DownloadForegroundService.start(
-      title: 'Downloading audio',
-      text: _formatOverallProgressText(),
-    );
-
-    if (!Platform.isAndroid) {
-      await NotificationService.instance.showDownloadGroupSummary(
-        title: 'Downloads',
-        body: _formatOverallProgressText(),
-        ongoing: _activeDownloads.isNotEmpty,
-      );
     }
   }
 
@@ -696,14 +613,11 @@ class AudioCacheManager extends ChangeNotifier {
       _pendingDownloads.remove(key);
       _retryAfter.remove(key);
       _activeDownloads.remove(key);
-      _resetBatchCountersIfIdle();
       _coordinator.setRemoved(key);
-      NotificationService.instance.cancelNotification(key.hashCode);
-      notifyListeners();
-      _updateForegroundServiceProgress(force: true);
-      if (_activeDownloads.isEmpty) {
-        DownloadForegroundService.stop();
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.dismiss(key.hashCode);
       }
+      notifyListeners();
     }
   }
 
@@ -711,16 +625,15 @@ class AudioCacheManager extends ChangeNotifier {
     for (final task in _downloadQueue.values) {
       task.cancelToken?.cancel();
       _coordinator.setRemoved(task.trackId);
-      NotificationService.instance.cancelNotification(task.trackId.hashCode);
+      if (!isMobilePlatform) {
+        DesktopNotificationCenter.instance.dismiss(task.trackId.hashCode);
+      }
     }
     _downloadQueue.clear();
     _pendingDownloads.clear();
     _retryAfter.clear();
     _activeDownloads.clear();
-    _resetBatchCountersIfIdle();
     notifyListeners();
-    DownloadForegroundService.stop();
-    NotificationService.instance.cancelDownloadGroupSummary();
   }
 
   bool isDownloading(String trackId) {

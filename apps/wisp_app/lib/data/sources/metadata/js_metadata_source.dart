@@ -889,11 +889,18 @@ class JsMetadataSource extends MetadataCartridge {
           ),
         )
         .toList();
-    if (offset >= items.length) return [];
-    return items.take(limit).toList();
+    if (after == null || after.isEmpty) {
+      return items.take(limit).toList();
+    }
+    final cleanAfter = _cleanId(after);
+    final matchIndex = items.indexWhere(
+      (a) => a.id == after || _cleanId(a.id) == cleanAfter,
+    );
+    if (matchIndex < 0 || matchIndex + 1 >= items.length) {
+      return [];
+    }
+    return items.skip(matchIndex + 1).take(limit).toList();
   }
-
-  int get offset => 0;
 
   @override
   Future<List<PlaylistItem>> getUserSavedTracks({
@@ -1205,6 +1212,17 @@ class JsMetadataSource extends MetadataCartridge {
     String trackId, {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
+    if (trackId.isNotEmpty) {
+      try {
+        final raw = await _invoke('getNpvArtistInfo', [
+          _cleanId(artistId),
+          _cleanId(trackId),
+        ]);
+        if (raw is Map) {
+          return GenericArtist.fromJson(Map<String, dynamic>.from(raw));
+        }
+      } catch (_) {}
+    }
     return getArtistInfo(artistId, policy: policy);
   }
 

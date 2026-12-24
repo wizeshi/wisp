@@ -38,6 +38,7 @@ class DesktopOriginalListView extends StatefulWidget {
   final bool isLiked;
   final bool isLoading;
   final PlaybackContext viewContext;
+  final PlaybackContext? recommendationsViewContext;
 
   final List<GenericSong> songs;
   final List<DateTime?>? datesAdded;
@@ -67,6 +68,7 @@ class DesktopOriginalListView extends StatefulWidget {
   final void Function(ListSortMethod method) onSort;
   final ValueChanged<String> onSearchQueryChanged;
   final void Function(GenericSong song) onAddRecommendedTrack;
+  final void Function(GenericSong song)? onPlayRecommendedTrack;
   final VoidCallback onRefreshRecommendations;
   final void Function(GenericSimpleAlbum? album)? onOpenAlbum;
   final void Function(GenericSimpleArtist artist)? onOpenArtist;
@@ -89,6 +91,7 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.isLiked,
     required this.isLoading,
     required this.viewContext,
+    this.recommendationsViewContext,
     required this.songs,
     this.datesAdded,
     required this.sortedIndices,
@@ -113,6 +116,7 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.onSort,
     required this.onSearchQueryChanged,
     required this.onAddRecommendedTrack,
+    this.onPlayRecommendedTrack,
     required this.onRefreshRecommendations,
     this.onOpenAlbum,
     this.onOpenArtist,
@@ -986,7 +990,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
               child: TrackRow(
                 track: song,
                 style: AppStyle.Original,
-                viewContext: widget.viewContext,
+                viewContext: widget.recommendationsViewContext ?? widget.viewContext,
                 index: null,
                 playIconLocation: PlayIconLocation.art,
                 showAlbumName: true,
@@ -1003,8 +1007,12 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                         )
                       : Text(isAdded ? 'Added' : 'Add'),
                 ),
-                onTap: () => widget.onAddRecommendedTrack(song),
-                onPlayPause: () => widget.onPlayTrack(i),
+                onTap: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
+                onPlayPause: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
                 onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
                 onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
                 onSecondaryTapDown: (details) => widget.onTrackContextMenu(

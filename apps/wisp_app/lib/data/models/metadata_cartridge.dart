@@ -377,6 +377,16 @@ abstract class MetadataCartridge extends ChangeNotifier {
 
   Future<void> unfollowArtist(String artistId) async {}
 
+  bool get supportsUserFollow => false;
+
+  Future<void> followUser(String userId) {
+    throw UnsupportedError('User following is not supported by $displayName');
+  }
+
+  Future<void> unfollowUser(String userId) {
+    throw UnsupportedError('User following is not supported by $displayName');
+  }
+
   Future<void> addPlaylistToFolder({
     required String playlistId,
     required String folderId,

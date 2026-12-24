@@ -111,6 +111,8 @@ class PlaybackEngineState {
     PlaybackSource? source,
     PlaybackSource? preloadedSource,
     bool? isTransitioning,
+    double? audioBitrate,
+    int? audioSampleRate,
     PlaybackEngineError? error,
   }) => PlaybackEngineState(
     isPlaying: isPlaying ?? this.isPlaying,
@@ -122,6 +124,8 @@ class PlaybackEngineState {
     source: source ?? this.source,
     preloadedSource: preloadedSource ?? this.preloadedSource,
     isTransitioning: isTransitioning ?? this.isTransitioning,
+    audioBitrate: audioBitrate ?? this.audioBitrate,
+    audioSampleRate: audioSampleRate ?? this.audioSampleRate,
     error: error ?? this.error,
   );
 

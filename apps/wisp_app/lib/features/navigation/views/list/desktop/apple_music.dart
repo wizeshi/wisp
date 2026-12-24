@@ -41,6 +41,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
   final bool isLiked;
   final bool isLoading;
   final PlaybackContext viewContext;
+  final PlaybackContext? recommendationsViewContext;
 
   final List<GenericSong> songs;
   final List<DateTime?>? datesAdded;
@@ -70,6 +71,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
   final void Function(GenericSimpleAlbum? album)? onOpenAlbum;
   final void Function(GenericSimpleArtist artist)? onOpenArtist;
   final void Function(GenericSong song) onAddRecommendedTrack;
+  final void Function(GenericSong song)? onPlayRecommendedTrack;
   final VoidCallback onRefreshRecommendations;
   final void Function(GenericSimpleUser user)? onOpenUser;
   final ScrollController scrollController;
@@ -90,6 +92,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
     required this.isLiked,
     required this.isLoading,
     required this.viewContext,
+    this.recommendationsViewContext,
     required this.songs,
     this.datesAdded,
     required this.sortedIndices,
@@ -114,6 +117,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
     this.onOpenAlbum,
     this.onOpenArtist,
     required this.onAddRecommendedTrack,
+    this.onPlayRecommendedTrack,
     required this.onRefreshRecommendations,
     this.onOpenUser,
     required this.scrollController,
@@ -688,15 +692,19 @@ class DesktopAppleMusicListView extends StatelessWidget {
             child: TrackRow(
               track: song,
               style: AppStyle.AppleMusic,
-              viewContext: viewContext,
+              viewContext: recommendationsViewContext ?? viewContext,
               index: null,
               playIconLocation: PlayIconLocation.art,
               showAlbumName: false,
               showDuration: false,
               showArtistColumn: true,
               showArtistInline: false,
-              onTap: () => onAddRecommendedTrack(song),
-              onPlayPause: () => onAddRecommendedTrack(song),
+              onTap: onPlayRecommendedTrack != null
+                  ? () => onPlayRecommendedTrack!(song)
+                  : null,
+              onPlayPause: onPlayRecommendedTrack != null
+                  ? () => onPlayRecommendedTrack!(song)
+                  : null,
               onAlbumTap: () => onOpenAlbum?.call(song.album),
               onArtistTap: (artist) => onOpenArtist?.call(artist),
               trailing: GenericFilledButton(

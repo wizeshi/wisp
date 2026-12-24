@@ -140,5 +140,48 @@ void main() {
         'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       );
     });
+
+    test('handles 2-part spotify IDs without throwing RangeError', () {
+      final url = DiscordActivityMapper.buildWispUrlForElement('track', {
+        'source': 'spotify',
+        'id': 'spotify:shortid',
+      });
+      expect(url, 'wisp://play/track/shortid?source=spotify');
+    });
+
+    test('uses track title instead of From Unknown when album is null', () async {
+      final mapper = DiscordActivityMapper(
+        displayNameResolver: (_) => null,
+        shareUrlResolver: ({required source, required type, required id}) async =>
+            null,
+      );
+
+      final track = GenericSong(
+        id: 't_no_album',
+        source: 'youtube',
+        title: 'Standalone Single',
+        artists: [
+          GenericSimpleArtist(
+            id: 'a1',
+            source: 'youtube',
+            name: 'Indie Artist',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 180,
+      );
+
+      final activity = await mapper.mapTrack(
+        track: track,
+        isPlaying: true,
+        position: Duration.zero,
+        duration: const Duration(seconds: 180),
+        includeWispSchemeButton: false,
+      );
+
+      expect(activity.assets?.largeText, 'Standalone Single');
+    });
   });
 }

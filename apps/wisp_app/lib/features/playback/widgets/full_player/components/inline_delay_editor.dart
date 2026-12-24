@@ -27,6 +27,23 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
   late TextEditingController _controller;
   late FocusNode _focusNode;
   Timer? _debounceTimer;
+  bool _isDirty = false;
+
+  void _syncControllerFromCache() {
+    final cached = widget.lyricsCartridge.getDelaySecondsCached(widget.trackId);
+    final formatted = cached.toStringAsFixed(2);
+    if (_controller.text != formatted) {
+      _controller.text = formatted;
+      _controller.selection = TextSelection.collapsed(
+        offset: formatted.length,
+      );
+    }
+  }
+
+  void _handleCartridgeChanged() {
+    if (!mounted || _isDirty || _focusNode.hasFocus) return;
+    _syncControllerFromCache();
+  }
 
   @override
   void initState() {
@@ -35,27 +52,35 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
     _controller = TextEditingController(text: initial.toStringAsFixed(2));
     _focusNode = FocusNode();
     _focusNode.addListener(_handleFocusChanged);
+    widget.lyricsCartridge.addListener(_handleCartridgeChanged);
+    unawaited(widget.lyricsCartridge.ensureDelayLoaded(widget.trackId));
   }
 
   @override
   void didUpdateWidget(InlineDelayEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.lyricsCartridge != widget.lyricsCartridge) {
+      oldWidget.lyricsCartridge.removeListener(_handleCartridgeChanged);
+      widget.lyricsCartridge.addListener(_handleCartridgeChanged);
+    }
     if (oldWidget.trackId != widget.trackId) {
-      if (_debounceTimer?.isActive ?? false) {
+      if (_isDirty || (_debounceTimer?.isActive ?? false)) {
         _debounceTimer?.cancel();
         unawaited(_commit(trackId: oldWidget.trackId));
       }
-      final updated = widget.lyricsCartridge.getDelaySecondsCached(widget.trackId);
-      _controller.text = updated.toStringAsFixed(2);
+      _isDirty = false;
+      _syncControllerFromCache();
+      unawaited(widget.lyricsCartridge.ensureDelayLoaded(widget.trackId));
     }
   }
 
   @override
   void dispose() {
-    if (_debounceTimer?.isActive ?? false) {
+    if (_isDirty || (_debounceTimer?.isActive ?? false)) {
       _debounceTimer?.cancel();
       unawaited(_commit());
     }
+    widget.lyricsCartridge.removeListener(_handleCartridgeChanged);
     _focusNode.removeListener(_handleFocusChanged);
     _controller.dispose();
     _focusNode.dispose();
@@ -66,6 +91,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
     final targetTrackId = trackId ?? widget.trackId;
     final parsed = double.tryParse(_controller.text.trim());
     if (parsed == null) return;
+    _isDirty = false;
     await widget.lyricsCartridge.setDelaySeconds(targetTrackId, parsed);
     if (!mounted) return;
     if (formatText) {
@@ -81,7 +107,11 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
   void _handleFocusChanged() {
     if (!_focusNode.hasFocus) {
       _debounceTimer?.cancel();
-      unawaited(_commit(formatText: true));
+      if (_isDirty) {
+        unawaited(_commit(formatText: true));
+      } else {
+        _syncControllerFromCache();
+      }
     }
   }
 
@@ -111,14 +141,27 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
                   focusNode: _focusNode,
                   textAlign: TextAlign.right,
                   onChanged: (_) {
+                    _isDirty = true;
                     _debounceTimer?.cancel();
                     _debounceTimer = Timer(
                       const Duration(milliseconds: 350),
                       () => unawaited(_commit()),
                     );
                   },
-                  onSubmitted: (_) => _commit(formatText: true),
-                  onEditingComplete: () => _commit(formatText: true),
+                  onSubmitted: (_) {
+                    if (_isDirty) {
+                      unawaited(_commit(formatText: true));
+                    } else {
+                      _syncControllerFromCache();
+                    }
+                  },
+                  onEditingComplete: () {
+                    if (_isDirty) {
+                      unawaited(_commit(formatText: true));
+                    } else {
+                      _syncControllerFromCache();
+                    }
+                  },
                   style: const TextStyle(color: Colors.white, fontSize: 13),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,

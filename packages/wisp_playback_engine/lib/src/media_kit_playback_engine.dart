@@ -316,16 +316,24 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   }
 
   @override
-  Future<void> setVolume(double volume) => _enqueue(() async {
+  Future<void> setVolume(double volume) {
     _volume = volume.clamp(0, 1).toDouble();
-    final standby = _standby;
-    await Future.wait([
-      _active.setVolume(_volume * 100),
-      if (standby != null && _preloadedSource != null)
-        standby.setVolume(_volume * 100),
-    ]);
-    _publishState();
-  });
+    if (_isTransitioning) {
+      _publishState();
+      return Future.value();
+    }
+    return _enqueue(() async {
+      final standby = _standby;
+      await Future.wait([
+        _active.setVolume(_volume * 100),
+        if (standby != null &&
+            _preloadedSource != null &&
+            !_settings.crossfadeEnabled)
+          standby.setVolume(_volume * 100),
+      ]);
+      _publishState();
+    });
+  }
 
   @override
   Future<void> setOutputDevice(String deviceId) => _enqueue(() async {
@@ -388,6 +396,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         if (standby != null) standby.stop(),
       ]);
       await _maybeDisposeStandbyPlayer();
+      _publishState();
     });
   }
 

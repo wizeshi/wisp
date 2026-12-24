@@ -7,5 +7,6 @@ Icon=wisp
 Exec=wisp %U
 Categories=AudioVideo;Audio;Music;Player;
 Keywords=song;music;player;audio;
+MimeType=x-scheme-handler/wisp;x-scheme-handler/wisp-login;x-scheme-handler/discord-1467666801369288923;
 StartupNotify=true
 StartupWMClass=dev.wizeshi.wisp

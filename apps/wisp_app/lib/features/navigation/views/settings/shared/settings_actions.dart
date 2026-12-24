@@ -40,6 +40,52 @@ T? maybeReadProvider<T>(BuildContext context) {
   }
 }
 
+/// Extracts the first `major.minor.patch` triple from a version string.
+List<int>? _extractVersionTriple(String input) {
+  final match = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(input);
+  if (match == null) return null;
+  return [
+    int.parse(match.group(1)!),
+    int.parse(match.group(2)!),
+    int.parse(match.group(3)!),
+  ];
+}
+
+/// Returns whether [input] carries a pre-release label (e.g. `pre-`, `-beta`).
+bool _isPrereleaseVersion(String input) {
+  return RegExp(
+    r'(^|[-_\s])(pre|alpha|beta|rc)([-_.\d\s]|$)',
+    caseSensitive: false,
+  ).hasMatch(input);
+}
+
+/// Compares [currentVersion] against [latestVersion].
+///
+/// Returns `true` if up to date, `false` if an update is available, or `null`
+/// if either version string does not contain a `major.minor.patch` triple.
+bool? isAppVersionUpToDate({
+  required String currentVersion,
+  required String latestVersion,
+}) {
+  final latestParts = _extractVersionTriple(latestVersion);
+  final currentParts = _extractVersionTriple(currentVersion);
+  if (latestParts == null || currentParts == null) {
+    return null;
+  }
+
+  for (var i = 0; i < 3; i++) {
+    if (latestParts[i] > currentParts[i]) return false;
+    if (latestParts[i] < currentParts[i]) return true;
+  }
+
+  if (_isPrereleaseVersion(currentVersion) &&
+      !_isPrereleaseVersion(latestVersion)) {
+    return false;
+  }
+
+  return true;
+}
+
 /// Strips letters and dashes from a version tag (e.g. `pre-1.2.3` -> `1.2.3`).
 String cleanVersionString(String input) {
   return input.replaceAll(RegExp(r'[A-Za-z-]'), '');
@@ -50,11 +96,17 @@ String cleanVersionString(String input) {
 /// Returns `true` if up to date, `false` if an update is available, or `null`
 /// if the check could not complete.
 Future<bool?> fetchIsAppUpToDate() async {
-  final response = await http.get(
-    Uri.parse(
-      'https://api.github.com/repos/${WispInfo.author}/wisp/releases/latest',
-    ),
-  );
+  final response = await http
+      .get(
+        Uri.parse(
+          'https://api.github.com/repos/${WispInfo.author}/wisp/releases/latest',
+        ),
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'Wisp',
+        },
+      )
+      .timeout(const Duration(seconds: 10));
   if (response.statusCode != 200) {
     logger.e(
       '[Settings/About]: Failed to fetch latest release info. Status code: ${response.statusCode}',
@@ -63,32 +115,30 @@ Future<bool?> fetchIsAppUpToDate() async {
   }
 
   final decoded = await JsonUtils.decode(response.body);
-  final latestRaw = decoded is Map ? decoded['name'] as String? : null;
-  if (latestRaw == null) return null;
+  if (decoded is! Map) return null;
+  final tagName = (decoded['tag_name'] as String?)?.trim();
+  final releaseName = (decoded['name'] as String?)?.trim();
+  final latestRaw = (tagName != null && tagName.isNotEmpty)
+      ? tagName
+      : releaseName;
+  if (latestRaw == null || latestRaw.isEmpty) return null;
 
-  final latestParts = cleanVersionString(latestRaw).split('.');
-  final currentParts = cleanVersionString(WispInfo.version).split('.');
-  if (latestParts.length < 3 || currentParts.length < 3) {
-    return null;
-  }
-
-  for (var i = 0; i < 3; i++) {
-    final latest = int.tryParse(latestParts[i]);
-    final current = int.tryParse(currentParts[i]);
-    if (latest == null || current == null) return null;
-    if (latest > current) return false;
-    if (latest < current) return true;
-  }
-  return true;
+  return isAppVersionUpToDate(
+    currentVersion: WispInfo.version,
+    latestVersion: latestRaw,
+  );
 }
 
 /// Opens an external HTTP(S) URL from Settings.
 Future<void> launchExternalSettingsUrl(String url) async {
   final uri = Uri.parse(url);
-  if (await canLaunchUrl(uri)) {
-    await launchUrl(uri);
-  } else {
-    logger.e('[Settings]: Could not launch $url');
+  try {
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      logger.e('[Settings]: Could not launch $url');
+    }
+  } catch (e) {
+    logger.e('[Settings]: Failed to launch $url: $e');
   }
 }
 
@@ -382,12 +432,12 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
   final initialWidgets = List<PausedBackgroundWidget>.from(
     context.read<PreferencesProvider>().pausedBackgroundWidgetsEnabled,
   );
+  var draftWidgets = List<PausedBackgroundWidget>.from(initialWidgets);
   await showDialog<void>(
     context: context,
     builder: (dialogContext) {
       final dialogColors = dialogContext.colors;
       final onPrimary = Theme.of(dialogContext).colorScheme.onPrimary;
-      var draftWidgets = initialWidgets;
       return StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           return AlertDialog(
