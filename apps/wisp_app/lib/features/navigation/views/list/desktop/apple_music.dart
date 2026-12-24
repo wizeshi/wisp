@@ -1,8 +1,8 @@
 // Copyright © 2026 wizeshi
 
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
@@ -26,7 +26,7 @@ import '../view.dart'
         formatListTrackCount,
         formatListTotalDuration;
 
-class DesktopAppleMusicListView extends StatelessWidget {
+class DesktopAppleMusicListView extends StatefulWidget {
   final String id;
   final SharedListType type;
   final String title;
@@ -49,6 +49,8 @@ class DesktopAppleMusicListView extends StatelessWidget {
 
   final ListSortMethod sortMethod;
   final bool sortAscending;
+  final bool pendingShuffle;
+  final RepeatMode pendingRepeatMode;
 
   final bool showRecommendations;
   final List<GenericSong> recommendedSongs;
@@ -98,6 +100,8 @@ class DesktopAppleMusicListView extends StatelessWidget {
     required this.sortedIndices,
     required this.sortMethod,
     required this.sortAscending,
+    this.pendingShuffle = false,
+    this.pendingRepeatMode = RepeatMode.off,
     required this.showRecommendations,
     required this.recommendedSongs,
     required this.isLoadingRecommendations,
@@ -124,69 +128,295 @@ class DesktopAppleMusicListView extends StatelessWidget {
   });
 
   @override
+  State<DesktopAppleMusicListView> createState() =>
+      _DesktopAppleMusicListViewState();
+}
+
+class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
+  static const double _stickyThreshold = 240.0;
+
+  bool _searchExpanded = false;
+  final TextEditingController _searchController = TextEditingController();
+  final ValueNotifier<bool> _showStickyBarNotifier = ValueNotifier<bool>(false);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopAppleMusicListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      oldWidget.scrollController.removeListener(_onScroll);
+      widget.scrollController.addListener(_onScroll);
+      _onScroll();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_onScroll);
+    _searchController.dispose();
+    _showStickyBarNotifier.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!widget.scrollController.hasClients) return;
+    final shouldShow = widget.scrollController.offset > _stickyThreshold;
+    if (shouldShow != _showStickyBarNotifier.value) {
+      _showStickyBarNotifier.value = shouldShow;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isLikedPlaylist =
-        type == SharedListType.playlist && isLikedSongsPlaylistId(id);
+        widget.type == SharedListType.playlist &&
+        isLikedSongsPlaylistId(widget.id);
 
     return SafeArea(
       bottom: false,
-      child: WispSmoothScroll(
-        controller: scrollController,
-        builder: (context, controller, physics) => CustomScrollView(
-          key: PageStorageKey('apple_desktop_${type}_$id'),
-          controller: controller,
-          physics: physics,
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(32, 28, 32, 20),
-                child: _buildHeader(context, isLikedPlaylist),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              sliver: SliverToBoxAdapter(
-                child: LayoutBuilder(
+      child: Stack(
+        children: [
+          WispSmoothScroll(
+            controller: widget.scrollController,
+            builder: (context, controller, physics) => CustomScrollView(
+              key: PageStorageKey('apple_desktop_${widget.type}_${widget.id}'),
+              controller: controller,
+              physics: physics,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 16),
+                    child: _buildHeader(context, isLikedPlaylist),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  sliver: SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return Column(
+                          children: [
+                            _buildTableHeader(context, constraints.maxWidth),
+                            const SizedBox(height: 6),
+                            Divider(
+                              height: 1,
+                              color: context.colors.borderSubtle,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                SliverLayoutBuilder(
                   builder: (context, constraints) {
-                    return Column(
-                      children: [
-                        _buildTableHeader(context, constraints.maxWidth),
-                        const SizedBox(height: 6),
-                        Divider(height: 1, color: context.colors.borderSubtle),
-                      ],
+                    final availableWidth = constraints.crossAxisExtent - 64;
+                    return SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      sliver: _buildSongList(availableWidth),
                     );
                   },
                 ),
-              ),
+                if (widget.showRecommendations)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildRecommendations(context),
+                    ),
+                  ),
+              ],
             ),
-            SliverLayoutBuilder(
-              builder: (context, constraints) {
-                final availableWidth = constraints.crossAxisExtent - 64;
-                return SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  sliver: _buildSongList(availableWidth),
-                );
-              },
-            ),
-            if (showRecommendations)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
-                sliver: SliverToBoxAdapter(
-                  child: _buildRecommendations(context),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _buildStickyBar(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStickyBar(BuildContext context) {
+    final colors = context.colors;
+    return ValueListenableBuilder<bool>(
+      valueListenable: _showStickyBarNotifier,
+      builder: (context, showStickyBar, _) {
+        return IgnorePointer(
+          ignoring: !showStickyBar,
+          child: AnimatedSlide(
+            offset: showStickyBar ? Offset.zero : const Offset(0, -1),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: showStickyBar ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 140),
+              child: Container(
+                height: 56,
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                decoration: BoxDecoration(
+                  color: colors.chrome.withValues(alpha: 0.94),
+                  border: Border(
+                    bottom: BorderSide(color: colors.borderSubtle),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Selector<WispAudioHandler, bool>(
+                      selector: (context, player) =>
+                          player.isPlaying &&
+                          player.currentTrack != null &&
+                          player.playbackContext?.matches(widget.viewContext) ==
+                              true,
+                      builder: (context, isPlayingList, _) {
+                        return GenericIconButton.filled(
+                          onPressed: widget.isLoading ? null : widget.onPlayAll,
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .primary,
+                          minimumSize: const Size(36, 36),
+                          padding: EdgeInsets.zero,
+                          borderRadius: BorderRadius.circular(18),
+                          icon: Icon(
+                            isPlayingList
+                                ? context.tokens.pauseIcon
+                                : context.tokens.playIcon,
+                            size: 18,
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildInlineSearchControl(
+    BuildContext context, {
+    required double maxExpandedWidth,
+  }) {
+    final colors = context.colors;
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeInOut,
+      width: _searchExpanded ? maxExpandedWidth : 40,
+      height: 36,
+      child: _searchExpanded
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.inputFill,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.borderSubtle),
+              ),
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.centerRight,
+                  minWidth: maxExpandedWidth,
+                  maxWidth: maxExpandedWidth,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 8),
+                      Icon(
+                        CupertinoIcons.search,
+                        size: 16,
+                        color: colors.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          autofocus: true,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Filter in list',
+                            hintStyle: TextStyle(
+                              color: colors.textMuted,
+                              fontSize: 13,
+                            ),
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                            ),
+                          ),
+                          onChanged: widget.onSearchQueryChanged,
+                        ),
+                      ),
+                      GenericIconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        tooltip: 'Clear filter',
+                        icon: Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          size: 16,
+                          color: colors.textMuted,
+                        ),
+                        onPressed: () {
+                          _searchController.clear();
+                          widget.onSearchQueryChanged('');
+                          setState(() => _searchExpanded = false);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : GenericIconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(
+                minWidth: 40,
+                minHeight: 36,
+              ),
+              tooltip: 'Filter in list',
+              icon: Icon(
+                CupertinoIcons.search,
+                color: primary,
+                size: 22,
+              ),
+              onPressed: () => setState(() => _searchExpanded = true),
+            ),
     );
   }
 
   Widget _buildHeader(BuildContext context, bool isLikedPlaylist) {
     final colors = context.colors;
-    final width = MediaQuery.of(context).size.width;
+    final width = MediaQuery.sizeOf(context).width;
     final headerHeight = (width * 0.125).clamp(240.0, 340.0);
     final baseFontSize = (width * 0.00075).clamp(1.0, 1.4);
-    final descriptionText = description?.trim();
+    final descriptionText = widget.description?.trim();
     final hasDescription =
         descriptionText != null && descriptionText.isNotEmpty;
 
@@ -208,11 +438,11 @@ class DesktopAppleMusicListView extends StatelessWidget {
                   child: isLikedPlaylist
                       ? const LikedSongsArt()
                       : ArtworkThumbnail(
-                          source: ArtworkSource.fromUrl(imageUrl),
+                          source: ArtworkSource.fromUrl(widget.imageUrl),
                           size: ArtworkSize.large,
                           sizeOverride: 220,
                           borderRadius: BorderRadius.circular(12),
-                          fallbackIcon: type == SharedListType.playlist
+                          fallbackIcon: widget.type == SharedListType.playlist
                               ? Icons.playlist_play
                               : Icons.album,
                           placeholderColor: colors.artworkPlaceholder,
@@ -227,7 +457,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
                   children: [
                     const SizedBox(height: 6),
                     Text(
-                      title,
+                      widget.title,
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 52 * baseFontSize,
@@ -250,24 +480,25 @@ class DesktopAppleMusicListView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     const SizedBox(height: 8),
-                    if (totalTracks > 0 || totalDurationSecs > 0)
+                    if (widget.totalTracks > 0 || widget.totalDurationSecs > 0)
                       Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         runSpacing: 4,
                         children: [
-                          if (totalTracks > 0)
+                          if (widget.totalTracks > 0)
                             Text(
-                              formatListTrackCount(totalTracks),
+                              formatListTrackCount(widget.totalTracks),
                               style: TextStyle(color: colors.textSecondary),
                             ),
-                          if (totalTracks > 0 && totalDurationSecs > 0)
+                          if (widget.totalTracks > 0 &&
+                              widget.totalDurationSecs > 0)
                             Text(
                               ' • ',
                               style: TextStyle(color: colors.textSecondary),
                             ),
-                          if (totalDurationSecs > 0)
+                          if (widget.totalDurationSecs > 0)
                             Text(
-                              formatListTotalDuration(totalDurationSecs),
+                              formatListTotalDuration(widget.totalDurationSecs),
                               style: TextStyle(color: colors.textSecondary),
                             ),
                         ],
@@ -277,23 +508,26 @@ class DesktopAppleMusicListView extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       runSpacing: 4,
                       children: [
-                        if ((subtitleImageUrl ?? '').isNotEmpty) ...[
+                        if ((widget.subtitleImageUrl ?? '').isNotEmpty) ...[
                           ArtworkThumbnail(
-                            source: ArtworkSource.network(subtitleImageUrl!),
+                            source: ArtworkSource.network(
+                              widget.subtitleImageUrl!,
+                            ),
                             size: ArtworkSize.tiny,
                             sizeOverride: 20.0,
                             semanticLabel:
-                                'Profile Picture of ${subtitleUser?.displayName ?? subtitle ?? ''}',
+                                'Profile Picture of ${widget.subtitleUser?.displayName ?? widget.subtitle ?? ''}',
                             shape: ArtworkShape.circle,
                           ),
                           const SizedBox(width: 6),
                         ],
-                        if (subtitleUser != null)
+                        if (widget.subtitleUser != null)
                           HoverUnderline(
                             cursor: SystemMouseCursors.click,
-                            onTap: () => onOpenUser?.call(subtitleUser!),
+                            onTap: () =>
+                                widget.onOpenUser?.call(widget.subtitleUser!),
                             builder: (isHovering) => Text(
-                              subtitleUser!.displayName,
+                              widget.subtitleUser!.displayName,
                               style: TextStyle(
                                 color: colors.textPrimary,
                                 fontWeight: FontWeight.w500,
@@ -303,15 +537,17 @@ class DesktopAppleMusicListView extends StatelessWidget {
                               ),
                             ),
                           )
-                        else if (subtitleArtists != null &&
-                            subtitleArtists!.isNotEmpty)
-                          ...subtitleArtists!.asMap().entries.map((entry) {
+                        else if (widget.subtitleArtists != null &&
+                            widget.subtitleArtists!.isNotEmpty)
+                          ...widget.subtitleArtists!.asMap().entries.map((
+                            entry,
+                          ) {
                             final index = entry.key;
                             final artist = entry.value;
                             return [
                               HoverUnderline(
                                 cursor: SystemMouseCursors.click,
-                                onTap: () => onOpenArtist?.call(artist),
+                                onTap: () => widget.onOpenArtist?.call(artist),
                                 builder: (isHovering) => Text(
                                   artist.name,
                                   style: TextStyle(
@@ -323,16 +559,17 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (index < subtitleArtists!.length - 1)
+                              if (index < widget.subtitleArtists!.length - 1)
                                 Text(
                                   ', ',
                                   style: TextStyle(color: colors.textPrimary),
                                 ),
                             ];
                           }).expand((item) => item)
-                        else if (subtitle != null && subtitle!.isNotEmpty)
+                        else if (widget.subtitle != null &&
+                            widget.subtitle!.isNotEmpty)
                           Text(
-                            subtitle!,
+                            widget.subtitle!,
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontWeight: FontWeight.w500,
@@ -351,13 +588,15 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                   player.isPlaying &&
                                   player.currentTrack != null &&
                                   player.playbackContext?.matches(
-                                        viewContext,
+                                        widget.viewContext,
                                       ) ==
                                       true,
                               builder: (context, isPlayingList, _) {
                                 return _buildPlaybackButton(
                                   context,
-                                  onPressed: isLoading ? null : onPlayAll,
+                                  onPressed: widget.isLoading
+                                      ? null
+                                      : widget.onPlayAll,
                                   icon: isPlayingList
                                       ? context.tokens.pauseIcon
                                       : context.tokens.playIcon,
@@ -369,50 +608,107 @@ class DesktopAppleMusicListView extends StatelessWidget {
                             const SizedBox(width: 8),
                             Selector<WispAudioHandler, bool>(
                               selector: (context, player) =>
-                                  player.shuffleEnabled,
+                                  player.currentTrack != null &&
+                                      player.playbackContext?.matches(
+                                            widget.viewContext,
+                                          ) ==
+                                          true
+                                  ? player.shuffleEnabled
+                                  : widget.pendingShuffle,
                               builder: (context, shuffleActive, _) {
                                 return _buildPlaybackButton(
                                   context,
-                                  onPressed: isLoading ? null : onShuffle,
+                                  onPressed: widget.isLoading
+                                      ? null
+                                      : widget.onShuffle,
                                   icon: context.tokens.shuffleIcon,
                                   label: 'Shuffle',
                                   isCompact: isCompact,
+                                  isHighlighted: shuffleActive,
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 4),
+                            Selector<WispAudioHandler, RepeatMode>(
+                              selector: (context, player) =>
+                                  player.currentTrack != null &&
+                                      player.playbackContext?.matches(
+                                            widget.viewContext,
+                                          ) ==
+                                          true
+                                  ? player.repeatMode
+                                  : widget.pendingRepeatMode,
+                              builder: (context, repeatMode, _) {
+                                final isActive = repeatMode != RepeatMode.off;
+                                final primary = Theme.of(
+                                  context,
+                                ).colorScheme.primary;
+                                return GenericIconButton(
+                                  tooltip: 'Repeat',
+                                  onPressed: widget.isLoading
+                                      ? null
+                                      : widget.onToggleLoop,
+                                  icon: Icon(
+                                    repeatMode == RepeatMode.one
+                                        ? CupertinoIcons.repeat_1
+                                        : CupertinoIcons.repeat,
+                                    color: isActive
+                                        ? primary
+                                        : colors.textSecondary,
+                                    size: 22,
+                                  ),
                                 );
                               },
                             ),
                           ],
                         ),
-                        Row(
-                          children: [
-                            if (type == SharedListType.album)
-                              GenericIconButton(
-                                onPressed: onToggleLike,
-                                icon: Icon(
-                                  isLiked
-                                      ? CupertinoIcons.heart_fill
-                                      : CupertinoIcons.heart,
-                                  color: Theme.of(context).colorScheme.primary,
-                                  size: 24,
-                                ),
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              _buildInlineSearchControl(
+                                context,
+                                maxExpandedWidth: isCompact ? 150.0 : 200.0,
                               ),
+                              if (widget.type == SharedListType.album)
+                                GenericIconButton(
+                                  onPressed: widget.onToggleLike,
+                                  icon: Icon(
+                                    widget.isLiked
+                                        ? CupertinoIcons.heart_fill
+                                        : CupertinoIcons.heart,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    size: 24,
+                                  ),
+                                ),
                             GenericIconButton(
                               onPressed: () async {
-                                final metadataManager = context.read<MetadataManager>();
+                                final metadataManager = context
+                                    .read<MetadataManager>();
                                 final url = await metadataManager.getShareUrl(
-                                  source: viewContext.source,
-                                  type: type == SharedListType.playlist
-                                      ? "playlist"
-                                      : "album",
-                                  id: id,
+                                  source: widget.viewContext.source,
+                                  type: widget.type == SharedListType.playlist
+                                      ? 'playlist'
+                                      : 'album',
+                                  id: widget.id,
                                 );
                                 if (!context.mounted) return;
                                 if (url == null || url.isEmpty) {
-                                  context.showWarningAlert('Share URL is not supported by this cartridge');
+                                  context.showWarningAlert(
+                                    'Share URL is not supported by this cartridge',
+                                  );
                                   return;
                                 }
-                                await Clipboard.setData(ClipboardData(text: url));
+                                await Clipboard.setData(
+                                  ClipboardData(text: url),
+                                );
                                 if (!context.mounted) return;
-                                context.showSuccessAlert('Link copied to clipboard');
+                                context.showSuccessAlert(
+                                  'Link copied to clipboard',
+                                );
                               },
                               icon: Icon(
                                 CupertinoIcons.link,
@@ -421,7 +717,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
                               ),
                             ),
                             GenericIconButton(
-                              onPressed: onDownloadAll,
+                              onPressed: widget.onDownloadAll,
                               icon: Icon(
                                 CupertinoIcons.arrow_down_circle,
                                 color: Theme.of(context).colorScheme.primary,
@@ -432,7 +728,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
                               builder: (buttonContext) {
                                 return GenericIconButton(
                                   onPressed: () =>
-                                      onContextMenu(buttonContext, null),
+                                      widget.onContextMenu(buttonContext, null),
                                   icon: Icon(
                                     context.tokens.moreIcon,
                                     color: Theme.of(
@@ -443,7 +739,8 @@ class DesktopAppleMusicListView extends StatelessWidget {
                                 );
                               },
                             ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -463,11 +760,15 @@ class DesktopAppleMusicListView extends StatelessWidget {
     required IconData icon,
     required String label,
     required bool isCompact,
+    bool isHighlighted = false,
   }) {
+    final primary = Theme.of(context).colorScheme.primary;
     if (isCompact) {
       return GenericIconButton.filled(
         onPressed: onPressed,
-        backgroundColor: Theme.of(context).colorScheme.primary,
+        backgroundColor: isHighlighted
+            ? primary.withValues(alpha: 0.85)
+            : primary,
         minimumSize: const Size(40, 36),
         padding: EdgeInsets.zero,
         borderRadius: BorderRadius.circular(6),
@@ -490,7 +791,7 @@ class DesktopAppleMusicListView extends StatelessWidget {
 
   Widget _buildTableHeader(BuildContext context, double availableWidth) {
     final colors = context.colors;
-    final isPlaylist = type == SharedListType.playlist;
+    final isPlaylist = widget.type == SharedListType.playlist;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -558,11 +859,11 @@ class DesktopAppleMusicListView extends StatelessWidget {
     Widget? icon,
   }) {
     final colors = context.colors;
-    final isSelected = sortMethod == method;
+    final isSelected = widget.sortMethod == method;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () => onSort(method),
+        onTap: () => widget.onSort(method),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -579,7 +880,9 @@ class DesktopAppleMusicListView extends StatelessWidget {
             if (isSelected) ...[
               const SizedBox(width: 4),
               Icon(
-                sortAscending ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                widget.sortAscending
+                    ? Icons.arrow_drop_up
+                    : Icons.arrow_drop_down,
                 color: colors.textPrimary,
                 size: 16,
               ),
@@ -591,22 +894,22 @@ class DesktopAppleMusicListView extends StatelessWidget {
   }
 
   Widget _buildSongList(double availableWidth) {
-    final isPlaylist = type == SharedListType.playlist;
+    final isPlaylist = widget.type == SharedListType.playlist;
 
     return SliverFixedExtentList(
       itemExtent: 64.0,
       delegate: SliverChildBuilderDelegate((context, rowIndex) {
-        if (rowIndex >= sortedIndices.length) return null;
-        final originalIndex = sortedIndices[rowIndex];
-        if (originalIndex >= songs.length) return null;
-        final song = songs[originalIndex];
+        if (rowIndex >= widget.sortedIndices.length) return null;
+        final originalIndex = widget.sortedIndices[rowIndex];
+        if (originalIndex >= widget.songs.length) return null;
+        final song = widget.songs[originalIndex];
 
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: TrackRow(
             track: song,
             style: AppStyle.AppleMusic,
-            viewContext: viewContext,
+            viewContext: widget.viewContext,
             index: null,
             playIconLocation: PlayIconLocation.art,
             showAlbumName: isPlaylist && availableWidth > 600,
@@ -623,17 +926,17 @@ class DesktopAppleMusicListView extends StatelessWidget {
                 ),
               ),
             ),
-            onTap: () => onPlayTrack(rowIndex),
-            onPlayPause: () => onPlayTrack(rowIndex),
-            onAlbumTap: () => onOpenAlbum?.call(song.album),
-            onArtistTap: (artist) => onOpenArtist?.call(artist),
+            onTap: () => widget.onPlayTrack(rowIndex),
+            onPlayPause: () => widget.onPlayTrack(rowIndex),
+            onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+            onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
             onMoreTap: (buttonContext) =>
-                onTrackContextMenu(buttonContext, song, null),
+                widget.onTrackContextMenu(buttonContext, song, null),
             onSecondaryTapDown: (details) =>
-                onTrackContextMenu(context, song, details.globalPosition),
+                widget.onTrackContextMenu(context, song, details.globalPosition),
           ),
         );
-      }, childCount: sortedIndices.length, addAutomaticKeepAlives: false),
+      }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
     );
   }
 
@@ -661,16 +964,16 @@ class DesktopAppleMusicListView extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    "based on what's in this playlist",
-                    style: TextStyle(fontSize: 13, color: colors.textSecondary),
+                    'Based on what is in this playlist',
+                    style: TextStyle(fontSize: 13, color: colors.textMuted),
                   ),
                 ],
               ),
-              GenericFilledButton.icon(
-                onPressed: isLoadingRecommendations
+              GenericOutlinedButton.icon(
+                onPressed: widget.isLoadingRecommendations
                     ? null
-                    : onRefreshRecommendations,
-                icon: isLoadingRecommendations
+                    : widget.onRefreshRecommendations,
+                icon: widget.isLoadingRecommendations
                     ? const SizedBox(
                         width: 14,
                         height: 14,
@@ -683,34 +986,37 @@ class DesktopAppleMusicListView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        ...recommendedSongs.map((song) {
-          final isAdding = addingRecommendationTrackIDs.contains(song.id);
-          final isAdded = addedRecommendationTrackIDs.contains(song.id);
+        ...widget.recommendedSongs.map((song) {
+          final isAdding = widget.addingRecommendationTrackIDs.contains(
+            song.id,
+          );
+          final isAdded = widget.addedRecommendationTrackIDs.contains(song.id);
 
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: TrackRow(
               track: song,
               style: AppStyle.AppleMusic,
-              viewContext: recommendationsViewContext ?? viewContext,
+              viewContext:
+                  widget.recommendationsViewContext ?? widget.viewContext,
               index: null,
               playIconLocation: PlayIconLocation.art,
               showAlbumName: false,
               showDuration: false,
               showArtistColumn: true,
               showArtistInline: false,
-              onTap: onPlayRecommendedTrack != null
-                  ? () => onPlayRecommendedTrack!(song)
+              onTap: widget.onPlayRecommendedTrack != null
+                  ? () => widget.onPlayRecommendedTrack!(song)
                   : null,
-              onPlayPause: onPlayRecommendedTrack != null
-                  ? () => onPlayRecommendedTrack!(song)
+              onPlayPause: widget.onPlayRecommendedTrack != null
+                  ? () => widget.onPlayRecommendedTrack!(song)
                   : null,
-              onAlbumTap: () => onOpenAlbum?.call(song.album),
-              onArtistTap: (artist) => onOpenArtist?.call(artist),
+              onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+              onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
               trailing: GenericFilledButton(
                 onPressed: (isAdding || isAdded)
                     ? null
-                    : () => onAddRecommendedTrack(song),
+                    : () => widget.onAddRecommendedTrack(song),
                 child: isAdding
                     ? const SizedBox(
                         width: 14,

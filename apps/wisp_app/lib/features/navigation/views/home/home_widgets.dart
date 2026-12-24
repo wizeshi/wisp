@@ -10,6 +10,7 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/special_card.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
@@ -20,13 +21,29 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'home_view_data.dart';
 
-Widget? buildHomeCard(dynamic item, {bool useSpecialCardStyle = false}) =>
-    switch (item) {
-      GenericPlaylist playlist => PlaylistCard(playlist: playlist),
-      GenericAlbum album => AlbumCard(album: album),
-      GenericSimpleArtist artist => ArtistCard(artist: artist),
-      _ => null,
-    };
+Widget? buildHomeCard(
+  dynamic item, {
+  bool useSpecialCardStyle = false,
+  String? specialEyebrow,
+  bool compactSpecial = false,
+}) {
+  if (useSpecialCardStyle &&
+      (item is GenericPlaylist ||
+          item is GenericAlbum ||
+          item is GenericSimpleArtist)) {
+    return SpecialCard(
+      item: item,
+      eyebrow: specialEyebrow,
+      compact: compactSpecial,
+    );
+  }
+  return switch (item) {
+    GenericPlaylist playlist => PlaylistCard(playlist: playlist),
+    GenericAlbum album => AlbumCard(album: album),
+    GenericSimpleArtist artist => ArtistCard(artist: artist),
+    _ => null,
+  };
+}
 
 Widget buildHomeSection(
   String title,
@@ -41,9 +58,13 @@ Widget buildHomeSection(
     showTitle: showTitle,
     expandItemsToRailWidth: expandCardsToRowWidth,
     itemWidth: 200,
-    itemHeight: useSpecialCardStyle ? 168 : null,
+    itemHeight: useSpecialCardStyle ? 184 : null,
     itemBuilder: (context, item) =>
-        buildHomeCard(item, useSpecialCardStyle: useSpecialCardStyle) ??
+        buildHomeCard(
+          item,
+          useSpecialCardStyle: useSpecialCardStyle,
+          specialEyebrow: title,
+        ) ??
         const SizedBox.shrink(),
   );
 }

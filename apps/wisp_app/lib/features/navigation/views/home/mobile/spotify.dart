@@ -32,7 +32,7 @@ class MobileSpotifyHome extends StatelessWidget {
     ];
   }
 
-  List<Widget> _buildDynamicSections() {
+  List<Widget> _buildDynamicSections({int? skipIndex}) {
     if (data.homeSections.isEmpty) return const [];
     final widgets = <Widget>[];
 
@@ -40,10 +40,14 @@ class MobileSpotifyHome extends StatelessWidget {
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
       if (entry.value.isEmpty) continue;
+      final items = i == skipIndex
+          ? entry.value.skip(1).toList(growable: false)
+          : entry.value;
+      if (items.isEmpty) continue;
       widgets.add(
         buildHomeSection(
           entry.key,
-          entry.value,
+          items,
           showTitle: true,
         ),
       );
@@ -65,7 +69,25 @@ class MobileSpotifyHome extends StatelessWidget {
       }
     }
 
-    final dynamicSections = _buildDynamicSections();
+    final dynamicEntries = data.homeSections.isEmpty
+        ? const <MapEntry<String, List<dynamic>>>[]
+        : data.homeSections.entries.skip(1).toList(growable: false);
+    final newMusicIndex = dynamicEntries.indexWhere(
+      (entry) => entry.key.trim().toLowerCase() == 'new music',
+    );
+    final featuredCard =
+        newMusicIndex >= 0 && dynamicEntries[newMusicIndex].value.isNotEmpty
+            ? buildHomeCard(
+                dynamicEntries[newMusicIndex].value.first,
+                useSpecialCardStyle: true,
+                specialEyebrow: dynamicEntries[newMusicIndex].key,
+                compactSpecial: true,
+              )
+            : null;
+
+    final dynamicSections = _buildDynamicSections(
+      skipIndex: featuredCard != null ? newMusicIndex : null,
+    );
 
     return SafeArea(
       bottom: false,
@@ -108,6 +130,14 @@ class MobileSpotifyHome extends StatelessWidget {
                     Expanded(child: Column(children: rightQuickTiles)),
                   ],
                 ),
+              ),
+            ),
+
+          if (featuredCard != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: SizedBox(height: 152, child: featuredCard),
               ),
             ),
 

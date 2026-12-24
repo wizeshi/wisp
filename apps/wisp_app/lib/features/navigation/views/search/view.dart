@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -91,9 +92,12 @@ class _SearchViewState extends State<SearchView> {
 
   static const int _desktopTopSongsCount = 4;
 
-  double _desktopTopPanelHeight() {
-    const rowTotalHeight = 70.0;
-    return rowTotalHeight * _desktopTopSongsCount;
+  double _desktopTopPanelHeight(AppStyle style) {
+    const rowHeight = 48.0;
+    const rowVerticalPadding = 8.0;
+    const rowTotalHeight = rowHeight + (rowVerticalPadding * 2);
+    final originalFrameOverhead = style == AppStyle.Original ? 14.0 : 0.0;
+    return (rowTotalHeight * _desktopTopSongsCount) + originalFrameOverhead;
   }
 
   @override
@@ -410,13 +414,25 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _buildSearchField() {
     final colors = context.colors;
+    final tokens = context.tokens;
+    final style = context.appStyle;
+    final isApple = style == AppStyle.AppleMusic;
+    final isOriginal = style == AppStyle.Original;
+    final radius = isOriginal ? 999.0 : (isApple ? 10.0 : 8.0);
+    final borderSide = isApple
+        ? BorderSide(color: colors.borderSubtle, width: 0.75)
+        : BorderSide.none;
+    final clearIcon = isApple
+        ? CupertinoIcons.clear_circled_solid
+        : (isOriginal ? Icons.close_rounded : Icons.clear);
+
     return TextField(
       controller: _searchController,
       style: TextStyle(color: colors.textPrimary),
       decoration: InputDecoration(
         hintText: 'What do you want to listen to?',
         hintStyle: TextStyle(color: colors.textMuted),
-        prefixIcon: Icon(Icons.search, color: colors.textSecondary),
+        prefixIcon: Icon(tokens.searchIcon, color: colors.textSecondary),
         suffixIcon: ValueListenableBuilder<TextEditingValue>(
           valueListenable: _searchController,
           builder: (context, value, _) {
@@ -424,7 +440,7 @@ class _SearchViewState extends State<SearchView> {
               return const SizedBox.shrink();
             }
             return GenericIconButton(
-              icon: Icon(Icons.clear, color: colors.textSecondary),
+              icon: Icon(clearIcon, color: colors.textSecondary),
               onPressed: _clearSearch,
             );
           },
@@ -432,8 +448,18 @@ class _SearchViewState extends State<SearchView> {
         filled: true,
         fillColor: colors.inputFill,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(radius),
+          borderSide: borderSide,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radius),
+          borderSide: borderSide,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radius),
+          borderSide: isApple
+              ? BorderSide(color: Theme.of(context).colorScheme.primary)
+              : borderSide,
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
@@ -531,6 +557,12 @@ class _SearchViewState extends State<SearchView> {
     }
 
     final colors = context.colors;
+    final style = context.appStyle;
+    final isApple = style == AppStyle.AppleMusic;
+    final isOriginal = style == AppStyle.Original;
+    final primary = Theme.of(context).colorScheme.primary;
+    final chipRadius = isOriginal ? 16.0 : (isApple ? 10.0 : 20.0);
+
     return WispSingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -543,8 +575,11 @@ class _SearchViewState extends State<SearchView> {
                 _labelForTab(tab),
                 style: TextStyle(
                   color: isSelected
-                      ? Theme.of(context).colorScheme.onPrimary
+                      ? (isOriginal
+                            ? primary
+                            : Theme.of(context).colorScheme.onPrimary)
                       : colors.textPrimary,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
               selected: isSelected,
@@ -553,11 +588,17 @@ class _SearchViewState extends State<SearchView> {
               backgroundColor: colors.isDark
                   ? colors.surfaceElevated
                   : colors.surfaceSubtle,
-              selectedColor: Theme.of(context).colorScheme.primary,
+              selectedColor: isOriginal
+                  ? primary.withValues(alpha: colors.isDark ? 0.22 : 0.14)
+                  : primary,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(chipRadius),
               ),
-              side: const BorderSide(color: Colors.transparent),
+              side: isOriginal && isSelected
+                  ? BorderSide(color: primary.withValues(alpha: 0.45))
+                  : (isApple && !isSelected
+                        ? BorderSide(color: colors.borderSubtle, width: 0.75)
+                        : const BorderSide(color: Colors.transparent)),
             ),
           );
         }).toList(),
@@ -747,25 +788,45 @@ class _SearchViewState extends State<SearchView> {
   Widget _buildDesktopTopRow(List<GenericSong> songs) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        const headerHeight = 36.0;
         final isCompact = constraints.maxWidth < 1060;
-        final effectiveHeight = _desktopTopPanelHeight();
+        final effectiveHeight = _desktopTopPanelHeight(context.appStyle);
         final hasMoreSongs = songs.length > _desktopTopSongsCount;
         final songsMaxItems =
             _showAllDesktopSongs ? songs.length : _desktopTopSongsCount;
 
-        final songsHeader = Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            _buildSectionTitle('Songs'),
-            if (hasMoreSongs)
-              GenericTextButton(
-                onPressed: () {
-                  setState(() => _showAllDesktopSongs = !_showAllDesktopSongs);
-                },
-                child: Text(_showAllDesktopSongs ? 'Show less' : 'See all'),
-              ),
-          ],
+        final bestMatchHeader = SizedBox(
+          height: headerHeight,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _buildSectionTitle('Best Match'),
+          ),
+        );
+
+        final songsHeader = SizedBox(
+          height: headerHeight,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _buildSectionTitle('Songs'),
+              if (hasMoreSongs)
+                GenericTextButton(
+                  onPressed: () {
+                    setState(
+                      () => _showAllDesktopSongs = !_showAllDesktopSongs,
+                    );
+                  },
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  visualDensity: VisualDensity.compact,
+                  child: Text(_showAllDesktopSongs ? 'Show less' : 'See all'),
+                ),
+            ],
+          ),
         );
 
         final songsPanel = _showAllDesktopSongs
@@ -784,12 +845,12 @@ class _SearchViewState extends State<SearchView> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSectionTitle('Best Match'),
+              bestMatchHeader,
               const SizedBox(height: 16),
               topResultPanel,
               const SizedBox(height: 24),
               songsHeader,
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
               songsPanel,
             ],
           );
@@ -803,8 +864,8 @@ class _SearchViewState extends State<SearchView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildSectionTitle('Best Match'),
-                  const SizedBox(height: 20),
+                  bestMatchHeader,
+                  const SizedBox(height: 16),
                   topResultPanel,
                 ],
               ),
@@ -816,7 +877,7 @@ class _SearchViewState extends State<SearchView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   songsHeader,
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                   songsPanel,
                 ],
               ),
@@ -828,11 +889,23 @@ class _SearchViewState extends State<SearchView> {
   }
 
   Widget _buildSectionTitle(String label) {
+    final style = context.appStyle;
+    final fontSize = switch (style) {
+      AppStyle.AppleMusic => 24.0,
+      AppStyle.Original => 26.0,
+      AppStyle.Spotify => 28.0,
+    };
+    final letterSpacing = switch (style) {
+      AppStyle.AppleMusic => -0.4,
+      AppStyle.Original => -0.2,
+      AppStyle.Spotify => 0.0,
+    };
     return Text(
       label,
       style: TextStyle(
         color: context.colors.textPrimary,
-        fontSize: 28,
+        fontSize: fontSize,
+        letterSpacing: letterSpacing,
         fontWeight: FontWeight.w700,
         height: 1,
       ),
@@ -895,17 +968,22 @@ class _SearchViewState extends State<SearchView> {
       source: searchSource,
     );
 
-    return Column(
+    final colors = context.colors;
+    final tokens = context.tokens;
+    final style = context.appStyle;
+    final isOriginal = style == AppStyle.Original;
+
+    final list = Column(
       mainAxisSize: MainAxisSize.min,
       children: visibleSongs.map((track) {
         return TrackRow(
           track: track,
           viewContext: searchContext,
           height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           showArtistInline: true,
           showDuration: true,
-          durationColumnWidth: 60,
+          durationColumnWidth: tokens.trackRowDurationWidth,
           onArtistTap: (artist) {
             AppNavigation.instance.openArtist(
               context,
@@ -950,6 +1028,21 @@ class _SearchViewState extends State<SearchView> {
         );
       }).toList(),
     );
+
+    if (isOriginal) {
+      return Container(
+        alignment: Alignment.topCenter,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: list,
+      );
+    }
+
+    return list;
   }
 
   Widget _buildSourceSelector(
@@ -957,11 +1050,23 @@ class _SearchViewState extends State<SearchView> {
     String selectedSource,
   ) {
     final colors = context.colors;
+    final style = context.appStyle;
+    final selectorRadius = switch (style) {
+      AppStyle.Original => 999.0,
+      AppStyle.AppleMusic => 10.0,
+      AppStyle.Spotify => 8.0,
+    };
+    final fallbackMusicIcon = switch (style) {
+      AppStyle.AppleMusic => CupertinoIcons.music_note,
+      AppStyle.Original => Icons.music_note_rounded,
+      AppStyle.Spotify => Icons.music_note,
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(selectorRadius),
         border: Border.all(color: colors.borderSubtle),
       ),
       child: DropdownButtonHideUnderline(
@@ -975,7 +1080,7 @@ class _SearchViewState extends State<SearchView> {
                   cartridgeId: source,
                   type: 'metadata',
                   size: 18,
-                  fallbackIcon: Icons.music_note,
+                  fallbackIcon: fallbackMusicIcon,
                 ),
               )
               .toList(),
@@ -987,7 +1092,7 @@ class _SearchViewState extends State<SearchView> {
                     cartridgeId: source,
                     type: 'metadata',
                     size: 18,
-                    fallbackIcon: Icons.music_note,
+                    fallbackIcon: fallbackMusicIcon,
                   ),
                 ),
               )
@@ -1059,8 +1164,20 @@ class _SearchViewState extends State<SearchView> {
   }
 
   Widget _buildMobileHistoryItem(String query) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
+    final colors = context.colors;
+    final tokens = context.tokens;
+    final style = context.appStyle;
+    final isApple = style == AppStyle.AppleMusic;
+    final isOriginal = style == AppStyle.Original;
+    final historyIcon = isApple
+        ? CupertinoIcons.clock
+        : (isOriginal ? Icons.history_rounded : Icons.history);
+    final closeIcon = isApple
+        ? CupertinoIcons.xmark
+        : (isOriginal ? Icons.close_rounded : Icons.close);
+
+    final row = InkWell(
+      borderRadius: tokens.cardRadius,
       onTap: () {
         _searchController.text = query;
         _searchController.selection = TextSelection.collapsed(
@@ -1069,16 +1186,19 @@ class _SearchViewState extends State<SearchView> {
         _searchState.submit();
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        padding: EdgeInsets.symmetric(
+          horizontal: isOriginal ? 12 : 4,
+          vertical: 10,
+        ),
         child: Row(
           children: [
-            Icon(Icons.history, size: 18, color: context.colors.textMuted),
+            Icon(historyIcon, size: 18, color: colors.textMuted),
             const SizedBox(width: 14),
             Expanded(
               child: Text(
                 query,
                 style: TextStyle(
-                  color: context.colors.textPrimary,
+                  color: colors.textPrimary,
                   fontSize: 14,
                 ),
                 overflow: TextOverflow.ellipsis,
@@ -1090,9 +1210,9 @@ class _SearchViewState extends State<SearchView> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                 child: Icon(
-                  Icons.close,
+                  closeIcon,
                   size: 16,
-                  color: context.colors.textMuted,
+                  color: colors.textMuted,
                 ),
               ),
             ),
@@ -1100,15 +1220,39 @@ class _SearchViewState extends State<SearchView> {
         ),
       ),
     );
+
+    if (isOriginal) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Material(
+          color: colors.surface,
+          borderRadius: tokens.cardRadius,
+          child: row,
+        ),
+      );
+    }
+
+    if (isApple) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row,
+          Divider(height: 1, indent: 36, color: colors.borderSubtle),
+        ],
+      );
+    }
+
+    return row;
   }
 
   Widget _buildPromptState() {
     final colors = context.colors;
+    final tokens = context.tokens;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.search, size: 64, color: colors.textMuted),
+          Icon(tokens.searchIcon, size: 64, color: colors.textMuted),
           const SizedBox(height: 14),
           Text(
             'Search for songs, artists, albums, or playlists',
@@ -1122,11 +1266,22 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _buildErrorState() {
     final colors = context.colors;
+    final style = context.appStyle;
+    final errorIcon = switch (style) {
+      AppStyle.AppleMusic => CupertinoIcons.exclamationmark_circle,
+      AppStyle.Original => Icons.error_outline_rounded,
+      AppStyle.Spotify => Icons.error_outline,
+    };
+    final retryIcon = switch (style) {
+      AppStyle.AppleMusic => CupertinoIcons.refresh,
+      AppStyle.Original => Icons.refresh_rounded,
+      AppStyle.Spotify => Icons.refresh,
+    };
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline, size: 64, color: colors.textMuted),
+          Icon(errorIcon, size: 64, color: colors.textMuted),
           const SizedBox(height: 16),
           Text(
             'Something went wrong',
@@ -1141,7 +1296,7 @@ class _SearchViewState extends State<SearchView> {
           const SizedBox(height: 20),
           GenericFilledButton.icon(
             onPressed: () => _performSearch(_lastQuery),
-            icon: const Icon(Icons.refresh),
+            icon: Icon(retryIcon),
             label: const Text('Retry'),
           ),
         ],
@@ -1160,12 +1315,17 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _buildEmptyCard(String label) {
     final colors = context.colors;
+    final tokens = context.tokens;
+    final isApple = context.appStyle == AppStyle.AppleMusic;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: colors.surfaceSubtle,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: tokens.cardRadius,
+        border: isApple
+            ? Border.all(color: colors.borderSubtle, width: 0.75)
+            : null,
       ),
       child: Text(label, style: TextStyle(color: colors.textSecondary)),
     );

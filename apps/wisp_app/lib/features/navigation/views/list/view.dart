@@ -1621,6 +1621,8 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 sortedIndices: _sortedIndices,
                 sortMethod: _sortMethod,
                 sortAscending: _ascending,
+                pendingShuffle: _pendingShuffle,
+                pendingRepeatMode: _pendingRepeatMode,
                 showRecommendations: showRecs,
                 recommendedSongs: recSongs,
                 isLoadingRecommendations: _isLoadingRecommendations,

@@ -389,13 +389,18 @@ class UserDetailViewState extends State<UserDetailView> {
       }
 
       final colors = context.colors;
+      final backIcon = switch (effectiveStyle) {
+        AppStyle.AppleMusic => CupertinoIcons.back,
+        AppStyle.Original => Icons.arrow_back_rounded,
+        AppStyle.Spotify => Icons.arrow_back,
+      };
       return Scaffold(
         backgroundColor: colors.canvas,
         appBar: AppBar(
           backgroundColor: colors.canvas,
           elevation: 0,
           leading: GenericIconButton(
-            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            icon: Icon(backIcon, color: colors.textPrimary),
             onPressed: () => NavigationHistory.instance.goBack(),
           ),
           title: Text(
@@ -469,6 +474,12 @@ class UserDetailViewState extends State<UserDetailView> {
     final followerLabel = '${_formatNumber(user.followerCount)} followers';
     final followingLabel = '${_formatNumber(user.followingCount)} following';
 
+    final colors = context.colors;
+    final canFollow = !_isOwnProfile &&
+        context.read<MetadataManager>().supportsUserFollow(
+          source: user.source.isNotEmpty ? user.source : widget.source,
+        );
+
     if (!_isDesktop) {
       final horizontalPad = useAppleChrome ? 16.0 : 12.0;
       final avatarWidth =
@@ -507,7 +518,7 @@ class UserDetailViewState extends State<UserDetailView> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: context.colors.textPrimary,
+                              color: colors.textPrimary,
                               fontSize: 28,
                               height: 1.05,
                               fontWeight: FontWeight.w800,
@@ -519,18 +530,20 @@ class UserDetailViewState extends State<UserDetailView> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: context.colors.textSecondary,
+                              color: colors.textSecondary,
                               fontSize: 14,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    _buildFollowButton(
-                      foregroundColor: context.colors.textPrimary,
-                      borderColor: context.colors.border,
-                    ),
+                    if (canFollow) ...[
+                      const SizedBox(width: 12),
+                      _buildFollowButton(
+                        foregroundColor: colors.textPrimary,
+                        borderColor: colors.border,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -540,7 +553,6 @@ class UserDetailViewState extends State<UserDetailView> {
       );
     }
 
-    final colors = context.colors;
     final brightness = Theme.of(context).brightness;
     _refreshActionsColors(user.avatarUrl ?? '', brightness, colors);
     return ValueListenableBuilder<List<Color>?>(

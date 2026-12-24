@@ -3,23 +3,33 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
+import 'package:wisp/features/navigation/views/list/desktop/apple_music.dart';
+import 'package:wisp/features/navigation/views/list/view.dart';
+import 'package:wisp/features/navigation/views/search/view.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_about_settings_page.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/features/playback/widgets/full_player/components/inline_delay_editor.dart';
+import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/cards/best_match_card.dart';
+import 'package:wisp/shared/widgets/cards/special_card.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
@@ -51,6 +61,12 @@ class _RecordingLyricsCartridge extends ChangeNotifier
 
 class _FakeAudioHandler extends Fake implements WispAudioHandler {
   @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
   GenericSong? get currentTrack => null;
 
   @override
@@ -58,9 +74,64 @@ class _FakeAudioHandler extends Fake implements WispAudioHandler {
 
   @override
   bool get isPlaying => false;
+
+  @override
+  bool get isLoading => false;
+
+  @override
+  bool get isBuffering => false;
+
+  @override
+  bool get isOnline => true;
+
+  @override
+  bool isTrackCached(String trackId) => false;
+}
+
+class _FakeSearchCartridge extends Fake implements MetadataCartridge {
+  @override
+  String get cartridgeId => 'spotify';
 }
 
 class _FakeMetadataManager extends Fake implements MetadataManager {
+  final SearchResults? searchResults;
+  final List<MetadataCartridge> _cartridges;
+
+  _FakeMetadataManager({this.searchResults})
+      : _cartridges = searchResults != null ? [_FakeSearchCartridge()] : const [];
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  bool get hasEnabledCartridges => _cartridges.isNotEmpty;
+
+  @override
+  List<MetadataCartridge> get availableCartridges => _cartridges;
+
+  @override
+  bool get isAuthenticated => false;
+
+  @override
+  Future<SearchResults> search(
+    String query, {
+    String? cartridgeId,
+    int limit = 20,
+    int offset = 0,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    return searchResults ??
+        SearchResults(
+          tracks: const [],
+          artists: const [],
+          albums: const [],
+          playlists: const [],
+        );
+  }
+
   @override
   bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) =>
       false;
@@ -502,5 +573,344 @@ void main() {
       slider.onChanged(64);
       expect(lastValue, 75);
     });
+  });
+
+  group('SpecialCard style variants', () {
+    testWidgets(
+      'renders album, playlist, and artist without overflow in normal & compact modes',
+      (tester) async {
+        final artist = GenericSimpleArtist(
+          id: 'artist-1',
+          name: 'Daft Punk With A Very Long Featured Name',
+          source: 'spotify',
+          thumbnailUrl: '',
+        );
+        final album = GenericAlbum(
+          id: 'album-1',
+          title: 'Random Access Memories (10th Anniversary Edition)',
+          source: 'spotify',
+          thumbnailUrl: '',
+          label: 'Columbia',
+          releaseDate: DateTime(2023, 5, 12),
+          artists: [artist],
+          explicit: false,
+          total: 22,
+          durationSecs: 4800,
+          songs: const [],
+        );
+        final playlist = GenericPlaylist(
+          id: 'pl-1',
+          title: 'Late Night Synthwave Essentials',
+          description: 'Essential retro electronic tracks.',
+          source: 'spotify',
+          thumbnailUrl: '',
+          author: GenericSimpleUser(
+            id: 'u1',
+            displayName: 'Wisp Curator',
+            source: 'spotify',
+          ),
+          total: 40,
+          durationSecs: 9600,
+          songs: const [],
+        );
+
+        for (final compact in [false, true]) {
+          for (final item in <dynamic>[album, playlist, artist]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: AppTheme.dark(appStyle: AppStyle.AppleMusic),
+                home: Scaffold(
+                  body: SizedBox(
+                    width: compact ? 360 : 520,
+                    child: SpecialCard(
+                      item: item,
+                      eyebrow: 'Featured',
+                      compact: compact,
+                      height: compact ? 152 : 184,
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+          }
+        }
+      },
+    );
+  });
+
+  group('DesktopAppleMusicListView controls', () {
+    testWidgets(
+      'renders loop button, expandable search bar, and sort menu with 48x48 TrackRow thumbs',
+      (tester) async {
+        final prefs = await _createLoadedPreferences();
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        final artist = GenericSimpleArtist(
+          id: 'a1',
+          name: 'Artist',
+          source: 'spotify',
+          thumbnailUrl: '',
+        );
+        final song = GenericSong(
+          id: 't1',
+          source: 'spotify',
+          title: 'Track One',
+          durationSecs: 200,
+          explicit: false,
+          artists: [artist],
+          album: GenericSimpleAlbum(
+            id: 'alb1',
+            title: 'Album One',
+            source: 'spotify',
+            thumbnailUrl: '',
+            label: 'Label',
+            releaseDate: DateTime(2025, 1, 1),
+            artists: [artist],
+          ),
+          thumbnailUrl: '',
+        );
+
+        String? lastQuery;
+        var loopToggled = false;
+        ListSortMethod? lastSort;
+
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              Provider<WispAudioHandler>.value(value: _FakeAudioHandler()),
+              Provider<MetadataManager>.value(value: _FakeMetadataManager()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.AppleMusic),
+              home: Scaffold(
+                body: DesktopAppleMusicListView(
+                  id: 'alb1',
+                  type: SharedListType.album,
+                  title: 'Album One',
+                  imageUrl: '',
+                  totalTracks: 1,
+                  totalDurationSecs: 200,
+                  isLiked: false,
+                  isLoading: false,
+                  viewContext: PlaybackContext(
+                    type: PlaybackContextType.album,
+                    id: 'alb1',
+                    name: 'Album One',
+                    source: 'spotify',
+                  ),
+                  songs: [song],
+                  sortedIndices: const [0],
+                  sortMethod: ListSortMethod.position,
+                  sortAscending: true,
+                  showRecommendations: false,
+                  recommendedSongs: const [],
+                  isLoadingRecommendations: false,
+                  addingRecommendationTrackIDs: const {},
+                  addedRecommendationTrackIDs: const {},
+                  onPlayAll: () {},
+                  onShuffle: () {},
+                  onToggleLoop: () => loopToggled = true,
+                  onDownloadAll: () {},
+                  onToggleLike: () {},
+                  onContextMenu: (_, _) {},
+                  onPlayTrack: (_) {},
+                  onTrackToggleLike: (_) {},
+                  onTrackContextMenu: (_, _, _) {},
+                  onSort: (method) => lastSort = method,
+                  onSearchQueryChanged: (q) => lastQuery = q,
+                  onAddRecommendedTrack: (_) {},
+                  onRefreshRecommendations: () {},
+                  scrollController: scrollController,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final thumbs = find.descendant(
+          of: find.byType(TrackRow),
+          matching: find.byType(ArtworkThumbnail),
+        );
+        expect(thumbs, findsWidgets);
+        expect(tester.getSize(thumbs.first), const Size(48, 48));
+
+        final loopButton = find.byIcon(CupertinoIcons.repeat);
+        expect(loopButton, findsWidgets);
+        await tester.tap(loopButton.first);
+        await tester.pump();
+        expect(loopToggled, isTrue);
+
+        expect(find.byType(PopupMenuButton<ListSortMethod>), findsNothing);
+
+        final searchIcon = find.byIcon(CupertinoIcons.search);
+        expect(searchIcon, findsWidgets);
+        await tester.tap(searchIcon.first);
+        await tester.pumpAndSettle();
+        final searchField = find.byType(TextField);
+        expect(searchField, findsOneWidget);
+        await tester.enterText(searchField, 'Track');
+        await tester.pump();
+        expect(lastQuery, 'Track');
+        expect(tester.takeException(), isNull);
+        expect(lastSort, isNull);
+      },
+    );
+  });
+
+  group('SearchView style parity without PreferencesProvider', () {
+    testWidgets(
+      'renders cleanly across AppleMusic, Original, and Spotify styles',
+      (tester) async {
+        final searchState = SearchState();
+        final metadataManager = _FakeMetadataManager();
+        addTearDown(searchState.dispose);
+
+        for (final style in AppStyle.values) {
+          await tester.pumpWidget(
+            MultiProvider(
+              providers: [
+                ChangeNotifierProvider<SearchState>.value(value: searchState),
+                Provider<MetadataManager>.value(value: metadataManager),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.dark(appStyle: style),
+                home: const Scaffold(
+                  body: SearchView(),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'aligns BestMatchCard and Songs panel heights with zero overflow across all desktop styles',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final artist = GenericSimpleArtist(
+          id: 'a1',
+          name: 'Test Artist',
+          source: 'spotify',
+          thumbnailUrl: '',
+        );
+        final album = GenericSimpleAlbum(
+          id: 'alb1',
+          title: 'Test Album',
+          source: 'spotify',
+          thumbnailUrl: '',
+          label: 'Label',
+          releaseDate: DateTime(2025, 1, 1),
+          artists: [artist],
+        );
+        final songs = List.generate(
+          6,
+          (i) => GenericSong(
+            id: 't$i',
+            source: 'spotify',
+            title: 'Track $i',
+            durationSecs: 180 + i,
+            explicit: false,
+            artists: [artist],
+            album: album,
+            thumbnailUrl: '',
+          ),
+        );
+        final results = SearchResults(
+          tracks: songs,
+          artists: [artist],
+          albums: const [],
+          playlists: const [],
+          bestMatch: SearchBestMatch.artist(artist),
+        );
+
+        for (final style in AppStyle.values) {
+          final searchState = SearchState();
+          final metadataManager = _FakeMetadataManager(searchResults: results);
+          addTearDown(searchState.dispose);
+
+          await tester.pumpWidget(
+            MultiProvider(
+              providers: [
+                ChangeNotifierProvider<SearchState>.value(value: searchState),
+                Provider<MetadataManager>.value(value: metadataManager),
+                Provider<WispAudioHandler>.value(value: _FakeAudioHandler()),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.dark(appStyle: style),
+                home: const Scaffold(
+                  body: SearchView(initialQuery: 'Test'),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: 'style=$style');
+
+          final bestMatchFinder = find.byType(BestMatchCard);
+          expect(bestMatchFinder, findsOneWidget);
+          final bestMatchRect = tester.getRect(bestMatchFinder);
+
+          final firstTrackRow = find.byType(TrackRow).first;
+          final lastTrackRow = find.byType(TrackRow).last;
+          final songsPanelFinder = style == AppStyle.Original
+              ? find
+                  .ancestor(
+                    of: firstTrackRow,
+                    matching: find.byType(Container),
+                  )
+                  .first
+              : find
+                  .ancestor(
+                    of: firstTrackRow,
+                    matching: find.byType(SizedBox),
+                  )
+                  .at(1);
+          final songsTop = tester.getTopLeft(firstTrackRow).dy;
+          final songsBottom = tester.getBottomRight(lastTrackRow).dy;
+          final songsHeight = songsBottom - songsTop;
+
+          if (style == AppStyle.Original) {
+            final containerRect = tester.getRect(songsPanelFinder);
+            expect(
+              bestMatchRect.top,
+              closeTo(containerRect.top, 0.5),
+              reason: 'style=$style top alignment',
+            );
+            expect(
+              bestMatchRect.height,
+              closeTo(containerRect.height, 0.5),
+              reason: 'style=$style height alignment',
+            );
+          } else {
+            expect(
+              bestMatchRect.top,
+              closeTo(songsTop, 0.5),
+              reason: 'style=$style top alignment',
+            );
+            expect(
+              bestMatchRect.height,
+              closeTo(songsHeight, 0.5),
+              reason: 'style=$style height alignment',
+            );
+          }
+        }
+      },
+    );
   });
 }

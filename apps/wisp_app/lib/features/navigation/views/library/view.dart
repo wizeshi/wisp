@@ -21,6 +21,10 @@ import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/shared/widgets/cards/album_card.dart';
+import 'package:wisp/shared/widgets/cards/artist_card.dart';
+import 'package:wisp/shared/widgets/cards/folder_card.dart';
+import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
@@ -227,8 +231,103 @@ class LibraryTabViewState extends State<LibraryTabView> {
     final padding = isMobile ? 20.0 : 16.0;
     final folderState = context.watch<LibraryFolderState>();
     final library = context.watch<LibraryState>();
-    final colors = context.colors;
+    final style = context.select<PreferencesProvider, AppStyle>(
+      (p) => p.style,
+    );
 
+    return switch (style) {
+      AppStyle.AppleMusic => isMobile
+          ? buildMobileAppleMusicLibraryView(context, folderState, library, padding)
+          : buildDesktopAppleMusicLibraryView(context, folderState, library, padding),
+      AppStyle.Original => isMobile
+          ? buildMobileOriginalLibraryView(context, folderState, library, padding)
+          : buildDesktopOriginalLibraryView(context, folderState, library, padding),
+      AppStyle.Spotify => isMobile
+          ? buildMobileSpotifyLibraryView(context, folderState, library, padding)
+          : buildDesktopSpotifyLibraryView(context, folderState, library, padding),
+    };
+  }
+
+  ScrollController get scrollController => _scrollController;
+  String? get errorMessage => _error;
+
+  void selectTab(LibraryView tab) {
+    setState(() {
+      _selectedTab = tab;
+    });
+  }
+
+  void toggleTab(LibraryView tab) {
+    setState(() {
+      _selectedTab = _selectedTab == tab ? LibraryView.all : tab;
+    });
+  }
+
+  List<LibraryDisplayEntry> buildLibraryEntries(BuildContext context) {
+    final library = context.read<LibraryState>();
+    final folderState = context.read<LibraryFolderState>();
+    final localState = _maybeWatchLocalPlaylists(context);
+    return buildLibraryDisplayEntries(
+      library: library,
+      folderState: folderState,
+      localPlaylistState: localState,
+      view: _selectedTab,
+    );
+  }
+
+  Widget buildGridCardForEntry(
+    BuildContext context,
+    LibraryDisplayEntry entry,
+  ) {
+    final item = entry.item;
+    if (item is PlaylistFolder) {
+      return FolderCard(
+        folder: item,
+        onTap: () => context.read<LibraryFolderState>().toggleFolderCollapsed(
+          item.id,
+        ),
+      );
+    }
+    if (item is GenericPlaylist) {
+      return PlaylistCard(playlist: item);
+    }
+    if (item is GenericAlbum) {
+      return AlbumCard(album: item);
+    }
+    if (item is GenericSimpleAlbum) {
+      return AlbumCard.fromSimpleAlbum(album: item);
+    }
+    if (item is GenericSimpleArtist) {
+      return ArtistCard(artist: item);
+    }
+    if (item is GenericArtist) {
+      return ArtistCard(
+        artist: GenericSimpleArtist(
+          id: item.id,
+          source: item.source,
+          name: item.name,
+          thumbnailUrl: item.thumbnailUrl,
+          isPinned: item.isPinned,
+        ),
+      );
+    }
+    return buildEntryTile(
+      context,
+      entry,
+      padding: 8,
+      folderState: context.read<LibraryFolderState>(),
+      enableDesktopDrag: false,
+    );
+  }
+
+  Widget buildDefaultLibraryScaffold(
+    BuildContext context,
+    LibraryFolderState folderState,
+    LibraryState library,
+    double padding, {
+    required bool isMobile,
+  }) {
+    final colors = context.colors;
     return SafeArea(
       bottom: false,
       child: Column(
@@ -252,8 +351,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
-                      _buildSortMenuButton(folderState, library, isMobile: true),
-                      _buildCreateMenuButton(isMobile: true),
+                      buildSortMenuButton(folderState, library, isMobile: true),
+                      buildCreateMenuButton(isMobile: true),
                     ],
                   )
                 else
@@ -269,17 +368,17 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
-                      _buildSortMenuButton(
+                      buildSortMenuButton(
                         folderState,
                         library,
                         isMobile: false,
                       ),
-                      _buildRefreshButton(library),
-                      _buildCreateMenuButton(isMobile: false),
+                      buildRefreshButton(library),
+                      buildCreateMenuButton(isMobile: false),
                     ],
                   ),
                 const SizedBox(height: 12),
-                _buildTabChips(),
+                buildTabChips(),
                 const SizedBox(height: 8),
               ],
             ),
@@ -292,13 +391,40 @@ class LibraryTabViewState extends State<LibraryTabView> {
           Expanded(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
-              child: _buildTabContent(padding),
+              child: buildLibraryContent(padding),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget buildTabChips() => _buildTabChips();
+  Widget buildRefreshButton(LibraryState library) => _buildRefreshButton(library);
+  Widget buildSortMenuButton(
+    LibraryFolderState folderState,
+    LibraryState library, {
+    required bool isMobile,
+  }) => _buildSortMenuButton(folderState, library, isMobile: isMobile);
+  Widget buildCreateMenuButton({required bool isMobile}) =>
+      _buildCreateMenuButton(isMobile: isMobile);
+  Widget buildErrorWidget(String message, VoidCallback onRetry) =>
+      _buildErrorWidget(message, onRetry);
+  Widget buildEmptyState(String message) => _buildEmptyState(message);
+  String emptyMessageFor(LibraryView view) => _emptyMessageFor(view);
+  Widget buildEntryTile(
+    BuildContext context,
+    LibraryDisplayEntry entry, {
+    required double padding,
+    required LibraryFolderState folderState,
+    required bool enableDesktopDrag,
+  }) => _buildEntryTile(
+    context,
+    entry,
+    padding: padding,
+    folderState: folderState,
+    enableDesktopDrag: enableDesktopDrag,
+  );
 
   Widget _buildTabChips() {
     return WispSingleChildScrollView(
@@ -538,25 +664,6 @@ class LibraryTabViewState extends State<LibraryTabView> {
       showCheckmark: false,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     );
-  }
-
-  Widget _buildTabContent(double padding) {
-    final style = context.select<PreferencesProvider, AppStyle>(
-      (p) => p.style,
-    );
-    final isDesktop = isDesktopPlatform;
-
-    return switch (style) {
-      AppStyle.AppleMusic => isDesktop
-          ? buildDesktopAppleMusicLibraryContent(padding)
-          : buildMobileAppleMusicLibraryContent(padding),
-      AppStyle.Original => isDesktop
-          ? buildDesktopOriginalLibraryContent(padding)
-          : buildMobileOriginalLibraryContent(padding),
-      AppStyle.Spotify => isDesktop
-          ? buildDesktopSpotifyLibraryContent(padding)
-          : buildMobileSpotifyLibraryContent(padding),
-    };
   }
 
   Widget buildLibraryContent(double padding) {

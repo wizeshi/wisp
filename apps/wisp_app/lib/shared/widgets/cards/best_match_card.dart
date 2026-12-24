@@ -216,6 +216,7 @@ class BestMatchCard extends StatelessWidget {
 
     return _buildDesktopCard(
       context: context,
+      tokens: tokens,
       title: title,
       subtitle: subtitle,
       imageUrl: imageUrl,
@@ -309,6 +310,7 @@ class BestMatchCard extends StatelessWidget {
 
   Widget _buildDesktopCard({
     required BuildContext context,
+    required WispStyleTokens tokens,
     required String title,
     required String subtitle,
     required String imageUrl,
@@ -322,7 +324,7 @@ class BestMatchCard extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final colors = context.colors;
-    final tokens = context.tokens;
+    final isOriginal = tokens.style == AppStyle.Original;
 
     return HoverRegion(
       onTap: onTap,
@@ -339,9 +341,13 @@ class BestMatchCard extends StatelessWidget {
             width: double.infinity,
             height: height ?? double.infinity,
             decoration: BoxDecoration(
-              color: isHovered ? colors.hoverOverlay : colors.surfaceSubtle,
+              color: isHovered
+                  ? colors.hoverOverlay
+                  : (isOriginal ? colors.surface : colors.surfaceSubtle),
               borderRadius: tokens.cardRadius,
-              border: isApple ? Border.all(color: colors.borderSubtle) : null,
+              border: (isApple || isOriginal)
+                  ? Border.all(color: colors.borderSubtle)
+                  : null,
             ),
             child: Stack(
               fit: StackFit.expand,

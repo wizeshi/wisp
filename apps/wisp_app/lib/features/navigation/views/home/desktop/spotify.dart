@@ -147,6 +147,7 @@ class DesktopSpotifyHome extends StatelessWidget {
         ? buildHomeCard(
             dynamicEntries[newMusicIndex].value.first,
             useSpecialCardStyle: true,
+            specialEyebrow: dynamicEntries[newMusicIndex].key,
           )
         : null;
 

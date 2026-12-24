@@ -89,11 +89,13 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     required bool useAppleIcons,
     Gradient? backgroundGradient,
     bool onDarkMedia = false,
+    EdgeInsetsGeometry? padding,
   }) =>
       _buildActionsRow(
         useAppleIcons: useAppleIcons,
         backgroundGradient: backgroundGradient,
         onDarkMedia: onDarkMedia,
+        padding: padding,
       );
   Widget buildTopTracksSection({
     String title = 'Top Songs',
@@ -490,13 +492,61 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
           );
         }
 
+        if (appStyle == AppStyle.Original) {
+          return Scaffold(
+            backgroundColor: colors.canvas,
+            extendBodyBehindAppBar: true,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(kToolbarHeight),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showMobileAppleTitle,
+                builder: (context, showTitle, _) {
+                  return AppBar(
+                    backgroundColor: showTitle
+                        ? colors.chrome
+                        : Colors.transparent,
+                    elevation: showTitle ? 2 : 0,
+                    leading: GenericIconButton(
+                      icon: Icon(
+                        Icons.arrow_back_rounded,
+                        color: colors.textPrimary,
+                      ),
+                      onPressed: () => NavigationHistory.instance.goBack(),
+                    ),
+                    title: AnimatedOpacity(
+                      opacity: showTitle ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 200),
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            body: wrappedContent,
+          );
+        }
+
         return Scaffold(
           backgroundColor: colors.canvas,
           appBar: AppBar(
             backgroundColor: colors.canvas,
             elevation: 0,
             leading: GenericIconButton(
-              icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+              icon: Icon(
+                appStyle == AppStyle.Original
+                    ? Icons.arrow_back_rounded
+                    : Icons.arrow_back,
+                color: colors.textPrimary,
+              ),
               onPressed: () => NavigationHistory.instance.goBack(),
             ),
             title: Text(
@@ -541,6 +591,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             imageUrl: imageUrl,
             name: name,
             followers: followers,
+            headerColor: headerColor,
           );
         case AppStyle.Spotify:
           return buildMobileArtistContentSpotify(
@@ -733,8 +784,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                 size: ArtworkSize.full,
                 width: double.infinity,
                 height: double.infinity,
-                borderRadius: BorderRadius.circular(8),
-                fallbackIcon: Icons.person,
+                borderRadius: context.tokens.artworkRadius,
+                fallbackIcon: context.tokens.personIcon,
                 placeholder: Container(
                   color: colors.artworkPlaceholder,
                   child: const Center(
@@ -1059,6 +1110,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     required bool useAppleIcons,
     Gradient? backgroundGradient,
     bool onDarkMedia = false,
+    EdgeInsetsGeometry? padding,
   }) {
     final colors = context.colors;
     final colorScheme = Theme.of(context).colorScheme;
@@ -1067,7 +1119,9 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     return Container(
       alignment: Alignment.bottomLeft,
       decoration: BoxDecoration(gradient: backgroundGradient),
-      padding: useAppleIcons ? EdgeInsets.all(0) : EdgeInsets.all(24),
+      padding:
+          padding ??
+          (useAppleIcons ? EdgeInsets.zero : const EdgeInsets.all(24)),
       child: WispSingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -1112,12 +1166,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                     borderRadius: BorderRadius.circular(12),
                     child: Icon(
                       isCurrentPlaying && isPlaying
-                          ? (useAppleIcons
-                                ? CupertinoIcons.pause_fill
-                                : Icons.pause)
-                          : (useAppleIcons
-                                ? CupertinoIcons.play_fill
-                                : Icons.play_arrow),
+                          ? context.tokens.pauseIcon
+                          : context.tokens.playIcon,
                       size: 24,
                     ),
                   ),
