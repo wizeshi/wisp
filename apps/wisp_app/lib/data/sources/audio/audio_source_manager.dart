@@ -24,6 +24,7 @@ class AudioSourceManager extends ChangeNotifier {
   final Map<String, AudioSource> _sources = {};
   final Map<String, String?> _cartridgeMinAppVersions = {};
   final Map<String, List<CartridgeDependency>> _cartridgeDependencies = {};
+  final Map<String, String> _cartridgeDirectories = {};
   final Set<String> _explicitlyUninstalled = {};
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -37,12 +38,16 @@ class AudioSourceManager extends ChangeNotifier {
 
   AudioSource? getSource(String id) => _sources[id];
 
+  /// Returns the disk directory path for a loaded cartridge, if known.
+  String? getCartridgeDirectory(String id) => _cartridgeDirectories[id];
+
   /// Unregister and dispose a cartridge in memory and mark it as explicitly uninstalled
   void unregisterSource(String id) {
     _explicitlyUninstalled.add(id);
     final source = _sources.remove(id);
     _cartridgeMinAppVersions.remove(id);
     _cartridgeDependencies.remove(id);
+    _cartridgeDirectories.remove(id);
     source?.dispose();
     logger.i('[AudioSourceManager] Unregistered and disposed audio cartridge: $id');
     notifyListeners();
@@ -60,6 +65,11 @@ class AudioSourceManager extends ChangeNotifier {
   }
 
   @visibleForTesting
+  void registerCartridgeDirectoryForTesting(String id, String directoryPath) {
+    _cartridgeDirectories[id] = directoryPath;
+  }
+
+  @visibleForTesting
   void resetForTesting() {
     for (final source in _sources.values) {
       source.dispose();
@@ -67,6 +77,7 @@ class AudioSourceManager extends ChangeNotifier {
     _sources.clear();
     _cartridgeMinAppVersions.clear();
     _cartridgeDependencies.clear();
+    _cartridgeDirectories.clear();
     _explicitlyUninstalled.clear();
     _initialized = false;
     _initFuture = null;
@@ -237,6 +248,7 @@ class AudioSourceManager extends ChangeNotifier {
           _sources[id] = source;
           _cartridgeMinAppVersions[id] = minAppVer;
           _cartridgeDependencies[id] = deps;
+          _cartridgeDirectories[id] = folder.path;
           logger.i('[AudioSourceManager] Registered audio cartridge: $id');
         } catch (e) {
           logger.w(
@@ -313,6 +325,7 @@ class AudioSourceManager extends ChangeNotifier {
     _sources.removeWhere((id, source) => !source.isBuiltIn);
     _cartridgeMinAppVersions.clear();
     _cartridgeDependencies.clear();
+    _cartridgeDirectories.clear();
     _initialized = false;
     _initFuture = null;
     await initialize();
@@ -363,6 +376,7 @@ class AudioSourceManager extends ChangeNotifier {
     for (final id in toRemove) {
       _cartridgeMinAppVersions.remove(id);
       _cartridgeDependencies.remove(id);
+      _cartridgeDirectories.remove(id);
       final source = _sources.remove(id);
       source?.dispose();
       logger.i('[AudioSourceManager] Unloaded incompatible audio cartridge: $id');
@@ -380,6 +394,7 @@ class AudioSourceManager extends ChangeNotifier {
     _sources.clear();
     _cartridgeMinAppVersions.clear();
     _cartridgeDependencies.clear();
+    _cartridgeDirectories.clear();
     super.dispose();
   }
 }

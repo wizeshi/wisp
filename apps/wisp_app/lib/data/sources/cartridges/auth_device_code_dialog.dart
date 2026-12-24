@@ -1,0 +1,309 @@
+// Copyright © 2026 wizeshi
+
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:wisp/core/network/app_http_client.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
+
+/// Modal dialog that guides the user through an RFC 8628 OAuth 2.0 Device
+/// Authorization Flow and polls [tokenUrl] until approved, denied, expired, or
+/// cancelled.
+class AuthDeviceCodeDialog extends StatefulWidget {
+  final String title;
+  final String userCode;
+  final String verificationUri;
+  final String? verificationUriComplete;
+  final String tokenUrl;
+  final String deviceCode;
+  final String clientId;
+  final int intervalSecs;
+  final int expiresInSecs;
+  final String userAgent;
+
+  const AuthDeviceCodeDialog({
+    super.key,
+    required this.title,
+    required this.userCode,
+    required this.verificationUri,
+    this.verificationUriComplete,
+    required this.tokenUrl,
+    required this.deviceCode,
+    required this.clientId,
+    this.intervalSecs = 5,
+    this.expiresInSecs = 300,
+    this.userAgent = 'Spotify/1.3.14.3042',
+  });
+
+  @override
+  State<AuthDeviceCodeDialog> createState() => _AuthDeviceCodeDialogState();
+}
+
+class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
+  late int _remainingSecs;
+  late Duration _pollInterval;
+  Timer? _countdownTimer;
+  bool _disposed = false;
+  bool _copied = false;
+  String? _statusMessage;
+  bool _terminalError = false;
+
+  String get _targetUrl {
+    final complete = widget.verificationUriComplete?.trim();
+    if (complete != null && complete.isNotEmpty) return complete;
+    return widget.verificationUri.trim();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _remainingSecs = widget.expiresInSecs.clamp(30, 3600);
+    _pollInterval = Duration(seconds: widget.intervalSecs.clamp(2, 30));
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _terminalError) return;
+      setState(() {
+        if (_remainingSecs > 0) _remainingSecs--;
+      });
+    });
+    unawaited(_openBrowser());
+    unawaited(_pollLoop());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openBrowser() async {
+    final uri = Uri.tryParse(_targetUrl);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Headless or browser-less environments can still enter the code manually.
+    }
+  }
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.userCode));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  Future<void> _pollLoop() async {
+    final deadline = DateTime.now().add(Duration(seconds: widget.expiresInSecs.clamp(30, 3600)));
+    final body =
+        'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code'
+        '&device_code=${Uri.encodeQueryComponent(widget.deviceCode)}'
+        '&client_id=${Uri.encodeQueryComponent(widget.clientId)}';
+
+    while (!_disposed && mounted) {
+      await Future<void>.delayed(_pollInterval);
+      if (_disposed || !mounted) return;
+      if (DateTime.now().isAfter(deadline)) {
+        _setTerminal('The authorization code expired. Close and try again.');
+        return;
+      }
+
+      try {
+        final req = http.Request('POST', Uri.parse(widget.tokenUrl))
+          ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
+          ..headers['User-Agent'] = widget.userAgent
+          ..body = body;
+        final streamed = await AppHttpClient.instance.send(
+          req,
+          timeout: const Duration(seconds: 20),
+        );
+        final res = await http.Response.fromStream(streamed);
+        if (_disposed || !mounted) return;
+
+        Map<String, dynamic> json = const {};
+        try {
+          final decoded = jsonDecode(res.body);
+          if (decoded is Map) {
+            json = decoded.cast<String, dynamic>();
+          }
+        } catch (_) {}
+
+        if (res.statusCode == 200) {
+          final accessToken = json['access_token']?.toString() ?? '';
+          final refreshToken = json['refresh_token']?.toString() ?? '';
+          if (accessToken.isNotEmpty) {
+            Navigator.of(context).pop(<String, dynamic>{
+              'accessToken': accessToken,
+              'refreshToken': refreshToken,
+              'expiresIn': (json['expires_in'] as num?)?.toInt() ?? 3600,
+              'scope': json['scope']?.toString() ?? '',
+              'tokenType': json['token_type']?.toString() ?? 'Bearer',
+            });
+            return;
+          }
+          _setTerminal('Authorization response was missing an access token.');
+          return;
+        }
+
+        final errCode = json['error']?.toString() ?? '';
+        switch (errCode) {
+          case 'authorization_pending':
+            continue;
+          case 'slow_down':
+            _pollInterval += const Duration(seconds: 5);
+            continue;
+          case 'expired_token':
+            _setTerminal('The authorization code expired. Close and try again.');
+            return;
+          case 'access_denied':
+            _setTerminal('Authorization was denied in the browser.');
+            return;
+          default:
+            if (res.statusCode == 408 || res.statusCode == 429 || res.statusCode >= 500) {
+              continue;
+            }
+            _setTerminal(
+              json['error_description']?.toString() ??
+                  'Authorization failed (HTTP ${res.statusCode}).',
+            );
+            return;
+        }
+      } catch (_) {
+        // Retry transient network errors until the code expires.
+        continue;
+      }
+    }
+  }
+
+  void _setTerminal(String message) {
+    if (!mounted) return;
+    _countdownTimer?.cancel();
+    setState(() {
+      _terminalError = true;
+      _statusMessage = message;
+    });
+  }
+
+  String _formatCountdown(int secs) {
+    final m = secs ~/ 60;
+    final s = secs % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final colorScheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      backgroundColor: colors.surfaceElevated,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+      title: Text(
+        widget.title,
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      content: WispSingleChildScrollView(
+        child: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Open Spotify in your browser and confirm the code below to link your account.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        widget.userCode,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 3,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                    GenericTextButton(
+                      onPressed: _copyCode,
+                      child: Text(_copied ? 'Copied' : 'Copy'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                widget.verificationUri,
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              if (_terminalError)
+                Text(
+                  _statusMessage ?? 'Authorization failed.',
+                  style: TextStyle(color: colorScheme.error, fontSize: 13),
+                )
+              else
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Waiting for approval... (${_formatCountdown(_remainingSecs)})',
+                        style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        GenericTextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+        ),
+        if (!_terminalError)
+          GenericElevatedButton(
+            onPressed: _openBrowser,
+            child: const Text('Open Browser'),
+          ),
+      ],
+    );
+  }
+}

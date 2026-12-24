@@ -44,7 +44,6 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/notifications/notification_service.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
-import 'package:wisp/data/sources/cartridges/ap_key_resolver.dart';
 import 'package:wisp/services/notifications/download_foreground_service.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
@@ -461,7 +460,10 @@ class _WispAppState extends State<WispApp> with WindowListener {
       () => LyricsSourceManager.instance.dispose(),
     );
     await _safeStep('sharedJsRuntime', () => SharedJsRuntime.instance.dispose());
-    await _safeStep('apKeyResolver', () => ApKeyResolver.dispose());
+    await _safeStep(
+      'wasmCipherWorkers',
+      () => AudioStreamingProxy.instance.disposeWasmWorkers(),
+    );
     await _safeStep(
       'appHttpClient',
       () => AppHttpClient.instance.close(force: true),

@@ -1,9 +1,97 @@
 // Spotify Auth Cartridge for wisp
-// Provides authentication, cookie capture, TOTP token exchanges, and token refresh
-// for Spotify-dependent cartridges (metadata, lyrics, etc.) via wisp.service vault.
+// Uses Spotify's Desktop OAuth 2.0 Device Authorization Flow (RFC 8628) so one
+// unified Desktop token powers PlayPlay v5 audio (Ogg & FLAC), Color Lyrics,
+// and Pathfinder metadata across all platforms without sp_dc or TOTP scraping.
 
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
-const APP_VERSION = '1.2.96.238.g5c95ebca';
+const DESKTOP_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
+const DESKTOP_VERSION = '1.3.14.3042';
+const DESKTOP_USER_AGENT = 'Spotify/1.3.14.3042';
+const DEVICE_AUTHORIZE_URL = 'https://accounts.spotify.com/oauth2/device/authorize';
+const TOKEN_URL = 'https://accounts.spotify.com/api/token';
+const DEFAULT_SCOPES = 'streaming playlist-read-private playlist-modify-private playlist-modify-public ugc-image-upload user-read-private user-read-email user-library-read user-follow-read user-follow-modify user-read-playback-state user-modify-playback-state app-remote-control';
+
+function _pbVarint(buf, value) {
+  let v = Math.floor(Number(value));
+  if (v < 0) v = 0;
+  while (v >= 0x80) {
+    buf.push((v % 0x80) | 0x80);
+    v = Math.floor(v / 0x80);
+  }
+  buf.push(v & 0x7f);
+}
+
+function _pbFieldVarint(buf, num, value) {
+  _pbVarint(buf, (num << 3) | 0);
+  _pbVarint(buf, value);
+}
+
+function _pbFieldBytes(buf, num, bytes) {
+  _pbVarint(buf, (num << 3) | 2);
+  _pbVarint(buf, bytes.length);
+  for (let i = 0; i < bytes.length; i++) buf.push(bytes[i]);
+}
+
+function _pbFieldString(buf, num, str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  _pbFieldBytes(buf, num, bytes);
+}
+
+function _pbParseFields(bytes) {
+  const out = [];
+  let pos = 0;
+  function readVarint() {
+    let result = 0;
+    let mul = 1;
+    while (pos < bytes.length) {
+      const b = bytes[pos++];
+      result += (b & 0x7f) * mul;
+      if ((b & 0x80) === 0) break;
+      mul *= 128;
+    }
+    return result;
+  }
+  while (pos < bytes.length) {
+    const key = readVarint();
+    const num = Math.floor(key / 8);
+    const wire = key % 8;
+    if (wire === 0) {
+      out.push({ num: num, wire: wire, varint: readVarint() });
+    } else if (wire === 1) {
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 8) });
+      pos += 8;
+    } else if (wire === 2) {
+      const len = readVarint();
+      if (pos + len > bytes.length) break;
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + len) });
+      pos += len;
+    } else if (wire === 5) {
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 4) });
+      pos += 4;
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
+function _pbFirstBytes(fields, num) {
+  for (let i = 0; i < fields.length; i++) {
+    if (fields[i].num === num && fields[i].wire === 2) return fields[i].bytes;
+  }
+  return null;
+}
+
+function _bytesToAscii(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+  return out;
+}
 
 class SpotifyAuthCartridge {
   constructor(serviceId = 'spotify') {
@@ -19,7 +107,9 @@ class SpotifyAuthCartridge {
 
   async isAuthenticated() {
     const session = await this.getSession();
-    return !!(session && ((session.cookies && session.cookies.sp_dc) || session.cookie || session.accessToken));
+    if (!session) return false;
+    if (session.refreshToken) return true;
+    return !!(session.authMode === 'device_oauth' && session.accessToken && Date.now() < (session.expiresAtMs || 0));
   }
 
   async getAccessToken() {
@@ -27,142 +117,55 @@ class SpotifyAuthCartridge {
     return tokens ? tokens.accessToken : null;
   }
 
-  async getTokens(forceRefresh = false) {
-    const session = await this.getSession();
-    const now = Date.now();
+  async _fetchDesktopClientToken(accessToken) {
+    try {
+      const deviceId = (wisp.crypto && typeof wisp.crypto.randomHex === 'function')
+        ? await wisp.crypto.randomHex(32)
+        : '0123456789abcdef0123456789abcdef';
+      const win = [];
+      _pbFieldVarint(win, 1, 10);
+      _pbFieldVarint(win, 3, 22631);
+      _pbFieldVarint(win, 4, 2);
+      _pbFieldVarint(win, 6, 9);
+      _pbFieldVarint(win, 7, 34404);
+      _pbFieldVarint(win, 8, 34404);
+      _pbFieldVarint(win, 10, 1);
+      const inner = [];
+      _pbFieldBytes(inner, 4, win);
+      const conn = [];
+      _pbFieldBytes(conn, 1, inner);
+      _pbFieldString(conn, 2, deviceId);
+      const clientData = [];
+      _pbFieldString(clientData, 1, DESKTOP_VERSION);
+      _pbFieldString(clientData, 2, DESKTOP_CLIENT_ID);
+      _pbFieldBytes(clientData, 3, conn);
+      const ctReq = [];
+      _pbFieldVarint(ctReq, 1, 1);
+      _pbFieldBytes(ctReq, 2, clientData);
 
-    if (!forceRefresh && session && session.accessToken && (now < (session.expiresAtMs - 60000))) {
-      return session;
-    }
-
-    if (!wisp.service || typeof wisp.service.withRefreshLock !== 'function') {
-      return null;
-    }
-
-    return await wisp.service.withRefreshLock(this.serviceId, async () => {
-      const current = await this.getSession();
-      if (!forceRefresh && current && current.accessToken && (Date.now() < (current.expiresAtMs - 60000))) {
-        return current;
-      }
-
-      let spDc = (current && current.cookies && current.cookies.sp_dc) || (current && current.cookie) || null;
-
-      if (!spDc) {
-        console.warn('[Spotify/Auth] NOT_AUTHENTICATED: sp_dc cookie missing in vault.');
-        return null;
-      }
-
-      console.log('[Spotify/Auth] Refreshing Spotify tokens via TOTP web authentication...');
-
-      const secretUrls = [
-        'https://git.gay/thereallo/totp-secrets/raw/branch/main/secrets/secrets.json',
-        'https://raw.githubusercontent.com/spotandfly/spotify-secrets/main/secrets.json'
-      ];
-
-      let latestSecret = null;
-      for (let i = 0; i < secretUrls.length; i++) {
-        try {
-          const secretsRes = await wisp.fetch(secretUrls[i]);
-          if (secretsRes.status === 200) {
-            const secrets = await secretsRes.json();
-            if (Array.isArray(secrets) && secrets.length > 0) {
-              latestSecret = secrets[secrets.length - 1];
-              break;
-            }
-          }
-        } catch (e) {
-          console.warn('[Spotify/Auth] Secrets fetch failed from ' + secretUrls[i] + ': ' + e);
-        }
-      }
-
-      if (!latestSecret || !latestSecret.secret) {
-        console.error('[Spotify/Auth] Could not retrieve TOTP secret');
-        return null;
-      }
-
-      const otp = await this._generateOtp(latestSecret.secret);
-      const cleanCookie = spDc.startsWith('sp_dc=') ? spDc : ('sp_dc=' + spDc);
-      const accessUrl = 'https://open.spotify.com/api/token?reason=transport&productType=web-player' +
-        '&totp=' + encodeURIComponent(otp) +
-        '&totpServer=' + encodeURIComponent(otp) +
-        '&totpVer=' + encodeURIComponent(String(latestSecret.version));
-
-      const accessRes = await wisp.fetch(accessUrl, {
+      const res = await wisp.fetch('https://clienttoken.spotify.com/v1/clienttoken', {
+        method: 'POST',
         headers: {
-          'Cookie': cleanCookie,
-          'User-Agent': USER_AGENT,
-          'Accept': 'application/json',
-          'Origin': 'https://open.spotify.com',
-          'Referer': 'https://open.spotify.com/'
-        }
+          'Authorization': 'Bearer ' + accessToken,
+          'Content-Type': 'application/x-protobuf',
+          'Accept': 'application/x-protobuf',
+          'User-Agent': DESKTOP_USER_AGENT
+        },
+        body: new Uint8Array(ctReq),
+        responseType: 'bytes'
       });
-
-      if (accessRes.status !== 200) {
-        console.error('[Spotify/Auth] Access token request failed: ' + accessRes.status);
-        return null;
-      }
-
-      const accessData = await accessRes.json();
-      if (!accessData || !accessData.accessToken) {
-        console.error('[Spotify/Auth] No accessToken in response');
-        return null;
-      }
-
-      let clientToken = null;
-      try {
-        const deviceId = await wisp.crypto.randomHex(32);
-        const clientTokenRes = await wisp.fetch('https://clienttoken.spotify.com/v1/clienttoken', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify({
-            client_data: {
-              client_id: accessData.clientId,
-              client_version: APP_VERSION,
-              js_sdk_data: {
-                device_brand: 'unknown',
-                device_id: deviceId,
-                device_model: 'unknown',
-                device_type: 'computer',
-                os: 'windows',
-                os_version: 'NT 10.0'
-              }
-            }
-          })
-        });
-
-        if (clientTokenRes.status === 200) {
-          const clientData = await clientTokenRes.json();
-          if (clientData && clientData.response_type === 'RESPONSE_GRANTED_TOKEN_RESPONSE') {
-            clientToken = clientData.granted_token && clientData.granted_token.token;
-          }
+      if (res.status === 200 && typeof res.bytes === 'function') {
+        const respBytes = await res.bytes();
+        const granted = _pbFirstBytes(_pbParseFields(respBytes), 2);
+        if (granted) {
+          const tokBytes = _pbFirstBytes(_pbParseFields(granted), 1);
+          if (tokBytes) return _bytesToAscii(tokBytes);
         }
-      } catch (e) {
-        console.warn('[Spotify/Auth] Client token acquisition warning: ' + e);
       }
-
-      const product = await this._fetchAccountProduct(accessData.accessToken, clientToken);
-      const isPremium = String(product).toUpperCase() === 'PREMIUM';
-
-      const cleanSpDc = cleanCookie.replace(/^sp_dc=/, '');
-      const newSession = {
-        accessToken: accessData.accessToken,
-        clientToken: clientToken || '',
-        cookies: { sp_dc: cleanSpDc },
-        expiresAtMs: accessData.accessTokenExpirationTimestampMs || (Date.now() + 3600000),
-        clientId: accessData.clientId,
-        product: product,
-        isPremium: isPremium
-      };
-
-      await wisp.service.setSession(this.serviceId, newSession);
-      console.log('[Spotify/Auth] Tokens successfully refreshed in vault (expires in: ' +
-        Math.round((newSession.expiresAtMs - Date.now()) / 1000) + 's, product: ' + product + ', isPremium: ' + isPremium + ')');
-
-      return newSession;
-    });
+    } catch (e) {
+      console.warn('[Spotify/Auth] Desktop protobuf client token warning: ' + e);
+    }
+    return '';
   }
 
   async _fetchAccountProduct(accessToken, clientToken) {
@@ -170,14 +173,12 @@ class SpotifyAuthCartridge {
       const url = 'https://api-partner.spotify.com/pathfinder/v2/query';
       const headers = {
         'Authorization': 'Bearer ' + accessToken,
-        'client-token': clientToken || '',
+        'Client-Token': clientToken || '',
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'User-Agent': USER_AGENT,
-        'Origin': 'https://open.spotify.com',
-        'Referer': 'https://open.spotify.com/',
-        'app-platform': 'WebPlayer',
-        'spotify-app-version': APP_VERSION
+        'User-Agent': DESKTOP_USER_AGENT,
+        'App-Platform': 'Win32',
+        'Spotify-App-Version': DESKTOP_VERSION
       };
       const payload = {
         operationName: 'accountAttributes',
@@ -205,65 +206,158 @@ class SpotifyAuthCartridge {
     return 'FREE';
   }
 
+  async _buildAndSaveSession(accessToken, refreshToken, expiresInSecs) {
+    const desktopClientToken = await this._fetchDesktopClientToken(accessToken);
+    const product = await this._fetchAccountProduct(accessToken, desktopClientToken);
+    const isPremium = String(product).toUpperCase() === 'PREMIUM';
+    const lifetimeMs = Math.max(60, Number(expiresInSecs || 3600)) * 1000;
+
+    const newSession = {
+      authMode: 'device_oauth',
+      accessToken: accessToken,
+      refreshToken: refreshToken || '',
+      clientToken: desktopClientToken,
+      desktopClientToken: desktopClientToken,
+      expiresAtMs: Date.now() + lifetimeMs,
+      clientId: DESKTOP_CLIENT_ID,
+      product: product,
+      isPremium: isPremium
+    };
+
+    await wisp.service.setSession(this.serviceId, newSession);
+    console.log('[Spotify/Auth] Desktop OAuth session saved (expires in: ' +
+      Math.round(lifetimeMs / 1000) + 's, product: ' + product + ', isPremium: ' + isPremium + ')');
+    return newSession;
+  }
+
+  async getTokens(forceRefresh = false) {
+    const session = await this.getSession();
+    const now = Date.now();
+
+    if (!forceRefresh &&
+        session &&
+        session.authMode === 'device_oauth' &&
+        session.accessToken &&
+        now < ((session.expiresAtMs || 0) - 60000)) {
+      return session;
+    }
+
+    if (!wisp.service || typeof wisp.service.withRefreshLock !== 'function') {
+      return null;
+    }
+
+    return await wisp.service.withRefreshLock(this.serviceId, async () => {
+      const current = await this.getSession();
+      if (!forceRefresh &&
+          current &&
+          current.authMode === 'device_oauth' &&
+          current.accessToken &&
+          Date.now() < ((current.expiresAtMs || 0) - 60000)) {
+        return current;
+      }
+
+      const refreshToken = current && current.refreshToken;
+      if (!refreshToken) {
+        console.warn('[Spotify/Auth] NOT_AUTHENTICATED: OAuth refresh token missing. Please sign in to Spotify.');
+        return null;
+      }
+
+      console.log('[Spotify/Auth] Refreshing Spotify Desktop OAuth token...');
+      const body = 'grant_type=refresh_token' +
+        '&refresh_token=' + encodeURIComponent(refreshToken) +
+        '&client_id=' + encodeURIComponent(DESKTOP_CLIENT_ID);
+
+      const res = await wisp.fetch(TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': DESKTOP_USER_AGENT
+        },
+        body: body
+      });
+
+      if (res.status !== 200) {
+        console.error('[Spotify/Auth] OAuth token refresh failed: HTTP ' + res.status);
+        return null;
+      }
+
+      const data = await res.json();
+      if (!data || !data.access_token) {
+        console.error('[Spotify/Auth] OAuth refresh response missing access_token');
+        return null;
+      }
+
+      const nextRefresh = data.refresh_token || refreshToken;
+      return await this._buildAndSaveSession(
+        data.access_token,
+        nextRefresh,
+        data.expires_in || 3600
+      );
+    });
+  }
+
   async isPremium() {
     const session = await this.getSession();
     if (!session) return false;
     if (session.isPremium !== undefined) return !!session.isPremium;
-    if (session.accessToken) {
+    if (session.refreshToken) {
       const tokens = await this.getTokens(false);
       return !!(tokens && tokens.isPremium);
     }
     return false;
   }
 
-  async _generateOtp(secretValue) {
-    const secretCipherBytes = [];
-    for (let i = 0; i < secretValue.length; i++) {
-      secretCipherBytes.push(secretValue.charCodeAt(i) ^ ((i % 33) + 9));
-    }
-    const cipherString = secretCipherBytes.join('');
-    const cipherBytes = [];
-    for (let i = 0; i < cipherString.length; i++) {
-      cipherBytes.push(cipherString.charCodeAt(i));
-    }
-
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    let t = 0;
-    let n = 0;
-    let base32Secret = '';
-    for (let i = 0; i < cipherBytes.length; i++) {
-      n = (n << 8) | cipherBytes[i];
-      t += 8;
-      while (t >= 5) {
-        base32Secret += alphabet[(n >> (t - 5)) & 31];
-        t -= 5;
-      }
-    }
-    if (t > 0) {
-      base32Secret += alphabet[(n << (5 - t)) & 31];
-    }
-
-    return await wisp.crypto.totp(base32Secret);
-  }
-
   async login() {
-    if (!wisp.auth || typeof wisp.auth.openLogin !== 'function') {
-      console.warn('[Spotify/Auth] wisp.auth.openLogin not available');
+    if (!wisp.auth || typeof wisp.auth.openDeviceLogin !== 'function') {
+      console.warn('[Spotify/Auth] wisp.auth.openDeviceLogin not available');
       return null;
     }
-    const res = await wisp.auth.openLogin({
-      url: 'https://accounts.spotify.com/en/login',
-      title: 'Log in to Spotify',
-      targetCookies: ['sp_dc']
+
+    const authRes = await wisp.fetch(DEVICE_AUTHORIZE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': DESKTOP_USER_AGENT
+      },
+      body: 'client_id=' + encodeURIComponent(DESKTOP_CLIENT_ID) +
+        '&scope=' + encodeURIComponent(DEFAULT_SCOPES)
     });
-    if (res && res.cookies && res.cookies.sp_dc) {
-      const spDc = res.cookies.sp_dc;
-      await wisp.service.setSession(this.serviceId, {
-        cookies: { sp_dc: spDc }
-      });
-      return await this.getTokens(true);
+
+    if (authRes.status !== 200) {
+      console.error('[Spotify/Auth] Device authorization request failed: HTTP ' + authRes.status);
+      return null;
     }
-    return null;
+
+    const device = await authRes.json();
+    if (!device || !device.device_code || !device.user_code) {
+      console.error('[Spotify/Auth] Device authorization response missing required fields');
+      return null;
+    }
+
+    const dialogRes = await wisp.auth.openDeviceLogin({
+      title: 'Log in to Spotify',
+      userCode: String(device.user_code),
+      verificationUri: String(device.verification_uri || 'https://spotify.com/pair'),
+      verificationUriComplete: device.verification_uri_complete ? String(device.verification_uri_complete) : null,
+      tokenUrl: TOKEN_URL,
+      deviceCode: String(device.device_code),
+      clientId: DESKTOP_CLIENT_ID,
+      intervalSecs: Number(device.interval || 5),
+      expiresInSecs: Number(device.expires_in || 300),
+      userAgent: DESKTOP_USER_AGENT
+    });
+
+    if (!dialogRes || dialogRes.cancelled || !dialogRes.result || !dialogRes.result.accessToken) {
+      console.log('[Spotify/Auth] Device login cancelled or incomplete');
+      return null;
+    }
+
+    const tok = dialogRes.result;
+    return await this._buildAndSaveSession(
+      tok.accessToken,
+      tok.refreshToken || '',
+      tok.expiresIn || 3600
+    );
   }
 
   async logout() {

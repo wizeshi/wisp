@@ -18,9 +18,9 @@ import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
+import 'auth_device_code_dialog.dart';
 import 'auth_input_dialog.dart';
 import 'auth_webview_dialog.dart';
-import 'ap_key_resolver.dart';
 import 'crypto_bridge_utils.dart';
 import 'jumo_crypto_utils.dart';
 import 'service_session_manager.dart';
@@ -922,6 +922,73 @@ class JsCartridgeBridge {
       return '';
     });
 
+    runtime.onMessage('wisp_auth_device_login', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final title = map['title'] as String? ?? 'Log in';
+          final userCode = map['userCode'] as String? ?? '';
+          final verificationUri = map['verificationUri'] as String? ?? '';
+          final verificationUriComplete = map['verificationUriComplete'] as String?;
+          final tokenUrl = map['tokenUrl'] as String? ?? '';
+          final deviceCode = map['deviceCode'] as String? ?? '';
+          final clientId = map['clientId'] as String? ?? '';
+          final intervalSecs = (map['intervalSecs'] as num?)?.toInt() ?? 5;
+          final expiresInSecs = (map['expiresInSecs'] as num?)?.toInt() ?? 300;
+          final userAgent = map['userAgent'] as String? ?? 'Spotify/1.3.14.3042';
+
+          if (userCode.isEmpty ||
+              verificationUri.isEmpty ||
+              tokenUrl.isEmpty ||
+              deviceCode.isEmpty ||
+              clientId.isEmpty) {
+            throw ArgumentError('Missing required fields for wisp_auth_device_login');
+          }
+
+          final navContext =
+              NavigationHistory.instance.rootNavigatorKey.currentContext ??
+              NavigationHistory.instance.navigatorKey.currentContext;
+          if (navContext == null) {
+            throw StateError('No navigation context available for device login dialog');
+          }
+
+          final result = await showDialog<Map<String, dynamic>>(
+            context: navContext,
+            barrierDismissible: false,
+            builder: (_) => AuthDeviceCodeDialog(
+              title: title,
+              userCode: userCode,
+              verificationUri: verificationUri,
+              verificationUriComplete: verificationUriComplete,
+              tokenUrl: tokenUrl,
+              deviceCode: deviceCode,
+              clientId: clientId,
+              intervalSecs: intervalSecs,
+              expiresInSecs: expiresInSecs,
+              userAgent: userAgent,
+            ),
+          );
+
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {
+              'result': result,
+              'cancelled': result == null,
+            });
+          }
+        } catch (e) {
+          logger.e('[JS/$cartridgeName] Error opening device login dialog: $e');
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString(), 'cancelled': true});
+          }
+        }
+      }());
+      return '';
+    });
+
     // 7. Generic Storage
     runtime.onMessage('wisp_storage_get', (dynamic args) {
       unawaited(() async {
@@ -1214,44 +1281,7 @@ class JsCartridgeBridge {
       return '';
     });
 
-    // 9. Generic Audio Content Decryption Key Resolver Bridge
-    runtime.onMessage('wisp_audio_resolve_key', (dynamic args) {
-      unawaited(() async {
-        int? cbId;
-        try {
-          final map = args is String
-              ? jsonDecode(args) as Map<String, dynamic>
-              : (args as Map).cast<String, dynamic>();
-          cbId = map['cbId'] as int?;
-          final protocol = map['protocol'] as String? ?? 'ap';
-          final trackId = map['trackId'] as String?;
-          final fileId = map['fileId'] as String?;
-          final token = map['token'] as String?;
-
-          if (protocol == 'ap' && trackId != null && fileId != null && token != null) {
-            final keyHex = await ApKeyResolver.resolveKey(
-              trackId: trackId,
-              fileId: fileId,
-              token: token,
-            );
-            if (cbId != null) {
-              resolveJsCallback(runtime, cbId, {
-                'result': {'keyHex': keyHex}
-              });
-            }
-          } else {
-            throw ArgumentError('Unsupported protocol or missing parameters for audio key resolution');
-          }
-        } catch (e) {
-          if (cbId != null) {
-            resolveJsCallback(runtime, cbId, {'error': e.toString()});
-          }
-        }
-      }());
-      return '';
-    });
-
-    // 10. Inject standard global environment and polyfills
+    // 9. Inject standard global environment and polyfills
     runtime.evaluate('''
       globalThis.__wisp_pending_callbacks = {};
       globalThis.__wisp_pending_refresh_fns = {};
@@ -1612,25 +1642,6 @@ class JsCartridgeBridge {
           }
         },
 
-        audio: {
-          resolveKey: function(options) {
-            return new Promise(function(resolve, reject) {
-              var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
-                if (res && res.error) reject(new Error(res.error));
-                else resolve(res ? res.result : null);
-              };
-              sendMessage('wisp_audio_resolve_key', JSON.stringify({
-                cbId: cbId,
-                protocol: (options && options.protocol) || 'ap',
-                trackId: options && options.trackId,
-                fileId: options && options.fileId,
-                token: options && options.token
-              }));
-            });
-          }
-        },
-
         createConsole: function(cartridgeId, cartridgeName) {
           var formatArgs = function(args) {
             var parts = [];
@@ -1810,6 +1821,27 @@ class JsCartridgeBridge {
                 link: options && options.link,
                 linkText: options && options.linkText,
                 isSecret: Boolean(options && options.isSecret)
+              }));
+            });
+          },
+          openDeviceLogin: function(options) {
+            return new Promise(function(resolve) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+                resolve(res || null);
+              };
+              sendMessage('wisp_auth_device_login', JSON.stringify({
+                cbId: cbId,
+                title: (options && options.title) || 'Log in',
+                userCode: options && options.userCode,
+                verificationUri: options && options.verificationUri,
+                verificationUriComplete: (options && options.verificationUriComplete) || null,
+                tokenUrl: options && options.tokenUrl,
+                deviceCode: options && options.deviceCode,
+                clientId: options && options.clientId,
+                intervalSecs: (options && options.intervalSecs) || 5,
+                expiresInSecs: (options && options.expiresInSecs) || 300,
+                userAgent: (options && options.userAgent) || 'Spotify/1.3.14.3042'
               }));
             });
           },

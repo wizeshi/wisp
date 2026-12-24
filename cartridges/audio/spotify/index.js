@@ -1,9 +1,74 @@
 // Spotify Audio Cartridge for wisp
-// Resolves and streams audio directly from Spotify CDN using the librespot protocol.
-// Encrypted Ogg Vorbis streams are decrypted on the fly via the wisp streaming proxy.
+// Resolves and streams audio directly from Spotify CDN over pure HTTPS using PlayPlay v5.
+// Encrypted Ogg Vorbis / FLAC streams are decrypted via the cartridge-shipped playplay.wasm
+// cipher module inside AudioStreamingProxy (wisp's generic wasm-cipher runtime).
 
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
+const USER_AGENT = 'Spotify/1.3.14.3042';
+const SPCLIENT_BASE = 'https://spclient.wg.spotify.com';
+const DESKTOP_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
+const DESKTOP_VERSION = '1.3.14.3042';
+const PLAYPLAY_VERSION = 5;
+const PLAYPLAY_APP_VERSION = '130800620';
+const PLAYPLAY_USER_AGENT = 'Spotify/130800620 Linux/0 (PC desktop)';
+const PLAYPLAY_TOKEN = [
+  0x02, 0x9e, 0x6d, 0x79, 0xcf, 0xb7, 0x82, 0x0c,
+  0xa6, 0xc3, 0x59, 0x72, 0xd3, 0x3c, 0x44, 0x2a
+];
 const SPOTIFY_BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+const CLIENT_TOKEN_TTL_MS = 6 * 3600 * 1000;
+const REFUSAL_TTL_MS = 3600 * 1000;
+const LICENSE_COOLDOWN_MS = 60 * 1000;
+
+let _cachedDesktopClientToken = '';
+let _cachedDesktopClientTokenAt = 0;
+let _licenseCooldownUntilMs = 0;
+
+// Remembers 403-refused formats per session (1h TTL) so Free accounts do not
+// waste round trips asking for FLAC / 320 kbps on every track.
+const _formatAccess = {
+  granted: {},
+  refused: {},
+  isRefused: function(format) {
+    const at = this.refused[format];
+    return at !== undefined && (Date.now() - at) < REFUSAL_TTL_MS;
+  },
+  order: function(quality, files) {
+    const ranks = qualityRankList(quality);
+    const available = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const rank = ranks.indexOf(f.format);
+      if (rank !== -1) {
+        available.push({ entry: f, rank: rank, refused: this.isRefused(f.format) ? 1 : 0 });
+      }
+    }
+    available.sort(function(a, b) {
+      if (a.refused !== b.refused) return a.refused - b.refused;
+      return a.rank - b.rank;
+    });
+    return available.map(function(x) { return x.entry; });
+  },
+  learn: function(grantedFormat, refusedFormats) {
+    const now = Date.now();
+    for (let i = 0; i < refusedFormats.length; i++) {
+      const fmt = refusedFormats[i];
+      delete this.granted[fmt];
+      this.refused[fmt] = now;
+    }
+    this.granted[grantedFormat] = true;
+    delete this.refused[grantedFormat];
+  }
+};
+
+function qualityRankList(quality) {
+  const q = String(quality || 'auto').toLowerCase();
+  if (q === 'hires' || q === 'auto') return [22, 16, 2, 1, 0];
+  if (q === 'lossless') return [16, 2, 1, 0];
+  if (q === 'high') return [2, 1, 0];
+  if (q === 'standard') return [1, 0];
+  return [22, 16, 2, 1, 0];
+}
 
 class SpotifyAuthManager {
   constructor(serviceId = 'spotify') {
@@ -28,35 +93,127 @@ class SpotifyAuthManager {
 
 const authManager = new SpotifyAuthManager('spotify');
 
-function spotifyIdToHexGid(id) {
-  if (!id || typeof id !== 'string') return '';
-  const clean = id.trim().replace(/^spotify:track:/, '');
-  if (clean.length === 32 && /^[0-9a-fA-F]{32}$/.test(clean)) {
-    return clean.toLowerCase();
+// ---------------------------------------------------------------------------
+// Minimal Protobuf Encoder / Decoder (64-bit safe via floating-point arithmetic)
+// ---------------------------------------------------------------------------
+function pbVarint(buf, value) {
+  let v = Math.floor(Number(value));
+  if (v < 0) v = 0;
+  while (v >= 0x80) {
+    buf.push((v % 0x80) | 0x80);
+    v = Math.floor(v / 0x80);
   }
-  const bytes = [];
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i];
-    const idx = SPOTIFY_BASE62.indexOf(ch);
-    if (idx === -1) return clean;
-    let carry = idx;
-    for (let j = 0; j < bytes.length; j++) {
-      const val = bytes[j] * 62 + carry;
-      bytes[j] = val & 0xff;
-      carry = val >> 8;
-    }
-    while (carry > 0) {
-      bytes.push(carry & 0xff);
-      carry >>= 8;
-    }
-  }
-  let hex = '';
-  for (let i = bytes.length - 1; i >= 0; i--) {
-    hex += bytes[i].toString(16).padStart(2, '0');
-  }
-  return hex.padStart(32, '0');
+  buf.push(v & 0x7f);
 }
 
+function pbFieldVarint(buf, num, value) {
+  pbVarint(buf, (num << 3) | 0);
+  pbVarint(buf, value);
+}
+
+function pbFieldBytes(buf, num, bytes) {
+  pbVarint(buf, (num << 3) | 2);
+  pbVarint(buf, bytes.length);
+  for (let i = 0; i < bytes.length; i++) buf.push(bytes[i]);
+}
+
+function pbFieldString(buf, num, str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  pbFieldBytes(buf, num, bytes);
+}
+
+function pbParseFields(bytes) {
+  const out = [];
+  let pos = 0;
+  function readVarint() {
+    let result = 0;
+    let mul = 1;
+    while (pos < bytes.length) {
+      const b = bytes[pos++];
+      result += (b & 0x7f) * mul;
+      if ((b & 0x80) === 0) break;
+      mul *= 128;
+    }
+    return result;
+  }
+  while (pos < bytes.length) {
+    const key = readVarint();
+    const num = Math.floor(key / 8);
+    const wire = key % 8;
+    if (wire === 0) {
+      out.push({ num: num, wire: wire, varint: readVarint() });
+    } else if (wire === 1) {
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 8) });
+      pos += 8;
+    } else if (wire === 2) {
+      const len = readVarint();
+      if (pos + len > bytes.length) break;
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + len) });
+      pos += len;
+    } else if (wire === 5) {
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 4) });
+      pos += 4;
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
+function pbFirstBytes(fields, num) {
+  for (let i = 0; i < fields.length; i++) {
+    if (fields[i].num === num && fields[i].wire === 2) return fields[i].bytes;
+  }
+  return null;
+}
+
+function pbFirstVarint(fields, num) {
+  for (let i = 0; i < fields.length; i++) {
+    if (fields[i].num === num && fields[i].wire === 0) return fields[i].varint;
+  }
+  return null;
+}
+
+function bytesToHex(bytes) {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function bytesToAscii(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+  return out;
+}
+
+function gidToTrackUri(gidBytes) {
+  if (!gidBytes || gidBytes.length !== 16) return null;
+  // Convert 16-byte big-endian GID to 22-char base62 track ID.
+  const digits = new Array(22).fill(0);
+  const work = Array.from(gidBytes);
+  for (let outIdx = 21; outIdx >= 0; outIdx--) {
+    let rem = 0;
+    for (let i = 0; i < work.length; i++) {
+      const cur = rem * 256 + work[i];
+      work[i] = Math.floor(cur / 62);
+      rem = cur % 62;
+    }
+    digits[outIdx] = SPOTIFY_BASE62[rem];
+  }
+  return 'spotify:track:' + digits.join('');
+}
+
+// ---------------------------------------------------------------------------
+// Authenticated fetch helper
+// ---------------------------------------------------------------------------
 async function fetchWithAuth(url, options = {}) {
   let tokens = await authManager.getTokens();
   if (!tokens || !tokens.accessToken) {
@@ -65,15 +222,17 @@ async function fetchWithAuth(url, options = {}) {
 
   const buildHeaders = (t) => Object.assign({
     'Authorization': 'Bearer ' + t.accessToken,
-    'client-token': t.clientToken || '',
     'Accept': 'application/json',
-    'User-Agent': USER_AGENT
+    'User-Agent': USER_AGENT,
+    'App-Platform': 'Win32',
+    'Spotify-App-Version': DESKTOP_VERSION
   }, options.headers || {});
 
   let res = await wisp.fetch(url, {
     method: options.method || 'GET',
     headers: buildHeaders(tokens),
-    body: options.body || null
+    body: options.body || null,
+    responseType: options.responseType
   });
 
   if (res.status === 401) {
@@ -83,22 +242,101 @@ async function fetchWithAuth(url, options = {}) {
     res = await wisp.fetch(url, {
       method: options.method || 'GET',
       headers: buildHeaders(tokens),
-      body: options.body || null
+      body: options.body || null,
+      responseType: options.responseType
     });
   }
 
   return res;
 }
 
+// ---------------------------------------------------------------------------
+// Desktop protobuf Client-Token (required for /playplay/v1/key)
+// ---------------------------------------------------------------------------
+function invalidateDesktopClientToken() {
+  _cachedDesktopClientToken = '';
+  _cachedDesktopClientTokenAt = 0;
+}
+
+async function getDesktopClientToken(session, forceRefresh = false) {
+  if (!forceRefresh && _cachedDesktopClientToken && (Date.now() - _cachedDesktopClientTokenAt) < CLIENT_TOKEN_TTL_MS) {
+    return _cachedDesktopClientToken;
+  }
+  if (!forceRefresh && session && session.desktopClientToken) {
+    _cachedDesktopClientToken = session.desktopClientToken;
+    _cachedDesktopClientTokenAt = Date.now();
+    return _cachedDesktopClientToken;
+  }
+
+  const deviceId = (wisp.crypto && typeof wisp.crypto.randomHex === 'function')
+    ? await wisp.crypto.randomHex(32)
+    : '0123456789abcdef0123456789abcdef';
+
+  const win = [];
+  pbFieldVarint(win, 1, 10);
+  pbFieldVarint(win, 3, 22631);
+  pbFieldVarint(win, 4, 2);
+  pbFieldVarint(win, 6, 9);
+  pbFieldVarint(win, 7, 34404);
+  pbFieldVarint(win, 8, 34404);
+  pbFieldVarint(win, 10, 1);
+
+  const inner = [];
+  pbFieldBytes(inner, 4, win);
+
+  const conn = [];
+  pbFieldBytes(conn, 1, inner);
+  pbFieldString(conn, 2, deviceId);
+
+  const clientData = [];
+  pbFieldString(clientData, 1, DESKTOP_VERSION);
+  pbFieldString(clientData, 2, DESKTOP_CLIENT_ID);
+  pbFieldBytes(clientData, 3, conn);
+
+  const req = [];
+  pbFieldVarint(req, 1, 1);
+  pbFieldBytes(req, 2, clientData);
+
+  const res = await wisp.fetch('https://clienttoken.spotify.com/v1/clienttoken', {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Bearer ' + session.accessToken,
+      'Content-Type': 'application/x-protobuf',
+      'Accept': 'application/x-protobuf',
+      'User-Agent': USER_AGENT
+    },
+    body: new Uint8Array(req),
+    responseType: 'bytes'
+  });
+
+  if (res.status !== 200 || typeof res.bytes !== 'function') {
+    throw new Error('Desktop Client-Token request failed with status ' + res.status);
+  }
+  const respBytes = await res.bytes();
+  const granted = pbFirstBytes(pbParseFields(respBytes), 2);
+  if (!granted) throw new Error('clienttoken response missing granted field');
+  const tokenBytes = pbFirstBytes(pbParseFields(granted), 1);
+  if (!tokenBytes || tokenBytes.length === 0) throw new Error('clienttoken response missing token');
+  const token = bytesToAscii(tokenBytes);
+  _cachedDesktopClientToken = token;
+  _cachedDesktopClientTokenAt = Date.now();
+  return token;
+}
+
+// ---------------------------------------------------------------------------
+// Search (Free & Premium)
+// ---------------------------------------------------------------------------
 async function searchAudio(query) {
   try {
-    const session = await authManager.getSession();
-    if (!session || !session.isPremium) {
-      console.log('[Spotify/Audio] User is not logged in or lacks Spotify Premium. Skipping Spotify audio cartridge.');
+    const session = await authManager.getTokens();
+    if (!session || !session.accessToken) {
+      console.log('[Spotify/Audio] User is not logged in to Spotify. Skipping Spotify audio cartridge.');
       return [];
     }
 
-    // Direct match optimization: if the track is already from Spotify, return it directly
+    const qualityLabel = session.isPremium ? 'Lossless / 320 kbps' : '160 kbps (Standard)';
+
+    // Direct match optimization when metadata already originates from Spotify
     if (query.metadataSource === 'spotify' && query.trackId) {
       return [{
         mediaId: query.trackId,
@@ -108,18 +346,17 @@ async function searchAudio(query) {
         album: query.album || null,
         duration: query.durationSecs || 0,
         thumbnailUrl: null,
-        qualityLabel: '320 kbps (High)',
+        qualityLabel: qualityLabel,
         score: 1.0
       }];
     }
 
-    // Catalog search
     let searchTerm = '';
     if (query.isrc && query.isrc.trim().length > 0) {
       searchTerm = 'isrc:' + query.isrc.trim();
     } else {
       const artistNames = Array.isArray(query.artists) ? query.artists.join(' ') : (query.artist || '');
-      searchTerm = `${query.title} ${artistNames}`.trim();
+      searchTerm = (query.title + ' ' + artistNames).trim();
     }
 
     const searchUrl = 'https://api.spotify.com/v1/search?q=' + encodeURIComponent(searchTerm) + '&type=track&limit=5';
@@ -132,8 +369,8 @@ async function searchAudio(query) {
     const data = await res.json();
     const items = (data && data.tracks && Array.isArray(data.tracks.items)) ? data.tracks.items : [];
 
-    return items.map((item, index) => {
-      const artists = (item.artists || []).map(a => a.name).join(', ');
+    return items.map(function(item, index) {
+      const artists = (item.artists || []).map(function(a) { return a.name; }).join(', ');
       const album = item.album ? item.album.name : null;
       const thumb = item.album && item.album.images && item.album.images.length > 0 ? item.album.images[0].url : null;
       const durationSecs = item.duration_ms ? Math.round(item.duration_ms / 1000) : 0;
@@ -146,7 +383,7 @@ async function searchAudio(query) {
         album: album,
         duration: durationSecs,
         thumbnailUrl: thumb,
-        qualityLabel: '320 kbps (High)',
+        qualityLabel: qualityLabel,
         score: index === 0 ? 0.95 : Math.max(0.1, 0.85 - index * 0.1)
       };
     });
@@ -157,393 +394,338 @@ async function searchAudio(query) {
 }
 
 // ---------------------------------------------------------------------------
-// Protobuf Writer & Reader for extended-metadata (following librespot)
+// Track Relinking & Extended Metadata Helpers
 // ---------------------------------------------------------------------------
-class SimpleProtoWriter {
-  constructor() {
-    this.buffer = [];
-  }
-  writeVarint(value) {
-    let v = value >>> 0;
-    while (v >= 0x80) {
-      this.buffer.push((v & 0x7F) | 0x80);
-      v = v >>> 7;
-    }
-    this.buffer.push(v & 0x7F);
-  }
-  writeTag(fieldNumber, wireType) {
-    this.writeVarint((fieldNumber << 3) | wireType);
-  }
-  writeString(fieldNumber, str) {
-    if (!str) return;
-    const bytes = [];
-    for (let i = 0; i < str.length; i++) {
-      let code = str.charCodeAt(i);
-      if (code < 0x80) bytes.push(code);
-      else if (code < 0x800) {
-        bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-      } else {
-        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+async function resolveTrackUri(trackUri) {
+  if (!trackUri || !trackUri.startsWith('spotify:track:')) return trackUri;
+  try {
+    const url = SPCLIENT_BASE + '/track-playback/v1/media/' + encodeURIComponent(trackUri) + '?manifestFileFormat=file_ids_mp3';
+    const res = await fetchWithAuth(url);
+    if (res.status !== 200) return trackUri;
+    const data = await res.json();
+    const media = data && data.media;
+    if (!media || typeof media !== 'object') return trackUri;
+
+    const videos = {};
+    const keys = Object.keys(media);
+    for (let i = 0; i < keys.length; i++) {
+      const entry = media[keys[i]];
+      if (entry && typeof entry.video_version_uri === 'string' && entry.video_version_uri) {
+        videos[entry.video_version_uri] = true;
       }
     }
-    this.writeBytes(fieldNumber, bytes);
-  }
-  writeBytes(fieldNumber, bytes) {
-    this.writeTag(fieldNumber, 2);
-    this.writeVarint(bytes.length);
-    for (let i = 0; i < bytes.length; i++) this.buffer.push(bytes[i]);
-  }
-  writeInt32(fieldNumber, val) {
-    if (val === undefined || val === null) return;
-    this.writeTag(fieldNumber, 0);
-    this.writeVarint(val);
-  }
-  writeMessage(fieldNumber, writer) {
-    this.writeBytes(fieldNumber, writer.toBytes());
-  }
-  toBytes() {
-    return new Uint8Array(this.buffer);
-  }
-}
 
-class SimpleProtoReader {
-  constructor(uint8Array) {
-    this.bytes = uint8Array;
-    this.offset = 0;
-  }
-  hasMore() {
-    return this.offset < this.bytes.length;
-  }
-  readVarint() {
-    let result = 0;
-    let shift = 0;
-    while (this.offset < this.bytes.length) {
-      const b = this.bytes[this.offset++];
-      result |= (b & 0x7F) << shift;
-      shift += 7;
-      if ((b & 0x80) === 0) break;
-    }
-    return result >>> 0;
-  }
-  readTag() {
-    if (!this.hasMore()) return null;
-    const tag = this.readVarint();
-    const field = tag >> 3;
-    const wire = tag & 0x07;
-    if (wire !== 0 && wire !== 1 && wire !== 2 && wire !== 5) {
-      throw new Error('Unknown protobuf wire type: ' + wire);
-    }
-    return { field: field, wire: wire };
-  }
-  readLengthDelimited() {
-    const len = this.readVarint();
-    if (this.offset + len > this.bytes.length) {
-      throw new Error('Protobuf length-delimited out of bounds: ' + len);
-    }
-    const slice = this.bytes.subarray(this.offset, this.offset + len);
-    this.offset += len;
-    return slice;
-  }
-  skipField(wireType) {
-    if (wireType === 0) this.readVarint();
-    else if (wireType === 1) this.offset += 8;
-    else if (wireType === 2) {
-      const len = this.readVarint();
-      if (this.offset + len > this.bytes.length) throw new Error('Protobuf skip out of bounds');
-      this.offset += len;
-    } else if (wireType === 5) this.offset += 4;
-    else throw new Error('Unknown protobuf wire type: ' + wireType);
-  }
-}
-
-function bytesToHex(bytes) {
-  let hex = '';
-  for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, '0');
-  }
-  return hex;
-}
-
-const AUDIO_FORMAT_ENUM = {
-  0: 'OGG_VORBIS_96',
-  1: 'OGG_VORBIS_160',
-  2: 'OGG_VORBIS_320',
-  3: 'MP3_256',
-  4: 'MP3_320',
-  5: 'MP3_160',
-  6: 'MP3_96',
-  7: 'MP3_160_ENC',
-  8: 'AAC_24',
-  9: 'AAC_48',
-  16: 'FLAC_FLAC',
-  18: 'XHE_AAC_24',
-  19: 'XHE_AAC_16',
-  20: 'XHE_AAC_12',
-  22: 'FLAC_FLAC_24BIT'
-};
-
-function parseAudioFilesFromTrackProto(trackBytes) {
-  const files = [];
-  try {
-    const reader = new SimpleProtoReader(trackBytes);
-    while (reader.hasMore()) {
-      const tag = reader.readTag();
-      if (!tag) break;
-      // In Track proto, field 12 is repeated AudioFile file
-      if (tag.field === 12 && tag.wire === 2) {
-        const fileSlice = reader.readLengthDelimited();
-        const fReader = new SimpleProtoReader(fileSlice);
-        let fileId = null;
-        let formatVal = null;
-        while (fReader.hasMore()) {
-          const fTag = fReader.readTag();
-          if (!fTag) break;
-          if (fTag.field === 1 && fTag.wire === 2) {
-            fileId = bytesToHex(fReader.readLengthDelimited());
-          } else if (fTag.field === 2 && fTag.wire === 0) {
-            formatVal = fReader.readVarint();
-          } else {
-            fReader.skipField(fTag.wire);
-          }
-        }
-        if (fileId) {
-          files.push({
-            file_id: fileId,
-            format: AUDIO_FORMAT_ENUM[formatVal] || ('FORMAT_' + formatVal)
-          });
-        }
-      } else {
-        reader.skipField(tag.wire);
+    let audio = null;
+    let fallback = null;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const entry = media[key];
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry.item || entry;
+      const kind = (item.track_type || '').toString();
+      if (kind === 'VIDEO') continue;
+      const metaUri = (item.metadata && item.metadata.uri) ? String(item.metadata.uri) : '';
+      const resolved = metaUri || key;
+      if (videos[key] || videos[resolved]) continue;
+      if (kind === 'AUDIO') {
+        if (resolved === trackUri) return trackUri;
+        if (!audio) audio = resolved;
+      } else if (!fallback || resolved === trackUri) {
+        fallback = resolved;
       }
     }
-  } catch (err) {
-    console.warn('[Spotify/Audio] Failed parsing Track protobuf audio files: ' + err);
+    return audio || fallback || trackUri;
+  } catch (e) {
+    console.warn('[Spotify/Audio] track-playback relink warning: ' + e);
+    return trackUri;
   }
-  return files;
 }
 
-function parseExtendedMetadataResponse(bytes) {
-  try {
-    const root = new SimpleProtoReader(bytes);
-    while (root.hasMore()) {
-      const tag = root.readTag();
-      if (!tag) break;
-      // BatchedExtensionResponse: field 2 is repeated EntityExtensionDataArray extended_metadata
-      if (tag.field === 2 && tag.wire === 2) {
-        const arrSlice = root.readLengthDelimited();
-        const arr = new SimpleProtoReader(arrSlice);
-        let kind = 0;
-        const extDataSlices = [];
-        while (arr.hasMore()) {
-          const aTag = arr.readTag();
-          if (!aTag) break;
-          if (aTag.field === 2 && aTag.wire === 0) {
-            kind = arr.readVarint();
-          } else if (aTag.field === 3 && aTag.wire === 2) {
-            extDataSlices.push(arr.readLengthDelimited());
-          } else {
-            arr.skipField(aTag.wire);
-          }
-        }
+async function fetchExtendedMetadata(trackUri, kind) {
+  const query = [];
+  pbFieldVarint(query, 1, kind);
+  const ent = [];
+  pbFieldString(ent, 1, trackUri);
+  pbFieldBytes(ent, 2, query);
+  const body = [];
+  pbFieldBytes(body, 2, ent);
 
-        // ExtensionKind::TRACK_V4 = 10
-        if (kind === 10) {
-          for (const extBytes of extDataSlices) {
-            const ext = new SimpleProtoReader(extBytes);
-            let anyValue = null;
-            while (ext.hasMore()) {
-              const eTag = ext.readTag();
-              if (!eTag) break;
-              if (eTag.field === 3 && eTag.wire === 2) {
-                // google.protobuf.Any: field 2 is bytes value
-                const anyReader = new SimpleProtoReader(ext.readLengthDelimited());
-                while (anyReader.hasMore()) {
-                  const anyTag = anyReader.readTag();
-                  if (!anyTag) break;
-                  if (anyTag.field === 2 && anyTag.wire === 2) {
-                    anyValue = anyReader.readLengthDelimited();
-                  } else {
-                    anyReader.skipField(anyTag.wire);
-                  }
-                }
-              } else {
-                ext.skipField(eTag.wire);
-              }
-            }
-            if (anyValue) {
-              const files = parseAudioFilesFromTrackProto(anyValue);
-              if (files.length > 0) return files;
-            }
-          }
-        }
-      } else {
-        root.skipField(tag.wire);
-      }
-    }
-  } catch (err) {
-    console.warn('[Spotify/Audio] Failed parsing extended-metadata response: ' + err);
-  }
-  return [];
-}
-
-async function fetchAudioFilesViaExtendedMetadata(trackUri, token, clientToken) {
-  try {
-    // Exactly matches librespot:
-    // BatchedEntityRequest with ExtensionKind::TRACK_V4 = 10
-    const queryWriter = new SimpleProtoWriter();
-    queryWriter.writeInt32(1, 10); // ExtensionKind::TRACK_V4
-
-    const entityWriter = new SimpleProtoWriter();
-    entityWriter.writeString(1, trackUri);
-    entityWriter.writeMessage(2, queryWriter);
-
-    const rootWriter = new SimpleProtoWriter();
-    rootWriter.writeString(1, 'PT');
-    rootWriter.writeString(2, 'premium');
-    const traceId = [];
-    for (let i = 0; i < 16; i++) traceId.push(Math.floor(Math.random() * 256));
-    rootWriter.writeBytes(3, traceId);
-    rootWriter.writeMessage(2, entityWriter);
-
-    const bodyBytes = rootWriter.toBytes();
-
-    const headers = {
-      'Authorization': 'Bearer ' + token,
-      'App-Platform': 'Win32_x86_64',
-      'Accept': 'application/protobuf',
+  const res = await fetchWithAuth(SPCLIENT_BASE + '/extended-metadata/v0/extended-metadata', {
+    method: 'POST',
+    headers: {
       'Content-Type': 'application/protobuf',
-      'Spotify-App-Version': '1.2.96.238.g5c95ebca',
-      'User-Agent': USER_AGENT
-    };
-    if (clientToken) headers['Client-Token'] = clientToken;
+      'Accept': 'application/protobuf',
+      'App-Platform': 'Win32'
+    },
+    body: new Uint8Array(body),
+    responseType: 'bytes'
+  });
 
-    const res = await wisp.fetch('https://gew1-spclient.spotify.com/extended-metadata/v0/extended-metadata', {
-      method: 'POST',
-      headers: headers,
-      body: bodyBytes
-    });
-
-    if (res.status === 200 && typeof res.bytes === 'function') {
-      const bytes = await res.bytes();
-      return parseExtendedMetadataResponse(bytes);
-    }
-  } catch (err) {
-    console.warn('[Spotify/Audio] fetchAudioFilesViaExtendedMetadata error: ' + err);
+  if (res.status !== 200 || typeof res.bytes !== 'function') {
+    throw new Error('extended-metadata (kind=' + kind + ') failed with status ' + res.status);
   }
-  return [];
+  const raw = await res.bytes();
+  // Unwrap: outer.2 -> ext.3 -> payload.3 -> Any.2
+  const path = [2, 3, 3, 2];
+  let value = raw;
+  for (let i = 0; i < path.length; i++) {
+    value = pbFirstBytes(pbParseFields(value), path[i]);
+    if (!value) throw new Error('extended-metadata missing field ' + path[i]);
+  }
+  return value;
+}
+
+async function fetchAudioFilesKind5(trackUri) {
+  const value = await fetchExtendedMetadata(trackUri, 5);
+  const fields = pbParseFields(value);
+  const out = [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f.num !== 1 || f.wire !== 2) continue;
+    const afBytes = pbFirstBytes(pbParseFields(f.bytes), 1);
+    if (!afBytes) continue;
+    const af = pbParseFields(afBytes);
+    const idBytes = pbFirstBytes(af, 1);
+    if (!idBytes) continue;
+    const format = pbFirstVarint(af, 2);
+    out.push({
+      file_id: bytesToHex(idBytes),
+      format: format === null ? 0 : format
+    });
+  }
+  return out;
+}
+
+async function fetchAlternativeTracksKind10(trackUri) {
+  try {
+    const value = await fetchExtendedMetadata(trackUri, 10);
+    const fields = pbParseFields(value);
+    const alts = [];
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (f.num !== 13 || f.wire !== 2) continue;
+      const gid = pbFirstBytes(pbParseFields(f.bytes), 1);
+      const uri = gidToTrackUri(gid);
+      if (uri && uri !== trackUri && alts.indexOf(uri) === -1) {
+        alts.push(uri);
+      }
+    }
+    return alts;
+  } catch (e) {
+    console.warn('[Spotify/Audio] alternative tracks lookup failed: ' + e);
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PlayPlay v5 License & CDN Resolution
+// ---------------------------------------------------------------------------
+async function requestPlayPlayLicense(fileIdHex, accessToken, desktopClientToken) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const body = [];
+  pbFieldVarint(body, 1, PLAYPLAY_VERSION);
+  pbFieldBytes(body, 2, PLAYPLAY_TOKEN);
+  pbFieldVarint(body, 4, 1); // INTERACTIVE
+  pbFieldVarint(body, 5, 1); // AUDIO_TRACK
+  pbFieldVarint(body, 6, nowSec);
+
+  const res = await wisp.fetch(SPCLIENT_BASE + '/playplay/v1/key/' + fileIdHex, {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Bearer ' + accessToken,
+      'Client-Token': desktopClientToken,
+      'App-Platform': 'Linux',
+      'Spotify-App-Version': PLAYPLAY_APP_VERSION,
+      'User-Agent': PLAYPLAY_USER_AGENT,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Origin': SPCLIENT_BASE
+    },
+    body: new Uint8Array(body),
+    responseType: 'bytes'
+  });
+
+  if (res.status !== 200) {
+    const err = new Error('PlayPlay license request failed with HTTP ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
+  const bytes = await res.bytes();
+  if (!bytes || bytes.length !== 24) {
+    const err = new Error('PlayPlay license expected 24 bytes, got ' + (bytes ? bytes.length : 0));
+    err.status = 500;
+    throw err;
+  }
+  return bytesToHex(bytes);
+}
+
+async function resolveStorageUrls(format, fileIdHex) {
+  const url = SPCLIENT_BASE + '/storage-resolve/v2/files/audio/interactive/' +
+    format + '/' + fileIdHex + '?version=10000000&product=9&platform=39&alt=json';
+  const res = await fetchWithAuth(url);
+  if (res.status !== 200) {
+    throw new Error('storage-resolve/v2 failed with HTTP ' + res.status);
+  }
+  const data = await res.json();
+  const urls = (data && Array.isArray(data.cdnurl)) ? data.cdnurl.filter(function(u) { return typeof u === 'string' && u.length > 0; }) : [];
+  if (urls.length === 0) {
+    throw new Error('storage-resolve/v2 returned no cdnurl entries');
+  }
+  return urls;
+}
+
+async function resolveRelease(trackUri, preferredQuality, sessionRef) {
+  if (Date.now() < _licenseCooldownUntilMs) {
+    const secs = Math.max(1, Math.ceil((_licenseCooldownUntilMs - Date.now()) / 1000));
+    const err = new Error('PlayPlay license rate-limited; retry in ' + secs + 's');
+    err.status = 429;
+    throw err;
+  }
+
+  const files = await fetchAudioFilesKind5(trackUri);
+  const candidates = _formatAccess.order(preferredQuality, files);
+  if (candidates.length === 0) {
+    throw new Error('No supported Spotify audio format available for quality: ' + preferredQuality);
+  }
+
+  let retriedClientToken = false;
+  let retriedAuth = false;
+  let refused = [];
+
+  while (true) {
+    let lastErr = null;
+    let allForbidden = true;
+    let retryToken = false;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      let clientToken;
+      try {
+        clientToken = await getDesktopClientToken(sessionRef.current, retriedClientToken);
+      } catch (e) {
+        allForbidden = false;
+        lastErr = e;
+        break;
+      }
+
+      try {
+        const licenseHex = await requestPlayPlayLicense(
+          candidate.file_id,
+          sessionRef.current.accessToken,
+          clientToken
+        );
+        _formatAccess.learn(candidate.format, refused);
+        return { chosen: candidate, licenseHex: licenseHex };
+      } catch (e) {
+        const status = e && e.status ? e.status : 0;
+        if (status === 429) {
+          _licenseCooldownUntilMs = Date.now() + LICENSE_COOLDOWN_MS;
+          throw e;
+        }
+        if (status === 403) {
+          refused.push(candidate.format);
+          lastErr = e;
+          continue;
+        }
+        if (status === 401 && !retriedClientToken) {
+          invalidateDesktopClientToken();
+          retriedClientToken = true;
+          retryToken = true;
+          lastErr = e;
+          break;
+        }
+        allForbidden = false;
+        lastErr = e;
+        break;
+      }
+    }
+
+    if (retryToken) continue;
+
+    if (allForbidden && !retriedAuth) {
+      const refreshed = await authManager.getTokens(true);
+      if (refreshed && refreshed.accessToken) {
+        sessionRef.current = refreshed;
+        retriedAuth = true;
+        refused = [];
+        continue;
+      }
+    }
+
+    throw lastErr || new Error('No playable Spotify format found');
+  }
 }
 
 async function getStreamUrl(mediaId, options = {}) {
   try {
-    const session = await authManager.getSession();
-    if (!session || !session.isPremium) {
-      throw new Error('Spotify Premium account required for audio playback');
+    const session = await authManager.getTokens();
+    if (!session || !session.accessToken) {
+      throw new Error('NOT_AUTHENTICATED: Spotify session required for playback');
     }
 
-    const cleanId = mediaId.includes(':') ? mediaId.split(':').pop() : mediaId;
-    const hexGid = spotifyIdToHexGid(cleanId);
-    const trackUri = 'spotify:track:' + cleanId;
-    const clientToken = session.clientToken || '';
+    const rawId = String(mediaId || '').trim();
+    const requestedUri = rawId.startsWith('spotify:') ? rawId : ('spotify:track:' + rawId);
+    const preferredQuality = options.preferredQuality || 'auto';
+    const sessionRef = { current: session };
 
-    // 1. Fetch track audio file descriptors via librespot's primary extended-metadata endpoint
-    let files = await fetchAudioFilesViaExtendedMetadata(trackUri, session.accessToken, clientToken);
+    // 1. Track relinking (prefer AUDIO over paired music VIDEO versions)
+    const primaryUri = await resolveTrackUri(requestedUri);
 
-    // Fallback: If extended-metadata did not return files, check spclient metadata/4/track
-    if (!files || files.length === 0) {
-      const metaUrl = 'https://spclient.wg.spotify.com/metadata/4/track/' + hexGid + '?market=from_token';
-      const metaRes = await fetchWithAuth(metaUrl);
-      if (metaRes.status === 200) {
-        const trackData = await metaRes.json();
-        if (Array.isArray(trackData.file) && trackData.file.length > 0) {
-          files = trackData.file;
-        } else if (trackData.original_audio && trackData.original_audio.uuid) {
-          files = [{
-            file_id: trackData.original_audio.uuid,
-            format: 'OGG_VORBIS_320'
-          }];
+    // 2. Acquire PlayPlay v5 license (with alternative-release fallback on 403)
+    let resolved;
+    try {
+      resolved = await resolveRelease(primaryUri, preferredQuality, sessionRef);
+    } catch (primaryErr) {
+      if (!primaryErr || primaryErr.status !== 403) throw primaryErr;
+      const alts = await fetchAlternativeTracksKind10(primaryUri);
+      let altResult = null;
+      for (let i = 0; i < alts.length; i++) {
+        try {
+          altResult = await resolveRelease(alts[i], preferredQuality, sessionRef);
+          break;
+        } catch (altErr) {
+          if (altErr && altErr.status === 429) throw altErr;
         }
       }
+      if (!altResult) throw primaryErr;
+      resolved = altResult;
     }
 
-    if (!files || files.length === 0) {
-      throw new Error('No audio files available for Spotify track ' + mediaId);
-    }
+    const chosen = resolved.chosen;
+    const cdnUrls = await resolveStorageUrls(chosen.format, chosen.file_id);
 
-    // 2. Select file format based on preferred quality
-    const preferredQuality = options.preferredQuality || 'high';
-    let targetFormat = 'OGG_VORBIS_320';
-    if (preferredQuality === 'standard') {
-      targetFormat = 'OGG_VORBIS_160';
-    }
+    const isFlac = chosen.format === 16 || chosen.format === 22;
+    const container = isFlac ? 'flac' : 'ogg';
+    const bitDepth = chosen.format === 22 ? 24 : (chosen.format === 16 ? 16 : null);
+    const bitrate = chosen.format === 2 ? 320 : (chosen.format === 1 ? 160 : (chosen.format === 0 ? 96 : null));
 
-    let chosenFile = files.find(f => f.format === targetFormat);
-    if (!chosenFile && targetFormat === 'OGG_VORBIS_320') {
-      chosenFile = files.find(f => f.format === 'OGG_VORBIS_160');
-    }
-    if (!chosenFile) {
-      chosenFile = files.find(f => f.format && f.format.startsWith('OGG_VORBIS_')) || files[0];
-    }
-
-    if (!chosenFile || !chosenFile.file_id) {
-      throw new Error('No playable OGG stream descriptor found for track ' + mediaId);
-    }
-
-    // 3. Resolve CDN URL via storage-resolve (as in librespot)
-    const storageUrl = 'https://gew4-spclient.spotify.com/storage-resolve/files/audio/interactive/' +
-      chosenFile.file_id + '?alt=json';
-    const storageRes = await fetchWithAuth(storageUrl);
-    if (storageRes.status !== 200) {
-      throw new Error('Storage resolve failed with status ' + storageRes.status);
-    }
-
-    const storageData = await storageRes.json();
-    const cdnUrl = (storageData.cdnurl && storageData.cdnurl.length > 0)
-      ? storageData.cdnurl[0]
-      : ('https://audio-fa.scdn.co/audio/' + chosenFile.file_id);
-
-    // 4. Resolve 16-byte AES-128 audio key via abstract host bridge
-    if (!wisp.audio || typeof wisp.audio.resolveKey !== 'function') {
-      throw new Error('wisp.audio.resolveKey bridge is not available');
-    }
-
-    const keyResult = await wisp.audio.resolveKey({
-      protocol: 'ap',
-      trackId: cleanId,
-      fileId: chosenFile.file_id,
-      token: session.accessToken
-    });
-
-    if (!keyResult || !keyResult.keyHex) {
-      throw new Error('Failed to acquire audio decryption key');
-    }
-
-    const bitrate = chosenFile.format === 'OGG_VORBIS_320' ? 320 : 160;
-
-    return {
-      url: cdnUrl,
-      format: 'ogg',
-      bitrate: bitrate,
+    const result = {
+      url: cdnUrls[0],
+      format: container,
       sampleRate: 44100,
       headers: {
         'User-Agent': USER_AGENT
       },
       customData: {
         cipher: {
-          algorithm: 'aes-128-ctr',
-          keyHex: keyResult.keyHex,
-          ivHex: '72e067fbddcbcf77ebe8bc643f630d93',
-          skipBytes: 167,
-          format: 'ogg'
+          algorithm: 'wasm-cipher',
+          wasmModule: 'playplay.wasm',
+          configHex: resolved.licenseHex,
+          format: container,
+          alignMod: 16,
+          alignRem: 8,
+          validateAudioMagic: true,
+          fallbackUrls: cdnUrls.slice(1)
         }
       }
     };
+    if (bitrate !== null) result.bitrate = bitrate;
+    if (bitDepth !== null) result.bitDepth = bitDepth;
+    return result;
   } catch (err) {
     console.error('[Spotify/Audio] getStreamUrl error: ' + err);
     throw err;
   }
 }
 
-
 const SpotifyAudioCartridge = { searchAudio, getStreamUrl };
 if (typeof module !== 'undefined' && module.exports) module.exports = SpotifyAudioCartridge;
-

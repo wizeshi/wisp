@@ -66,8 +66,8 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
-      "version": "1.1.0",
-      "description": "Premium only, direct audio streaming from Spotify.",
+      "version": "2.0.0",
+      "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
       "author": "wizeshi",
       "service": "spotify",
       "dependencies": [
@@ -78,7 +78,9 @@
       "files": [
         "icon.svg",
         "index.js",
-        "manifest.json"
+        "manifest.json",
+        "playplay.wasm",
+        "NOTICE.md"
       ]
     },
     {
@@ -121,8 +123,8 @@
       "id": "spotify",
       "name": "Spotify Auth",
       "type": "auth",
-      "version": "1.1.0",
-      "description": "Authentication and session management cartridge for Spotify",
+      "version": "2.0.0",
+      "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",
       "author": "wisp",
       "service": "spotify",
       "entry": "index.js",

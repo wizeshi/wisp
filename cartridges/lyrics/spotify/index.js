@@ -112,12 +112,12 @@ async function fetchLyricsForTrackId(trackId, auth) {
 
   const url = 'https://spclient.wg.spotify.com/color-lyrics/v2/track/' + encodeURIComponent(trackId) + '?format=json&vocalRemoval=false&market=from_token';
   const headers = {
-    'App-Platform': 'WebPlayer',
+    'App-Platform': 'Win32',
     'Accept': 'application/json',
     'Authorization': 'Bearer ' + tokens.accessToken,
     'Client-Token': tokens.clientToken || '',
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
-    'Spotify-App-Version': '1.2.96.238.g5c95ebca'
+    'User-Agent': 'Spotify/1.3.14.3042',
+    'Spotify-App-Version': '1.3.14.3042'
   };
 
   console.log('[Spotify] Fetching Color Lyrics for track ' + trackId + '...');

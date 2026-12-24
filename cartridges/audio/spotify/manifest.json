@@ -1,14 +1,20 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "1.1.0",
+  "version": "2.0.1",
   "type": "audio",
   "entry": "index.js",
   "author": "wizeshi",
-  "description": "Premium only, direct audio streaming from Spotify.",
+  "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
   "priority": 75,
   "service": "spotify",
   "dependencies": ["auth/spotify"],
-  "supportedQualities": ["standard", "high"]
+  "supportedQualities": ["standard", "high", "lossless", "hiRes"],
+  "files": [
+    "icon.svg",
+    "index.js",
+    "manifest.json",
+    "playplay.wasm",
+    "NOTICE.md"
+  ]
 }
-

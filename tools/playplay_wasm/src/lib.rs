@@ -1,0 +1,226 @@
+//! PlayPlay v5 WASM cipher module implementing wisp's generic WASM Cipher ABI.
+
+mod playplay;
+
+use playplay::PlayPlayEngine;
+use std::alloc::{alloc, dealloc, Layout};
+use std::collections::HashMap;
+use std::slice;
+use std::sync::{Mutex, OnceLock};
+
+struct CipherState {
+    next_handle: i32,
+    handles: HashMap<i32, PlayPlayEngine>,
+}
+
+fn state() -> &'static Mutex<CipherState> {
+    static STATE: OnceLock<Mutex<CipherState>> = OnceLock::new();
+    STATE.get_or_init(|| {
+        Mutex::new(CipherState {
+            next_handle: 1,
+            handles: HashMap::new(),
+        })
+    })
+}
+
+fn last_error_buf() -> &'static Mutex<Vec<u8>> {
+    static ERR: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
+    ERR.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn set_error(msg: impl AsRef<str>) {
+    if let Ok(mut buf) = last_error_buf().lock() {
+        buf.clear();
+        buf.extend_from_slice(msg.as_ref().as_bytes());
+    }
+}
+
+fn clear_error() {
+    if let Ok(mut buf) = last_error_buf().lock() {
+        buf.clear();
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_alloc(size: usize) -> *mut u8 {
+    if size == 0 || size > isize::MAX as usize {
+        return std::ptr::null_mut();
+    }
+    let Ok(layout) = Layout::from_size_align(size, 8) else {
+        set_error("invalid allocation layout");
+        return std::ptr::null_mut();
+    };
+    unsafe { alloc(layout) }
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_dealloc(ptr: *mut u8, size: usize) {
+    if ptr.is_null() || size == 0 {
+        return;
+    }
+    if let Ok(layout) = Layout::from_size_align(size, 8) {
+        unsafe { dealloc(ptr, layout) };
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_last_error_ptr() -> *const u8 {
+    last_error_buf()
+        .lock()
+        .map(|b| b.as_ptr())
+        .unwrap_or(std::ptr::null())
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_last_error_len() -> usize {
+    last_error_buf().lock().map(|b| b.len()).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
+    clear_error();
+    if config_ptr.is_null() || config_len != 24 {
+        set_error(format!(
+            "playplay license must be exactly 24 bytes, got {config_len}"
+        ));
+        return -1;
+    }
+    let license = unsafe { slice::from_raw_parts(config_ptr, 24) };
+    let mut engine = match PlayPlayEngine::new() {
+        Ok(e) => e,
+        Err(e) => {
+            set_error(e.to_string());
+            return -2;
+        }
+    };
+    let key = match engine.derive(license) {
+        Ok(k) => k,
+        Err(e) => {
+            set_error(e.to_string());
+            return -3;
+        }
+    };
+    if let Err(e) = engine.init_cipher(&key) {
+        set_error(e.to_string());
+        return -4;
+    }
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    let mut handle = guard.next_handle;
+    if handle <= 0 {
+        handle = 1;
+    }
+    while guard.handles.contains_key(&handle) {
+        handle = handle.checked_add(1).unwrap_or(1);
+    }
+    guard.next_handle = handle.checked_add(1).unwrap_or(1);
+    guard.handles.insert(handle, engine);
+    handle
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_decrypt(
+    handle: i32,
+    offset: i64,
+    buf_ptr: *mut u8,
+    buf_len: usize,
+) -> i32 {
+    clear_error();
+    if offset < 0 {
+        set_error("negative offset");
+        return -1;
+    }
+    if buf_len == 0 {
+        return 0;
+    }
+    if buf_ptr.is_null() {
+        set_error("null buffer pointer");
+        return -3;
+    }
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(engine) = guard.handles.get_mut(&handle) else {
+        set_error(format!("invalid cipher handle: {handle}"));
+        return -4;
+    };
+    let buf = unsafe { slice::from_raw_parts_mut(buf_ptr, buf_len) };
+    if let Err(e) = engine.decrypt(offset as u64, buf) {
+        set_error(e.to_string());
+        return -5;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn cipher_free(handle: i32) {
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    guard.handles.remove(&handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        let b = s.as_bytes();
+        (0..b.len() / 2)
+            .map(|i| {
+                u8::from_str_radix(std::str::from_utf8(&b[i * 2..i * 2 + 2]).unwrap(), 16).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn abi_reference_vector() {
+        let license = hex("0a10000102030405060708090a0b0c0d0e0f120401000000");
+        let handle = cipher_init(license.as_ptr(), license.len());
+        assert!(handle > 0);
+        let mut data: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
+        let status = cipher_decrypt(handle, 0, data.as_mut_ptr(), data.len());
+        assert_eq!(status, 0);
+        assert_eq!(
+            data,
+            hex("3bd34baac741ef271af190dd480e4a2463c9ebbd1c641c0df536e78130f4ab5d9a536252a40c7bb4e18bdc605752e613402d3244d96af6f13d896b1b87cb2556")
+        );
+        cipher_free(handle);
+    }
+
+    #[test]
+    fn abi_piecewise_matches_whole() {
+        let license = hex("0a10000102030405060708090a0b0c0d0e0f120401000000");
+        let total = 65536usize;
+        let original: Vec<u8> = (0..total).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
+
+        let h1 = cipher_init(license.as_ptr(), license.len());
+        assert!(h1 > 0);
+        let mut whole = original.clone();
+        assert_eq!(cipher_decrypt(h1, 0, whole.as_mut_ptr(), whole.len()), 0);
+        cipher_free(h1);
+
+        let h2 = cipher_init(license.as_ptr(), license.len());
+        assert!(h2 > 0);
+        let mut part = original.clone();
+        let mut offset = 0usize;
+        while offset < total {
+            let chunk_end = if offset + 4096 >= total {
+                total
+            } else {
+                ((offset + 4096 - 8) / 16) * 16 + 8
+            };
+            let slice = &mut part[offset..chunk_end];
+            assert_eq!(
+                cipher_decrypt(h2, offset as i64, slice.as_mut_ptr(), slice.len()),
+                0
+            );
+            offset = chunk_end;
+        }
+        cipher_free(h2);
+        assert_eq!(part, whole);
+    }
+
+    #[test]
+    fn abi_rejects_bad_license_length() {
+        let short = [0u8; 10];
+        let handle = cipher_init(short.as_ptr(), short.len());
+        assert!(handle < 0);
+        assert!(cipher_last_error_len() > 0);
+    }
+}

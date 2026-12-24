@@ -25,3 +25,5 @@ dependency_overrides:
     path: packages/flutter_inappwebview_macos_stub
   flutter_inappwebview_ios:
     path: packages/flutter_inappwebview_ios_stub
+  wasm_run_flutter:
+    path: packages/wasm_run_flutter

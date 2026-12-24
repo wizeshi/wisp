@@ -14,8 +14,10 @@ import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
+import 'package:wisp/services/audio/wasm_cipher_runtime.dart';
 
 /// Local loopback streaming proxy that feeds MediaKit while simultaneously
 /// spooling audio chunks into the local cache.
@@ -152,10 +154,37 @@ class AudioStreamingProxy {
 
   /// Stop the proxy server.
   Future<void> stop() async {
+    await disposeWasmWorkers();
     await _server?.close(force: true);
     _server = null;
     _port = 0;
     logger.i('[AudioStreamingProxy] Stopped');
+  }
+
+  /// Releases pooled WASM cipher worker state and module instances.
+  Future<void> disposeWasmWorkers() async {
+    final worker = _wasmWorker;
+    _wasmWorker = null;
+    await worker?.close();
+  }
+
+  _WasmCipherWorker? _wasmWorker;
+  Future<_WasmCipherWorker>? _wasmWorkerStart;
+
+  Future<_WasmCipherWorker> _ensureWasmWorker() async {
+    final existing = _wasmWorker;
+    if (existing != null && !existing.isClosed) return existing;
+    final pending = _wasmWorkerStart;
+    if (pending != null) return await pending;
+    final future = _WasmCipherWorker.start();
+    _wasmWorkerStart = future;
+    try {
+      final started = await future;
+      _wasmWorker = started;
+      return started;
+    } finally {
+      _wasmWorkerStart = null;
+    }
   }
 
   /// Build a loopback URL that MediaKit can stream from.
@@ -265,6 +294,21 @@ class AudioStreamingProxy {
     if (customData != null && customData['cipher'] is Map) {
       final cipherMap = (customData['cipher'] as Map).cast<String, dynamic>();
       final algorithm = cipherMap['algorithm']?.toString().toLowerCase();
+      if (algorithm == 'wasm-cipher') {
+        return await _handleWasmCipherStream(
+          request: request,
+          trackId: trackId,
+          videoId: videoId,
+          trackTitle: trackTitle,
+          artistName: artistName,
+          cartridgeId: cartridgeId,
+          targetUrl: targetUrl,
+          headers: _decodeRequestHeaders(rawHeadersParam),
+          cipherMap: cipherMap,
+          allowSpool: allowSpool,
+          qualityInfo: qualityInfo,
+        );
+      }
       if (algorithm == 'aes-128-ctr' || algorithm == 'aes-ctr') {
         return await _handleAesCtrStream(
           request: request,
@@ -1090,6 +1134,488 @@ class AudioStreamingProxy {
       }
       logger.e('[AudioStreamingProxy] AES-CTR stream error: $e', error: e, stackTrace: stack);
       return shelf.Response.internalServerError(body: 'AES-CTR stream error: $e');
+    }
+  }
+
+  static bool _hasValidAudioMagic(Uint8List bytes) {
+    if (bytes.length < 4) return false;
+    final isOgg = bytes[0] == 0x4F && // O
+        bytes[1] == 0x67 && // g
+        bytes[2] == 0x67 && // g
+        bytes[3] == 0x53; // S
+    final isFlac = bytes[0] == 0x66 && // f
+        bytes[1] == 0x4C && // L
+        bytes[2] == 0x61 && // a
+        bytes[3] == 0x43; // C
+    return isOgg || isFlac;
+  }
+
+  /// Downloads and decrypts audio via a cartridge-shipped WASM cipher module
+  /// running inside a pooled background isolate.
+  Future<shelf.Response> _handleWasmCipherStream({
+    required shelf.Request request,
+    required String trackId,
+    required String videoId,
+    required String trackTitle,
+    required String artistName,
+    required String cartridgeId,
+    required String targetUrl,
+    required Map<String, String> headers,
+    required Map<String, dynamic> cipherMap,
+    bool allowSpool = true,
+    ActiveTrackQualityInfo? qualityInfo,
+  }) async {
+    Future<void> Function()? cleanupOnError;
+    try {
+      final storage = AudioStorageService.instance;
+      final cacheDir = storage.cacheDirectory;
+      final format = cipherMap['format']?.toString() ?? 'ogg';
+      final wasmModule = cipherMap['wasmModule']?.toString().trim() ?? '';
+      final configHex = cipherMap['configHex']?.toString().trim() ?? '';
+      final alignMod = (cipherMap['alignMod'] as num?)?.toInt() ?? 0;
+      final alignRem = (cipherMap['alignRem'] as num?)?.toInt() ?? 0;
+      final validateAudioMagic = cipherMap['validateAudioMagic'] == true;
+      final rawFallbacks = cipherMap['fallbackUrls'];
+      final fallbackUrls = rawFallbacks is List
+          ? rawFallbacks
+              .map((e) => e.toString().trim())
+              .where((u) => u.isNotEmpty)
+              .toList()
+          : const <String>[];
+
+      if (wasmModule.isEmpty || configHex.isEmpty) {
+        return shelf.Response.badRequest(
+          body: 'Missing wasm-cipher wasmModule or configHex',
+        );
+      }
+
+      final cartridgeDir = AudioSourceManager.instance.getCartridgeDirectory(cartridgeId);
+      if (cartridgeDir == null || cartridgeDir.isEmpty) {
+        return shelf.Response.forbidden(
+          'Cartridge directory not registered for "$cartridgeId"',
+        );
+      }
+
+      final String canonicalWasmPath;
+      try {
+        canonicalWasmPath = await resolveCartridgeWasmPath(
+          cartridgeDir: cartridgeDir,
+          wasmModule: wasmModule,
+        );
+      } on ArgumentError catch (e) {
+        logger.w('[AudioStreamingProxy] Rejected WASM cipher path for $cartridgeId: $e');
+        return shelf.Response.forbidden('Invalid WASM cipher module path: ${e.message}');
+      } on FileSystemException catch (e) {
+        return shelf.Response.notFound('WASM cipher module missing: ${e.message}');
+      }
+
+      final normalizedTrackId = storage.normalizeTrackId(trackId);
+      final spoolKey = '$normalizedTrackId|$videoId';
+
+      // 1. Serve cached decrypted audio if present.
+      final cachedPath = storage.getCachedPath(trackId) ??
+          (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
+          (cacheDir != null
+              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: format)}'
+              : null);
+
+      if (cachedPath != null) {
+        final cachedFile = File(cachedPath);
+        if (await cachedFile.exists()) {
+          logger.i('[AudioStreamingProxy] Serving cached WASM-decrypted audio: $trackTitle');
+          return await _serveLocalFile(
+            file: cachedFile,
+            request: request,
+            contentType: _contentTypeForFormat(format),
+          );
+        }
+      }
+
+      // 2. Await in-flight spool if another request is already downloading this track.
+      if (_inFlightSpools.containsKey(spoolKey)) {
+        try {
+          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
+          if (cachedPath != null) {
+            final cachedFile = File(cachedPath);
+            if (await cachedFile.exists()) {
+              return await _serveLocalFile(
+                file: cachedFile,
+                request: request,
+                contentType: _contentTypeForFormat(format),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      final configBytes = JumoCryptoUtils.hexToBytes(configHex);
+      final urls = <String>[targetUrl, ...fallbackUrls.where((u) => u != targetUrl)];
+
+      final worker = await _ensureWasmWorker();
+      final streamId = await worker.openStream(
+        canonicalWasmPath: canonicalWasmPath,
+        configBytes: configBytes,
+      );
+
+      final isStartOfStream = request.headers['range'] == null ||
+          request.headers['range'] == 'bytes=0-' ||
+          request.headers['range'] == 'bytes=0';
+      final shouldSpool = allowSpool &&
+          isStartOfStream &&
+          AudioCacheManager.instance.autoCacheEnabled &&
+          !storage.isStorageFull &&
+          !storage.isTrackCached(normalizedTrackId) &&
+          !AudioCacheManager.instance.isDownloading(trackId) &&
+          !_inFlightSpools.containsKey(spoolKey);
+
+      final cancelToken = HttpCancelToken();
+      String? tempPartPath;
+      String? finalFilePath;
+      IOSink? fileSink;
+      File? partFile;
+      Completer<void>? spoolCompleter;
+      var finalizedOrAborted = false;
+      var spoolReleased = false;
+      var streamClosed = false;
+
+      void releaseSpoolLock() {
+        if (spoolReleased) return;
+        spoolReleased = true;
+        _inFlightSpools.remove(spoolKey);
+        if (spoolCompleter != null && !spoolCompleter.isCompleted) {
+          spoolCompleter.complete();
+        }
+      }
+
+      Future<void> closeCipherStream() async {
+        if (streamClosed) return;
+        streamClosed = true;
+        try {
+          await worker.closeStream(streamId);
+        } catch (_) {}
+      }
+
+      Future<void> abortWasmStream() async {
+        if (finalizedOrAborted) return;
+        finalizedOrAborted = true;
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('WASM cipher stream aborted');
+        }
+        await closeCipherStream();
+        try {
+          await fileSink?.close();
+        } catch (_) {}
+        final localPartFile = partFile;
+        try {
+          if (localPartFile != null && await localPartFile.exists()) {
+            await localPartFile.delete();
+          }
+        } catch (_) {}
+        releaseSpoolLock();
+      }
+
+      cleanupOnError = abortWasmStream;
+
+      // Opens an upstream CDN response with Range resume across fallback URLs.
+      const maxRetries = 3;
+      final totalAttempts = urls.length + maxRetries;
+      var attemptIndex = 0;
+      var upstreamOffset = 0;
+      var decryptedOffset = 0;
+      final waiting = BytesBuilder(copy: false);
+      Uint8List? firstOutputChunk;
+      int initialStatusCode = 200;
+
+      Future<http.StreamedResponse> openNextUpstream(int fromOffset) async {
+        Object? lastError;
+        while (attemptIndex < totalAttempts) {
+          final url = urls[attemptIndex % urls.length];
+          final isRetry = attemptIndex >= urls.length;
+          attemptIndex++;
+          if (isRetry) {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+          }
+          if (cancelToken.isCancelled) {
+            throw StateError('WASM cipher stream cancelled');
+          }
+          try {
+            final reqHeaders = Map<String, String>.from(headers);
+            reqHeaders['range'] = 'bytes=$fromOffset-';
+            final upstreamRequest = http.Request('GET', Uri.parse(url))
+              ..headers.addAll(reqHeaders);
+            final resp = await AppHttpClient.instance.send(
+              upstreamRequest,
+              cancelToken: cancelToken,
+              timeout: const Duration(seconds: 30),
+            );
+            final code = resp.statusCode;
+            if (code >= 200 && code < 300) {
+              if (fromOffset > 0 && code != 206) {
+                unawaited(resp.stream.listen(null).cancel());
+                lastError = StateError('Upstream ignored Range request (HTTP $code)');
+                continue;
+              }
+              return resp;
+            }
+            unawaited(resp.stream.listen(null).cancel());
+            lastError = HttpException('Upstream error: HTTP $code', uri: Uri.parse(url));
+          } catch (e) {
+            lastError = e;
+          }
+        }
+        throw lastError ?? StateError('No CDN URL worked');
+      }
+
+      int computeReadyLength(int bufferedLen, bool ended) {
+        if (ended) return bufferedLen;
+        if (validateAudioMagic && decryptedOffset == 0 && bufferedLen < 4) {
+          return 0;
+        }
+        if (alignMod <= 0) return bufferedLen;
+        final end = decryptedOffset + bufferedLen;
+        final normalizedRem = alignRem % alignMod;
+        final alignedEnd = ((end - normalizedRem) ~/ alignMod) * alignMod + normalizedRem;
+        if (alignedEnd <= decryptedOffset) return 0;
+        final ready = alignedEnd - decryptedOffset;
+        return ready > bufferedLen ? bufferedLen : ready;
+      }
+
+      Future<Uint8List?> decryptReady({required bool ended}) async {
+        final buffered = waiting.toBytes();
+        final ready = computeReadyLength(buffered.length, ended);
+        if (ready == 0) {
+          waiting.clear();
+          if (buffered.isNotEmpty) waiting.add(buffered);
+          return null;
+        }
+        final slice = ready == buffered.length
+            ? buffered
+            : Uint8List.sublistView(buffered, 0, ready);
+        final tail = ready < buffered.length
+            ? Uint8List.sublistView(buffered, ready)
+            : null;
+        waiting.clear();
+        if (tail != null && tail.isNotEmpty) {
+          waiting.add(tail);
+        }
+        final decrypted = await worker.decryptChunk(
+          streamId: streamId,
+          offset: decryptedOffset,
+          chunk: Uint8List.fromList(slice),
+        );
+        if (validateAudioMagic && decryptedOffset == 0) {
+          if (!_hasValidAudioMagic(decrypted)) {
+            throw const FormatException('Decrypted WASM stream is not valid Ogg/FLAC audio');
+          }
+        }
+        decryptedOffset += ready;
+        return decrypted;
+      }
+
+      // Prime the first upstream response and validate magic bytes BEFORE
+      // sending HTTP 200 or creating a cache .part file.
+      var activeResponse = await openNextUpstream(0);
+      initialStatusCode = activeResponse.statusCode;
+      var activeIterator = StreamIterator<List<int>>(activeResponse.stream);
+
+      if (validateAudioMagic) {
+        var eof = false;
+        while (firstOutputChunk == null && !eof) {
+          if (await activeIterator.moveNext()) {
+            final chunk = activeIterator.current;
+            if (chunk.isNotEmpty) {
+              upstreamOffset += chunk.length;
+              waiting.add(chunk);
+              if (waiting.length >= 4) {
+                firstOutputChunk = await decryptReady(ended: false);
+              }
+            }
+          } else {
+            eof = true;
+            firstOutputChunk = await decryptReady(ended: true);
+          }
+        }
+        if (firstOutputChunk == null || !_hasValidAudioMagic(firstOutputChunk)) {
+          await activeIterator.cancel();
+          await abortWasmStream();
+          return shelf.Response.internalServerError(
+            body: 'Decrypted stream failed audio magic check',
+          );
+        }
+      }
+
+      if (shouldSpool && cacheDir != null) {
+        final fileName = storage.buildSafeCacheFileName(
+          normalizedTrackId,
+          videoId,
+          extension: format,
+        );
+        finalFilePath = '${cacheDir.path}/$fileName';
+        tempPartPath = '$finalFilePath.part';
+        partFile = File(tempPartPath);
+        fileSink = partFile.openWrite();
+        spoolCompleter = Completer<void>();
+        spoolCompleter.future.ignore();
+        _inFlightSpools[spoolKey] = spoolCompleter.future;
+      }
+
+      Completer<void>? resumeCompleter;
+      late final StreamController<List<int>> streamController;
+      streamController = StreamController<List<int>>(
+        onPause: () {
+          resumeCompleter ??= Completer<void>();
+        },
+        onResume: () {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        },
+        onCancel: () async {
+          try {
+            await activeIterator.cancel();
+          } catch (_) {}
+          await abortWasmStream();
+        },
+      );
+
+      unawaited(() async {
+        try {
+          if (firstOutputChunk != null && firstOutputChunk.isNotEmpty) {
+            try {
+              fileSink?.add(firstOutputChunk);
+            } catch (_) {}
+            streamController.add(firstOutputChunk);
+          }
+
+          while (!finalizedOrAborted && !streamController.isClosed) {
+            bool hasNext;
+            try {
+              hasNext = await activeIterator.moveNext();
+            } catch (e) {
+              // Resume seamlessly from the last received byte on a fallback CDN URL.
+              try {
+                await activeIterator.cancel();
+              } catch (_) {}
+              if (finalizedOrAborted || streamController.isClosed) break;
+              logger.w(
+                '[AudioStreamingProxy] WASM upstream interrupted at offset $upstreamOffset, retrying: $e',
+              );
+              activeResponse = await openNextUpstream(upstreamOffset);
+              activeIterator = StreamIterator<List<int>>(activeResponse.stream);
+              continue;
+            }
+
+            if (!hasNext) {
+              final tail = await decryptReady(ended: true);
+              if (tail != null && tail.isNotEmpty) {
+                try {
+                  fileSink?.add(tail);
+                } catch (_) {}
+                streamController.add(tail);
+              }
+              break;
+            }
+
+            while (streamController.isPaused &&
+                !finalizedOrAborted &&
+                !streamController.isClosed) {
+              resumeCompleter ??= Completer<void>();
+              await resumeCompleter!.future;
+            }
+            if (finalizedOrAborted || streamController.isClosed) break;
+
+            final chunk = activeIterator.current;
+            if (chunk.isEmpty) continue;
+            upstreamOffset += chunk.length;
+            waiting.add(chunk);
+
+            final decrypted = await decryptReady(ended: false);
+            if (finalizedOrAborted || streamController.isClosed) break;
+            if (decrypted != null && decrypted.isNotEmpty) {
+              try {
+                fileSink?.add(decrypted);
+              } catch (_) {}
+              streamController.add(decrypted);
+            }
+          }
+
+          if (finalizedOrAborted) return;
+          finalizedOrAborted = true;
+          try {
+            await activeIterator.cancel();
+          } catch (_) {}
+          if (!streamController.isClosed) {
+            await streamController.close();
+          }
+          final localSink = fileSink;
+          final localPart = partFile;
+          if (localSink != null && localPart != null && decryptedOffset > 0) {
+            try {
+              await localSink.flush();
+              await localSink.close();
+              if (await localPart.exists() && await localPart.length() > 0) {
+                await storage.registerCompletedDownload(
+                  trackId: normalizedTrackId,
+                  videoId: videoId,
+                  tempPartPath: tempPartPath!,
+                  finalFilePath: finalFilePath!,
+                  trackTitle: trackTitle,
+                  artistName: artistName,
+                  isUserDownload: false,
+                  qualityInfo: qualityInfo,
+                );
+                AudioCacheManager.instance.coordinator.setCompleted(trackId);
+                logger.i('[AudioStreamingProxy] WASM-decrypted track cached: $trackTitle');
+              }
+            } catch (e) {
+              logger.w('[AudioStreamingProxy] Failed to finalize cached WASM audio: $e');
+              try {
+                if (await localPart.exists()) await localPart.delete();
+              } catch (_) {}
+            } finally {
+              releaseSpoolLock();
+            }
+          } else {
+            try {
+              await localSink?.close();
+            } catch (_) {}
+            try {
+              if (localPart != null && await localPart.exists()) {
+                await localPart.delete();
+              }
+            } catch (_) {}
+            releaseSpoolLock();
+          }
+        } catch (e, st) {
+          final wasAborted = finalizedOrAborted;
+          try {
+            await activeIterator.cancel();
+          } catch (_) {}
+          await abortWasmStream();
+          if (!wasAborted && !streamController.isClosed) {
+            streamController.addError(e, st);
+            await streamController.close();
+          }
+        } finally {
+          await closeCipherStream();
+        }
+      }());
+
+      return shelf.Response(
+        initialStatusCode == 206 ? 200 : initialStatusCode,
+        body: streamController.stream,
+        headers: <String, String>{
+          'content-type': _contentTypeForFormat(format),
+          'accept-ranges': 'none',
+        },
+        context: const {'shelf.io.buffer_output': false},
+      );
+    } catch (e, stack) {
+      if (cleanupOnError != null) {
+        await cleanupOnError();
+      }
+      logger.e('[AudioStreamingProxy] WASM cipher stream error: $e', error: e, stackTrace: stack);
+      return shelf.Response.internalServerError(body: 'WASM cipher stream error: $e');
     }
   }
 
@@ -2003,6 +2529,196 @@ class _StreamCipherIsolate {
     if (_closed) return;
     _closed = true;
     _failAllPending(StateError('Stream cipher worker closed'));
+    try {
+      _workerPort.send('close');
+    } catch (_) {}
+    _receivePort.close();
+    _errorPort.close();
+    _exitPort.close();
+    _isolate.kill(priority: Isolate.beforeNextEvent);
+  }
+}
+
+/// Reusable background isolate that owns a pooled [WasmCipherEngine] so heavy
+/// cartridge `.wasm` modules decompress once and stay warm across tracks.
+class _WasmCipherWorker {
+  _WasmCipherWorker._(
+    this._isolate,
+    this._receivePort,
+    this._errorPort,
+    this._exitPort,
+    this._workerPort,
+  );
+
+  final Isolate _isolate;
+  final ReceivePort _receivePort;
+  final ReceivePort _errorPort;
+  final ReceivePort _exitPort;
+  final SendPort _workerPort;
+  final Map<int, Completer<Object?>> _pending = {};
+  int _nextId = 0;
+  bool _closed = false;
+
+  bool get isClosed => _closed;
+
+  static Future<_WasmCipherWorker> start() async {
+    final receivePort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    final readyCompleter = Completer<SendPort>();
+
+    final isolate = await Isolate.spawn(
+      _entryPoint,
+      receivePort.sendPort,
+      onError: errorPort.sendPort,
+      onExit: exitPort.sendPort,
+      debugName: 'wisp-wasm-cipher-worker',
+    );
+
+    _WasmCipherWorker? instance;
+
+    receivePort.listen((message) {
+      if (message is SendPort) {
+        if (!readyCompleter.isCompleted) {
+          readyCompleter.complete(message);
+        }
+        return;
+      }
+      if (message is (int, bool, Object?)) {
+        final (id, ok, payload) = message;
+        final completer = instance?._pending.remove(id);
+        if (completer == null || completer.isCompleted) return;
+        if (ok) {
+          completer.complete(payload);
+        } else {
+          completer.completeError(StateError(payload?.toString() ?? 'WASM worker error'));
+        }
+      }
+    });
+
+    errorPort.listen((message) {
+      final err = StateError('WASM cipher isolate error: $message');
+      if (!readyCompleter.isCompleted) readyCompleter.completeError(err);
+      instance?._failAllPending(err);
+      instance?._closed = true;
+    });
+
+    exitPort.listen((_) {
+      final err = StateError('WASM cipher isolate exited unexpectedly');
+      if (!readyCompleter.isCompleted) readyCompleter.completeError(err);
+      instance?._failAllPending(err);
+      instance?._closed = true;
+    });
+
+    final workerPort = await readyCompleter.future;
+    instance = _WasmCipherWorker._(
+      isolate,
+      receivePort,
+      errorPort,
+      exitPort,
+      workerPort,
+    );
+    return instance;
+  }
+
+  static void _entryPoint(SendPort replyPort) {
+    final commandPort = ReceivePort();
+    final engine = WasmCipherEngine();
+    replyPort.send(commandPort.sendPort);
+
+    commandPort.listen((message) async {
+      if (message == 'close') {
+        engine.dispose();
+        commandPort.close();
+        return;
+      }
+      if (message is! List || message.length < 2) return;
+      final id = message[0] as int;
+      final op = message[1] as String;
+      try {
+        switch (op) {
+          case 'open':
+            final path = message[2] as String;
+            final config = (message[3] as TransferableTypedData).materialize().asUint8List();
+            final streamId = await engine.openStream(
+              canonicalWasmPath: path,
+              configBytes: config,
+            );
+            replyPort.send((id, true, streamId));
+          case 'decrypt':
+            final streamId = message[2] as int;
+            final offset = message[3] as int;
+            final chunk = (message[4] as TransferableTypedData).materialize().asUint8List();
+            final out = engine.decryptChunk(streamId, offset, chunk);
+            replyPort.send((id, true, TransferableTypedData.fromList([out])));
+          case 'closeStream':
+            final streamId = message[2] as int;
+            engine.closeStream(streamId);
+            replyPort.send((id, true, null));
+          default:
+            replyPort.send((id, false, 'Unknown WASM worker op: $op'));
+        }
+      } catch (e) {
+        replyPort.send((id, false, e.toString()));
+      }
+    });
+  }
+
+  Future<int> openStream({
+    required String canonicalWasmPath,
+    required Uint8List configBytes,
+  }) async {
+    final res = await _send([
+      'open',
+      canonicalWasmPath,
+      TransferableTypedData.fromList([configBytes]),
+    ]);
+    return res as int;
+  }
+
+  Future<Uint8List> decryptChunk({
+    required int streamId,
+    required int offset,
+    required Uint8List chunk,
+  }) async {
+    final res = await _send([
+      'decrypt',
+      streamId,
+      offset,
+      TransferableTypedData.fromList([chunk]),
+    ]);
+    return (res as TransferableTypedData).materialize().asUint8List();
+  }
+
+  Future<void> closeStream(int streamId) async {
+    if (_closed) return;
+    await _send(['closeStream', streamId]);
+  }
+
+  Future<Object?> _send(List<Object?> args) {
+    if (_closed) {
+      return Future.error(StateError('WASM cipher worker is closed'));
+    }
+    final id = _nextId++;
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    _workerPort.send([id, ...args]);
+    return completer.future;
+  }
+
+  void _failAllPending(Object error) {
+    if (_pending.isEmpty) return;
+    final entries = _pending.values.toList();
+    _pending.clear();
+    for (final c in entries) {
+      if (!c.isCompleted) c.completeError(error);
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _failAllPending(StateError('WASM cipher worker closed'));
     try {
       _workerPort.send('close');
     } catch (_) {}
