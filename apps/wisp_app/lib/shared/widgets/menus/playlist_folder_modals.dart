@@ -24,12 +24,9 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 class PlaylistFolderModals {
-  static OverlayEntry? _activeSubmenu;
-  static BuildContext? _submenuParentContext;
-
   static void _showWriteBlockedSnack(BuildContext context) {
     if (!context.mounted) return;
-    context.showWarningAlert('Spotify writing is disabled in Preferences.');
+    context.showWarningAlert('Cartridge writing is disabled in Preferences.');
   }
 
   static void _showSyncErrorSnack(BuildContext context, String message) {
@@ -99,7 +96,11 @@ class PlaylistFolderModals {
       return;
     }
     String? linkedId;
-    final activeSource = metadataManager.activeCatalogCartridge?.cartridgeId ?? 'spotify';
+    final activeSource = metadataManager.activeCatalogCartridge?.cartridgeId;
+    if (activeSource == null || activeSource.isEmpty) {
+      _showSyncErrorSnack(context, 'No active metadata cartridge is enabled.');
+      return;
+    }
     try {
       linkedId = await metadataManager.createPlaylist(
         name: localPlaylist.title,
@@ -137,101 +138,6 @@ class PlaylistFolderModals {
         await _syncDeleteToCartridge(context, localPlaylist);
       }
     }
-  }
-
-  static void hideAddToFolderSubmenu() {
-    _activeSubmenu?.remove();
-    _activeSubmenu = null;
-    final parentContext = _submenuParentContext;
-    _submenuParentContext = null;
-    if (parentContext != null) {
-      Navigator.of(parentContext).pop();
-    }
-  }
-
-  static void showAddToFolderSubmenu(
-    BuildContext context, {
-    required GenericPlaylist playlist,
-    required Offset position,
-    required BuildContext parentMenuContext,
-  }) {
-    hideAddToFolderSubmenu();
-    _submenuParentContext = parentMenuContext;
-    final folderState = context.read<LibraryFolderState>();
-    final folders = folderState.folders;
-    final currentFolderId = folderState.folderIdForPlaylist(playlist.id);
-    final overlay = Overlay.of(context, rootOverlay: true);
-
-    _activeSubmenu = OverlayEntry(
-      builder: (overlayContext) {
-        return Positioned(
-          left: position.dx,
-          top: position.dy,
-          child: Material(
-            color: overlayContext.colors.surfaceElevated,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: overlayContext.colors.borderSubtle),
-            ),
-            elevation: 10,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
-              child: IntrinsicWidth(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (currentFolderId != null)
-                        _buildMenuButton(
-                          overlayContext,
-                          icon: Icons.folder_off_outlined,
-                          label: 'Remove from folder',
-                          closeMenu: false,
-                          onTap: () => folderState.movePlaylistIntoFolder(
-                            playlist.id,
-                            null,
-                          ),
-                        ),
-                      for (final folder in folders)
-                        _buildMenuButton(
-                          overlayContext,
-                          icon: Icons.folder,
-                          label: folder.title,
-                          trailing: currentFolderId == folder.id
-                              ? Icon(
-                                  Icons.check,
-                                  color: Theme.of(overlayContext)
-                                      .colorScheme
-                                      .primary,
-                                  size: 18,
-                                )
-                              : null,
-                          closeMenu: false,
-                          onTap: () => folderState.movePlaylistIntoFolder(
-                            playlist.id,
-                            folder.id,
-                          ),
-                        ),
-                      _buildMenuButton(
-                        overlayContext,
-                        icon: Icons.create_new_folder_outlined,
-                        label: 'Create folder…',
-                        closeMenu: false,
-                        onTap: () => showCreateFolderDialog(context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-
-    overlay.insert(_activeSubmenu!);
   }
 
   static Future<void> showCreateFolderDialog(BuildContext context) async {
@@ -1053,19 +959,10 @@ class PlaylistFolderModals {
     required String label,
     required VoidCallback onTap,
     Widget? trailing,
-    bool closeMenu = true,
   }) {
     return InkWell(
       onTap: () {
-        if (closeMenu) {
-          Navigator.of(context).pop();
-        }
-        hideAddToFolderSubmenu();
-        final parentContext = _submenuParentContext;
-        if (parentContext != null) {
-          Navigator.of(parentContext).pop();
-          _submenuParentContext = null;
-        }
+        Navigator.of(context).pop();
         onTap();
       },
       child: Padding(

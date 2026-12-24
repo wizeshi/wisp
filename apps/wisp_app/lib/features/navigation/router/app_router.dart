@@ -372,7 +372,6 @@ class AppRouter {
             state: state,
             isTab: true,
             child: MobileWelcomeView(
-              appLinks: appLinks,
               isFromSettings:
                   state.uri.queryParameters[AppRoutes.paramFromSettings] ==
                   'true',

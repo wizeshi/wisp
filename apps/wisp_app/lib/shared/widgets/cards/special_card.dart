@@ -144,10 +144,10 @@ class _SpecialCardState extends State<SpecialCard> {
         if (audioHandler != null &&
             audioHandler.playbackContext?.type == PlaybackContextType.album &&
             audioHandler.playbackContext?.id == album.id) {
-          if (audioHandler.isPlaying) {
-            await audioHandler.pause();
+          if (coordinator.effectiveIsPlaying) {
+            await coordinator.pause();
           } else {
-            await audioHandler.play();
+            await coordinator.play();
           }
           return;
         }
@@ -178,10 +178,10 @@ class _SpecialCardState extends State<SpecialCard> {
         if (audioHandler != null &&
             audioHandler.playbackContext?.type == PlaybackContextType.artist &&
             audioHandler.playbackContext?.id == artist.id) {
-          if (audioHandler.isPlaying) {
-            await audioHandler.pause();
+          if (coordinator.effectiveIsPlaying) {
+            await coordinator.pause();
           } else {
-            await audioHandler.play();
+            await coordinator.play();
           }
           return;
         }

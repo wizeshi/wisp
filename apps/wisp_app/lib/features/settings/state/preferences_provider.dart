@@ -116,8 +116,6 @@ class PreferencesProvider extends ChangeNotifier {
   bool _allowWriting = _defaultAllowWriting;
   bool get allowWriting => _allowWriting;
 
-  bool get audioYouTubeEnabled => isCartridgeEnabled('youtube', type: 'audio');
-
   AudioQuality _preferredAudioQuality = _defaultPreferredAudioQuality;
   AudioQuality get preferredAudioQuality => _preferredAudioQuality;
 
@@ -132,10 +130,6 @@ class PreferencesProvider extends ChangeNotifier {
 
   bool _keepPositionBetweenRestarts = _defaultKeepPositionBetweenRestarts;
   bool get keepPositionBetweenRestarts => _keepPositionBetweenRestarts;
-
-  bool get lyricsLrclibEnabled => isCartridgeEnabled('lrclib', type: 'lyrics');
-
-  bool get lyricsSpotifyEnabled => isCartridgeEnabled('spotify', type: 'lyrics');
 
   HandoffSecurityLevel _handoffSecurityLevel = _defaultHandoffSecurityLevel;
   HandoffSecurityLevel get handoffSecurityLevel => _handoffSecurityLevel;
@@ -202,27 +196,6 @@ class PreferencesProvider extends ChangeNotifier {
       if (_disabledCartridgeIds.contains(scopedKey)) return false;
     }
     return !_disabledCartridgeIds.contains(lower);
-  }
-
-  bool get hasMetadataCartridgeEnabled {
-    final ids = <String>{
-      ...MetadataSourceManager.instance.sources.keys,
-      'youtube',
-    };
-    return ids.any((id) => isCartridgeEnabled(id, type: 'metadata'));
-  }
-
-  bool get hasLyricsCartridgeEnabled {
-    final ids = LyricsSourceManager.instance.sources.keys;
-    return ids.any((id) => isCartridgeEnabled(id, type: 'lyrics'));
-  }
-
-  bool get hasAudioCartridgeEnabled {
-    final ids = <String>{
-      ...AudioSourceManager.instance.sources.keys,
-      'youtube',
-    };
-    return ids.any((id) => isCartridgeEnabled(id, type: 'audio'));
   }
 
   PreferencesProvider() {
@@ -598,15 +571,6 @@ class PreferencesProvider extends ChangeNotifier {
     return prefs.getBool(_keyAllowWriting) ?? _defaultAllowWriting;
   }
 
-  static Future<bool> isAudioYouTubeEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.containsKey(_keyAudioYouTubeEnabled) &&
-        prefs.getBool(_keyAudioYouTubeEnabled) == false) {
-      return false;
-    }
-    return isCartridgeEnabledStatic('youtube', type: 'audio');
-  }
-
   static Future<bool> isGaplessPlaybackEnabled() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyGaplessPlaybackEnabled) ??
@@ -637,24 +601,6 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {
       return _defaultPreferredAudioQuality;
     }
-  }
-
-  static Future<bool> isLyricsLrclibEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.containsKey(_keyLyricsLrclibEnabled) &&
-        prefs.getBool(_keyLyricsLrclibEnabled) == false) {
-      return false;
-    }
-    return isCartridgeEnabledStatic('lrclib', type: 'lyrics');
-  }
-
-  static Future<bool> isLyricsSpotifyEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.containsKey(_keyLyricsSpotifyEnabled) &&
-        prefs.getBool(_keyLyricsSpotifyEnabled) == false) {
-      return false;
-    }
-    return isCartridgeEnabledStatic('spotify', type: 'lyrics');
   }
 
   static Future<bool> isDebugModeEnabled() async {
@@ -861,10 +807,6 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> setAudioYouTubeEnabled(bool enabled) async {
-    await setCartridgeEnabled('youtube', enabled, type: 'audio');
-  }
-
   Future<void> setGaplessPlaybackEnabled(bool enabled) async {
     if (enabled == _gaplessPlaybackEnabled) return;
     _gaplessPlaybackEnabled = enabled;
@@ -973,14 +915,6 @@ class PreferencesProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_keyDisabledCartridgeIds, updated);
     } catch (_) {}
-  }
-
-  Future<void> setLyricsLrclibEnabled(bool enabled) async {
-    await setCartridgeEnabled('lrclib', enabled, type: 'lyrics');
-  }
-
-  Future<void> setLyricsSpotifyEnabled(bool enabled) async {
-    await setCartridgeEnabled('spotify', enabled, type: 'lyrics');
   }
 
   Future<void> setHandoffSecurityLevel(HandoffSecurityLevel level) async {

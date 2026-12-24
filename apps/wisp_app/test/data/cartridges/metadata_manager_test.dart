@@ -13,9 +13,7 @@ class MockMetadataCartridge extends MetadataCartridge {
   final String _id;
   final String _displayName;
 
-  MockMetadataCartridge({required String id, required String displayName})
-      : _id = id,
-        _displayName = displayName;
+  MockMetadataCartridge({required this._id, required this._displayName});
 
   @override
   String get name => _id;

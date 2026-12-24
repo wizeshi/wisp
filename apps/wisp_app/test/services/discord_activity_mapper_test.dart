@@ -141,6 +141,13 @@ void main() {
       );
     });
 
+    test('fallbackCoverUrl points to main branch wisp_assets icon', () {
+      expect(
+        DiscordActivityMapper.fallbackCoverUrl,
+        contains('/refs/heads/main/packages/wisp_assets/assets/wisp.png'),
+      );
+    });
+
     test('handles 2-part spotify IDs without throwing RangeError', () {
       final url = DiscordActivityMapper.buildWispUrlForElement('track', {
         'source': 'spotify',

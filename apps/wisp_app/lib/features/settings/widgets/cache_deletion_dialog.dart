@@ -29,19 +29,14 @@ class _CacheCategory {
 }
 
 class CacheDeletionDialog extends StatefulWidget {
-  final void Function(String message)? showSnackBar;
   final bool isBottomSheet;
 
   const CacheDeletionDialog({
     super.key,
-    this.showSnackBar,
     this.isBottomSheet = false,
   });
 
-  static Future<void> show(
-    BuildContext context, {
-    void Function(String message)? showSnackBar,
-  }) {
+  static Future<void> show(BuildContext context) {
     if (isMobilePlatform) {
       return showModalBottomSheet<void>(
         context: context,
@@ -53,8 +48,7 @@ class CacheDeletionDialog extends StatefulWidget {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        builder: (_) => CacheDeletionDialog(
-          showSnackBar: showSnackBar,
+        builder: (_) => const CacheDeletionDialog(
           isBottomSheet: true,
         ),
       );
@@ -62,8 +56,7 @@ class CacheDeletionDialog extends StatefulWidget {
 
     return showDialog<void>(
       context: context,
-      builder: (_) => CacheDeletionDialog(
-        showSnackBar: showSnackBar,
+      builder: (_) => const CacheDeletionDialog(
         isBottomSheet: false,
       ),
     );
@@ -201,7 +194,6 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
     } else {
       context.showSuccessAlert(message);
     }
-    widget.showSnackBar?.call(message);
     Navigator.of(context).pop();
   }
 

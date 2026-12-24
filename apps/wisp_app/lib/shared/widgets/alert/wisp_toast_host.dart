@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
@@ -182,7 +183,8 @@ class _WispToastHostState extends State<WispToastHost>
     final mediaQuery = MediaQuery.of(context);
     final isDesktop = !context.isCompactWidth;
     final uiScale = WispUiScaleScope.scaleOf(context);
-    final desktopTop = isWindowsPlatform && (uiScale - 1.0).abs() > 1e-6
+    final desktopTop = (isWindowsPlatform || Platform.isMacOS) &&
+            (uiScale - 1.0).abs() > 1e-6
         ? (kDesktopTitleBarHeight / uiScale) + 12.0
         : 44.0;
 

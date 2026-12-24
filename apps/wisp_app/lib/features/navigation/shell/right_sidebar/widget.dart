@@ -26,7 +26,6 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/navigation/views/list/view.dart'
     show SharedListType;
-import 'package:wisp/features/playback/widgets/full_player.dart';
 import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/shared/widgets/layout/pane_resize_handle.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
@@ -443,7 +442,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                                             ancestor: overlay,
                                           ),
                                         );
-                                        await AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+                                        await EntityContextMenus.showTrackMenuWithCanvasToggle(
                                           context,
                                           track: track,
                                           anchorRect: rect,
@@ -851,22 +850,14 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
 
 class _TrackArtwork extends StatelessWidget {
   final String url;
-  final double? width;
-  final double? height;
 
-  const _TrackArtwork({required this.url, this.width, this.height});
+  const _TrackArtwork({required this.url});
 
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: (width == null && height == null)
-          ? SizedBox.expand(child: _buildImage())
-          : SizedBox(
-              width: width ?? height,
-              height: height ?? width,
-              child: _buildImage(),
-            ),
+      child: SizedBox.expand(child: _buildImage()),
     );
   }
 
@@ -884,173 +875,6 @@ class _TrackArtwork extends StatelessWidget {
           fallbackIcon: Icons.music_note,
         );
       },
-    );
-  }
-}
-
-class _CanvasVideo extends StatefulWidget {
-  final String url;
-  final double? width;
-  final double? height;
-  final String fallbackUrl;
-
-  const _CanvasVideo({
-    required this.url,
-    // ignore: unused_element_parameter
-    this.width,
-    // ignore: unused_element_parameter
-    this.height,
-    required this.fallbackUrl,
-  });
-
-  @override
-  State<_CanvasVideo> createState() => _CanvasVideoState();
-}
-
-class _CanvasVideoState extends State<_CanvasVideo> {
-  VideoPlayerController? _controller;
-  bool _initFailed = false;
-  bool? _lastShouldPlay;
-
-  // Whether the "freeze while unfocused" behavior is turned on for this
-  // widget, per the user's preference. Kept in sync from build().
-  bool _freezeWhenUnfocused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _initialize();
-    AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _CanvasVideo oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) {
-      _disposeController();
-      _initialize();
-    }
-  }
-
-  @override
-  void dispose() {
-    AppFocusService.instance.isFocused.removeListener(_handleFocusChanged);
-    _disposeController();
-    super.dispose();
-  }
-
-  void _handleFocusChanged() {
-    // Re-evaluate play/pause immediately: no need to wait for a rebuild
-    // driven by the playback provider to freeze/resume this animated canvas.
-    final controller = _controller;
-    if (!mounted || controller == null || !controller.value.isInitialized) {
-      return;
-    }
-    final shouldPlay =
-        context.read<PlaybackCoordinator>().effectiveIsPlaying &&
-        (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
-    _syncPlayback(controller, shouldPlay);
-  }
-
-  Future<void> _initialize() async {
-    try {
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.url),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-      _controller = controller;
-      await controller.initialize();
-      await controller.setLooping(true);
-      await controller.setVolume(0);
-      if (!mounted || !identical(_controller, controller)) return;
-      final shouldPlay =
-          context.read<PlaybackCoordinator>().effectiveIsPlaying &&
-          (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
-      _lastShouldPlay = shouldPlay;
-      if (shouldPlay) {
-        await controller.play();
-      }
-      if (mounted) setState(() {});
-    } catch (_) {
-      _initFailed = true;
-      if (mounted) setState(() {});
-    }
-  }
-
-  void _disposeController() {
-    _controller?.dispose();
-    _controller = null;
-    _lastShouldPlay = null;
-  }
-
-  void _syncPlayback(VideoPlayerController controller, bool shouldPlay) {
-    if (_lastShouldPlay == shouldPlay) return;
-    _lastShouldPlay = shouldPlay;
-    unawaited(_setPlayback(controller, shouldPlay));
-  }
-
-  Future<void> _setPlayback(
-    VideoPlayerController controller,
-    bool shouldPlay,
-  ) async {
-    try {
-      if (shouldPlay) {
-        if (!controller.value.isPlaying) {
-          await controller.play();
-        }
-      } else {
-        await controller.pause();
-      }
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final effectiveIsPlaying = context.select<PlaybackCoordinator, bool>(
-      (coordinator) => coordinator.effectiveIsPlaying,
-    );
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.animatedCanvasSidebar,
-      ),
-    );
-    _freezeWhenUnfocused = freezeWhenUnfocused;
-    // Freeze this animated canvas (stop decoding/painting video frames)
-    // whenever the app/window is unfocused and the user has enabled that
-    // behavior for it, regardless of playback state.
-    final shouldPlay =
-        effectiveIsPlaying &&
-        (!freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
-    final controller = _controller;
-    final hasSize = widget.width != null || widget.height != null;
-    if (_initFailed || controller == null || !controller.value.isInitialized) {
-      return _TrackArtwork(
-        url: widget.fallbackUrl,
-        width: widget.width,
-        height: widget.height,
-      );
-    }
-
-    _syncPlayback(controller, shouldPlay);
-
-    final video = FittedBox(
-      fit: BoxFit.cover,
-      child: SizedBox(
-        width: controller.value.size.width,
-        height: controller.value.size.height,
-        child: VideoPlayer(controller),
-      ),
-    );
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: hasSize
-          ? SizedBox(
-              width: widget.width ?? widget.height,
-              height: widget.height ?? widget.width,
-              child: video,
-            )
-          : SizedBox.expand(child: video),
     );
   }
 }
@@ -1692,20 +1516,19 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                             child: SizedBox(
                               width: 38,
                               height: 38,
-                              child: FloatingActionButton(
-                                heroTag: null,
-                                mini: true,
+                              child: GenericIconButton.filled(
                                 mouseCursor: SystemMouseCursors.click,
                                 backgroundColor: btnColor,
-                                foregroundColor: Theme.of(
-                                  context,
-                                ).colorScheme.onPrimary,
+                                color: Theme.of(context).colorScheme.onPrimary,
+                                minimumSize: const Size(38, 38),
+                                borderRadius: BorderRadius.circular(19),
+                                padding: EdgeInsets.zero,
                                 onPressed: lyrics == null
                                     ? null
                                     : () {
                                         _openLyrics(context);
                                       },
-                                child: const Icon(
+                                icon: const Icon(
                                   Icons.lyrics_outlined,
                                   size: 18,
                                 ),
@@ -1948,18 +1771,17 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                         child: SizedBox(
                           width: 38,
                           height: 38,
-                          child: FloatingActionButton(
-                            heroTag: null,
-                            mini: true,
+                          child: GenericIconButton.filled(
                             mouseCursor: SystemMouseCursors.click,
                             backgroundColor: btnColor,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.onPrimary,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                            minimumSize: const Size(38, 38),
+                            borderRadius: BorderRadius.circular(19),
+                            padding: EdgeInsets.zero,
                             onPressed: upcoming.isEmpty
                                 ? null
                                 : () => _openQueue(),
-                            child: const Icon(Icons.queue_music, size: 18),
+                            icon: const Icon(Icons.queue_music, size: 18),
                           ),
                         ),
                       ),

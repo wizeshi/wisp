@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class WispIcons {
@@ -25,6 +26,6 @@ void initializeWindowsCertificates() async {
 
     SecurityContext.defaultContext.setTrustedCertificatesBytes(certBytes);
   } catch (e) {
-    print("Failed to load CA certificates: $e");
+    debugPrint("Failed to load CA certificates: $e");
   }
 }

@@ -25,13 +25,13 @@ import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
 import '../../components/inline_delay_editor.dart';
 import '../../components/rotating_blurred_cover_background.dart';
-import '../mobile/apple_music_full_player.dart';
 
 /// Available modes for the Original desktop player mode area.
 enum OriginalDesktopMode { disc, queue, lyrics }
@@ -582,7 +582,7 @@ class _OriginalDesktopFullScreenPlayerState
                     ),
                     onPressed: track != null
                         ? () => unawaited(
-                            AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+                            EntityContextMenus.showTrackMenuWithCanvasToggle(
                               context,
                               track: track,
                             ),

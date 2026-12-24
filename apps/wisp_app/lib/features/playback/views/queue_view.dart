@@ -3,6 +3,8 @@
 /// Queue view for managing the playback queue
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -14,6 +16,7 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
@@ -25,6 +28,12 @@ class QueueView extends StatefulWidget {
   final Color? backgroundColor;
   final EdgeInsets? listPadding;
   final ScrollController? scrollController;
+  final bool includeCurrentTrack;
+  final bool showDragHandle;
+  final bool showRemoveButton;
+  final double itemHeight;
+  final ArtworkSize? artworkSize;
+  final bool? showAlbumNameOverride;
 
   const QueueView({
     super.key,
@@ -33,6 +42,12 @@ class QueueView extends StatefulWidget {
     this.backgroundColor,
     this.listPadding,
     this.scrollController,
+    this.includeCurrentTrack = true,
+    this.showDragHandle = false,
+    this.showRemoveButton = true,
+    this.itemHeight = 44.0,
+    this.artworkSize,
+    this.showAlbumNameOverride,
   });
 
   @override
@@ -46,6 +61,14 @@ class _QueueViewState extends State<QueueView> {
     if (queueLength <= 0) return const <int>[];
     if (currentIndex < 0 || currentIndex >= queueLength) {
       return List<int>.generate(queueLength, (index) => index);
+    }
+
+    if (!widget.includeCurrentTrack) {
+      if (queueLength == 1) return const <int>[];
+      return List<int>.generate(
+        queueLength - 1,
+        (index) => (currentIndex + 1 + index) % queueLength,
+      );
     }
 
     return List<int>.generate(
@@ -242,6 +265,18 @@ class _QueueViewState extends State<QueueView> {
       currentIndex,
     );
 
+    if (visibleQueueIndices.isEmpty) {
+      if (widget.contentOnly) {
+        return Center(
+          child: Text(
+            'Queue is empty',
+            style: TextStyle(color: Colors.grey[500], fontSize: 18),
+          ),
+        );
+      }
+      return _buildEmptyState();
+    }
+
     return WispReorderableListView.builder(
       scrollController: widget.scrollController,
       padding: widget.listPadding ?? const EdgeInsets.symmetric(horizontal: 24),
@@ -252,10 +287,12 @@ class _QueueViewState extends State<QueueView> {
         final targetListIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
         final hasValidCurrent =
             currentIndex >= 0 && currentIndex < queue.length;
-        final effectiveTarget = hasValidCurrent
-            ? targetListIndex.clamp(1, queue.length - 1)
-            : targetListIndex;
-        if (oldIndex == effectiveTarget) return;
+        final effectiveTarget = widget.includeCurrentTrack
+            ? (hasValidCurrent
+                  ? targetListIndex.clamp(1, queue.length - 1)
+                  : targetListIndex)
+            : (hasValidCurrent ? targetListIndex + 1 : targetListIndex);
+        if (widget.includeCurrentTrack && oldIndex == effectiveTarget) return;
 
         final queueOldIndex = visibleQueueIndices[oldIndex];
         if (queueOldIndex == currentIndex) return;
@@ -333,96 +370,127 @@ class _QueueViewState extends State<QueueView> {
       );
     }
 
-    return makeDragListener(
-      child: Container(
-        decoration: BoxDecoration(
-          color: isCurrentTrack
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: isCurrentTrack
-              ? Border.all(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.primary.withValues(alpha: 0.3),
-                )
-              : null,
-        ),
-        child: TrackRow(
-          track: track,
-          isCurrentOverride: isCurrentTrack,
-          isPlayingOverride: isCurrentTrack && isPlaying,
-          playIconLocation: PlayIconLocation.art,
-          showAlbumName: _isDesktop && album != null,
-          showDuration: true,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          height: 44,
-          onTap: () {
-            if (isCurrentTrack) {
-              player.isPlaying ? player.pause() : player.play();
-            } else {
-              context.read<PlaybackCoordinator>().playQueueIndex(queueIndex);
-            }
-          },
-          onPlayPause: () {
-            if (isCurrentTrack) {
-              player.isPlaying ? player.pause() : player.play();
-            } else {
-              context.read<PlaybackCoordinator>().playQueueIndex(queueIndex);
-            }
-          },
-          onSecondaryTapDown: (details) {
-            EntityContextMenus.showTrackMenu(
-              context,
-              track: track,
-              globalPosition: details.globalPosition,
+    final Widget itemContent = Container(
+      decoration: BoxDecoration(
+        color: isCurrentTrack
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: isCurrentTrack
+            ? Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: 0.3),
+              )
+            : null,
+      ),
+      child: TrackRow(
+        track: track,
+        isCurrentOverride: isCurrentTrack,
+        isPlayingOverride: isCurrentTrack && isPlaying,
+        playIconLocation: PlayIconLocation.art,
+        showAlbumName:
+            widget.showAlbumNameOverride ?? (_isDesktop && album != null),
+        showDuration: !widget.showDragHandle,
+        artworkSize: widget.artworkSize ?? ArtworkSize.small,
+        padding: widget.showDragHandle
+            ? const EdgeInsets.symmetric(horizontal: 4, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        height: widget.itemHeight,
+        onTap: () {
+          if (isCurrentTrack) {
+            final coordinator = context.read<PlaybackCoordinator>();
+            unawaited(
+              coordinator.effectiveIsPlaying
+                  ? coordinator.pause()
+                  : coordinator.play(),
             );
-          },
-          onLongPress: () {
-            EntityContextMenus.showTrackMenu(context, track: track);
-          },
-          onAlbumTap: album != null && album.id.isNotEmpty
-              ? () => _openAlbum(album, libraryState)
-              : null,
-          onAlbumSecondaryTapDown: (details) {
-            EntityContextMenus.showTrackMenu(
-              context,
-              track: track,
-              globalPosition: details.globalPosition,
+          } else {
+            context.read<PlaybackCoordinator>().playQueueIndex(queueIndex);
+          }
+        },
+        onPlayPause: () {
+          if (isCurrentTrack) {
+            final coordinator = context.read<PlaybackCoordinator>();
+            unawaited(
+              coordinator.effectiveIsPlaying
+                  ? coordinator.pause()
+                  : coordinator.play(),
             );
-          },
-          onArtistTap: primaryArtist != null
-              ? (artist) => _openArtist(artist, libraryState)
-              : null,
-          onArtistSecondaryTapDown: (artist, details) {
-            EntityContextMenus.showTrackMenu(
-              context,
-              track: track,
-              globalPosition: details.globalPosition,
-            );
-          },
-          trailing: !isCurrentTrack
-              ? GenericIconButton(
-                  icon: Icon(
-                    Icons.close,
-                    color: context.colors.textSecondary,
-                    size: 20,
-                  ),
-                  onPressed: () {
-                    context.read<PlaybackCoordinator>().removeFromQueue(
-                      queueIndex,
-                    );
-                  },
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                )
-              : const SizedBox(width: 32),
-        ),
+          } else {
+            context.read<PlaybackCoordinator>().playQueueIndex(queueIndex);
+          }
+        },
+        onSecondaryTapDown: (details) {
+          EntityContextMenus.showTrackMenu(
+            context,
+            track: track,
+            globalPosition: details.globalPosition,
+          );
+        },
+        onLongPress: () {
+          EntityContextMenus.showTrackMenu(context, track: track);
+        },
+        onAlbumTap: album != null && album.id.isNotEmpty
+            ? () => _openAlbum(album, libraryState)
+            : null,
+        onAlbumSecondaryTapDown: (details) {
+          EntityContextMenus.showTrackMenu(
+            context,
+            track: track,
+            globalPosition: details.globalPosition,
+          );
+        },
+        onArtistTap: primaryArtist != null
+            ? (artist) => _openArtist(artist, libraryState)
+            : null,
+        onArtistSecondaryTapDown: (artist, details) {
+          EntityContextMenus.showTrackMenu(
+            context,
+            track: track,
+            globalPosition: details.globalPosition,
+          );
+        },
+        trailing: widget.showDragHandle
+            ? ReorderableDragStartListener(
+                index: listIndex,
+                child: Icon(
+                  Icons.drag_handle,
+                  color: Colors.grey[500],
+                  size: 22,
+                ),
+              )
+            : (widget.showRemoveButton && !isCurrentTrack
+                  ? GenericIconButton(
+                      icon: Icon(
+                        Icons.close,
+                        color: context.colors.textSecondary,
+                        size: 20,
+                      ),
+                      onPressed: () {
+                        context.read<PlaybackCoordinator>().removeFromQueue(
+                          queueIndex,
+                        );
+                      },
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                    )
+                  : const SizedBox(width: 32)),
       ),
     );
+
+    if (widget.showDragHandle) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.only(bottom: 8),
+        child: itemContent,
+      );
+    }
+
+    return makeDragListener(child: itemContent);
   }
 
   void _openAlbum(GenericSimpleAlbum album, LibraryState libraryState) {

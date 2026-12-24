@@ -2,7 +2,6 @@
 
 library;
 
-import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -21,18 +20,12 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 class MobileWelcomeView extends StatefulWidget {
-  final AppLinks appLinks;
   final bool isFromSettings;
 
   const MobileWelcomeView({
     super.key,
-    required this.appLinks,
     this.isFromSettings = false,
   });
-
-  static Future<void> push(BuildContext context, {required AppLinks appLinks}) {
-    return AppNavigation.instance.openOnboarding(fromSettings: true);
-  }
 
   @override
   State<MobileWelcomeView> createState() => _MobileWelcomeViewState();
@@ -404,7 +397,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
             ),
             const SizedBox(height: 6),
             Text(
-              'wisp uses modular extensions for streaming metadata, synchronized lyrics, and accounts. Select the providers you want to install.',
+              'wisp uses modular cartridges for streaming metadata, synchronized lyrics, and accounts. Select the cartridges you want to install.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,

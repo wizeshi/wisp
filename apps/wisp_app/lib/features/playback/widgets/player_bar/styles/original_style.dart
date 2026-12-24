@@ -893,7 +893,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
 
 /// Original Mobile Player Bar featuring Liquid Glass / M3E and circular progress ring.
 class _OriginalMobilePlayerBar extends StatefulWidget {
-  final dynamic currentTrack;
+  final GenericSong? currentTrack;
 
   const _OriginalMobilePlayerBar({required this.currentTrack});
 
@@ -1021,7 +1021,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
 
                       // Like button
                       LikeButton(
-                        track: widget.currentTrack as GenericSong?,
+                        track: widget.currentTrack,
                         iconSize: 22,
                         padding: const EdgeInsets.all(2),
                         constraints: const BoxConstraints(
@@ -1075,7 +1075,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
     );
   }
 
-  Widget _buildMobileArt(BuildContext context, dynamic currentTrack) {
+  Widget _buildMobileArt(BuildContext context, GenericSong? currentTrack) {
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(10),
@@ -1091,12 +1091,12 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
 
   Widget _buildMobileTrackInfo(
     BuildContext context,
-    dynamic currentTrack, {
+    GenericSong? currentTrack, {
     ActiveTrackQualityInfo? quality,
     required Color fgPrimary,
     required Color fgSecondary,
   }) {
-    if (currentTrack == null || currentTrack is! GenericSong) {
+    if (currentTrack == null) {
       return Text(
         'No track playing',
         style: TextStyle(color: context.colors.textMuted, fontSize: 14),

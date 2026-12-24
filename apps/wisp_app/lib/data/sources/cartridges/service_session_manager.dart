@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wisp/core/utils/logger.dart';
-import 'package:wisp/services/system/credentials.dart';
 
 /// Centralized, service-agnostic session vault for cartridges (e.g. Spotify, Apple Music).
 /// Manages persistent storage, in-memory caching, and refresh concurrency locks.
@@ -138,11 +137,10 @@ class ServiceSessionManager {
     }
   }
 
-  /// Migration helper: seeds the 'spotify' session from existing CredentialsService data
+  /// Migration helper: seeds the 'spotify' session from legacy stored cookie
   Future<Map<String, dynamic>?> _seedLegacySpotifySession() async {
     try {
-      final creds = CredentialsService();
-      final cookie = await creds.getSpotifyLyricsCookie();
+      final cookie = await _storage.read(key: 'spotify_lyrics_cookie');
       if (cookie != null && cookie.trim().isNotEmpty) {
         logger.i('[ServiceSessionManager] Seeding spotify session from legacy stored cookie');
         return {

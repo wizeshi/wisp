@@ -446,7 +446,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
             ),
             suffixIcon: _searchQuery.isEmpty
                 ? null
-                : IconButton(
+                : GenericIconButton(
                     tooltip: 'Clear search',
                     padding: EdgeInsets.zero,
                     iconSize: 16,

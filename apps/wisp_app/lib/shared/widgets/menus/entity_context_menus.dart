@@ -2,6 +2,8 @@
 
 library;
 
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -60,12 +62,44 @@ class EntityContextMenus {
     context.showSuccessAlert('Link copied to clipboard');
   }
 
-  static Future<void> copySpotifyShareUrl(
+  /// Shows the track context menu with an optional "Enable/Disable Animated Canvas"
+  /// action when the track's metadata cartridge supports canvas videos.
+  static Future<void> showTrackMenuWithCanvasToggle(
     BuildContext context, {
-    required String source,
-    required String type,
-    required String id,
-  }) => copyShareUrl(context, source: source, type: type, id: id);
+    required GenericSong track,
+    Offset? globalPosition,
+    Rect? anchorRect,
+  }) async {
+    final prefs = context.read<PreferencesProvider>();
+    final canvasEnabled = prefs.animatedCanvasEnabled;
+    final supportsCanvas = context.read<MetadataManager>().hasCapability(
+      MetadataCapability.canvas,
+      source: track.source,
+    );
+    await showTrackMenu(
+      context,
+      track: track,
+      globalPosition: globalPosition,
+      anchorRect: anchorRect,
+      onBeforeNavigate: () =>
+          AppNavigation.instance.disableFullPlayerDesktopMode(),
+      additionalActions: [
+        if (supportsCanvas)
+          ContextMenuAction(
+            id: 'toggle-animated-canvas-pref',
+            label: canvasEnabled
+                ? 'Disable Animated Canvas'
+                : 'Enable Animated Canvas',
+            icon: canvasEnabled
+                ? Icons.motion_photos_off
+                : Icons.motion_photos_on,
+            onSelected: (_) {
+              unawaited(prefs.setAnimatedCanvasEnabled(!canvasEnabled));
+            },
+          ),
+      ],
+    );
+  }
 
   /// Builds a unified mobile context menu header with entity artwork,
   /// title/subtitle metadata, and the source cartridge icon.
@@ -711,7 +745,7 @@ class EntityContextMenus {
         id: 'share',
         label: 'Share',
         icon: Icons.share,
-        onSelected: (_) => copySpotifyShareUrl(
+        onSelected: (_) => copyShareUrl(
           context,
           source: track.source,
           type: 'track',
@@ -873,7 +907,7 @@ class EntityContextMenus {
           final success = await libraryState.togglePlaylistPin(playlist);
           if (!context.mounted) return;
           if (!success) {
-            context.showErrorAlert('Failed to update pinned status on Spotify');
+            context.showErrorAlert('Failed to update pinned status');
           }
         },
       ),
@@ -959,7 +993,7 @@ class EntityContextMenus {
         id: 'share',
         label: 'Share',
         icon: Icons.share,
-        onSelected: (_) => copySpotifyShareUrl(
+        onSelected: (_) => copyShareUrl(
           context,
           source: playlist.source,
           type: 'playlist',
@@ -1120,7 +1154,7 @@ class EntityContextMenus {
             final success = await libraryState.toggleAlbumPin(resolvedAlbum);
             if (!context.mounted) return;
             if (!success) {
-              context.showErrorAlert('Failed to update pinned status on Spotify');
+              context.showErrorAlert('Failed to update pinned status');
             }
           },
         ),
@@ -1236,7 +1270,7 @@ class EntityContextMenus {
         id: 'share',
         label: 'Share',
         icon: Icons.share,
-        onSelected: (_) => copySpotifyShareUrl(
+        onSelected: (_) => copyShareUrl(
           context,
           source: resolvedAlbum.source,
           type: 'album',
@@ -1310,7 +1344,7 @@ class EntityContextMenus {
             final success = await libraryState.toggleArtistPin(resolvedArtist);
             if (!context.mounted) return;
             if (!success) {
-              context.showErrorAlert('Failed to update pinned status on Spotify');
+              context.showErrorAlert('Failed to update pinned status');
             }
           },
         ),
@@ -1366,7 +1400,7 @@ class EntityContextMenus {
         id: 'share',
         label: 'Share',
         icon: Icons.share,
-        onSelected: (_) => copySpotifyShareUrl(
+        onSelected: (_) => copyShareUrl(
           context,
           source: artist.source,
           type: 'artist',
@@ -1425,7 +1459,7 @@ class EntityContextMenus {
           );
           if (!context.mounted) return;
           if (!success) {
-            context.showErrorAlert('Failed to update pinned status on Spotify');
+            context.showErrorAlert('Failed to update pinned status');
           }
         },
       ),
@@ -1496,7 +1530,9 @@ class EntityContextMenus {
         : (user is GenericSimpleUser ? user.id : '');
     final source = user is GenericUser
         ? user.source
-        : (user is GenericSimpleUser ? user.source : 'spotify');
+        : (user is GenericSimpleUser
+              ? user.source
+              : context.read<MetadataManager>().activeCartridgeId);
 
     final actions = <ContextMenuAction>[
       if (id.isNotEmpty)
@@ -1504,7 +1540,7 @@ class EntityContextMenus {
           id: 'share',
           label: 'Share',
           icon: Icons.share,
-          onSelected: (_) => copySpotifyShareUrl(
+          onSelected: (_) => copyShareUrl(
             context,
             source: source,
             type: 'user',

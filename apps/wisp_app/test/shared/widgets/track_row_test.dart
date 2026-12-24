@@ -22,12 +22,10 @@ class _FakeAudioHandler extends Fake implements WispAudioHandler {
   final bool _isPlaying;
 
   _FakeAudioHandler({
-    GenericSong? currentTrack,
-    PlaybackContext? playbackContext,
-    bool isPlaying = false,
-  })  : _currentTrack = currentTrack,
-        _playbackContext = playbackContext,
-        _isPlaying = isPlaying;
+    this._currentTrack,
+    this._playbackContext,
+    this._isPlaying = false,
+  });
 
   @override
   GenericSong? get currentTrack => _currentTrack;

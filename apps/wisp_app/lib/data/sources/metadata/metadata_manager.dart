@@ -164,6 +164,27 @@ class MetadataManager extends ChangeNotifier {
     return available.isNotEmpty ? available.first : null;
   }
 
+  /// Active default catalog cartridge ID, or empty string when none available.
+  String get activeCartridgeId => activeCatalogCartridge?.cartridgeId ?? '';
+
+  /// Resolves [source] when non-empty, otherwise falls back to [activeCartridgeId].
+  String resolveSource([String? source]) {
+    if (source != null && source.trim().isNotEmpty) return source;
+    return activeCartridgeId;
+  }
+
+  /// Builds a namespaced library item URI (`<source>:<type>:<id>`) unless [id]
+  /// already contains a URI prefix.
+  String buildLibraryItemUri({
+    required String type,
+    required String id,
+    String? source,
+  }) {
+    if (id.contains(':')) return id;
+    final effectiveSource = resolveSource(source);
+    return effectiveSource.isNotEmpty ? '$effectiveSource:$type:$id' : id;
+  }
+
   /// Whether the specified or active catalog cartridge supports a capability.
   bool hasCapability(
     MetadataCapability capability, {

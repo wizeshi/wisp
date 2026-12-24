@@ -44,15 +44,6 @@ class _AppShellState extends State<AppShell> {
   final FocusNode _searchFocusNode = FocusNode();
   Timer? _searchAutoSwitchTimer;
   String _lastWindowTitle = 'wisp';
-  final GlobalKey<ScaffoldMessengerState> _contentMessengerKey =
-      GlobalKey<ScaffoldMessengerState>();
-
-  late final void Function(String) showSnackBar = _showContentSnackBar;
-
-  void _showContentSnackBar(String message) {
-    if (!mounted) return;
-    context.showSuccessAlert(message);
-  }
 
   @override
   void initState() {
@@ -151,7 +142,7 @@ class _AppShellState extends State<AppShell> {
           final prefs = context.read<PreferencesProvider>();
           prefs.setDebugModeEnabled(true).then((newMode) {
             if (mounted) {
-              showSnackBar('Debug mode enabled');
+              context.showSuccessAlert('Debug mode enabled');
             }
           });
           _lastKeysPressed.clear();
@@ -351,13 +342,10 @@ class _AppShellState extends State<AppShell> {
     final keyboardVisible =
         !_isDesktop && MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    final contentWidget = ScaffoldMessenger(
-      key: _contentMessengerKey,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        resizeToAvoidBottomInset: false,
-        body: widget.child,
-      ),
+    final contentWidget = Scaffold(
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
+      body: widget.child,
     );
 
     final Widget shellBody;
@@ -390,7 +378,7 @@ class _AppShellState extends State<AppShell> {
             RepaintBoundary(
               child: (isWindowsPlatform || Platform.isMacOS) &&
                       (uiScale - 1.0).abs() > 1e-6
-                  ? _UnscaledWindowsTitleBar(uiScale: uiScale, child: titleBar)
+                  ? _UnscaledDesktopTitleBar(uiScale: uiScale, child: titleBar)
                   : titleBar,
             ),
           Expanded(
@@ -411,13 +399,10 @@ class _AppShellState extends State<AppShell> {
                         children: [
                           RepaintBoundary(
                             child: WispNavigation(
-                              selectedView: selectedLibraryView,
-                              onViewChanged: navState.setLibraryView,
                               selectedIndex: selectedNavIndex,
                               onDestinationSelected: (index) {
                                 _pushTab(index);
                               },
-                              onLibraryItemSelected: _handleLibraryItemSelected,
                               expandedWidth: leftSidebarWidth,
                               onToggleExpanded:
                                   navState.toggleLeftSidebarExpanded,
@@ -475,13 +460,10 @@ class _AppShellState extends State<AppShell> {
                   ),
                   RepaintBoundary(
                     child: WispNavigation(
-                      selectedView: selectedLibraryView,
-                      onViewChanged: navState.setLibraryView,
                       selectedIndex: selectedNavIndex,
                       onDestinationSelected: (index) {
                         _pushTab(index);
                       },
-                      onLibraryItemSelected: _handleLibraryItemSelected,
                     ),
                   ),
                 ],
@@ -509,17 +491,13 @@ class _AppShellState extends State<AppShell> {
       child: shell,
     );
   }
-
-  void _handleLibraryItemSelected(dynamic item) {
-    AppNavigation.instance.openLibraryItem(context, item);
-  }
 }
 
-class _UnscaledWindowsTitleBar extends StatelessWidget {
+class _UnscaledDesktopTitleBar extends StatelessWidget {
   final double uiScale;
   final Widget child;
 
-  const _UnscaledWindowsTitleBar({
+  const _UnscaledDesktopTitleBar({
     required this.uiScale,
     required this.child,
   });

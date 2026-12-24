@@ -4,12 +4,10 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
@@ -19,6 +17,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 
 /// Dedicated full-player lyrics container that resolves synced/unsynced lyrics
@@ -220,7 +219,6 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   int _programmaticScrollDepth = 0;
   Timer? _resumeAutoScrollTimer;
   double _avgLineHeight = 56.0;
-  final List<TapGestureRecognizer> _attributionRecognizers = [];
 
   @override
   void initState() {
@@ -352,16 +350,8 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     _resumeAutoScrollTimer?.cancel();
     _positionTicker?.dispose();
     _disposeLines();
-    _disposeAttributionRecognizers();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _disposeAttributionRecognizers() {
-    for (final recognizer in _attributionRecognizers) {
-      recognizer.dispose();
-    }
-    _attributionRecognizers.clear();
   }
 
   void _startTicker() {
@@ -760,53 +750,16 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     );
   }
 
-  static final RegExp _attributionLinkRegex = RegExp(
-    r'\[([^\]]+)\]\((https?://[^\)]+)\)',
-  );
-
   Widget _buildAttributionText(
     String text, {
     required TextStyle baseStyle,
     required TextStyle linkStyle,
   }) {
-    _disposeAttributionRecognizers();
-    final spans = <InlineSpan>[];
-    int lastMatchEnd = 0;
-
-    for (final match in _attributionLinkRegex.allMatches(text)) {
-      if (match.start > lastMatchEnd) {
-        spans.add(
-          TextSpan(
-            text: text.substring(lastMatchEnd, match.start),
-            style: baseStyle,
-          ),
-        );
-      }
-      final linkText = match.group(1) ?? '';
-      final linkUrl = match.group(2) ?? '';
-      final recognizer = TapGestureRecognizer()
-        ..onTap = () async {
-          final uri = Uri.tryParse(linkUrl);
-          if (uri != null && await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-        };
-      _attributionRecognizers.add(recognizer);
-      spans.add(
-        TextSpan(
-          text: linkText,
-          style: linkStyle,
-          recognizer: recognizer,
-        ),
-      );
-      lastMatchEnd = match.end;
-    }
-
-    if (lastMatchEnd < text.length) {
-      spans.add(TextSpan(text: text.substring(lastMatchEnd), style: baseStyle));
-    }
-
-    return Text.rich(TextSpan(children: spans), textAlign: TextAlign.left);
+    return LyricsAttributionText(
+      text: text,
+      baseStyle: baseStyle,
+      linkStyle: linkStyle,
+    );
   }
 }
 
@@ -960,115 +913,28 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
           );
         }
 
-        // Synchronized Background vocal lines rendering if present
-        Widget? backgroundContent;
-        if (widget.line.hasBackground) {
-          final bgWidgets = <Widget>[];
-          final baseBgFontSize = fontSize * 0.72;
-
-          for (int bIdx = 0; bIdx < widget.line.background.length; bIdx++) {
-            final bg = widget.line.background[bIdx];
-            final bgRanges = (bIdx < _bgWordRanges.length)
-                ? _bgWordRanges[bIdx]
-                : <TextSelection>[];
-            final bgFormattedText = _formatBgContent(bg.content);
-
-            // Timing checks for this background vocal phrase
-            final bgStart = bg.startTimeMs;
-            int? resolvedBgEnd = bg.endTimeMs;
-            if (resolvedBgEnd == null && bg.words.isNotEmpty) {
-              final lastWord = bg.words.last;
-              resolvedBgEnd =
-                  lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
-            }
-            resolvedBgEnd ??= (widget.line.endTimeMs ?? (bgStart + 2000));
-
-            final isBgActive =
-                isSynced &&
-                isLineActive &&
-                frame.positionMs >= bgStart &&
-                frame.positionMs < resolvedBgEnd;
-            final isBgPast =
-                isSynced &&
-                (frame.positionMs >= resolvedBgEnd ||
-                    (!isLineActive && frame.positionMs >= bgStart));
-            final isBgUpcoming = isSynced && frame.positionMs < bgStart;
-
-            double bgOpacity = opacity;
-            if (isSynced) {
-              if (isBgActive) {
-                bgOpacity = 1.0;
-              } else if (isBgPast) {
-                bgOpacity = (opacity * 0.65).clamp(0.2, 0.7);
-              } else if (isBgUpcoming) {
-                bgOpacity = (opacity * 0.35).clamp(0.1, 0.4);
-              }
-            }
-
-            final inactiveBgColor =
-                Color.lerp(Colors.grey[500]!, Colors.black, 0.2) ??
-                Colors.grey[600]!;
-            final bgBaseStyle = effectiveBaseStyle.copyWith(
-              fontSize: baseBgFontSize,
-              fontStyle: FontStyle.italic,
-              color: (isBgActive ? widget.activeColor : inactiveBgColor)
-                  .withValues(
-                    alpha:
-                        (isBgActive ? bgOpacity : (inactiveBgColor.a * bgOpacity))
-                            .clamp(0.0, 1.0),
-                  ),
-            );
-
-            Widget phraseWidget;
-            if (isBgActive && bg.hasWordTiming && bgRanges.isNotEmpty) {
-              final activeWordColor =
-                  widget.activeColor.withValues(alpha: bgOpacity);
-              final inactiveWordColor = widget.activeColor.withValues(
-                alpha: 0.45 * bgOpacity,
-              );
-
-              phraseWidget = WordFillLyricsLine(
-                line: LyricsLine(
-                  content: bgFormattedText,
-                  startTimeMs: bgStart,
-                  endTimeMs: resolvedBgEnd,
-                  words: bg.words,
-                  speaker: widget.line.speaker,
-                ),
+        final inactiveBgColor =
+            Color.lerp(Colors.grey[500]!, Colors.black, 0.2) ??
+            Colors.grey[600]!;
+        final backgroundContent = widget.line.hasBackground
+            ? LyricsBackgroundVocals(
+                line: widget.line,
+                bgWordRanges: _bgWordRanges,
+                formatContent: _formatBgContent,
+                isSynced: isSynced,
+                isLineActive: isLineActive,
                 positionMs: frame.positionMs,
-                textStyle: bgBaseStyle,
-                activeColor: activeWordColor,
-                inactiveColor: inactiveWordColor,
+                baseOpacity: opacity,
+                effectiveBaseStyle: effectiveBaseStyle,
+                fontSize: fontSize,
+                activeColor: widget.activeColor,
+                inactiveColor: inactiveBgColor,
+                isRight: isRight,
                 textAlign: textAlign,
-                enableTicker: false,
+                topSpacing: 2,
                 pauseWhenUnfocused: widget.pauseWhenUnfocused,
-              );
-            } else {
-              phraseWidget = Text(
-                bgFormattedText,
-                style: bgBaseStyle,
-                textAlign: textAlign,
-              );
-            }
-
-            bgWidgets.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: phraseWidget,
-              ),
-            );
-          }
-
-          if (bgWidgets.isNotEmpty) {
-            backgroundContent = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: isRight
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              children: bgWidgets,
-            );
-          }
-        }
+              )
+            : null;
 
         final canSeek = isSynced && widget.line.startTimeMs > 0;
 
@@ -1129,35 +995,13 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
   }
 
   Widget _buildWaitingDots(double progress, {required bool isRight}) {
-    const dotSize = 13.0;
-    final dots = List<Widget>.generate(3, (index) {
-      final start = index / 3;
-      final end = (index + 1) / 3;
-      final localProgress = ((progress - start) / (end - start)).clamp(
-        0.0,
-        1.0,
-      );
-      final opacity = lerpDouble(0.2, 1.0, localProgress)!;
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: Container(
-          width: dotSize,
-          height: dotSize,
-          decoration: BoxDecoration(
-            color: widget.waitingDotColor.withValues(alpha: opacity),
-            shape: BoxShape.circle,
-          ),
-        ),
-      );
-    });
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Align(
-        alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
-        child: Row(mainAxisSize: MainAxisSize.min, children: dots),
-      ),
+    return LyricsWaitingDots(
+      progress: progress,
+      color: widget.waitingDotColor,
+      isRight: isRight,
+      dotSize: 13.0,
+      minOpacity: 0.2,
+      verticalPadding: 12,
     );
   }
 }

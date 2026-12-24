@@ -70,6 +70,11 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   final ScrollController _scrollController = ScrollController();
 
   GenericArtist? get artist => _artist;
+  String get _effectiveSource =>
+      _artist?.source ??
+      widget.initialArtist?.source ??
+      widget.source ??
+      context.read<MetadataManager>().activeCartridgeId;
   ScrollController get scrollController => _scrollController;
   String formatNumber(int value) => _formatNumber(value);
   Widget buildDesktopTopSongsSection() => _buildDesktopTopSongsSection();
@@ -321,12 +326,13 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
         type: PlaybackContextType.artist,
         name: _artist?.name ?? '',
         id: _artist?.id ?? '',
-        source: _artist?.source ?? 'spotify',
+        source: _effectiveSource,
       ),
     );
   }
 
   Future<void> _toggleTopTrackPlayback(int index) async {
+    final coordinator = context.read<PlaybackCoordinator>();
     final player = context.read<global_audio_player.WispAudioHandler>();
     final tracks = _artist?.topSongs ?? [];
     if (index >= tracks.length) return;
@@ -334,10 +340,10 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     if (player.currentTrack?.id == track.id &&
         player.playbackContext?.type == PlaybackContextType.artist &&
         player.playbackContext?.id == _artist?.id) {
-      if (player.isPlaying) {
-        await player.pause();
+      if (coordinator.effectiveIsPlaying) {
+        await coordinator.pause();
       } else {
-        await player.play();
+        await coordinator.play();
       }
       return;
     }
@@ -709,7 +715,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
           type: PlaybackContextType.artist,
           name: _artist?.name ?? '',
           id: _artist?.id ?? '',
-          source: _artist?.source ?? 'spotify',
+          source: _effectiveSource,
         ),
         style: AppStyle.AppleMusic,
         height: 52,
@@ -1050,7 +1056,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
         type: PlaybackContextType.artist,
         name: _artist?.name ?? '',
         id: _artist?.id ?? '',
-        source: _artist?.source ?? 'spotify',
+        source: _effectiveSource,
       ),
       style: AppStyle.AppleMusic,
       height: 54,
@@ -1186,7 +1192,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                   onPressed: isDJMode
                       ? null
                       : () => context
-                            .read<global_audio_player.WispAudioHandler>()
+                            .read<PlaybackCoordinator>()
                             .toggleShuffle(),
                   tooltip: isDJMode ? 'Unavailable in DJ mode' : null,
                   icon: Icon(
@@ -1214,7 +1220,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                   onPressed: isDJMode
                       ? null
                       : () => context
-                            .read<global_audio_player.WispAudioHandler>()
+                            .read<PlaybackCoordinator>()
                             .toggleRepeat(),
                   tooltip: isDJMode ? 'Unavailable in DJ mode' : null,
                   icon: Icon(
@@ -1320,8 +1326,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
           label: 'Share',
           icon: Icons.share,
           onSelected: (_) async {
-            final source =
-                _artist?.source ?? widget.initialArtist?.source ?? 'spotify';
+            final source = _effectiveSource;
             await EntityContextMenus.copyShareUrl(
               context,
               source: source,
@@ -1363,7 +1368,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final artistId = widget.artistId;
     final artist = _artist;
     final fallback = widget.initialArtist;
-    final source = artist?.source ?? fallback?.source ?? 'spotify';
+    final source = _effectiveSource;
     final simpleArtist = artist != null
         ? GenericSimpleArtist(
             id: artist.id,
@@ -1453,7 +1458,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                     type: PlaybackContextType.artist,
                     name: _artist?.name ?? '',
                     id: _artist?.id ?? '',
-                    source: _artist?.source ?? 'spotify',
+                    source: _effectiveSource,
                   ),
                   style: spotifyStyle ? AppStyle.Spotify : null,
                   showAlbumName: false,

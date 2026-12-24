@@ -7,11 +7,11 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
@@ -381,7 +381,7 @@ class PlayerStateView extends StatelessWidget {
                         style: TextStyle(color: colors.textSecondary),
                       ),
                     )
-                  : ListView.separated(
+                  : WispListView.separated(
                       itemCount: tracks.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) =>
@@ -421,7 +421,7 @@ class PlayerStateView extends StatelessWidget {
                         style: TextStyle(color: colors.textSecondary),
                       ),
                     )
-                  : ListView.separated(
+                  : WispListView.separated(
                       itemCount: entries.length,
                       separatorBuilder: (_, _) => Divider(color: colors.border),
                       itemBuilder: (context, index) {
@@ -1724,6 +1724,7 @@ class CartridgeStateView extends StatelessWidget {
                         children: [
                           for (final cartridge in cartridges)
                             CartridgeStateViewSection(
+                              cartridgeId: cartridge.cartridgeId,
                               cartridgeName: cartridge.displayName,
                               cartridgeThumbnailUrl: cartridge.iconURL,
                               children: [
@@ -1803,12 +1804,14 @@ class CartridgeStateView extends StatelessWidget {
 }
 
 class CartridgeStateViewSection extends StatelessWidget {
+  final String cartridgeId;
   final String cartridgeName;
   final String cartridgeThumbnailUrl;
   final List<Widget> children;
 
   const CartridgeStateViewSection({
     super.key,
+    required this.cartridgeId,
     required this.cartridgeName,
     required this.cartridgeThumbnailUrl,
     required this.children,
@@ -1833,10 +1836,10 @@ class CartridgeStateViewSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 spacing: 12,
                 children: [
-                  SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: SvgPicture.network(cartridgeThumbnailUrl),
+                  CartridgeIcon(
+                    cartridgeId: cartridgeId,
+                    remoteIconUrl: cartridgeThumbnailUrl,
+                    size: 32,
                   ),
 
                   Text(
@@ -2091,7 +2094,7 @@ class _GenresDebugViewState extends State<GenresDebugView> {
 
     try {
       final metadataManager = context.read<MetadataManager>();
-      final cleanId = input.startsWith('spotify:track:')
+      final cleanId = input.contains(':')
           ? input.split(':').last
           : input;
       final genres = await metadataManager.getTrackGenres(cleanId);
@@ -2217,7 +2220,7 @@ class _GenresDebugViewState extends State<GenresDebugView> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      "Test any Spotify Track ID or URI to see what genres Spotify returns right now:",
+                      "Test any Track ID or URI to see what genres the active metadata cartridge returns right now:",
                       style: TextStyle(
                         fontSize: 13,
                         color: context.colors.textSecondary,
@@ -2278,7 +2281,7 @@ class _GenresDebugViewState extends State<GenresDebugView> {
                           Expanded(
                             child: _liveLookupGenres!.isEmpty
                                 ? Text(
-                                    "No genres tagged by Spotify for this track",
+                                    "No genres returned by the active metadata cartridge for this track",
                                     style: TextStyle(
                                       color: context.colors.isDark
                                           ? Colors.amberAccent

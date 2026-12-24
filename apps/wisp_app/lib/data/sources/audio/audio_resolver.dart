@@ -37,12 +37,11 @@ class AudioResolver {
     AudioMappingStore? mappingStore,
     FutureOr<List<AudioSource>> Function(PreferencesProvider?)?
     orderedSourcesResolver,
-    Future<String?> Function(String trackId)? isrcLookup,
+    this._isrcLookup,
   }) : _mappingStore = mappingStore ?? AudioMappingStore.instance,
        _orderedSourcesResolver =
            orderedSourcesResolver ??
-           AudioSourceManager.instance.getOrderedSourcesAsync,
-       _isrcLookup = isrcLookup;
+           AudioSourceManager.instance.getOrderedSourcesAsync;
 
   @visibleForTesting
   factory AudioResolver.forTesting({

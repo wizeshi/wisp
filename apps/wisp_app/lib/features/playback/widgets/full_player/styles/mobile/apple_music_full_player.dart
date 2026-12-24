@@ -24,7 +24,7 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
-import 'package:wisp/shared/widgets/menus/adaptive_context_menu.dart';
+import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -33,8 +33,8 @@ import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
-import 'package:wisp/shared/widgets/rows/track_row.dart';
 import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
 import '../../components/full_player_lyrics_view.dart';
@@ -68,43 +68,6 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     this.desktop = false,
     super.key,
   });
-
-  static Future<void> showTrackMenuWithCanvasToggle(
-    BuildContext context, {
-    required GenericSong track,
-    Offset? globalPosition,
-    Rect? anchorRect,
-  }) async {
-    final prefs = context.read<PreferencesProvider>();
-    final canvasEnabled = prefs.animatedCanvasEnabled;
-    final supportsCanvas = context.read<MetadataManager>().hasCapability(
-      MetadataCapability.canvas,
-      source: track.source,
-    );
-    await EntityContextMenus.showTrackMenu(
-      context,
-      track: track,
-      globalPosition: globalPosition,
-      anchorRect: anchorRect,
-      onBeforeNavigate: () =>
-          AppNavigation.instance.disableFullPlayerDesktopMode(),
-      additionalActions: [
-        if (supportsCanvas)
-          ContextMenuAction(
-            id: 'toggle-animated-canvas-pref',
-            label: canvasEnabled
-                ? 'Disable Animated Canvas'
-                : 'Enable Animated Canvas',
-            icon: canvasEnabled
-                ? Icons.motion_photos_off
-                : Icons.motion_photos_on,
-            onSelected: (_) {
-              unawaited(prefs.setAnimatedCanvasEnabled(!canvasEnabled));
-            },
-          ),
-      ],
-    );
-  }
 
   bool get _isDesktop => desktop || isDesktopPlatform;
 
@@ -185,7 +148,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   Widget _buildAnimatedCoverSection(
     BuildContext context,
     _ApplePlayerViewMode mode,
-    dynamic currentTrack,
+    GenericSong? currentTrack,
     String imageUrl,
     bool hideNowPlayingCover, {
     double? maxCoverSize,
@@ -320,7 +283,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         LikeButton(
-                          track: currentTrack as GenericSong?,
+                          track: currentTrack,
                           iconSize: 22,
                           padding: const EdgeInsets.all(2),
                           constraints: const BoxConstraints(
@@ -394,39 +357,29 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     global_audio_player.WispAudioHandler player,
     bool isMobile,
   ) {
-    return Selector<
-      global_audio_player.WispAudioHandler,
-      (String, List<GenericSong>, int, bool)
-    >(
-      selector: (context, p) => (
-        p.playbackContext?.name ?? '',
-        p.queueTracks,
-        p.currentIndex,
-        p.isPlaying,
-      ),
-      builder: (context, data, child) {
-        final (contextName, queue, currentIndex, isPlaying) = data;
-        final continuePlayingSource = contextName.isNotEmpty
-            ? contextName
-            : 'Queue';
-        final visibleQueueIndices = _buildWrappedQueueIndices(
-          queue,
-          currentIndex,
-        );
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (isMobile) ...[
-              const SizedBox(height: 14),
-              _buildMobileNowPlayingActionButtons(
-                context,
-                player,
-                Theme.of(context).colorScheme.primary,
-              ),
-            ],
-            const SizedBox(height: 14),
-            Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (isMobile) ...[
+          const SizedBox(height: 14),
+          _buildMobileNowPlayingActionButtons(
+            context,
+            player,
+            Theme.of(context).colorScheme.primary,
+          ),
+        ],
+        const SizedBox(height: 14),
+        Selector<global_audio_player.WispAudioHandler, (String, bool)>(
+          selector: (context, p) => (
+            p.playbackContext?.name ?? '',
+            p.queueTracks.isNotEmpty,
+          ),
+          builder: (context, data, _) {
+            final (contextName, hasQueue) = data;
+            final continuePlayingSource = contextName.isNotEmpty
+                ? contextName
+                : 'Queue';
+            return Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
@@ -458,7 +411,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 ),
                 GenericButton.text(
                   style: AppStyle.AppleMusic,
-                  onPressed: queue.isEmpty
+                  onPressed: !hasQueue
                       ? null
                       : () {
                           context.read<PlaybackCoordinator>().clearQueue();
@@ -469,139 +422,24 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: queue.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Queue is empty',
-                        style: TextStyle(color: Colors.grey[500], fontSize: 18),
-                      ),
-                    )
-                  : ReorderableListView.builder(
-                      buildDefaultDragHandles: false,
-                      proxyDecorator: (child, index, animation) {
-                        return Material(
-                          type: MaterialType.transparency,
-                          color: Colors.transparent,
-                          child: child,
-                        );
-                      },
-                      itemCount: visibleQueueIndices.length,
-                      onReorderItem: (oldIndex, newIndex) {
-                        if (oldIndex == newIndex ||
-                            visibleQueueIndices.isEmpty) {
-                          return;
-                        }
-                        final queueOldIndex = visibleQueueIndices[oldIndex];
-                        final hasValidCurrent =
-                            currentIndex >= 0 && currentIndex < queue.length;
-                        final queueNewIndex = global_audio_player
-                            .WispAudioHandler
-                            .computeWrappedReorderTargetIndex(
-                              queueLength: queue.length,
-                              currentIndex: currentIndex,
-                              oldQueueIndex: queueOldIndex,
-                              targetVisualOffset: hasValidCurrent
-                                  ? newIndex + 1
-                                  : newIndex,
-                            );
-                        unawaited(
-                          context.read<PlaybackCoordinator>().reorderQueue(
-                            queueOldIndex,
-                            queueNewIndex,
-                          ),
-                        );
-                      },
-                      itemBuilder: (context, index) {
-                        final queueIndex = visibleQueueIndices[index];
-                        final track = queue[queueIndex];
-                        final isCurrent = queueIndex == currentIndex;
-                        return Padding(
-                          key: ValueKey('queue-item-${track.id}-$queueIndex'),
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: TrackRow(
-                            track: track,
-                            height: 56,
-                            artworkSize: ArtworkSize.large,
-                            isCurrentOverride: isCurrent,
-                            isPlayingOverride: isCurrent && isPlaying,
-                            playIconLocation: PlayIconLocation.art,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            trailing: ReorderableDragStartListener(
-                              index: index,
-                              child: Icon(
-                                Icons.drag_handle,
-                                color: Colors.grey[500],
-                                size: 22,
-                              ),
-                            ),
-                            onTap: () {
-                              if (isCurrent) {
-                                isPlaying ? player.pause() : player.play();
-                              } else {
-                                unawaited(
-                                  context
-                                      .read<PlaybackCoordinator>()
-                                      .playQueueIndex(queueIndex),
-                                );
-                              }
-                            },
-                            onPlayPause: () {
-                              if (isCurrent) {
-                                isPlaying ? player.pause() : player.play();
-                              } else {
-                                unawaited(
-                                  context
-                                      .read<PlaybackCoordinator>()
-                                      .playQueueIndex(queueIndex),
-                                );
-                              }
-                            },
-                            onSecondaryTapDown: (details) {
-                              EntityContextMenus.showTrackMenu(
-                                context,
-                                track: track,
-                                globalPosition: details.globalPosition,
-                              );
-                            },
-                            onLongPress: () {
-                              EntityContextMenus.showTrackMenu(
-                                context,
-                                track: track,
-                              );
-                            },
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  List<int> _buildWrappedQueueIndices(
-    List<GenericSong> queue,
-    int currentIndex,
-  ) {
-    if (queue.isEmpty) return const <int>[];
-    if (currentIndex < 0 || currentIndex >= queue.length) {
-      return List<int>.generate(queue.length, (index) => index);
-    }
-
-    if (queue.length == 1) {
-      return const <int>[];
-    }
-
-    return List<int>.generate(
-      queue.length - 1,
-      (index) => (currentIndex + 1 + index) % queue.length,
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        const Expanded(
+          child: QueueView(
+            contentOnly: true,
+            hideHeader: true,
+            includeCurrentTrack: false,
+            showDragHandle: true,
+            showRemoveButton: false,
+            itemHeight: 56.0,
+            artworkSize: ArtworkSize.large,
+            backgroundColor: Colors.transparent,
+            listPadding: EdgeInsets.zero,
+          ),
+        ),
+      ],
     );
   }
 
@@ -721,9 +559,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       );
     }
 
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, player, child) {
-        final connect = context.watch<ConnectSessionProvider>();
+    return Selector2<
+      global_audio_player.WispAudioHandler,
+      ConnectSessionProvider,
+      (String, String)
+    >(
+      selector: (context, player, connect) {
         final contextType = player.playbackContext?.type;
         final contextName = player.playbackContext?.name;
 
@@ -769,6 +610,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
             secondLine = peerName ?? 'Host device';
           }
         }
+
+        return (firstLine, secondLine);
+      },
+      builder: (context, header, child) {
+        final firstLine = header.$1;
+        final secondLine = header.$2;
 
         final mobileInfo = secondLine.isNotEmpty
             ? Column(
@@ -834,7 +681,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                   final currentTrack = player.currentTrack;
                   if (currentTrack == null) return;
                   unawaited(
-                    AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+                    EntityContextMenus.showTrackMenuWithCanvasToggle(
                       context,
                       track: currentTrack,
                     ),
@@ -1388,7 +1235,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final overlay = Overlay.of(buttonContext).context.findRenderObject();
     final button = buttonContext.findRenderObject();
     if (overlay is! RenderBox || button is! RenderBox) {
-      unawaited(showTrackMenuWithCanvasToggle(buttonContext, track: track));
+      unawaited(
+        EntityContextMenus.showTrackMenuWithCanvasToggle(
+          buttonContext,
+          track: track,
+        ),
+      );
       return;
     }
 
@@ -1400,7 +1252,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       ),
     );
     unawaited(
-      showTrackMenuWithCanvasToggle(
+      EntityContextMenus.showTrackMenuWithCanvasToggle(
         buttonContext,
         track: track,
         anchorRect: anchorRect,
@@ -1435,40 +1287,58 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     global_audio_player.WispAudioHandler player,
     Color btnColor,
   ) {
-    final repeatMode = player.repeatMode;
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isDJMode,
+        bool shuffleEnabled,
+        global_audio_player.RepeatMode repeatMode,
+      })
+    >(
+      selector: (context, p) => (
+        isDJMode: p.isDJMode,
+        shuffleEnabled: p.shuffleEnabled,
+        repeatMode: p.repeatMode,
+      ),
+      builder: (context, state, _) {
+        final repeatMode = state.repeatMode;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _buildMobileNowPlayingActionButton(
-            icon: CupertinoIcons.shuffle,
-            selected: !player.isDJMode && player.shuffleEnabled,
-            activeColor: btnColor,
-            onTap: player.isDJMode
-                ? null
-                : () => _deferAsyncAction(
-                    () => context.read<PlaybackCoordinator>().toggleShuffle(),
-                  ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMobileNowPlayingActionButton(
-            icon: repeatMode == global_audio_player.RepeatMode.one
-                ? CupertinoIcons.repeat_1
-                : CupertinoIcons.repeat,
-            selected:
-                !player.isDJMode &&
-                repeatMode != global_audio_player.RepeatMode.off,
-            activeColor: btnColor,
-            onTap: player.isDJMode
-                ? null
-                : () => _deferAsyncAction(
-                    () => context.read<PlaybackCoordinator>().toggleRepeat(),
-                  ),
-          ),
-        ),
-      ],
+        return Row(
+          children: [
+            Expanded(
+              child: _buildMobileNowPlayingActionButton(
+                icon: CupertinoIcons.shuffle,
+                selected: !state.isDJMode && state.shuffleEnabled,
+                activeColor: btnColor,
+                onTap: state.isDJMode
+                    ? null
+                    : () => _deferAsyncAction(
+                        () =>
+                            context.read<PlaybackCoordinator>().toggleShuffle(),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildMobileNowPlayingActionButton(
+                icon: repeatMode == global_audio_player.RepeatMode.one
+                    ? CupertinoIcons.repeat_1
+                    : CupertinoIcons.repeat,
+                selected:
+                    !state.isDJMode &&
+                    repeatMode != global_audio_player.RepeatMode.off,
+                activeColor: btnColor,
+                onTap: state.isDJMode
+                    ? null
+                    : () => _deferAsyncAction(
+                        () =>
+                            context.read<PlaybackCoordinator>().toggleRepeat(),
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1580,8 +1450,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (c) => c.useLinkedPlaybackState,
     );
+    final freezeProgress = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.playerProgressBar,
+      ),
+    );
     final colorScheme = Theme.of(context).colorScheme;
-    final duration = player.duration;
     final qualityBadge = AudioQualityBadge(
       preferredColor: Colors.white,
       child: AudioQualityPill(
@@ -1592,79 +1466,119 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       ),
     );
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: coordinator.effectivePositionListenable,
-      child: qualityBadge,
-      builder: (context, position, qualityChild) {
-        final isLoading = _isUiLoading(player, useHandoffState, position);
-        final bufferedPosition = coordinator.effectiveBufferedPosition;
-        final clampedPosition = position > duration ? duration : position;
-        final progress = duration.inMilliseconds > 0
-            ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-            : 0.0;
-        final bufferedProgress = duration.inMilliseconds > 0
-            ? (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
-                0.0,
-                1.0,
-              )
-            : 0.0;
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        Duration duration,
+        bool isLoading,
+        bool isBuffering,
+        bool hasTrack,
+        bool isPlaying,
+      })
+    >(
+      selector: (context, p) => (
+        duration: p.duration,
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+      ),
+      builder: (context, playbackState, qualityChild) {
+        final duration = playbackState.duration;
+        return ValueListenableBuilder<Duration>(
+          valueListenable: coordinator.effectivePositionListenable,
+          child: qualityChild,
+          builder: (context, position, innerQualityChild) {
+            Widget buildContent(Duration displayPos) {
+              final isLoading = _isUiLoading(
+                player,
+                useHandoffState,
+                displayPos,
+              );
+              final bufferedPosition = coordinator.effectiveBufferedPosition;
+              final clampedPosition = displayPos > duration
+                  ? duration
+                  : displayPos;
+              final progress = duration.inMilliseconds > 0
+                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
+                      0.0,
+                      1.0,
+                    )
+                  : 0.0;
+              final bufferedProgress = duration.inMilliseconds > 0
+                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
+                        .clamp(0.0, 1.0)
+                  : 0.0;
 
-        if (isLoading) {
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: SizedBox(
-                    height: 4,
-                    child: LinearProgressIndicator(
-                      backgroundColor: Colors.grey[400],
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(Colors.grey[300]!),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              if (isLoading) {
+                return Column(
                   children: [
-                    Text(
-                      _formatDuration(clampedPosition),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        fontSize: 11,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: SizedBox(
+                          height: 4,
+                          child: LinearProgressIndicator(
+                            backgroundColor: Colors.grey[400],
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Colors.grey[300]!,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    Text(
-                      _formatDuration(duration),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        fontSize: 11,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _formatDuration(clampedPosition),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.65),
+                              fontSize: 11,
+                            ),
+                          ),
+                          Text(
+                            _formatDuration(duration),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.65),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-              ),
-            ],
-          );
-        }
+                );
+              }
 
-        return _AppleMobileProgressScrubber(
-          progress: progress,
-          bufferedProgress: bufferedProgress,
-          clampedPosition: clampedPosition,
-          duration: duration,
-          primaryColor: colorScheme.primary,
-          qualityChild: qualityChild,
-          formatDuration: _formatDuration,
-          onSeekCommit: (newPosition) {
-            context.read<PlaybackCoordinator>().seek(newPosition);
+              return _AppleMobileProgressScrubber(
+                progress: progress,
+                bufferedProgress: bufferedProgress,
+                clampedPosition: clampedPosition,
+                duration: duration,
+                primaryColor: colorScheme.primary,
+                qualityChild: innerQualityChild,
+                formatDuration: _formatDuration,
+                onSeekCommit: (newPosition) {
+                  context.read<PlaybackCoordinator>().seek(newPosition);
+                },
+              );
+            }
+
+            if (freezeProgress) {
+              return FocusFreezeBuilder<Duration>(
+                value: position,
+                builder: (context, frozenPos) => buildContent(frozenPos),
+              );
+            }
+            return buildContent(position);
           },
         );
       },
+      child: qualityBadge,
     );
   }
 
@@ -1673,88 +1587,106 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     global_audio_player.WispAudioHandler player,
     Color btnColor,
   ) {
-    final shuffleSelected = !player.isDJMode && player.shuffleEnabled;
-    final repeatSelected =
-        !player.isDJMode &&
-        player.repeatMode != global_audio_player.RepeatMode.off;
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isDJMode,
+        bool shuffleEnabled,
+        global_audio_player.RepeatMode repeatMode,
+        bool hasQueue,
+      })
+    >(
+      selector: (context, p) => (
+        isDJMode: p.isDJMode,
+        shuffleEnabled: p.shuffleEnabled,
+        repeatMode: p.repeatMode,
+        hasQueue: p.queueTracks.isNotEmpty,
+      ),
+      builder: (context, state, _) {
+        final shuffleSelected = !state.isDJMode && state.shuffleEnabled;
+        final repeatSelected =
+            !state.isDJMode &&
+            state.repeatMode != global_audio_player.RepeatMode.off;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        // Shuffle
-        GenericIconButton(
-          style: AppStyle.AppleMusic,
-          icon: const Icon(CupertinoIcons.shuffle),
-          iconSize: 22,
-          color: player.isDJMode
-              ? Colors.grey[600]
-              : (shuffleSelected ? btnColor : Colors.grey[200]),
-          padding: const EdgeInsets.all(6),
-          minimumSize: const Size(38, 38),
-          alignment: Alignment.center,
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
-          onPressed: player.isDJMode
-              ? null
-              : () => _deferAsyncAction(
-                  () => context.read<PlaybackCoordinator>().toggleShuffle(),
-                ),
-        ),
-        // Previous
-        GenericIconButton(
-          style: AppStyle.AppleMusic,
-          icon: const Icon(CupertinoIcons.backward_fill),
-          iconSize: 42,
-          color: Colors.white,
-          padding: const EdgeInsets.all(6),
-          minimumSize: const Size(48, 48),
-          alignment: Alignment.center,
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipPrevious();
-                },
-        ),
-        // Play/Pause - Large circular button
-        _buildPlayPauseButton(context, player),
-        // Next
-        GenericIconButton(
-          style: AppStyle.AppleMusic,
-          icon: const Icon(CupertinoIcons.forward_fill),
-          iconSize: 42,
-          color: Colors.white,
-          padding: const EdgeInsets.all(6),
-          minimumSize: const Size(48, 48),
-          alignment: Alignment.center,
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipNext();
-                },
-        ),
-        // Repeat
-        GenericIconButton(
-          style: AppStyle.AppleMusic,
-          icon: Icon(
-            player.repeatMode == global_audio_player.RepeatMode.one
-                ? CupertinoIcons.repeat_1
-                : CupertinoIcons.repeat,
-          ),
-          iconSize: 22,
-          color: player.isDJMode
-              ? Colors.grey[600]
-              : (repeatSelected ? btnColor : Colors.grey[200]),
-          padding: const EdgeInsets.all(6),
-          minimumSize: const Size(38, 38),
-          alignment: Alignment.center,
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
-          onPressed: player.isDJMode
-              ? null
-              : () => _deferAsyncAction(
-                  () => context.read<PlaybackCoordinator>().toggleRepeat(),
-                ),
-        ),
-      ],
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Shuffle
+            GenericIconButton(
+              style: AppStyle.AppleMusic,
+              icon: const Icon(CupertinoIcons.shuffle),
+              iconSize: 22,
+              color: state.isDJMode
+                  ? Colors.grey[600]
+                  : (shuffleSelected ? btnColor : Colors.grey[200]),
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(38, 38),
+              alignment: Alignment.center,
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+              onPressed: state.isDJMode
+                  ? null
+                  : () => _deferAsyncAction(
+                      () => context.read<PlaybackCoordinator>().toggleShuffle(),
+                    ),
+            ),
+            // Previous
+            GenericIconButton(
+              style: AppStyle.AppleMusic,
+              icon: const Icon(CupertinoIcons.backward_fill),
+              iconSize: 42,
+              color: Colors.white,
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(48, 48),
+              alignment: Alignment.center,
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipPrevious();
+                    },
+            ),
+            // Play/Pause - Large circular button
+            _buildPlayPauseButton(context, player),
+            // Next
+            GenericIconButton(
+              style: AppStyle.AppleMusic,
+              icon: const Icon(CupertinoIcons.forward_fill),
+              iconSize: 42,
+              color: Colors.white,
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(48, 48),
+              alignment: Alignment.center,
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipNext();
+                    },
+            ),
+            // Repeat
+            GenericIconButton(
+              style: AppStyle.AppleMusic,
+              icon: Icon(
+                state.repeatMode == global_audio_player.RepeatMode.one
+                    ? CupertinoIcons.repeat_1
+                    : CupertinoIcons.repeat,
+              ),
+              iconSize: 22,
+              color: state.isDJMode
+                  ? Colors.grey[600]
+                  : (repeatSelected ? btnColor : Colors.grey[200]),
+              padding: const EdgeInsets.all(6),
+              minimumSize: const Size(38, 38),
+              alignment: Alignment.center,
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+              onPressed: state.isDJMode
+                  ? null
+                  : () => _deferAsyncAction(
+                      () => context.read<PlaybackCoordinator>().toggleRepeat(),
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1765,53 +1697,74 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.useLinkedPlaybackState,
     );
-    final isLoading = _isUiLoading(player, useHandoffState);
-    if (isLoading) {
-      return const SizedBox(
-        width: 76,
-        height: 76,
-        child: DecoratedBox(
-          decoration: BoxDecoration(shape: BoxShape.circle),
-          child: Center(
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
-        ),
-      );
-    }
-
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.effectiveIsPlaying,
     );
-
-    return Container(
-      width: 76,
-      height: 76,
-      decoration: const BoxDecoration(shape: BoxShape.circle),
-      child: GenericIconButton(
-        style: AppStyle.AppleMusic,
-        icon: Icon(
-          isPlaying ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
-        ),
-        iconSize: 54,
-        color: Colors.white,
-        minimumSize: const Size.square(76),
-        alignment: Alignment.center,
-        padding: EdgeInsets.zero,
-        onPressed: () {
-          if (isPlaying) {
-            context.read<PlaybackCoordinator>().pause();
-          } else {
-            final audio = context.read<global_audio_player.WispAudioHandler>();
-            if (!useHandoffState && (audio.isLoading || audio.isBuffering)) {
-              return;
-            }
-            context.read<PlaybackCoordinator>().play();
-          }
-        },
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isLoading,
+        bool isBuffering,
+        bool hasTrack,
+        bool isPlaying,
+        Duration duration,
+      })
+    >(
+      selector: (context, p) => (
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+        duration: p.duration,
       ),
+      builder: (context, state, _) {
+        final isLoading = _isUiLoading(player, useHandoffState);
+        if (isLoading) {
+          return const SizedBox(
+            width: 76,
+            height: 76,
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle),
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          width: 76,
+          height: 76,
+          decoration: const BoxDecoration(shape: BoxShape.circle),
+          child: GenericIconButton(
+            style: AppStyle.AppleMusic,
+            icon: Icon(
+              isPlaying ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
+            ),
+            iconSize: 54,
+            color: Colors.white,
+            minimumSize: const Size.square(76),
+            alignment: Alignment.center,
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              if (isPlaying) {
+                context.read<PlaybackCoordinator>().pause();
+              } else {
+                final audio = context
+                    .read<global_audio_player.WispAudioHandler>();
+                if (!useHandoffState &&
+                    (audio.isLoading || audio.isBuffering)) {
+                  return;
+                }
+                context.read<PlaybackCoordinator>().play();
+              }
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -1870,9 +1823,10 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, player, child) {
-        final currentTrack = player.currentTrack;
+    return Selector<global_audio_player.WispAudioHandler, GenericSong?>(
+      selector: (context, p) => p.currentTrack,
+      builder: (context, currentTrack, child) {
+        final player = context.read<global_audio_player.WispAudioHandler>();
         final useCanvas = context.select<PreferencesProvider, bool>(
           (prefs) => prefs.animatedCanvasEnabled,
         );

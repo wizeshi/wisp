@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:wisp_assets/wisp_assets.dart';
-import 'package:wisp_innertubex_manager/installer/innertubex_installer.dart';
+import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/install_manifest.dart';

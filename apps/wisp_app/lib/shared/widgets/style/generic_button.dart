@@ -419,6 +419,13 @@ class GenericIconButton extends StatelessWidget {
         m3eButton = ConstrainedBox(constraints: constraints!, child: m3eButton);
       }
 
+      if (tooltip != null && tooltip!.isNotEmpty) {
+        m3eButton = Tooltip(
+          message: tooltip!,
+          child: m3eButton,
+        );
+      }
+
       m3eButton = Semantics(
         container: true,
         button: true,
@@ -430,14 +437,6 @@ class GenericIconButton extends StatelessWidget {
         onLongPress: onLongPress,
         child: m3eButton,
       );
-
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        m3eButton = Tooltip(
-          message: tooltip!,
-          excludeFromSemantics: true,
-          child: m3eButton,
-        );
-      }
 
       return m3eButton;
     }
@@ -940,6 +939,13 @@ class GenericFilledButton extends StatelessWidget {
           );
         }
 
+        if (tooltip != null && tooltip!.isNotEmpty) {
+          circularButton = Tooltip(
+            message: tooltip!,
+            child: circularButton,
+          );
+        }
+
         circularButton = Semantics(
           container: true,
           button: true,
@@ -950,14 +956,6 @@ class GenericFilledButton extends StatelessWidget {
           onLongPress: onLongPress,
           child: circularButton,
         );
-
-        if (tooltip != null && tooltip!.isNotEmpty) {
-          circularButton = Tooltip(
-            message: tooltip!,
-            excludeFromSemantics: true,
-            child: circularButton,
-          );
-        }
 
         return circularButton;
       }

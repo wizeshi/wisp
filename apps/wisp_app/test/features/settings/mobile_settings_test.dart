@@ -25,28 +25,18 @@ import 'package:wisp_discord_sdk/wisp_discord_sdk.dart';
 
 class _FakeDiscordService extends Fake implements DiscordService {
   final bool _isLinked;
-  final bool _isAuthorizing;
   final bool _sessionExpired;
   final bool _isPresenceEnabled;
-  final bool _isSupportedPlatform;
   final DiscordConnectionState _connectionState;
   final DiscordUser? _currentUser;
 
   _FakeDiscordService({
-    bool isLinked = false,
-    bool isAuthorizing = false,
-    bool sessionExpired = false,
-    bool isPresenceEnabled = true,
-    bool isSupportedPlatform = true,
-    DiscordConnectionState connectionState = DiscordConnectionState.unlinked,
-    DiscordUser? currentUser,
-  }) : _isLinked = isLinked,
-       _isAuthorizing = isAuthorizing,
-       _sessionExpired = sessionExpired,
-       _isPresenceEnabled = isPresenceEnabled,
-       _isSupportedPlatform = isSupportedPlatform,
-       _connectionState = connectionState,
-       _currentUser = currentUser;
+    this._isLinked = false,
+    this._sessionExpired = false,
+    this._isPresenceEnabled = true,
+    this._connectionState = DiscordConnectionState.unlinked,
+    this._currentUser,
+  });
 
   @override
   void addListener(VoidCallback listener) {}
@@ -61,7 +51,7 @@ class _FakeDiscordService extends Fake implements DiscordService {
   bool get isLinked => _isLinked;
 
   @override
-  bool get isAuthorizing => _isAuthorizing;
+  bool get isAuthorizing => false;
 
   @override
   bool get sessionExpired => _sessionExpired;
@@ -70,7 +60,7 @@ class _FakeDiscordService extends Fake implements DiscordService {
   bool get isPresenceEnabled => _isPresenceEnabled;
 
   @override
-  bool get isSupportedPlatform => _isSupportedPlatform;
+  bool get isSupportedPlatform => true;
 
   @override
   DiscordConnectionState get connectionState => _connectionState;

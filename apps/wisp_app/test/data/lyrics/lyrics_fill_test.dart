@@ -325,14 +325,10 @@ void main() {
       );
 
       final textFinder = find.byType(Text).first;
-      final textRenderObject = tester.renderObject<RenderBox>(textFinder);
-      print('text size: ${textRenderObject.size}');
-      print('text global position: ${textRenderObject.localToGlobal(Offset.zero)}');
+      tester.renderObject<RenderBox>(textFinder);
 
       final clipFinder = find.byType(ClipPath);
       final clipRenderObject = tester.renderObject<RenderBox>(clipFinder);
-      print('clip size: ${clipRenderObject.size}');
-      print('clip global position: ${clipRenderObject.localToGlobal(Offset.zero)}');
 
       final clipper = LyricsLineFillClipper(
         lineContent: line.content,

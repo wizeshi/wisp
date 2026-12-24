@@ -184,7 +184,7 @@ class CartridgesRepositoryService {
       await file.writeAsString(
         jsonEncode({
           'url': url,
-          if (etag != null) 'etag': etag,
+          'etag': ?etag,
           'body': body,
           'fetchedAt': DateTime.now().toUtc().toIso8601String(),
         }),

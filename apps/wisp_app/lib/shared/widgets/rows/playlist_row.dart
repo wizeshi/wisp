@@ -12,19 +12,9 @@ import 'package:wisp/core/utils/liked_songs.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/cards/playlist_card.dart'
+    show playlistSubtitle;
 import 'package:wisp/shared/widgets/playback/playback_selectors.dart';
-
-String playlistSubtitle(GenericPlaylist playlist) {
-  final author = playlist.author.displayName.trim();
-  final description = playlist.description?.trim() ?? '';
-  if (author.toLowerCase() == playlist.source.toLowerCase() && description.isNotEmpty) {
-    return description;
-  }
-  if (author.isEmpty && description.isNotEmpty) {
-    return description;
-  }
-  return author;
-}
 
 class PlaylistRow extends StatelessWidget {
   final GenericPlaylist playlist;

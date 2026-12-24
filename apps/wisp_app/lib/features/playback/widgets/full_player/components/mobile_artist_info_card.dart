@@ -204,12 +204,14 @@ class _MobileArtistInfoCardState extends State<MobileArtistInfoCard> {
     await AppNavigation.instance.disableFullPlayerDesktopMode();
     if (!mounted) return;
 
-    AppNavigation.instance.closeFullPlayer();
+    await AppNavigation.instance.closeFullPlayer();
+    if (!mounted) return;
 
     AppNavigation.instance.openArtist(
       context,
       artistId: artist.id,
       initialArtist: artist,
+      source: artist.source,
     );
   }
 }

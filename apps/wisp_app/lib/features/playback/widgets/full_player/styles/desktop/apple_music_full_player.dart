@@ -219,7 +219,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
     BuildContext context,
     global_audio_player.WispAudioHandler player,
     LyricsCartridge lyricsCartridge,
-    dynamic currentTrack,
+    GenericSong? currentTrack,
     String imageUrl,
     _ApplePlayerViewMode mode,
     Color btnColor,

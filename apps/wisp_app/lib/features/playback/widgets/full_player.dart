@@ -25,7 +25,6 @@ export 'full_player/components/clickable_artist_names.dart';
 export 'full_player/components/cover_gradient_container.dart';
 export 'full_player/components/desktop_lyrics_preview.dart';
 export 'full_player/components/full_player_lyrics_view.dart';
-export 'full_player/components/full_player_volume_controls.dart';
 export 'full_player/components/inline_delay_editor.dart';
 export 'full_player/components/mobile_artist_info_card.dart';
 export 'full_player/components/player_hero.dart';
@@ -157,26 +156,6 @@ class FullScreenPlayer extends StatelessWidget {
           child: const AppleMusicDesktopFullScreenPlayer(),
         ),
       );
-    } else if (_isDesktop) {
-      final sheet = DraggableScrollableSheet(
-        initialChildSize: 1.0,
-        minChildSize: 0.5,
-        maxChildSize: 1.0,
-        snap: true,
-        snapSizes: const [0.5, 1.0],
-        builder: (context, scrollController) =>
-            _buildSheet(context, scrollController, style),
-      );
-      body = Material(
-        type: MaterialType.transparency,
-        child: PopScope(
-          onPopInvokedWithResult: (didPop, result) {
-            if (!didPop) return;
-            unawaited(AppNavigation.instance.disableFullPlayerDesktopMode());
-          },
-          child: sheet,
-        ),
-      );
     } else {
       body = Material(
         color: Colors.transparent,
@@ -227,17 +206,15 @@ class FullScreenPlayer extends StatelessWidget {
   ) {
     switch (style) {
       case AppStyle.AppleMusic:
-        return _isDesktop
-            ? const AppleMusicDesktopFullScreenPlayer()
-            : AppleMusicFullScreenPlayer(scrollController: scrollController);
+        return AppleMusicFullScreenPlayer(scrollController: scrollController);
       case AppStyle.Original:
-        return _isDesktop
-            ? OriginalDesktopFullScreenPlayer()
-            : OriginalMobileFullScreenPlayer(scrollController: scrollController);
+        return OriginalMobileFullScreenPlayer(
+          scrollController: scrollController,
+        );
       case AppStyle.Spotify:
-        return _isDesktop
-            ? SpotifyDesktopFullScreenPlayer()
-            : SpotifyMobileFullScreenPlayer(scrollController: scrollController);
+        return SpotifyMobileFullScreenPlayer(
+          scrollController: scrollController,
+        );
     }
   }
 }

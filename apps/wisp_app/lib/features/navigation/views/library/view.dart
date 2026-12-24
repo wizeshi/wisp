@@ -55,11 +55,7 @@ class LibraryPageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryState>();
     return LibraryTabView(
-      initialPlaylists: library.playlists,
-      initialAlbums: library.albums,
-      initialArtists: library.artists,
       initialFilter: filter,
       initialFolderId: folderId,
     );
@@ -67,18 +63,12 @@ class LibraryPageView extends StatelessWidget {
 }
 
 class LibraryTabView extends StatefulWidget {
-  final List<GenericPlaylist> initialPlaylists;
-  final List<GenericAlbum> initialAlbums;
-  final List<GenericSimpleArtist> initialArtists;
   final String? initialFilter;
   final String? initialFolderId;
   final ValueListenable<int>? refreshSignal;
 
   const LibraryTabView({
     super.key,
-    required this.initialPlaylists,
-    required this.initialAlbums,
-    required this.initialArtists,
     this.initialFilter,
     this.initialFolderId,
     this.refreshSignal,

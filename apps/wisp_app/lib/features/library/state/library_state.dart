@@ -496,7 +496,9 @@ class LibraryState extends ChangeNotifier {
     bool changed = false;
     final previousCount = _playlistTrackIndex[playlistId]?.tracks.length;
     final rIdx = _remotePlaylists.indexWhere((p) => p.id == playlistId);
-    final source = rIdx != -1 ? _remotePlaylists[rIdx].source : 'spotify';
+    final source = rIdx != -1
+        ? _remotePlaylists[rIdx].source
+        : (_metadataManager?.activeCartridgeId ?? '');
     _playlistTrackIndex[playlistId] = LightweightPlaylistTracks.fromItems(
       id: playlistId,
       source: source,
@@ -548,7 +550,7 @@ class LibraryState extends ChangeNotifier {
     }
     _playlistTrackIndex[playlistId] = LightweightPlaylistTracks(
       id: playlistId,
-      source: source ?? existing?.source ?? 'spotify',
+      source: source ?? existing?.source ?? _metadataManager?.activeCartridgeId ?? '',
       tracks: List.unmodifiable(nextTracks),
       trackUids: Map.unmodifiable(nextUids),
     );
@@ -744,7 +746,7 @@ class LibraryState extends ChangeNotifier {
   }
 
   /// Toggle or set playlist pinned state. Optimistically updates locally and
-  /// calls Spotify API, reverting on failure.
+  /// calls cartridge API, reverting on failure.
   Future<bool> togglePlaylistPin(
     GenericPlaylist playlist, {
     bool? pinned,
@@ -759,13 +761,15 @@ class LibraryState extends ChangeNotifier {
 
     if (manager != null && manager.isAuthenticated) {
       try {
-        final uri = playlist.id.startsWith('spotify:')
-            ? playlist.id
-            : 'spotify:playlist:${playlist.id}';
+        final uri = manager.buildLibraryItemUri(
+          type: 'playlist',
+          id: playlist.id,
+          source: playlist.source,
+        );
         if (targetPinned) {
-          await manager.pinLibraryItem(uri: uri);
+          await manager.pinLibraryItem(uri: uri, source: playlist.source);
         } else {
-          await manager.unpinLibraryItem(uri: uri);
+          await manager.unpinLibraryItem(uri: uri, source: playlist.source);
         }
         await manager.evictLibraryCache(source: playlist.source);
       } catch (_) {
@@ -818,13 +822,15 @@ class LibraryState extends ChangeNotifier {
 
     if (manager != null && manager.isAuthenticated) {
       try {
-        final uri = album.id.startsWith('spotify:')
-            ? album.id
-            : 'spotify:album:${album.id}';
+        final uri = manager.buildLibraryItemUri(
+          type: 'album',
+          id: album.id,
+          source: album.source,
+        );
         if (targetPinned) {
-          await manager.pinLibraryItem(uri: uri);
+          await manager.pinLibraryItem(uri: uri, source: album.source);
         } else {
-          await manager.unpinLibraryItem(uri: uri);
+          await manager.unpinLibraryItem(uri: uri, source: album.source);
         }
         await manager.evictLibraryCache(source: album.source);
       } catch (_) {
@@ -877,13 +883,15 @@ class LibraryState extends ChangeNotifier {
 
     if (manager != null && manager.isAuthenticated) {
       try {
-        final uri = artist.id.startsWith('spotify:')
-            ? artist.id
-            : 'spotify:artist:${artist.id}';
+        final uri = manager.buildLibraryItemUri(
+          type: 'artist',
+          id: artist.id,
+          source: artist.source,
+        );
         if (targetPinned) {
-          await manager.pinLibraryItem(uri: uri);
+          await manager.pinLibraryItem(uri: uri, source: artist.source);
         } else {
-          await manager.unpinLibraryItem(uri: uri);
+          await manager.unpinLibraryItem(uri: uri, source: artist.source);
         }
         await manager.evictLibraryCache(source: artist.source);
       } catch (_) {

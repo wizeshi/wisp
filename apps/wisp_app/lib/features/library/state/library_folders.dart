@@ -376,7 +376,7 @@ class LibraryFolderState extends ChangeNotifier {
   }
 
   /// Toggle or set folder pinned state. Optimistically updates locally and
-  /// calls Spotify API if metadataManager is provided, reverting on failure.
+  /// calls cartridge API if metadataManager is provided, reverting on failure.
   Future<bool> toggleFolderPin(
     String folderId, {
     bool? pinned,

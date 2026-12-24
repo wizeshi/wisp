@@ -54,15 +54,16 @@ class ArtistCard extends StatelessWidget {
   }
 
   Future<void> _toggleArtistPlayback(BuildContext context) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     // Check if artist is currently active, and if so, whether it's playing or paused. If it's active and playing, pause it; otherwise, play it.
     if (audioHandler != null) {
       if (audioHandler.playbackContext?.type == PlaybackContextType.artist &&
           audioHandler.playbackContext?.id == artist.id) {
-        if (audioHandler.isPlaying) {
-          return audioHandler.pause();
+        if (coordinator.effectiveIsPlaying) {
+          return coordinator.pause();
         } else {
-          return audioHandler.play();
+          return coordinator.play();
         }
       } else {
         // Artist is not active, so play it.
@@ -72,12 +73,13 @@ class ArtistCard extends StatelessWidget {
   }
 
   Future<void> _playArtist(BuildContext context) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     if (audioHandler != null &&
         audioHandler.playbackContext?.type == PlaybackContextType.artist &&
         audioHandler.playbackContext?.id == artist.id) {
-      if (!audioHandler.isPlaying) {
-        return audioHandler.play();
+      if (!coordinator.effectiveIsPlaying) {
+        return coordinator.play();
       }
       return _startArtistPlayback(context);
     }

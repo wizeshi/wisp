@@ -419,7 +419,7 @@ class _DJViewState extends State<DJView> {
       return track;
     }
     try {
-      final cleanId = track.id.startsWith('spotify:track:')
+      final cleanId = track.id.contains(':')
           ? track.id.split(':').last
           : track.id;
       final info = await metadata.getTrackInfo(
@@ -509,7 +509,7 @@ class _DJViewState extends State<DJView> {
       source: safeTrack.source,
     )) {
       try {
-        final cleanId = safeTrack.id.startsWith('spotify:track:')
+        final cleanId = safeTrack.id.contains(':')
             ? safeTrack.id.split(':').last
             : safeTrack.id;
         final similar = await metadata.getSimilarTracks(

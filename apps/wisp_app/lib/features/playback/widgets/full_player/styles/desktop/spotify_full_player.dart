@@ -22,7 +22,6 @@ import '../../components/cover_gradient_container.dart';
 import '../../components/desktop_lyrics_preview.dart';
 import '../../components/inline_delay_editor.dart';
 import '../../components/mobile_artist_info_card.dart';
-import '../mobile/apple_music_full_player.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -306,7 +305,7 @@ class _SpotifyDesktopFullScreenPlayerState
 class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   final global_audio_player.WispAudioHandler player;
   final LyricsCartridge lyricsCartridge;
-  final dynamic currentTrack;
+  final GenericSong? currentTrack;
   final bool canUseCanvas;
   final Future<String?>? canvasUrlFuture;
   final MetadataManager metadataManager;
@@ -341,7 +340,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     final dominantColor = tintedDominantColor(
       Theme.of(context).colorScheme.primary,
     );
-    final song = currentTrack as GenericSong?;
+    final song = currentTrack;
     return Consumer<_SpotifyDesktopFullScreenState>(
       builder: (context, desktopState, _) {
         return FutureBuilder<String?>(
@@ -489,13 +488,14 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                   ),
 
                   // Small lyrics delay control (inline TextField) shown in lyrics mode.
-                  if (desktopState.preferredMode == _SpotifyDisplayMode.lyrics)
+                  if (desktopState.preferredMode == _SpotifyDisplayMode.lyrics &&
+                      song != null)
                     Positioned(
                       right: 24,
                       bottom: bottomBarHeight + 12,
                       child: InlineDelayEditor(
                         lyricsCartridge: lyricsCartridge,
-                        trackId: currentTrack.id,
+                        trackId: song.id,
                         visible: desktopState.topControlsVisible,
                       ),
                     ),
@@ -902,7 +902,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     BuildContext context,
     _SpotifyDesktopFullScreenState desktopState,
   ) {
-    final song = currentTrack as GenericSong?;
+    final song = currentTrack;
     final artist = song?.artists.isNotEmpty == true
         ? song!.artists.first
         : null;
@@ -1081,7 +1081,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   }
 
   void _openTrackMenu(BuildContext context) {
-    final currentTrack_ = currentTrack as GenericSong?;
+    final currentTrack_ = currentTrack;
     if (currentTrack_ == null) return;
 
     Rect? anchorRect;
@@ -1099,7 +1099,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     }
 
     unawaited(
-      AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+      EntityContextMenus.showTrackMenuWithCanvasToggle(
         context,
         track: currentTrack_,
         anchorRect: anchorRect,

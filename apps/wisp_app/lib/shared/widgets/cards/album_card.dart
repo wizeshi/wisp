@@ -68,15 +68,16 @@ class AlbumCard extends StatelessWidget {
   }
 
   Future<void> _toggleAlbumPlayback(BuildContext context) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     // Check if album is currently active, and if so, whether it's playing or paused. If it's active and playing, pause it; otherwise, play it.
     if (audioHandler != null) {
       if (audioHandler.playbackContext?.type == PlaybackContextType.album &&
           audioHandler.playbackContext?.id == album.id) {
-        if (audioHandler.isPlaying) {
-          return audioHandler.pause();
+        if (coordinator.effectiveIsPlaying) {
+          return coordinator.pause();
         } else {
-          return audioHandler.play();
+          return coordinator.play();
         }
       } else {
         // Album is not active, so play it.
@@ -86,12 +87,13 @@ class AlbumCard extends StatelessWidget {
   }
 
   Future<void> _playAlbum(BuildContext context) async {
-    final audioHandler = context.read<PlaybackCoordinator>().audioHandler;
+    final coordinator = context.read<PlaybackCoordinator>();
+    final audioHandler = coordinator.audioHandler;
     if (audioHandler != null &&
         audioHandler.playbackContext?.type == PlaybackContextType.album &&
         audioHandler.playbackContext?.id == album.id) {
-      if (!audioHandler.isPlaying) {
-        return audioHandler.play();
+      if (!coordinator.effectiveIsPlaying) {
+        return coordinator.play();
       }
       return _startAlbumPlayback(context);
     }

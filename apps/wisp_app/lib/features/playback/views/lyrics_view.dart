@@ -8,11 +8,9 @@ import 'dart:io' show File;
 import 'dart:ui' show ImageFilter;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
@@ -27,6 +25,7 @@ import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/sliding_track_background.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -92,9 +91,6 @@ class _LyricsViewState extends State<LyricsView>
   int? _lastNotifiedDelayMs;
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
-  final List<TapGestureRecognizer> _attributionRecognizers = [];
-  String? _cachedAttributionKey;
-  Widget? _cachedAttributionWidget;
 
   static const Duration _lineScrollDuration = Duration(milliseconds: 620);
 
@@ -129,16 +125,8 @@ class _LyricsViewState extends State<LyricsView>
     _positionTicker?.dispose();
     _scrollController.dispose();
     _clearLineAllocations();
-    _disposeAttributionRecognizers();
     _delayController.dispose();
     super.dispose();
-  }
-
-  void _disposeAttributionRecognizers() {
-    for (final recognizer in _attributionRecognizers) {
-      recognizer.dispose();
-    }
-    _attributionRecognizers.clear();
   }
 
   void _clearLineAllocations() {
@@ -1242,7 +1230,9 @@ class _LyricsViewState extends State<LyricsView>
                                 backgroundColor: backgroundColor,
                                 player: player,
                                 frameListenable: _lineTimingNotifiers[index],
-                                onSeek: (position) => player.seek(position),
+                                onSeek: (position) => context
+                                    .read<PlaybackCoordinator>()
+                                    .seek(position),
                                 pauseWhenUnfocused: _freezeWhenUnfocused,
                               );
                             },
@@ -1355,64 +1345,16 @@ class _LyricsViewState extends State<LyricsView>
     );
   }
 
-  static final RegExp _attributionLinkRegex = RegExp(
-    r'\[([^\]]+)\]\((https?://[^\)]+)\)',
-  );
-
   Widget _buildAttributionText(
     String text, {
     required TextStyle baseStyle,
     required TextStyle linkStyle,
   }) {
-    final cacheKey = '$text|${baseStyle.color}|${linkStyle.color}';
-    if (_cachedAttributionKey == cacheKey && _cachedAttributionWidget != null) {
-      return _cachedAttributionWidget!;
-    }
-    _disposeAttributionRecognizers();
-    final spans = <InlineSpan>[];
-    int lastMatchEnd = 0;
-
-    for (final match in _attributionLinkRegex.allMatches(text)) {
-      if (match.start > lastMatchEnd) {
-        spans.add(TextSpan(
-          text: text.substring(lastMatchEnd, match.start),
-          style: baseStyle,
-        ));
-      }
-      final linkText = match.group(1) ?? '';
-      final linkUrl = match.group(2) ?? '';
-      final recognizer = TapGestureRecognizer()
-        ..onTap = () async {
-          final uri = Uri.tryParse(linkUrl);
-          if (uri != null && await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-        };
-      _attributionRecognizers.add(recognizer);
-      spans.add(
-        TextSpan(
-          text: linkText,
-          style: linkStyle,
-          recognizer: recognizer,
-        ),
-      );
-      lastMatchEnd = match.end;
-    }
-
-    if (lastMatchEnd < text.length) {
-      spans.add(TextSpan(
-        text: text.substring(lastMatchEnd),
-        style: baseStyle,
-      ));
-    }
-
-    final widget = Text.rich(
-      TextSpan(children: spans),
-      textAlign: TextAlign.left,
+    return LyricsAttributionText(
+      text: text,
+      baseStyle: baseStyle,
+      linkStyle: linkStyle,
     );
-    _cachedAttributionKey = cacheKey;
-    _cachedAttributionWidget = widget;
-    return widget;
   }
 
   Widget _buildDelayInput({bool isCompact = false, Color? ink}) {

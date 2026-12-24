@@ -2343,9 +2343,6 @@ class DeezerBlowfishStripeDecryptor {
   }
 }
 
-/// Backwards compatibility alias
-final streamingServer = AudioStreamingProxy.instance;
-
 void _streamCipherWorkerMain((SendPort mainPort, Map<String, Object?> config) args) {
   final (mainPort, config) = args;
   final workerPort = ReceivePort();

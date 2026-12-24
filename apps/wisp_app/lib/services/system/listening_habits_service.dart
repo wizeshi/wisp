@@ -110,9 +110,8 @@ class ListeningHabitsService extends ChangeNotifier {
   @visibleForTesting
   ListeningHabitsService.forTesting({
     Directory? storageDirectory,
-    Future<GenericSong> Function(String trackId)? trackInfoFetcher,
-  })  : _testingStorageDir = storageDirectory,
-        _trackInfoFetcher = trackInfoFetcher;
+    this._trackInfoFetcher,
+  })  : _testingStorageDir = storageDirectory;
 
   static const int maxHistoryRecords = 5000;
   static const int maxBackfillPerRun = 25;

@@ -211,7 +211,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
 
     return SizeTransition(
       sizeFactor: sizeAnimation,
-      axisAlignment: -1.0,
+      alignment: Alignment.topCenter,
       child: FadeTransition(
         opacity: opacityAnimation,
         child: SlideTransition(

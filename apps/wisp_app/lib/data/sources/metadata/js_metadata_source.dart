@@ -130,7 +130,7 @@ class JsMetadataSource extends MetadataCartridge {
   JsMetadataSource({
     required this.cartridgeId,
     String? serviceId,
-    Set<String> allowedServices = const {},
+    this.allowedServices = const {},
     String? name,
     String? displayName,
     String? description,
@@ -141,7 +141,6 @@ class JsMetadataSource extends MetadataCartridge {
     this.customScript,
     this.scriptPath,
   }) : serviceId = serviceId ?? cartridgeId,
-       allowedServices = allowedServices,
        _name = name ?? cartridgeId,
        _displayName = displayName ?? name ?? cartridgeId,
        _description =

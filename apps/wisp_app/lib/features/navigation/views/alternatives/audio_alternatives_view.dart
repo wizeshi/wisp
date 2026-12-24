@@ -10,6 +10,7 @@ import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -46,9 +47,11 @@ class AudioAlternativesPageView extends StatelessWidget {
     if (current != null && current.id == trackId) {
       return AudioAlternativesView(track: current);
     }
+    final fallbackSource =
+        context.read<MetadataManager?>()?.activeCartridgeId ?? '';
     final fallbackSong = GenericSong(
       id: trackId,
-      source: 'spotify',
+      source: fallbackSource,
       title: 'Current Track',
       durationSecs: 0,
       explicit: false,

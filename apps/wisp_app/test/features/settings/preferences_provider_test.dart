@@ -106,32 +106,38 @@ void main() {
       final provider = PreferencesProvider();
       await _waitUntilLoaded(provider);
 
-      expect(provider.audioYouTubeEnabled, isFalse);
       expect(provider.isCartridgeEnabled('youtube', type: 'audio'), isFalse);
-      expect(provider.lyricsLrclibEnabled, isFalse);
       expect(provider.isCartridgeEnabled('lrclib', type: 'lyrics'), isFalse);
-      expect(provider.lyricsSpotifyEnabled, isTrue);
       expect(provider.isCartridgeEnabled('spotify', type: 'lyrics'), isTrue);
 
-      await provider.setLyricsSpotifyEnabled(false);
-      await provider.setLyricsLrclibEnabled(true);
-      await provider.setAudioYouTubeEnabled(true);
+      await provider.setCartridgeEnabled('spotify', false, type: 'lyrics');
+      await provider.setCartridgeEnabled('lrclib', true, type: 'lyrics');
+      await provider.setCartridgeEnabled('youtube', true, type: 'audio');
 
       final reloaded = PreferencesProvider();
       await _waitUntilLoaded(reloaded);
-      expect(reloaded.audioYouTubeEnabled, isTrue);
-      expect(reloaded.lyricsLrclibEnabled, isTrue);
-      expect(reloaded.lyricsSpotifyEnabled, isFalse);
+      expect(reloaded.isCartridgeEnabled('youtube', type: 'audio'), isTrue);
+      expect(reloaded.isCartridgeEnabled('lrclib', type: 'lyrics'), isTrue);
+      expect(reloaded.isCartridgeEnabled('spotify', type: 'lyrics'), isFalse);
       expect(
-        await PreferencesProvider.isLyricsSpotifyEnabled(),
+        await PreferencesProvider.isCartridgeEnabledStatic(
+          'spotify',
+          type: 'lyrics',
+        ),
         isFalse,
       );
       expect(
-        await PreferencesProvider.isLyricsLrclibEnabled(),
+        await PreferencesProvider.isCartridgeEnabledStatic(
+          'lrclib',
+          type: 'lyrics',
+        ),
         isTrue,
       );
       expect(
-        await PreferencesProvider.isAudioYouTubeEnabled(),
+        await PreferencesProvider.isCartridgeEnabledStatic(
+          'youtube',
+          type: 'audio',
+        ),
         isTrue,
       );
     });

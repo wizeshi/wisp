@@ -31,22 +31,16 @@ import 'mobile/original.dart';
 import 'mobile/apple_music.dart';
 
 class WispNavigation extends StatefulWidget {
-  final LibraryView selectedView;
-  final ValueChanged<LibraryView> onViewChanged;
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
-  final ValueChanged<dynamic> onLibraryItemSelected;
   final double expandedWidth;
   final double collapsedWidth;
   final VoidCallback? onToggleExpanded;
 
   const WispNavigation({
     super.key,
-    required this.selectedView,
-    required this.onViewChanged,
     required this.selectedIndex,
     required this.onDestinationSelected,
-    required this.onLibraryItemSelected,
     this.expandedWidth = 240,
     this.collapsedWidth = 88,
     this.onToggleExpanded,

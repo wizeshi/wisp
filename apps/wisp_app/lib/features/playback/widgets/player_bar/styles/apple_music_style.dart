@@ -478,7 +478,7 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
 
 /// Apple Music mobile player bar: a see-through liquid glass card.
 class _AppleMusicMobilePlayerBar extends StatefulWidget {
-  final dynamic currentTrack;
+  final GenericSong? currentTrack;
 
   const _AppleMusicMobilePlayerBar({required this.currentTrack});
 
@@ -570,7 +570,7 @@ class _AppleMusicMobilePlayerBarState
                         activeColorOverride: colors.textPrimary,
                       ),
                       LikeButton(
-                        track: widget.currentTrack as GenericSong?,
+                        track: widget.currentTrack,
                         iconSize: 22,
                         padding: const EdgeInsets.all(2),
                         constraints: const BoxConstraints(
@@ -619,7 +619,7 @@ class _AppleMusicMobilePlayerBarState
     );
   }
 
-  Widget _buildMobileArt(BuildContext context, dynamic currentTrack) {
+  Widget _buildMobileArt(BuildContext context, GenericSong? currentTrack) {
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(10),
@@ -635,11 +635,11 @@ class _AppleMusicMobilePlayerBarState
 
   Widget _buildMobileTrackInfo(
     BuildContext context,
-    dynamic currentTrack, {
+    GenericSong? currentTrack, {
     ActiveTrackQualityInfo? quality,
   }) {
     final colors = context.colors;
-    if (currentTrack == null || currentTrack is! GenericSong) {
+    if (currentTrack == null) {
       return Text(
         'No track playing',
         style: TextStyle(color: colors.textMuted, fontSize: 14),

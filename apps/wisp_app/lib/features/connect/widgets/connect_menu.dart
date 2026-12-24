@@ -184,14 +184,6 @@ class ConnectMenu extends StatelessWidget {
                     if (!isMobile && outputDevices.isNotEmpty) ...[
                       const _ListSectionLabel(text: 'Audio outputs'),
                       const SizedBox(height: 8),
-                      if (outputDevices.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _ListInlineEmpty(
-                            accent: accent,
-                            text: 'No other audio outputs are available.',
-                          ),
-                        ),
                       ...outputDevices.map(
                         (outputDevice) => Padding(
                           padding: const EdgeInsets.only(bottom: 8),

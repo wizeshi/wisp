@@ -745,7 +745,6 @@ class AudioCacheManager extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('cache_max_concurrent', _maxConcurrentDownloads);
       await prefs.setInt('cache_pre_cache', _preCacheCount);
-      await prefs.setInt('cache_pre_download', _preCacheCount);
       await prefs.setBool('cache_wifi_only', _wifiOnlyDownloads);
       await prefs.setBool('cache_auto_cache', _autoCacheEnabled);
       await prefs.setBool('cache_network_only', _networkOnlyMode);

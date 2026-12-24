@@ -35,7 +35,7 @@ const Size kDesktopBaseWindowSize = Size(1280, 800);
 /// Baseline desktop minimum window dimensions (at `1.0x` scale).
 const Size kDesktopBaseMinWindowSize = Size(800, 600);
 
-/// Fixed height of the custom desktop title bar (kept unscaled on Windows).
+/// Fixed height of the custom desktop title bar (kept unscaled on Windows and macOS).
 const double kDesktopTitleBarHeight = 32.0;
 
 /// Computes the automatic UI scale factor for a monitor's logical resolution

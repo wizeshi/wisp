@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -15,7 +14,9 @@ import 'package:wisp/features/playback/widgets/player_bar/components/audio_quali
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
+import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
+import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
@@ -41,7 +42,6 @@ import '../../components/clickable_artist_names.dart';
 import '../../components/cover_gradient_container.dart';
 import '../../components/mobile_artist_info_card.dart';
 import '../../components/player_hero.dart';
-import 'apple_music_full_player.dart';
 
 class SpotifyMobileFullScreenPlayer extends StatefulWidget {
   final ScrollController scrollController;
@@ -104,8 +104,8 @@ class _SpotifyMobileFullScreenPlayerState
     openScreenCallback();
   }
 
-  Widget _buildArtistInfoSection(dynamic currentTrack) {
-    final artist = currentTrack?.artists?.isNotEmpty == true
+  Widget _buildArtistInfoSection(GenericSong? currentTrack) {
+    final artist = currentTrack != null && currentTrack.artists.isNotEmpty
         ? currentTrack.artists.first
         : null;
     if (artist == null) {
@@ -113,14 +113,17 @@ class _SpotifyMobileFullScreenPlayerState
     }
     return MobileArtistInfoCard(
       artist: artist,
-      trackId: currentTrack?.id as String?,
+      trackId: currentTrack?.id,
     );
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, player, child) {
-        final connect = context.watch<ConnectSessionProvider>();
+    return Selector2<
+      global_audio_player.WispAudioHandler,
+      ConnectSessionProvider,
+      (String, String)
+    >(
+      selector: (context, player, connect) {
         final contextType = player.playbackContext?.type;
         final contextName = player.playbackContext?.name;
 
@@ -153,6 +156,12 @@ class _SpotifyMobileFullScreenPlayerState
             secondLine = _resolveHandoffPeerName(connect) ?? 'Host device';
           }
         }
+
+        return (firstLine, secondLine);
+      },
+      builder: (context, header, child) {
+        final firstLine = header.$1;
+        final secondLine = header.$2;
 
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -210,7 +219,7 @@ class _SpotifyMobileFullScreenPlayerState
                   final currentTrack = player.currentTrack;
                   if (currentTrack == null) return;
                   unawaited(
-                    AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
+                    EntityContextMenus.showTrackMenuWithCanvasToggle(
                       context,
                       track: currentTrack,
                     ),
@@ -561,6 +570,11 @@ class _SpotifyMobileFullScreenPlayerState
     final delayMs =
         (lyricsCartridge.getDelaySecondsCached(currentTrack.id) * 1000).round();
 
+    final pauseLyricsWhenUnfocused = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.lyricsPreview,
+      ),
+    );
     return _SpotifyPreviewPositionGate(
       positionListenable:
           context.read<PlaybackCoordinator>().effectivePositionListenable,
@@ -570,6 +584,7 @@ class _SpotifyMobileFullScreenPlayerState
       trackId: currentTrack.id,
       isLoading: isLoading,
       bgColor: bgColor,
+      pauseWhenUnfocused: pauseLyricsWhenUnfocused,
       openLyrics: () => _openLyrics(context),
     );
   }
@@ -745,118 +760,180 @@ class _SpotifyMobileFullScreenPlayerState
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (c) => c.useLinkedPlaybackState,
     );
+    final freezeProgress = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.playerProgressBar,
+      ),
+    );
     final colorScheme = Theme.of(context).colorScheme;
-    final duration = player.duration;
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: coordinator.effectivePositionListenable,
-      builder: (context, position, _) {
-        final isLoading = _isUiLoading(player, useHandoffState, position);
-        final bufferedPosition = coordinator.effectiveBufferedPosition;
-        final clampedPosition = position > duration ? duration : position;
-        final progress = duration.inMilliseconds > 0
-            ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-            : 0.0;
-        final bufferedProgress = duration.inMilliseconds > 0
-            ? (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
-                0.0,
-                1.0,
-              )
-            : 0.0;
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        Duration duration,
+        bool isLoading,
+        bool isBuffering,
+        bool isTrackTransitioning,
+        bool hasTrack,
+        bool isPlaying,
+      })
+    >(
+      selector: (context, p) => (
+        duration: p.duration,
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        isTrackTransitioning: p.isTrackTransitioning,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+      ),
+      builder: (context, playbackState, _) {
+        final duration = playbackState.duration;
+        return ValueListenableBuilder<Duration>(
+          valueListenable: coordinator.effectivePositionListenable,
+          builder: (context, position, _) {
+            Widget buildContent(Duration displayPos) {
+              final isLoading = _isUiLoading(
+                player,
+                useHandoffState,
+                displayPos,
+              );
+              final bufferedPosition = coordinator.effectiveBufferedPosition;
+              final clampedPosition = displayPos > duration
+                  ? duration
+                  : displayPos;
+              final progress = duration.inMilliseconds > 0
+                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
+                      0.0,
+                      1.0,
+                    )
+                  : 0.0;
+              final bufferedProgress = duration.inMilliseconds > 0
+                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
+                        .clamp(0.0, 1.0)
+                  : 0.0;
 
-        if (isLoading) {
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: SizedBox(
-                    height: 4,
-                    child: LinearProgressIndicator(
-                      backgroundColor: Colors.grey[800],
-                      valueColor: AlwaysStoppedAnimation<Color>(bgColor),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              if (isLoading) {
+                return Column(
                   children: [
-                    Text(
-                      _formatDuration(clampedPosition),
-                      style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: SizedBox(
+                          height: 4,
+                          child: LinearProgressIndicator(
+                            backgroundColor: Colors.grey[800],
+                            valueColor: AlwaysStoppedAnimation<Color>(bgColor),
+                          ),
+                        ),
+                      ),
                     ),
-                    Text(
-                      _formatDuration(duration),
-                      style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _formatDuration(clampedPosition),
+                            style: TextStyle(
+                              color: Colors.grey[400],
+                              fontSize: 11,
+                            ),
+                          ),
+                          Text(
+                            _formatDuration(duration),
+                            style: TextStyle(
+                              color: Colors.grey[400],
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
-                ),
-              ),
-            ],
-          );
-        }
+                );
+              }
 
-        final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
-        final displayedElapsed = _dragProgress != null
-            ? Duration(
-                milliseconds:
-                    (displayedProgress * duration.inMilliseconds).toInt(),
-              )
-            : clampedPosition;
+              final displayedProgress = (_dragProgress ?? progress).clamp(
+                0.0,
+                1.0,
+              );
+              final displayedElapsed = _dragProgress != null
+                  ? Duration(
+                      milliseconds: (displayedProgress * duration.inMilliseconds)
+                          .toInt(),
+                    )
+                  : clampedPosition;
 
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: GenericSlider(
-                padding: EdgeInsets.zero,
-                value: displayedProgress,
-                secondaryTrackValue: bufferedProgress,
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 5,
-                ),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
-                activeTrackColor: bgColor,
-                secondaryActiveTrackColor: Colors.white.withValues(
-                  alpha: 0.28,
-                ),
-                inactiveTrackColor: Colors.grey[800],
-                thumbColor: Colors.white,
-                overlayColor: colorScheme.primary.withValues(alpha: 0.2),
-                onChanged: (value) {
-                  setState(() => _dragProgress = value);
-                },
-                onChangeEnd: (value) {
-                  setState(() => _dragProgress = null);
-                  final newPosition = Duration(
-                    milliseconds: (value * duration.inMilliseconds).toInt(),
-                  );
-                  context.read<PlaybackCoordinator>().seek(newPosition);
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              return Column(
                 children: [
-                  Text(
-                    _formatDuration(displayedElapsed),
-                    style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: GenericSlider(
+                      padding: EdgeInsets.zero,
+                      value: displayedProgress,
+                      secondaryTrackValue: bufferedProgress,
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 5,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 6,
+                      ),
+                      activeTrackColor: bgColor,
+                      secondaryActiveTrackColor: Colors.white.withValues(
+                        alpha: 0.28,
+                      ),
+                      inactiveTrackColor: Colors.grey[800],
+                      thumbColor: Colors.white,
+                      overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+                      onChanged: (value) {
+                        setState(() => _dragProgress = value);
+                      },
+                      onChangeEnd: (value) {
+                        setState(() => _dragProgress = null);
+                        final newPosition = Duration(
+                          milliseconds: (value * duration.inMilliseconds)
+                              .toInt(),
+                        );
+                        context.read<PlaybackCoordinator>().seek(newPosition);
+                      },
+                    ),
                   ),
-                  Text(
-                    _formatDuration(duration),
-                    style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _formatDuration(displayedElapsed),
+                          style: TextStyle(
+                            color: Colors.grey[400],
+                            fontSize: 11,
+                          ),
+                        ),
+                        Text(
+                          _formatDuration(duration),
+                          style: TextStyle(
+                            color: Colors.grey[400],
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+
+            if (freezeProgress && _dragProgress == null) {
+              return FocusFreezeBuilder<Duration>(
+                value: position,
+                builder: (context, frozenPos) => buildContent(frozenPos),
+              );
+            }
+            return buildContent(position);
+          },
         );
       },
     );
@@ -867,76 +944,94 @@ class _SpotifyMobileFullScreenPlayerState
     global_audio_player.WispAudioHandler player,
     Color bgColor,
   ) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        // Shuffle
-        GenericIconButton(
-          style: AppStyle.Spotify,
-          icon: const Icon(Icons.shuffle),
-          iconSize: 28,
-          color: player.isDJMode
-              ? Colors.grey[600]
-              : (player.shuffleEnabled ? bgColor : Colors.grey[300]),
-          padding: const EdgeInsets.all(8),
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : null,
-          onPressed: player.isDJMode
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().toggleShuffle();
-                },
-        ),
-        // Previous
-        GenericIconButton(
-          style: AppStyle.Spotify,
-          icon: const Icon(Icons.skip_previous),
-          iconSize: 36,
-          color: Colors.white,
-          padding: const EdgeInsets.all(12),
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipPrevious();
-                },
-        ),
-        // Play/Pause - Large circular button
-        _buildPlayPauseButton(context, player, bgColor),
-        // Next
-        GenericIconButton(
-          style: AppStyle.Spotify,
-          icon: const Icon(Icons.skip_next),
-          iconSize: 36,
-          color: Colors.white,
-          padding: const EdgeInsets.all(12),
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().skipNext();
-                },
-        ),
-        // Repeat
-        GenericIconButton(
-          style: AppStyle.Spotify,
-          icon: Icon(
-            player.repeatMode == global_audio_player.RepeatMode.one
-                ? Icons.repeat_one
-                : Icons.repeat,
-          ),
-          iconSize: 28,
-          color: player.isDJMode
-              ? Colors.grey[600]
-              : (player.repeatMode != global_audio_player.RepeatMode.off
-                    ? bgColor
-                    : Colors.grey[300]),
-          padding: const EdgeInsets.all(8),
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : null,
-          onPressed: player.isDJMode
-              ? null
-              : () {
-                  context.read<PlaybackCoordinator>().toggleRepeat();
-                },
-        ),
-      ],
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isDJMode,
+        bool shuffleEnabled,
+        global_audio_player.RepeatMode repeatMode,
+        bool hasQueue,
+      })
+    >(
+      selector: (context, p) => (
+        isDJMode: p.isDJMode,
+        shuffleEnabled: p.shuffleEnabled,
+        repeatMode: p.repeatMode,
+        hasQueue: p.queueTracks.isNotEmpty,
+      ),
+      builder: (context, state, _) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            // Shuffle
+            GenericIconButton(
+              style: AppStyle.Spotify,
+              icon: const Icon(Icons.shuffle),
+              iconSize: 28,
+              color: state.isDJMode
+                  ? Colors.grey[600]
+                  : (state.shuffleEnabled ? bgColor : Colors.grey[300]),
+              padding: const EdgeInsets.all(8),
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : null,
+              onPressed: state.isDJMode
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().toggleShuffle();
+                    },
+            ),
+            // Previous
+            GenericIconButton(
+              style: AppStyle.Spotify,
+              icon: const Icon(Icons.skip_previous),
+              iconSize: 36,
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipPrevious();
+                    },
+            ),
+            // Play/Pause - Large circular button
+            _buildPlayPauseButton(context, player, bgColor),
+            // Next
+            GenericIconButton(
+              style: AppStyle.Spotify,
+              icon: const Icon(Icons.skip_next),
+              iconSize: 36,
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              onPressed: !state.hasQueue
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().skipNext();
+                    },
+            ),
+            // Repeat
+            GenericIconButton(
+              style: AppStyle.Spotify,
+              icon: Icon(
+                state.repeatMode == global_audio_player.RepeatMode.one
+                    ? Icons.repeat_one
+                    : Icons.repeat,
+              ),
+              iconSize: 28,
+              color: state.isDJMode
+                  ? Colors.grey[600]
+                  : (state.repeatMode != global_audio_player.RepeatMode.off
+                        ? bgColor
+                        : Colors.grey[300]),
+              padding: const EdgeInsets.all(8),
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : null,
+              onPressed: state.isDJMode
+                  ? null
+                  : () {
+                      context.read<PlaybackCoordinator>().toggleRepeat();
+                    },
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -948,67 +1043,92 @@ class _SpotifyMobileFullScreenPlayerState
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.useLinkedPlaybackState,
     );
-    final isLoading = _isUiLoading(player, useHandoffState);
-
-    if (isLoading) {
-      return SizedBox(
-        width: 64,
-        height: 64,
-        child: Container(
-          decoration: BoxDecoration(color: bgColor, shape: BoxShape.circle),
-          child: const Center(
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
-        ),
-      );
-    }
-
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.effectiveIsPlaying,
     );
 
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          RepaintBoundary(
-            child: CustomPaint(
-              painter: _CutoutCircleIconPainter(
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isLoading,
+        bool isBuffering,
+        bool isTrackTransitioning,
+        bool hasTrack,
+        bool isPlaying,
+        Duration duration,
+      })
+    >(
+      selector: (context, p) => (
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        isTrackTransitioning: p.isTrackTransitioning,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+        duration: p.duration,
+      ),
+      builder: (context, state, _) {
+        final isLoading = _isUiLoading(player, useHandoffState);
+
+        if (isLoading) {
+          return SizedBox(
+            width: 64,
+            height: 64,
+            child: Container(
+              decoration: BoxDecoration(
                 color: bgColor,
-                icon: isPlaying ? Icons.pause : Icons.play_arrow,
-                iconSize: 36,
+                shape: BoxShape.circle,
+              ),
+              child: const Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
               ),
             ),
+          );
+        }
+
+        return SizedBox(
+          width: 64,
+          height: 64,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _CutoutCircleIconPainter(
+                    color: bgColor,
+                    icon: isPlaying ? Icons.pause : Icons.play_arrow,
+                    iconSize: 36,
+                  ),
+                ),
+              ),
+              // Interactive ripple overlay for taps
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    if (isPlaying) {
+                      context.read<PlaybackCoordinator>().pause();
+                    } else {
+                      final audio = context
+                          .read<global_audio_player.WispAudioHandler>();
+                      if (!useHandoffState &&
+                          (audio.isLoading ||
+                              audio.isBuffering ||
+                              audio.isTrackTransitioning)) {
+                        return;
+                      }
+                      context.read<PlaybackCoordinator>().play();
+                    }
+                  },
+                ),
+              ),
+            ],
           ),
-          // Interactive ripple overlay for taps
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () {
-                if (isPlaying) {
-                  context.read<PlaybackCoordinator>().pause();
-                } else {
-                  final audio = context
-                      .read<global_audio_player.WispAudioHandler>();
-                  if (!useHandoffState &&
-                      (audio.isLoading ||
-                          audio.isBuffering ||
-                          audio.isTrackTransitioning)) {
-                    return;
-                  }
-                  context.read<PlaybackCoordinator>().play();
-                }
-              },
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1086,9 +1206,10 @@ class _SpotifyMobileFullScreenPlayerState
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, player, child) {
-        final currentTrack = player.currentTrack;
+    return Selector<global_audio_player.WispAudioHandler, GenericSong?>(
+      selector: (context, p) => p.currentTrack,
+      builder: (context, currentTrack, child) {
+        final player = context.read<global_audio_player.WispAudioHandler>();
         final imageUrl = currentTrack?.thumbnailUrl ?? '';
         final useCanvas = context.select<PreferencesProvider, bool>(
           (prefs) => prefs.animatedCanvasEnabled,
@@ -1527,6 +1648,7 @@ class _SpotifyPreviewPositionGate extends StatefulWidget {
   final String trackId;
   final bool isLoading;
   final Color bgColor;
+  final bool pauseWhenUnfocused;
   final VoidCallback openLyrics;
 
   const _SpotifyPreviewPositionGate({
@@ -1537,6 +1659,7 @@ class _SpotifyPreviewPositionGate extends StatefulWidget {
     required this.trackId,
     required this.isLoading,
     required this.bgColor,
+    required this.pauseWhenUnfocused,
     required this.openLyrics,
   });
 
@@ -1568,6 +1691,7 @@ class _SpotifyPreviewPositionGateState
     super.initState();
     _startIndex = _computeStartIndex();
     widget.positionListenable.addListener(_onPositionChanged);
+    AppFocusService.instance.isFocused.addListener(_onFocusChanged);
   }
 
   @override
@@ -1582,11 +1706,25 @@ class _SpotifyPreviewPositionGateState
 
   @override
   void dispose() {
+    AppFocusService.instance.isFocused.removeListener(_onFocusChanged);
     widget.positionListenable.removeListener(_onPositionChanged);
     super.dispose();
   }
 
+  void _onFocusChanged() {
+    if (!widget.pauseWhenUnfocused) return;
+    if (!AppFocusService.instance.isFocused.value) return;
+    final next = _computeStartIndex();
+    if (next != _startIndex && mounted) {
+      setState(() => _startIndex = next);
+    }
+  }
+
   void _onPositionChanged() {
+    if (widget.pauseWhenUnfocused &&
+        !AppFocusService.instance.isFocused.value) {
+      return;
+    }
     final next = _computeStartIndex();
     if (next != _startIndex && mounted) {
       setState(() => _startIndex = next);

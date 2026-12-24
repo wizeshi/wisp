@@ -12,7 +12,6 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
-import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/navigation/views/list/view.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -41,8 +40,6 @@ class _SetQueueCall {
 
 class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
   bool _isPlaying;
-  final bool _isLoading;
-  final bool _isBuffering;
   GenericSong? _currentTrack;
   PlaybackContext? _playbackContext;
   List<GenericSong> _queue;
@@ -51,33 +48,23 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
   RepeatMode _repeatMode;
 
   _FakeAudioHandler({
-    bool isPlaying = false,
-    bool isLoading = false,
-    bool isBuffering = false,
-    GenericSong? currentTrack,
-    PlaybackContext? playbackContext,
-    List<GenericSong> queue = const [],
-    int currentIndex = 0,
-    bool shuffleEnabled = false,
-    RepeatMode repeatMode = RepeatMode.off,
-  }) : _isPlaying = isPlaying,
-       _isLoading = isLoading,
-       _isBuffering = isBuffering,
-       _currentTrack = currentTrack,
-       _playbackContext = playbackContext,
-       _queue = queue,
-       _currentIndex = currentIndex,
-       _shuffleEnabled = shuffleEnabled,
-       _repeatMode = repeatMode;
+    this._isPlaying = false,
+    this._currentTrack,
+    this._playbackContext,
+    this._queue = const [],
+    this._currentIndex = 0,
+    this._shuffleEnabled = false,
+    this._repeatMode = RepeatMode.off,
+  });
 
   @override
   bool get isPlaying => _isPlaying;
 
   @override
-  bool get isLoading => _isLoading;
+  bool get isLoading => false;
 
   @override
-  bool get isBuffering => _isBuffering;
+  bool get isBuffering => false;
 
   @override
   GenericSong? get currentTrack => _currentTrack;
@@ -362,11 +349,6 @@ void main() {
           home: SharedListDetailView(
             id: playlist.id,
             type: SharedListType.playlist,
-            playlists: const [],
-            albums: const [],
-            artists: const [],
-            initialLibraryView: LibraryView.playlists,
-            initialNavIndex: 0,
             isDesktopOverride: isDesktop,
           ),
         ),

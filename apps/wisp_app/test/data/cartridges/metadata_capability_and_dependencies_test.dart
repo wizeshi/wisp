@@ -14,10 +14,9 @@ class CustomCapabilityCartridge extends MetadataCartridge {
   final Set<MetadataCapability> _caps;
 
   CustomCapabilityCartridge({
-    required String id,
+    required this._id,
     required Set<MetadataCapability> capabilities,
-  })  : _id = id,
-        _caps = capabilities;
+  })  : _caps = capabilities;
 
   @override
   String get name => _id;

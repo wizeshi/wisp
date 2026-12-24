@@ -27,8 +27,10 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
+import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
@@ -39,7 +41,6 @@ import '../../components/full_player_lyrics_view.dart';
 import '../../components/inline_delay_editor.dart';
 import '../../components/player_hero.dart';
 import '../../components/rotating_blurred_cover_background.dart';
-import 'apple_music_full_player.dart';
 
 enum OriginalMobilePlayerMode { player, lyrics, queue }
 
@@ -190,112 +191,131 @@ class _OriginalMobileFullScreenPlayerState
     BuildContext context,
     global_audio_player.WispAudioHandler player,
   ) {
-    final connect = context.watch<ConnectSessionProvider>();
-    final contextType = player.playbackContext?.type;
-    final contextName = player.playbackContext?.name;
-
-    String firstLine = 'PLAYING FROM';
-    String secondLine = '';
-
-    if (contextType != null &&
-        contextName != null &&
-        contextName.isNotEmpty) {
-      secondLine = contextType == global_audio_player.PlaybackContextType.artist
-          ? 'Top 10 - $contextName'
-          : contextName;
-    }
-
-    if (connect.phase == ConnectPhase.pairing) {
-      firstLine = 'HANDOFF | PAIRING';
-      secondLine = connect.pendingPairRequest != null
-          ? 'Incoming pairing request'
-          : 'Waiting for device...';
-    } else if (connect.isLinked) {
-      if (connect.isHost) {
-        firstLine = 'HANDOFF | LISTENING ON';
-        secondLine = _resolveHandoffPeerName(connect) ?? 'Linked device';
-      } else if (connect.isTarget) {
-        firstLine = 'HANDOFF | CONTROLLING FROM';
-        secondLine = _resolveHandoffPeerName(connect) ?? 'Host device';
-      }
-    }
-
     final tonalDecoration = M3EIconButtonDecoration(
       backgroundColor: WidgetStatePropertyAll(
         Colors.white.withValues(alpha: 0.12),
       ),
     );
 
-    return Row(
-      children: [
-          M3EIconButton(
-            variant: M3EIconButtonVariant.tonal,
-            decoration: tonalDecoration,
-            size: M3EIconButtonSize.sm,
-            shape: M3EIconButtonShapeVariant.round,
-            icon: const Icon(
-              Symbols.keyboard_arrow_down,
-              color: Colors.white,
-              size: 24,
+    return Selector2<
+      global_audio_player.WispAudioHandler,
+      ConnectSessionProvider,
+      (String, String, bool)
+    >(
+      selector: (context, p, connect) {
+        final contextType = p.playbackContext?.type;
+        final contextName = p.playbackContext?.name;
+
+        String firstLine = 'PLAYING FROM';
+        String secondLine = '';
+
+        if (contextType != null &&
+            contextName != null &&
+            contextName.isNotEmpty) {
+          secondLine =
+              contextType == global_audio_player.PlaybackContextType.artist
+              ? 'Top 10 - $contextName'
+              : contextName;
+        }
+
+        if (connect.phase == ConnectPhase.pairing) {
+          firstLine = 'HANDOFF | PAIRING';
+          secondLine = connect.pendingPairRequest != null
+              ? 'Incoming pairing request'
+              : 'Waiting for device...';
+        } else if (connect.isLinked) {
+          if (connect.isHost) {
+            firstLine = 'HANDOFF | LISTENING ON';
+            secondLine = _resolveHandoffPeerName(connect) ?? 'Linked device';
+          } else if (connect.isTarget) {
+            firstLine = 'HANDOFF | CONTROLLING FROM';
+            secondLine = _resolveHandoffPeerName(connect) ?? 'Host device';
+          }
+        }
+
+        return (firstLine, secondLine, p.currentTrack != null);
+      },
+      builder: (context, header, _) {
+        final firstLine = header.$1;
+        final secondLine = header.$2;
+        final hasTrack = header.$3;
+
+        return Row(
+          children: [
+            M3EIconButton(
+              variant: M3EIconButtonVariant.tonal,
+              decoration: tonalDecoration,
+              size: M3EIconButtonSize.sm,
+              shape: M3EIconButtonShapeVariant.round,
+              icon: const Icon(
+                Symbols.keyboard_arrow_down,
+                color: Colors.white,
+                size: 24,
+              ),
+              tooltip: 'Collapse',
+              onPressed: () => Navigator.of(context).maybePop(),
             ),
-            tooltip: 'Collapse',
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          Expanded(
-            child: secondLine.isNotEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          firstLine,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
+            Expanded(
+              child: secondLine.isNotEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            firstLine,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                            ),
                           ),
-                        ),
-                        Text(
-                          secondLine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                          Text(
+                            secondLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          M3EIconButton(
-            variant: M3EIconButtonVariant.tonal,
-            decoration: tonalDecoration,
-            size: M3EIconButtonSize.sm,
-            shape: M3EIconButtonShapeVariant.round,
-            icon: const Icon(
-              Symbols.more_vert,
-              color: Colors.white,
-              size: 22,
-            ),
-            tooltip: 'More options',
-            onPressed: player.currentTrack == null
-                ? null
-                : () {
-                    unawaited(
-                      AppleMusicFullScreenPlayer.showTrackMenuWithCanvasToggle(
-                        context,
-                        track: player.currentTrack!,
+                        ],
                       ),
-                    );
-                  },
-          ),
-        ],
-      );
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            M3EIconButton(
+              variant: M3EIconButtonVariant.tonal,
+              decoration: tonalDecoration,
+              size: M3EIconButtonSize.sm,
+              shape: M3EIconButtonShapeVariant.round,
+              icon: const Icon(
+                Symbols.more_vert,
+                color: Colors.white,
+                size: 22,
+              ),
+              tooltip: 'More options',
+              onPressed: !hasTrack
+                  ? null
+                  : () {
+                      final track = context
+                          .read<global_audio_player.WispAudioHandler>()
+                          .currentTrack;
+                      if (track == null) return;
+                      unawaited(
+                        EntityContextMenus.showTrackMenuWithCanvasToggle(
+                          context,
+                          track: track,
+                        ),
+                      );
+                    },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _buildCoverImage(String imageUrl, double radius, {bool isLarge = true}) {
@@ -676,101 +696,153 @@ class _OriginalMobileFullScreenPlayerState
       (c) => c.useLinkedPlaybackState,
     );
     final primaryColor = Theme.of(context).colorScheme.primary;
-    final duration = player.duration;
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: coordinator.effectivePositionListenable,
-      builder: (context, position, _) {
-        final isLoading = _isUiLoading(player, useHandoffState, position);
-        final bufferedPosition = coordinator.effectiveBufferedPosition;
-        final clampedPosition = position > duration ? duration : position;
-        final progress = duration.inMilliseconds > 0
-            ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-            : 0.0;
-        final bufferedProgress = duration.inMilliseconds > 0
-            ? (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
+    final freezeProgress = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+        PausedBackgroundWidget.playerProgressBar,
+      ),
+    );
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        Duration duration,
+        bool isLoading,
+        bool isBuffering,
+        bool isTrackTransitioning,
+        bool hasTrack,
+        bool isPlaying,
+      })
+    >(
+      selector: (context, p) => (
+        duration: p.duration,
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        isTrackTransitioning: p.isTrackTransitioning,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+      ),
+      builder: (context, playbackState, _) {
+        final duration = playbackState.duration;
+        return ValueListenableBuilder<Duration>(
+          valueListenable: coordinator.effectivePositionListenable,
+          builder: (context, position, _) {
+            Widget buildContent(Duration displayPos) {
+              final isLoading = _isUiLoading(
+                player,
+                useHandoffState,
+                displayPos,
+              );
+              final bufferedPosition = coordinator.effectiveBufferedPosition;
+              final clampedPosition = displayPos > duration
+                  ? duration
+                  : displayPos;
+              final progress = duration.inMilliseconds > 0
+                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
+                      0.0,
+                      1.0,
+                    )
+                  : 0.0;
+              final bufferedProgress = duration.inMilliseconds > 0
+                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
+                        .clamp(0.0, 1.0)
+                  : 0.0;
+
+              if (isLoading) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: SizedBox(
+                          height: 4,
+                          child: LinearProgressIndicator(
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.18,
+                            ),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              primaryColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _buildDurationRow(
+                      context,
+                      elapsed: clampedPosition,
+                      duration: duration,
+                      primaryColor: primaryColor,
+                    ),
+                  ],
+                );
+              }
+
+              final displayedProgress = (_dragProgress ?? progress).clamp(
                 0.0,
                 1.0,
-              )
-            : 0.0;
+              );
+              final displayedElapsed = _dragProgress != null
+                  ? Duration(
+                      milliseconds: (displayedProgress * duration.inMilliseconds)
+                          .toInt(),
+                    )
+                  : clampedPosition;
 
-        if (isLoading) {
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: SizedBox(
-                    height: 4,
-                    child: LinearProgressIndicator(
-                      backgroundColor: Colors.white.withValues(alpha: 0.18),
-                      valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: GenericSlider(
+                      padding: EdgeInsets.zero,
+                      value: displayedProgress,
+                      secondaryTrackValue: bufferedProgress,
+                      trackHeight: 4,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                      activeTrackColor: primaryColor,
+                      secondaryActiveTrackColor: Colors.white.withValues(
+                        alpha: 0.32,
+                      ),
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
+                      thumbColor: Colors.white,
+                      overlayColor: primaryColor.withValues(alpha: 0.2),
+                      onChanged: (value) {
+                        setState(() => _dragProgress = value);
+                      },
+                      onChangeEnd: (value) {
+                        setState(() => _dragProgress = null);
+                        final newPosition = Duration(
+                          milliseconds: (value * duration.inMilliseconds)
+                              .toInt(),
+                        );
+                        context.read<PlaybackCoordinator>().seek(newPosition);
+                      },
                     ),
                   ),
-                ),
-              ),
-              _buildDurationRow(
-                context,
-                elapsed: clampedPosition,
-                duration: duration,
-                primaryColor: primaryColor,
-              ),
-            ],
-          );
-        }
+                  _buildDurationRow(
+                    context,
+                    elapsed: displayedElapsed,
+                    duration: duration,
+                    primaryColor: primaryColor,
+                  ),
+                ],
+              );
+            }
 
-        final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
-        final displayedElapsed = _dragProgress != null
-            ? Duration(
-                milliseconds:
-                    (displayedProgress * duration.inMilliseconds).toInt(),
-              )
-            : clampedPosition;
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: GenericSlider(
-                padding: EdgeInsets.zero,
-                value: displayedProgress,
-                secondaryTrackValue: bufferedProgress,
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 6,
-                ),
-                overlayShape: const RoundSliderOverlayShape(
-                  overlayRadius: 12,
-                ),
-                activeTrackColor: primaryColor,
-                secondaryActiveTrackColor: Colors.white.withValues(
-                  alpha: 0.32,
-                ),
-                inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
-                thumbColor: Colors.white,
-                overlayColor: primaryColor.withValues(alpha: 0.2),
-                onChanged: (value) {
-                  setState(() => _dragProgress = value);
-                },
-                onChangeEnd: (value) {
-                  setState(() => _dragProgress = null);
-                  final newPosition = Duration(
-                    milliseconds: (value * duration.inMilliseconds).toInt(),
-                  );
-                  context.read<PlaybackCoordinator>().seek(newPosition);
-                },
-              ),
-            ),
-            _buildDurationRow(
-              context,
-              elapsed: displayedElapsed,
-              duration: duration,
-              primaryColor: primaryColor,
-            ),
-          ],
+            if (freezeProgress && _dragProgress == null) {
+              return FocusFreezeBuilder<Duration>(
+                value: position,
+                builder: (context, frozenPos) => buildContent(frozenPos),
+              );
+            }
+            return buildContent(position);
+          },
         );
       },
     );
@@ -830,95 +902,125 @@ class _OriginalMobileFullScreenPlayerState
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (c) => c.effectiveIsPlaying,
     );
-    final isLoading = _isUiLoading(player, useHandoffState);
 
     final tonalDecoration = M3EIconButtonDecoration(
       backgroundColor: WidgetStatePropertyAll(
         Colors.white.withValues(alpha: 0.12),
       ),
     );
-    final shuffleActive = !player.isDJMode && player.shuffleEnabled;
-    final repeatActive =
-        !player.isDJMode &&
-        player.repeatMode != global_audio_player.RepeatMode.off;
-    final repeatIcon = player.repeatMode == global_audio_player.RepeatMode.one
-        ? tokens.repeatOneIcon
-        : tokens.repeatIcon;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        M3EIconButton(
-          variant: shuffleActive
-              ? M3EIconButtonVariant.filled
-              : M3EIconButtonVariant.tonal,
-          decoration: shuffleActive ? null : tonalDecoration,
-          shape: M3EIconButtonShapeVariant.round,
-          size: M3EIconButtonSize.sm,
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
-          icon: Icon(
-            tokens.shuffleIcon,
-            color: player.isDJMode
-                ? Colors.white30
-                : (shuffleActive ? colorScheme.onPrimary : Colors.white70),
-            size: 20,
-          ),
-          onPressed: player.isDJMode ? null : coordinator.toggleShuffle,
-        ),
-        M3EIconButton(
-          variant: M3EIconButtonVariant.tonal,
-          decoration: tonalDecoration,
-          shape: M3EIconButtonShapeVariant.round,
-          size: M3EIconButtonSize.md,
-          tooltip: 'Previous',
-          icon: Icon(
-            tokens.playPrevIcon,
-            color: player.queueTracks.isEmpty ? Colors.white30 : Colors.white,
-            size: 28,
-          ),
-          onPressed: player.queueTracks.isEmpty
-              ? null
-              : coordinator.skipPrevious,
-        ),
-        _buildExpressivePlayPause(
-          context,
-          isPlaying: isPlaying,
-          isLoading: isLoading,
-          useHandoffState: useHandoffState,
-          colorScheme: colorScheme,
-          tokens: tokens,
-        ),
-        M3EIconButton(
-          variant: M3EIconButtonVariant.tonal,
-          decoration: tonalDecoration,
-          shape: M3EIconButtonShapeVariant.round,
-          size: M3EIconButtonSize.md,
-          tooltip: 'Next',
-          icon: Icon(
-            tokens.playNextIcon,
-            color: player.queueTracks.isEmpty ? Colors.white30 : Colors.white,
-            size: 28,
-          ),
-          onPressed: player.queueTracks.isEmpty ? null : coordinator.skipNext,
-        ),
-        M3EIconButton(
-          variant: repeatActive
-              ? M3EIconButtonVariant.filled
-              : M3EIconButtonVariant.tonal,
-          decoration: repeatActive ? null : tonalDecoration,
-          shape: M3EIconButtonShapeVariant.round,
-          size: M3EIconButtonSize.sm,
-          tooltip: player.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
-          icon: Icon(
-            repeatIcon,
-            color: player.isDJMode
-                ? Colors.white30
-                : (repeatActive ? colorScheme.onPrimary : Colors.white70),
-            size: 20,
-          ),
-          onPressed: player.isDJMode ? null : coordinator.toggleRepeat,
-        ),
-      ],
+    return Selector<
+      global_audio_player.WispAudioHandler,
+      ({
+        bool isDJMode,
+        bool shuffleEnabled,
+        global_audio_player.RepeatMode repeatMode,
+        bool hasQueue,
+        bool isLoading,
+        bool isBuffering,
+        bool isTrackTransitioning,
+        bool hasTrack,
+        bool isPlaying,
+        Duration duration,
+      })
+    >(
+      selector: (context, p) => (
+        isDJMode: p.isDJMode,
+        shuffleEnabled: p.shuffleEnabled,
+        repeatMode: p.repeatMode,
+        hasQueue: p.queueTracks.isNotEmpty,
+        isLoading: p.isLoading,
+        isBuffering: p.isBuffering,
+        isTrackTransitioning: p.isTrackTransitioning,
+        hasTrack: p.currentTrack != null,
+        isPlaying: p.isPlaying,
+        duration: p.duration,
+      ),
+      builder: (context, state, _) {
+        final isLoading = _isUiLoading(player, useHandoffState);
+        final shuffleActive = !state.isDJMode && state.shuffleEnabled;
+        final repeatActive =
+            !state.isDJMode &&
+            state.repeatMode != global_audio_player.RepeatMode.off;
+        final repeatIcon =
+            state.repeatMode == global_audio_player.RepeatMode.one
+            ? tokens.repeatOneIcon
+            : tokens.repeatIcon;
+
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            M3EIconButton(
+              variant: shuffleActive
+                  ? M3EIconButtonVariant.filled
+                  : M3EIconButtonVariant.tonal,
+              decoration: shuffleActive ? null : tonalDecoration,
+              shape: M3EIconButtonShapeVariant.round,
+              size: M3EIconButtonSize.sm,
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+              icon: Icon(
+                tokens.shuffleIcon,
+                color: state.isDJMode
+                    ? Colors.white30
+                    : (shuffleActive ? colorScheme.onPrimary : Colors.white70),
+                size: 20,
+              ),
+              onPressed: state.isDJMode ? null : coordinator.toggleShuffle,
+            ),
+            M3EIconButton(
+              variant: M3EIconButtonVariant.tonal,
+              decoration: tonalDecoration,
+              shape: M3EIconButtonShapeVariant.round,
+              size: M3EIconButtonSize.md,
+              tooltip: 'Previous',
+              icon: Icon(
+                tokens.playPrevIcon,
+                color: !state.hasQueue ? Colors.white30 : Colors.white,
+                size: 28,
+              ),
+              onPressed: !state.hasQueue ? null : coordinator.skipPrevious,
+            ),
+            _buildExpressivePlayPause(
+              context,
+              isPlaying: isPlaying,
+              isLoading: isLoading,
+              useHandoffState: useHandoffState,
+              colorScheme: colorScheme,
+              tokens: tokens,
+            ),
+            M3EIconButton(
+              variant: M3EIconButtonVariant.tonal,
+              decoration: tonalDecoration,
+              shape: M3EIconButtonShapeVariant.round,
+              size: M3EIconButtonSize.md,
+              tooltip: 'Next',
+              icon: Icon(
+                tokens.playNextIcon,
+                color: !state.hasQueue ? Colors.white30 : Colors.white,
+                size: 28,
+              ),
+              onPressed: !state.hasQueue ? null : coordinator.skipNext,
+            ),
+            M3EIconButton(
+              variant: repeatActive
+                  ? M3EIconButtonVariant.filled
+                  : M3EIconButtonVariant.tonal,
+              decoration: repeatActive ? null : tonalDecoration,
+              shape: M3EIconButtonShapeVariant.round,
+              size: M3EIconButtonSize.sm,
+              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+              icon: Icon(
+                repeatIcon,
+                color: state.isDJMode
+                    ? Colors.white30
+                    : (repeatActive ? colorScheme.onPrimary : Colors.white70),
+                size: 20,
+              ),
+              onPressed: state.isDJMode ? null : coordinator.toggleRepeat,
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1005,9 +1107,10 @@ class _OriginalMobileFullScreenPlayerState
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<global_audio_player.WispAudioHandler>(
-      builder: (context, player, child) {
-        final currentTrack = player.currentTrack;
+    return Selector<global_audio_player.WispAudioHandler, GenericSong?>(
+      selector: (context, p) => p.currentTrack,
+      builder: (context, currentTrack, child) {
+        final player = context.read<global_audio_player.WispAudioHandler>();
         final imageUrl = currentTrack?.thumbnailUrl ?? '';
         final useCanvas = context.select<PreferencesProvider, bool>(
           (prefs) => prefs.animatedCanvasEnabled,

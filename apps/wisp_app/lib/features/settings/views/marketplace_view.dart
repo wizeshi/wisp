@@ -20,6 +20,7 @@ import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_switch.dart';
 
 class MarketplaceView extends StatefulWidget {
   final List<CartridgePackage>? initialPackages;
@@ -1369,9 +1370,8 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Switch.adaptive(
+              GenericSwitch(
                 value: isEnabled,
-                activeThumbColor: primaryColor,
                 onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
               ),
               GenericIconButton(
@@ -1389,9 +1389,8 @@ class _MarketplaceViewState extends State<MarketplaceView> {
 
         return Row(
           children: [
-            Switch.adaptive(
+            GenericSwitch(
               value: isEnabled,
-              activeThumbColor: primaryColor,
               onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
             ),
             const SizedBox(width: 6),
@@ -1817,7 +1816,7 @@ class _RepositoriesManagerDialogState
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: ListView.separated(
+                child: WispListView.separated(
                   itemCount: repos.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (ctx, index) {
@@ -1910,7 +1909,7 @@ class _RepositoriesManagerDialogState
                             ),
                           ),
                           if (!repo.isOfficial) ...[
-                            IconButton(
+                            GenericIconButton(
                               tooltip: repo.isTrusted
                                   ? 'Revoke trust'
                                   : 'Mark as trusted',
@@ -1932,13 +1931,13 @@ class _RepositoriesManagerDialogState
                                     !repo.isTrusted,
                                   ),
                             ),
-                            Switch.adaptive(
+                            GenericSwitch(
                               value: repo.isEnabled,
                               onChanged: (val) => context
                                   .read<PreferencesProvider>()
                                   .setCartridgeRepositoryEnabled(repo.id, val),
                             ),
-                            IconButton(
+                            GenericIconButton(
                               tooltip: 'Remove repository',
                               icon: Icon(
                                 Icons.delete_outline,
@@ -2176,8 +2175,7 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
           child: ReorderableListView.builder(
             buildDefaultDragHandles: false,
             itemCount: items.length,
-            onReorder: (oldIndex, newIndex) {
-              if (newIndex > oldIndex) newIndex -= 1;
+            onReorderItem: (oldIndex, newIndex) {
               final list = List<_CartridgePriorityItem>.from(items);
               final moved = list.removeAt(oldIndex);
               list.insert(newIndex, moved);

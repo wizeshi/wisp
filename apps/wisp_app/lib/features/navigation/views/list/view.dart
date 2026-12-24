@@ -38,7 +38,6 @@ import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
-import 'package:wisp/features/navigation/shell/navigation_state.dart';
 
 import 'desktop/spotify.dart';
 import 'desktop/apple_music.dart';
@@ -71,11 +70,6 @@ class SharedListDetailView extends StatefulWidget {
   final String? source;
   final String? initialTitle;
   final String? initialThumbnailUrl;
-  final List<GenericPlaylist> playlists;
-  final List<GenericAlbum> albums;
-  final List<GenericSimpleArtist> artists;
-  final LibraryView initialLibraryView;
-  final int initialNavIndex;
   @visibleForTesting
   final bool? isDesktopOverride;
 
@@ -86,11 +80,6 @@ class SharedListDetailView extends StatefulWidget {
     this.source,
     this.initialTitle,
     this.initialThumbnailUrl,
-    required this.playlists,
-    required this.albums,
-    required this.artists,
-    required this.initialLibraryView,
-    required this.initialNavIndex,
     this.isDesktopOverride,
   });
 
@@ -759,7 +748,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     }
     return GenericSong(
       id: '',
-      source: 'spotify',
+      source: '',
       title: '',
       artists: [],
       thumbnailUrl: '',
@@ -923,7 +912,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           : PlaybackContextType.album,
       id: widget.id,
       name: contextName,
-      source: contextSource ?? 'spotify',
+      source: contextSource ?? widget.source ?? context.read<MetadataManager>().activeCartridgeId,
     );
   }
 
@@ -1058,7 +1047,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
             : PlaybackContextType.album,
         id: widget.id,
         name: contextName,
-        source: contextSource ?? 'spotify',
+        source: contextSource ?? widget.source ?? context.read<MetadataManager>().activeCartridgeId,
       ),
       shuffleEnabled: player.shuffleEnabled,
       originalQueue: player.shuffleEnabled
@@ -2271,7 +2260,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
 
   void _showShareDialog() {
     final effectiveSource =
-        _playlist?.source ?? _album?.source ?? 'spotify';
+        _playlist?.source ??
+        _album?.source ??
+        widget.source ??
+        context.read<MetadataManager>().activeCartridgeId;
     final typePath = widget.type == SharedListType.playlist
         ? 'playlist'
         : 'album';
@@ -2306,8 +2298,6 @@ class ListDetailView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final library = context.read<LibraryState>();
-    final navState = context.read<NavigationState>();
     final listType = type.toLowerCase() == 'album'
         ? SharedListType.album
         : SharedListType.playlist;
@@ -2317,11 +2307,6 @@ class ListDetailView extends StatelessWidget {
       id: id,
       type: listType,
       source: source,
-      playlists: library.playlists,
-      albums: library.albums,
-      artists: library.artists,
-      initialLibraryView: navState.selectedLibraryView,
-      initialNavIndex: navState.selectedNavIndex,
     );
   }
 }

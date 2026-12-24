@@ -27,7 +27,7 @@ class DiscordActivityMapper {
            displayNameResolver ?? _defaultDisplayNameResolver;
 
   static const String fallbackCoverUrl =
-      'https://raw.githubusercontent.com/${WispInfo.author}/wisp/refs/heads/master/assets/wisp.png';
+      'https://raw.githubusercontent.com/${WispInfo.author}/wisp/refs/heads/main/packages/wisp_assets/assets/wisp.png';
 
   static const String _playIconKey = 'play_arrow';
   static const String _pauseIconKey = 'pause';
@@ -47,7 +47,7 @@ class DiscordActivityMapper {
     }
     final parsedSource = normalizeSource(rawSource).toLowerCase();
     final parsedId = rawId.toString();
-    final cleanId = parsedId.startsWith('spotify:')
+    final cleanId = parsedId.contains(':')
         ? parsedId.split(':').last
         : parsedId;
     return 'wisp://play/${Uri.encodeComponent(type)}/${Uri.encodeComponent(cleanId)}?source=${Uri.encodeComponent(parsedSource)}';
@@ -249,7 +249,7 @@ class DiscordActivityMapper {
     required String type,
     required String id,
   }) {
-    final cleanId = id.startsWith('spotify:') ? id.split(':').last : id;
+    final cleanId = id.contains(':') ? id.split(':').last : id;
     if (cleanId.isEmpty) return null;
 
     switch (source) {

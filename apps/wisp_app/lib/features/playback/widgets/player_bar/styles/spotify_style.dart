@@ -3,7 +3,7 @@
 part of '../../player_bar.dart';
 
 class _MobilePlayerBarAnimated extends StatefulWidget {
-  final dynamic currentTrack;
+  final GenericSong? currentTrack;
   final AppStyle appStyle;
 
   const _MobilePlayerBarAnimated({
@@ -150,7 +150,7 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
                                       fgSecondary: fgSecondary,
                                     ),
                                     LikeButton(
-                                      track: widget.currentTrack as GenericSong?,
+                                      track: widget.currentTrack,
                                       iconSize: 24,
                                       padding: const EdgeInsets.all(2),
                                       constraints: const BoxConstraints(
@@ -210,7 +210,7 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
     );
   }
 
-  Widget _buildMobileAlbumArt(BuildContext context, dynamic currentTrack) {
+  Widget _buildMobileAlbumArt(BuildContext context, GenericSong? currentTrack) {
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(6),
@@ -226,12 +226,12 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
 
   Widget _buildMobileTrackInfo(
     BuildContext context,
-    dynamic currentTrack, {
+    GenericSong? currentTrack, {
     required ActiveTrackQualityInfo? quality,
     required Color fgPrimary,
     required Color fgSecondary,
   }) {
-    if (currentTrack == null || currentTrack is! GenericSong) {
+    if (currentTrack == null) {
       return Text(
         'No track playing',
         style: TextStyle(color: context.colors.textMuted, fontSize: 14),

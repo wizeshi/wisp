@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
+import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 
@@ -175,99 +176,25 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
           );
         }
 
-        // Synchronized Background vocal lines rendering if present
-        Widget? backgroundContent;
-        if (widget.line.hasBackground) {
-          final bgWidgets = <Widget>[];
-          final baseBgFontSize = (effectiveBaseStyle.fontSize ?? 24) * 0.72;
-
-          for (int bIdx = 0; bIdx < widget.line.background.length; bIdx++) {
-            final bg = widget.line.background[bIdx];
-            final bgRanges = (bIdx < _bgWordRanges.length) ? _bgWordRanges[bIdx] : <TextSelection>[];
-            final bgFormattedText = _formatBgContent(bg.content);
-
-            // Timing checks for this background vocal phrase
-            final bgStart = bg.startTimeMs;
-            int? resolvedBgEnd = bg.endTimeMs;
-            if (resolvedBgEnd == null && bg.words.isNotEmpty) {
-              final lastWord = bg.words.last;
-              resolvedBgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
-            }
-            resolvedBgEnd ??= (widget.line.endTimeMs ?? (bgStart + 2000));
-
-            final isBgActive = isSynced &&
-                isLineActive &&
-                frame.positionMs >= bgStart &&
-                frame.positionMs < resolvedBgEnd;
-            final isBgPast = isSynced &&
-                (frame.positionMs >= resolvedBgEnd ||
-                    (!isLineActive && frame.positionMs >= bgStart));
-            final isBgUpcoming = isSynced && frame.positionMs < bgStart;
-
-            double bgOpacity = opacity;
-            if (isSynced) {
-              if (isBgActive) {
-                bgOpacity = 1.0;
-              } else if (isBgPast) {
-                bgOpacity = (opacity * 0.65).clamp(0.2, 0.7);
-              } else if (isBgUpcoming) {
-                bgOpacity = (opacity * 0.35).clamp(0.1, 0.4);
-              }
-            }
-
-            final bgBaseStyle = effectiveBaseStyle.copyWith(
-              fontSize: baseBgFontSize,
-              fontStyle: FontStyle.italic,
-              color: (isBgActive ? ink : inactiveColor).withValues(
-                alpha: (isBgActive ? bgOpacity : (inactiveColor.a * bgOpacity)).clamp(0.0, 1.0),
-              ),
-            );
-
-            Widget phraseWidget;
-            if (isBgActive && bg.hasWordTiming && bgRanges.isNotEmpty) {
-              final activeWordColor = ink.withValues(alpha: bgOpacity);
-              final inactiveWordColor = ink.withValues(alpha: 0.45 * bgOpacity);
-
-              phraseWidget = WordFillLyricsLine(
-                line: LyricsLine(
-                  content: bgFormattedText,
-                  startTimeMs: bgStart,
-                  endTimeMs: resolvedBgEnd,
-                  words: bg.words,
-                  speaker: widget.line.speaker,
-                ),
+        final backgroundContent = widget.line.hasBackground
+            ? LyricsBackgroundVocals(
+                line: widget.line,
+                bgWordRanges: _bgWordRanges,
+                formatContent: _formatBgContent,
+                isSynced: isSynced,
+                isLineActive: isLineActive,
                 positionMs: frame.positionMs,
-                textStyle: bgBaseStyle,
-                activeColor: activeWordColor,
-                inactiveColor: inactiveWordColor,
+                baseOpacity: opacity,
+                effectiveBaseStyle: effectiveBaseStyle,
+                fontSize: effectiveBaseStyle.fontSize ?? 24,
+                activeColor: ink,
+                inactiveColor: inactiveColor,
+                isRight: isRight,
                 textAlign: textAlign,
-                enableTicker: false,
+                topSpacing: 3,
                 pauseWhenUnfocused: widget.pauseWhenUnfocused,
-              );
-            } else {
-              phraseWidget = Text(
-                bgFormattedText,
-                style: bgBaseStyle,
-                textAlign: textAlign,
-              );
-            }
-
-            bgWidgets.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: phraseWidget,
-              ),
-            );
-          }
-
-          if (bgWidgets.isNotEmpty) {
-            backgroundContent = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: isRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-              children: bgWidgets,
-            );
-          }
-        }
+              )
+            : null;
 
         final canSeek = widget.line.startTimeMs > 0;
 
@@ -344,35 +271,13 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
             Brightness.dark
         ? Colors.white
         : const Color(0xFF141416);
-    final dotSize = isDesktop ? 12.0 : 10.0;
-    final dots = List<Widget>.generate(3, (index) {
-      final start = index / 3;
-      final end = (index + 1) / 3;
-      final localProgress =
-          ((progress - start) / (end - start)).clamp(0.0, 1.0);
-      final opacity = lerpDouble(0.24, 1.0, localProgress)!;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        child: Container(
-          width: dotSize,
-          height: dotSize,
-          decoration: BoxDecoration(
-            color: dotColor.withValues(alpha: opacity),
-            shape: BoxShape.circle,
-          ),
-        ),
-      );
-    });
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 18),
-      child: Align(
-        alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: dots,
-        ),
-      ),
+    return LyricsWaitingDots(
+      progress: progress,
+      color: dotColor,
+      isRight: isRight,
+      dotSize: isDesktop ? 12.0 : 10.0,
+      minOpacity: 0.24,
+      verticalPadding: 18,
     );
   }
 }

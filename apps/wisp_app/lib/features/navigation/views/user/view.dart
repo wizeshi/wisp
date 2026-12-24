@@ -682,8 +682,19 @@ class UserDetailViewState extends State<UserDetailView> {
     if (followerCount > 0) {
       return '$followerCount ${followerCount == 1 ? 'Follower' : 'Followers'}';
     }
-    final ownerName = playlist.owner?.displayName;
-    return ownerName == null ? 'By Spotify' : 'By $ownerName';
+    final ownerName = playlist.owner?.displayName.trim();
+    if (ownerName != null && ownerName.isNotEmpty) {
+      return 'By $ownerName';
+    }
+    final cartridgeName = context
+        .read<MetadataManager>()
+        .getCartridgeForSource(playlist.source)
+        ?.displayName
+        .trim();
+    if (cartridgeName != null && cartridgeName.isNotEmpty) {
+      return 'By $cartridgeName';
+    }
+    return 'Playlist';
   }
 
   Widget _buildAvatar(String? imageUrl, {required double size}) {

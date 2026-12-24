@@ -24,7 +24,6 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 import 'home_view_data.dart';
-import '../list/view.dart' show SharedListType;
 import 'desktop/spotify.dart';
 import 'desktop/apple_music.dart';
 import 'desktop/original.dart';
@@ -316,7 +315,6 @@ class HomePageState extends State<HomePage> {
     final libraryState = context.read<LibraryState>();
     final savedAlbums = libraryState.albums;
     final savedPlaylists = libraryState.playlists;
-    final followedArtists = libraryState.artists;
 
     final hasData = savedAlbums.isNotEmpty ||
         savedPlaylists.isNotEmpty ||
@@ -327,47 +325,14 @@ class HomePageState extends State<HomePage> {
     }
 
     final data = HomeViewData(
-      isLoading: _isLoading,
-      isRefreshing: _isRefreshing,
       savedAlbums: savedAlbums,
       savedPlaylists: savedPlaylists,
-      followedArtists: followedArtists,
       homeSections: _homeSections,
       greeting: _getRandomGreeting(),
       scrollController: _scrollController,
-      hasEnabledCartridges: hasEnabledCartridges,
-      supportsHome: supportsHome,
-      isAuthenticated: isAuthenticated,
-      activeCartridgeName:
-          context.read<MetadataManager>().activeCatalogCartridge?.displayName ??
-              'music service',
     );
 
     final actions = HomeViewActions(
-      onRefresh: () => refresh(),
-      onPlaylistTap: (p) => AppNavigation.instance.openSharedList(
-        context,
-        id: p.id,
-        type: SharedListType.playlist,
-        initialTitle: p.title,
-        initialThumbnailUrl: p.thumbnailUrl,
-        source: p.source,
-      ),
-      onAlbumTap: (a) => AppNavigation.instance.openSharedList(
-        context,
-        id: a.id,
-        type: SharedListType.album,
-        initialTitle: a.title,
-        initialThumbnailUrl: a.thumbnailUrl,
-        source: a.source,
-      ),
-      onArtistTap: (a) => AppNavigation.instance.openArtist(
-        context,
-        artistId: a.id,
-        initialArtist: a,
-        source: a.source,
-      ),
-      onItemTap: (item) => AppNavigation.instance.openLibraryItem(context, item),
       onPlaySong: (song) async {
         final coordinator = context.read<PlaybackCoordinator>();
         await coordinator.setQueue([song], startIndex: 0, play: true);
@@ -375,7 +340,6 @@ class HomePageState extends State<HomePage> {
       onShowTrackMenu: (song) {
         EntityContextMenus.showTrackMenu(context, track: song);
       },
-      onOpenSearch: () => AppNavigation.instance.goSearch(),
       onOpenSettings: () => AppNavigation.instance.openSettings(),
       onOpenDJ: () => AppNavigation.instance.navigateToDJView(context),
       onOpenDebug: () => AppNavigation.instance.openDebug(context),

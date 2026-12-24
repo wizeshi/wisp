@@ -127,15 +127,6 @@ class PlaybackContext {
   }
 }
 
-class _StreamUrlCacheEntry {
-  final String url;
-  final DateTime expiresAt;
-
-  _StreamUrlCacheEntry({required this.url, required this.expiresAt});
-
-  bool get isValid => DateTime.now().isBefore(expiresAt);
-}
-
 class WispAudioHandler extends audio_service.BaseAudioHandler
     with ChangeNotifier {
   final WispPlaybackEngine _engine;
@@ -244,10 +235,6 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   int _prefetchGeneration = 0;
   final Map<String, PlaybackSource> _prefetchedSources = {};
   final Map<String, Future<PlaybackSource?>> _prefetchSourceTasks = {};
-  final Map<String, _StreamUrlCacheEntry> _streamUrlCache = {};
-  // In-flight tasks to avoid duplicate resolver requests for same id
-  final Map<String, Future<String>> _streamUrlTasks = {};
-  final Map<String, Future<String?>> _videoIdTasks = {};
 
   // Handoff state: true when this device is the host (requesting) device in a handoff link
   bool _isHandoffHost = false;
@@ -1870,15 +1857,6 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _prefetchedSources.remove(track.id);
     _prefetchSourceTasks.remove(track.id);
     _trackQualityCache.remove(track.id);
-
-    final cachedVideoId = YouTubeCartridge.getCachedVideoId(
-      track.id,
-      title: track.title,
-      artists: track.artists.map((a) => a.name),
-    );
-    if (cachedVideoId != null && cachedVideoId.isNotEmpty) {
-      _streamUrlCache.remove(cachedVideoId);
-    }
   }
 
   Future<PlaybackSource?> _getPlaybackSourceWithRetry(
@@ -2917,23 +2895,6 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _prefetchedSources.remove(trackId);
     _prefetchSourceTasks.remove(trackId);
 
-    if (previousMediaId != null && previousMediaId.isNotEmpty) {
-      _streamUrlCache.remove(previousMediaId);
-    }
-    if (mediaId != null && mediaId.isNotEmpty) {
-      _streamUrlCache.remove(mediaId);
-    }
-
-    final matchingTrack = _queue.where((t) => t.id == trackId).firstOrNull;
-    final updatedVideoId = YouTubeCartridge.getCachedVideoId(
-      trackId,
-      title: matchingTrack?.title,
-      artists: matchingTrack?.artists.map((a) => a.name),
-    );
-    if (updatedVideoId != null && updatedVideoId.isNotEmpty) {
-      _streamUrlCache.remove(updatedVideoId);
-    }
-
     if (_currentTrack?.id != trackId) return;
     await _reloadCurrentTrackSource();
   }
@@ -3061,15 +3022,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       'prefetchGeneration': _prefetchGeneration,
       'prefetchedSources': _prefetchedSources.keys.toList(),
       'prefetchSourceTasks': _prefetchSourceTasks.keys.toList(),
-      'streamUrlCache': _streamUrlCache.map(
-        (key, value) => MapEntry(key, {
-          'url': value.url,
-          'expiresAt': value.expiresAt.toIso8601String(),
-          'isValid': value.isValid,
-        }),
-      ),
-      'streamUrlTasks': _streamUrlTasks.keys.toList(),
-      'videoIdTasks': _videoIdTasks.keys.toList(),
+      'streamUrlCache': const <String, dynamic>{},
       'outputDevices': _availableOutputDevices
           .map((d) => {'id': d.id, 'name': d.name})
           .toList(),

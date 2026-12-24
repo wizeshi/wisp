@@ -25,6 +25,7 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/features/playback/services/playlist_playback_helper.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
@@ -533,7 +534,7 @@ class _SearchViewState extends State<SearchView> {
         onPlay = () => _toggleContextPlayback(
               contextType: PlaybackContextType.playlist,
               contextId: playlist.id,
-              playAction: () => _playPlaylist(context, playlist.id),
+              playAction: () => _playPlaylist(context, playlist),
             );
     }
 
@@ -942,7 +943,7 @@ class _SearchViewState extends State<SearchView> {
         onPlay = () => _toggleContextPlayback(
               contextType: PlaybackContextType.playlist,
               contextId: playlist.id,
-              playAction: () => _playPlaylist(context, playlist.id),
+              playAction: () => _playPlaylist(context, playlist),
             );
     }
 
@@ -1466,49 +1467,14 @@ class _SearchViewState extends State<SearchView> {
     } catch (_) {}
   }
 
-  Future<void> _playPlaylist(BuildContext context, String playlistId) async {
-    final metadataManager = context.read<MetadataManager>();
-    final playback = context.read<PlaybackCoordinator>();
-
-    try {
-      final playlist = await metadataManager.getPlaylistInfo(
-        playlistId,
-        cartridgeId: _searchState.selectedSource,
-      );
-      final items = playlist.songs ?? [];
-      if (items.isEmpty) return;
-
-      final tracks = items
-          .map(
-            (item) => GenericSong(
-              id: item.id,
-              source: item.source,
-              title: item.title,
-              artists: item.artists,
-              thumbnailUrl: item.thumbnailUrl,
-              explicit: item.explicit,
-              album: item.album,
-              durationSecs: item.durationSecs,
-            ),
-          )
-          .toList();
-
-      await playback.setQueue(
-        tracks,
-        startIndex: 0,
-        play: true,
-        playbackContext: PlaybackContext(
-          type: PlaybackContextType.playlist,
-          name: playlist.title,
-          id: playlist.id,
-          source: playlist.source,
-        ),
-      );
-
-      if (context.mounted) {
-        context.read<LibraryFolderState>().markPlaylistPlayed(playlistId);
-      }
-    } catch (_) {}
+  Future<void> _playPlaylist(
+    BuildContext context,
+    GenericPlaylist playlist,
+  ) async {
+    await PlaylistPlaybackHelper.startPlaylistPlayback(context, playlist);
+    if (context.mounted) {
+      context.read<LibraryFolderState>().markPlaylistPlayed(playlist.id);
+    }
   }
 
   Future<void> _playArtist(BuildContext context, String artistId) async {

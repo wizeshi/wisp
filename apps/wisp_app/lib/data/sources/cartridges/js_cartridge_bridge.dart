@@ -764,43 +764,6 @@ class JsCartridgeBridge {
       return '';
     });
 
-    runtime.onMessage('wisp_crypto_decrypt_jumo', (dynamic args) {
-      unawaited(() async {
-        int? cbId;
-        try {
-          final map = args is String
-              ? jsonDecode(args) as Map<String, dynamic>
-              : (args as Map).cast<String, dynamic>();
-          cbId = map['cbId'] as int?;
-          final url = map['url'] as String? ?? '';
-          final nonce = map['nonce'] as String? ?? '';
-          final params = <String, dynamic>{
-            'clientPrivHex': map['clientPrivHex'] as String,
-            'serverPubKey': map['serverPubKey'] as String,
-            'bodyB64': map['bodyB64'] as String,
-            'salt': 'jumo-response-v1',
-            'info': 'fetch-json',
-            'aad': '$url\n$nonce',
-            'gunzip': true,
-            'parseJson': true,
-          };
-
-          final jsonResult = await Isolate.run(
-            () => _decryptEcdhAesGcmWorker(params),
-          );
-
-          if (cbId != null) {
-            resolveJsCallback(runtime, cbId, {'result': jsonResult});
-          }
-        } catch (e) {
-          if (cbId != null) {
-            resolveJsCallback(runtime, cbId, {'error': e.toString()});
-          }
-        }
-      }());
-      return '';
-    });
-
     // 6. Generic Auth Webview Dialog
     runtime.onMessage('wisp_auth_open_login', (dynamic args) {
       unawaited(() async {
@@ -1213,60 +1176,6 @@ class JsCartridgeBridge {
               'success': false,
               'error': e.toString(),
             });
-          }
-        }
-      }());
-      return '';
-    });
-
-    // 8. Legacy Spotify Token Bridge (for backwards compatibility)
-    runtime.onMessage('wisp_get_spotify_tokens', (dynamic args) {
-      unawaited(() async {
-        int? cbId;
-        try {
-          final map = args is String
-              ? jsonDecode(args) as Map<String, dynamic>
-              : (args as Map).cast<String, dynamic>();
-          cbId = map['cbId'] as int?;
-          final authz = _authorizeServiceAccess(runtime, map, 'spotify');
-          if (authz.denialReason != null) {
-            logger.w('[JsCartridgeBridge] ${authz.denialReason}');
-            if (cbId != null) {
-              resolveJsCallback(runtime, cbId, {'error': authz.denialReason});
-            }
-            return;
-          }
-          final forceRefresh = map['forceRefresh'] == true;
-          final tokens = await AuthSourceManager.instance.getTokens(
-            'spotify',
-            forceRefresh: forceRefresh,
-          );
-          if (cbId != null) {
-            if (tokens != null && tokens['accessToken'] != null) {
-              resolveJsCallback(runtime, cbId, {
-                'accessToken': tokens['accessToken'],
-                'clientToken': tokens['clientToken'] ?? '',
-              });
-            } else {
-              final session =
-                  await ServiceSessionManager.instance.getSession('spotify');
-              final access = session?['accessToken'] as String?;
-              final client = session?['clientToken'] as String?;
-              if (access != null && access.isNotEmpty) {
-                resolveJsCallback(runtime, cbId, {
-                  'accessToken': access,
-                  'clientToken': client ?? '',
-                });
-              } else {
-                resolveJsCallback(runtime, cbId, {
-                  'error': 'No tokens available',
-                });
-              }
-            }
-          }
-        } catch (e) {
-          if (cbId != null) {
-            resolveJsCallback(runtime, cbId, {'error': e.toString()});
           }
         }
       }());
@@ -1722,11 +1631,6 @@ class JsCartridgeBridge {
             }
             return scope.auth.getTokens(Object.assign({ serviceId: serviceId || cartridgeId }, sId || {}));
           };
-          scope.spotify = {
-            getTokens: function(options) {
-              return globalThis.wisp.spotify.getTokens(Object.assign({}, options || {}, { __cap: capToken || null }));
-            }
-          };
           return scope;
         },
 
@@ -1878,24 +1782,6 @@ class JsCartridgeBridge {
                 serviceId: serviceId || '$effectiveServiceId',
                 __cap: capToken || null,
                 cbId: cbId
-              }));
-            });
-          }
-        },
-
-        spotify: {
-          getTokens: function(options) {
-            return new Promise(function(resolve, reject) {
-              var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
-                if (res && res.error && String(res.error).indexOf('Permission denied') === 0) reject(new Error(res.error));
-                else if (res && res.error) resolve(null);
-                else resolve(res);
-              };
-              sendMessage('wisp_get_spotify_tokens', JSON.stringify({
-                cbId: cbId,
-                forceRefresh: Boolean(options && options.forceRefresh),
-                __cap: (options && options.__cap) || null
               }));
             });
           }

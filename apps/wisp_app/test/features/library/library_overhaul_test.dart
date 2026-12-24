@@ -523,6 +523,23 @@ void main() {
         isFalse,
       );
       expect(libraryState.artists.single.isPinned, isTrue);
+
+      // Non-Spotify items build source-prefixed URIs dynamically
+      metadata.shouldFailPin = false;
+      final qobuzPl = GenericPlaylist(
+        id: 'qp_99',
+        source: 'qobuz',
+        title: 'Qobuz Favorites',
+        thumbnailUrl: '',
+        author: GenericSimpleUser(
+          id: 'qu1',
+          source: 'qobuz',
+          displayName: 'User',
+        ),
+        durationSecs: 0,
+      );
+      expect(await libraryState.togglePlaylistPin(qobuzPl), isTrue);
+      expect(metadata.pinnedUris, contains('qobuz:playlist:qp_99'));
       await Future<void>.delayed(Duration.zero);
     });
 
@@ -649,11 +666,7 @@ void main() {
             localPlaylistState: localPlaylistState,
             audioHandler: audioHandler,
             preferencesProvider: preferences,
-            child: LibraryTabView(
-              initialPlaylists: libraryState.playlists,
-              initialAlbums: libraryState.albums,
-              initialArtists: libraryState.artists,
-            ),
+            child: const LibraryTabView(),
           ),
         );
         await tester.pump();
@@ -779,11 +792,8 @@ void main() {
             audioHandler: audioHandler,
             preferencesProvider: preferences,
             child: WispNavigation(
-              selectedView: LibraryView.albums,
-              onViewChanged: (_) {},
               selectedIndex: 0,
               onDestinationSelected: (_) {},
-              onLibraryItemSelected: (_) {},
               onToggleExpanded: () => expandTapped = true,
             ),
           ),

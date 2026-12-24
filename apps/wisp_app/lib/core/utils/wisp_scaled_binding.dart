@@ -27,9 +27,6 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
 
   int _userScalePercent = kDefaultUiScalePercent;
 
-  /// Increments whenever [setUserScalePercent] changes the active scale.
-  final ValueNotifier<int> scaleRevision = ValueNotifier<int>(0);
-
   int get userScalePercent => _userScalePercent;
 
   /// Updates the user scale percentage (`70`..`130`) and triggers a metrics
@@ -38,7 +35,6 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
     final normalized = normalizeUiScalePercent(percent);
     if (normalized == _userScalePercent) return;
     _userScalePercent = normalized;
-    scaleRevision.value++;
     if (renderViews.isNotEmpty) {
       handleMetricsChanged();
     }

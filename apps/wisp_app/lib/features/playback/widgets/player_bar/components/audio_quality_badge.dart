@@ -135,7 +135,7 @@ class AudioQualityPill extends StatelessWidget {
 /// Compact, interactive audio quality pill badge in the player bar.
 ///
 /// Tapping opens an anchored pop-up bubble above the badge displaying
-/// resolved source stream parameters (Format, Bit Depth, Sample Rate, Provider)
+/// resolved source stream parameters (Format, Bit Depth, Sample Rate, Cartridge)
 /// alongside playback engine output parameters (Engine Bitrate and Sample Rate).
 class AudioQualityBadge extends StatefulWidget {
   final Widget child;
@@ -156,7 +156,6 @@ class AudioQualityBadge extends StatefulWidget {
 }
 
 class _AudioQualityBadgeState extends State<AudioQualityBadge> {
-  final LayerLink _layerLink = LayerLink();
   OverlayEntry? _overlayEntry;
 
   bool get _isMobile {
@@ -257,14 +256,11 @@ class _AudioQualityBadgeState extends State<AudioQualityBadge> {
 
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: _handleTap,
-          child: widget.child
-        ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: _handleTap,
+        child: widget.child,
       ),
     );
   }

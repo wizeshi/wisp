@@ -621,30 +621,30 @@ class AppTheme {
 
   static ThemeData dark({
     ColorScheme? paletteOverride,
-    AppStyle appStyle = AppStyle.Spotify,
+    AppStyle? appStyle,
   }) => _build(
     Brightness.dark,
     paletteOverride: paletteOverride,
-    appStyle: appStyle,
+    appStyle: appStyle ?? AppStyle.platformDefault,
   );
 
   static ThemeData light({
     ColorScheme? paletteOverride,
-    AppStyle appStyle = AppStyle.Spotify,
+    AppStyle? appStyle,
   }) => _build(
     Brightness.light,
     paletteOverride: paletteOverride,
-    appStyle: appStyle,
+    appStyle: appStyle ?? AppStyle.platformDefault,
   );
 
   static ThemeData fromBrightness(
     Brightness brightness, {
     ColorScheme? paletteOverride,
-    AppStyle appStyle = AppStyle.Spotify,
+    AppStyle? appStyle,
   }) => _build(
     brightness,
     paletteOverride: paletteOverride,
-    appStyle: appStyle,
+    appStyle: appStyle ?? AppStyle.platformDefault,
   );
 
   static Color _brandColorForBrightness(AppStyle style, Brightness brightness) {

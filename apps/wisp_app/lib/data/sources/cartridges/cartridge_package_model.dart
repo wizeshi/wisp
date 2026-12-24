@@ -142,7 +142,7 @@ class CartridgePackage {
     this.files = const ['manifest.json', 'index.js'],
     this.entry = 'index.js',
     this.minAppVersion,
-    bool isCompatible = true,
+    this._isCompatible = true,
     this.repoId = CartridgeRepository.officialRepoId,
     this.repoName = 'Official',
     this.isOfficial = true,
@@ -154,7 +154,7 @@ class CartridgePackage {
     this.installedRepoId,
     this.installedRepoName,
     this.isEnabled = true,
-  }) : _isCompatible = isCompatible;
+  });
 
   factory CartridgePackage.fromJson(
     Map<String, dynamic> json, {
