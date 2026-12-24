@@ -2,16 +2,11 @@
 
 import 'dart:async';
 
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-import 'package:wisp/core/utils/json.dart';
-import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/settings/widgets/update_widget.dart'
-    show removeAlphabetFromString;
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 
@@ -72,7 +67,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
     try {
       final isUpdated = widget.checkForUpdatesOverride != null
           ? await widget.checkForUpdatesOverride!()
-          : await _fetchIsUpdated();
+          : await fetchIsAppUpToDate();
 
       if (!mounted) return;
       setState(() {
@@ -85,58 +80,15 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
         }
       });
     } catch (e) {
-      logger.w('[Settings/About]: Update check failed: $e');
       if (!mounted) return;
       setState(() => _status = _UpdateCheckStatus.failed);
-    }
-  }
-
-  Future<bool?> _fetchIsUpdated() async {
-    final response = await http.get(
-      Uri.parse(
-        'https://api.github.com/repos/${WispInfo.author}/wisp/releases/latest',
-      ),
-    );
-    if (response.statusCode != 200) {
-      logger.e(
-        '[Settings/About]: Failed to fetch latest release info. Status code: ${response.statusCode}',
-      );
-      return null;
-    }
-
-    final decoded = await JsonUtils.decode(response.body);
-    final latestRaw = decoded is Map ? decoded['name'] as String? : null;
-    if (latestRaw == null) return null;
-
-    final latestParts = removeAlphabetFromString(latestRaw).split('.');
-    final currentParts = removeAlphabetFromString(WispInfo.version).split('.');
-    if (latestParts.length < 3 || currentParts.length < 3) {
-      return null;
-    }
-
-    for (var i = 0; i < 3; i++) {
-      final latest = int.tryParse(latestParts[i]);
-      final current = int.tryParse(currentParts[i]);
-      if (latest == null || current == null) return null;
-      if (latest > current) return false;
-      if (latest < current) return true;
-    }
-    return true;
-  }
-
-  Future<void> _launchExternalUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    } else {
-      logger.e('[Settings/About]: Could not launch $url');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final cleanVersion = removeAlphabetFromString(WispInfo.version);
+    final cleanVersion = cleanVersionString(WispInfo.version);
     final isPreRelease = WispInfo.version.startsWith('pre-');
 
     return MobileSettingsSubpageScaffold(
@@ -184,7 +136,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
           title: 'GitHub',
           subtitle: 'github.com/wizeshi/wisp',
           showChevron: true,
-          onTap: () => _launchExternalUrl(WispInfo.github),
+          onTap: () => launchExternalSettingsUrl(WispInfo.github),
         ),
       ],
     );
@@ -238,7 +190,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
       trailing: trailing,
       showChevron: isUpdateAvailable,
       onTap: isUpdateAvailable
-          ? () => _launchExternalUrl('${WispInfo.github}/releases/latest')
+          ? () => launchExternalSettingsUrl('${WispInfo.github}/releases/latest')
           : null,
     );
   }

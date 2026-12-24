@@ -1,17 +1,20 @@
 # wisp - The open, fast & unified music player
 
-wisp is a Flutter-based music player, with modular support (coming soon) for multiple extractors from services such as Spotify and Youtube.
+wisp is a Flutter-based music player, with modular support for multiple music services.
 
 ## Features
 
 * Easy to use UI, with styles to ensure you feel right at home, no matter the service you're coming from. 
 * Great, almost-native, performance
-* Multiple self-updating YouTube audio extractors.
+* Multiple self-updating YouTube audio extractors, if you can't use another service. They are: Metrolist's InnerTubeX, NewPipeExtractor, YT-DLP, YouTubeKit and YoutubeExplodeDart. 
 * Modular source support. Currently, you can build cartridges using JS for Authentication, and Lyrics and Metadata extraction. These here are official and have direct developer support:
-    * Spotify - Auth, Lyrics, Metadata
-    * SpicyLyrics - Auth, Lyrics
-    * LRCLib - Lyrics
+    * Deezer - Audio
     * BetterLyrics - Lyrics
+    * LRCLib - Lyrics
+    * Qobuz - Audio
+    * SoundCloud - Audio
+    * SpicyLyrics - Auth, Lyrics
+    * Spotify - Auth, Audio, Lyrics, Metadata
 * Cache support for everything, guaranteeing full offline support.
 
 If you want support for any other sources, you can add them yourself, or ask nicely!
@@ -40,7 +43,7 @@ It originally stood for "wizeshi's interfaceable song provider", since everythin
 So, that was the best I could do, but these days nothing on the app itself reflects the original name (since it has been reworked so many times). I'm actually thinking about better name ideas, but I can't seem to come up with anything else. 
 
 #### Why does this exist? Aren't there already services like Spotube?
-I mean yeah, they do. Though 1. they're not as cool and 2. they have very limited support. For example, Spotube is currently busy remaking their app in Kotlin Multiplatform due to architecture reasons, leaving the app essentially dead for the time being. 
+I mean yes, but not really. Most of these services are limited due to a variety of reasons. Some have been hit with DMCA takedowns, which limits their functionality, some have been stuck in development hell, some just support a single service, and others don't have the features I like. So, to avoid these issues, I decided to make my own music player, which avoids all of this by being modular.
 
 #### Is this ready?
 Kind of. You can already use it fully in terms of reading, but writing support is iffy at best. There's still some kinks to iron out. Check the [Roadmap](https://github.com/wizeshi/wisp/blob/main/docs/en/ROADMAP.md)
@@ -48,6 +51,8 @@ Kind of. You can already use it fully in terms of reading, but writing support i
 ## Acknowledgements
 There's a lot of free software out there which I was inspired by or used as reference when developing wisp. Here's a couple of them:
 YT-DLP, librespot, Spotube, Meld, NewPipeExtractor, YouTube.js
+
+Special thanks to Rustify for their incredible work on Spotify's DRM!
 
 ## Contributing
 

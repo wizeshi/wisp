@@ -17,8 +17,8 @@ import 'package:wisp/features/navigation/views/search/view.dart';
 import 'package:wisp/features/navigation/views/user/view.dart';
 import 'package:wisp/features/playback/widgets/full_player/components/canvas_video.dart';
 import 'package:wisp/features/search/state/search_state.dart';
+import 'package:wisp/features/navigation/views/settings/desktop/desktop_settings_shell.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
-import 'package:wisp/features/settings/widgets/settings_content.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 
 class _StubMetadataManager extends MetadataManager {
@@ -152,58 +152,69 @@ void main() {
       expect(detailState.effectiveStyle, AppStyle.AppleMusic);
     });
 
-    testWidgets('SettingsContent scrolls to requested initialSection', (
-      tester,
-    ) async {
-      final prefs = PreferencesProvider();
-      final localPlaylistState = LocalPlaylistState();
-      addTearDown(prefs.dispose);
-      addTearDown(localPlaylistState.dispose);
+    testWidgets(
+      'DesktopSettingsShell selects category for requested initialSection',
+      (tester) async {
+        final prefs = PreferencesProvider();
+        final localPlaylistState = LocalPlaylistState();
+        addTearDown(prefs.dispose);
+        addTearDown(localPlaylistState.dispose);
 
-      Widget tallBox() => const SizedBox(height: 160);
+        await tester.binding.setSurfaceSize(const Size(1100, 760));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.binding.setSurfaceSize(const Size(600, 320));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
-            ChangeNotifierProvider<LocalPlaylistState>.value(
-              value: localPlaylistState,
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.dark(appStyle: AppStyle.Spotify),
-            home: Scaffold(
-              body: SettingsContent(
-                initialSection: 'credits',
-                buildCartridgeCard: (_, _, _, _, _) => tallBox(),
-                buildCacheSettingsCard: (_) => tallBox(),
-                buildStylePreferenceRow: tallBox,
-                buildThemePreferenceRow: tallBox,
-                buildAudioPreferenceRow: tallBox,
-                buildHandoffPreferenceRow: tallBox,
-                buildAnimatedCanvasRow: tallBox,
-                buildPausedBackgroundWidgetsRow: (_) => tallBox(),
-                buildAllowWritingRow: tallBox,
-                buildCreditsSection: tallBox,
-                buildDebugSection: tallBox,
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<LocalPlaylistState>.value(
+                value: localPlaylistState,
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.Spotify),
+              home: Scaffold(
+                body: DesktopSettingsShell(
+                  initialSection: 'credits',
+                  checkForUpdatesOnInit: false,
+                  aboutUpdateCheckOverride: () async => true,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final scrollable = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(SettingsContent),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(scrollable.position.pixels, greaterThan(0));
-    });
+        expect(find.text('Made with <3 by wizeshi'), findsOneWidget);
+        expect(find.text('Version & updates'), findsOneWidget);
+        expect(find.text('GitHub'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<LocalPlaylistState>.value(
+                value: localPlaylistState,
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.Spotify),
+              home: Scaffold(
+                body: DesktopSettingsShell(
+                  initialSection: 'audio',
+                  checkForUpdatesOnInit: false,
+                  aboutUpdateCheckOverride: () async => true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Streaming quality'), findsOneWidget);
+        expect(find.text('Gapless playback'), findsOneWidget);
+      },
+    );
   });
 
   group('Route constants & PausedBackgroundWidget additions', () {

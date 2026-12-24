@@ -18,7 +18,7 @@ class NavigationState extends ChangeNotifier {
   bool? _rightSidebarVisibleBeforeImmersive;
   bool _leftSidebarExpanded = false;
   double _rightSidebarWidth = 320;
-  double _leftSidebarWidth = 240;
+  double _leftSidebarWidth = 300;
   Timer? _saveDebounceTimer;
 
   NavigationState() {
@@ -140,7 +140,7 @@ class NavigationState extends ChangeNotifier {
   }
 
   void setLeftSidebarWidth(double width) {
-    final next = width.clamp(180.0, 420.0);
+    final next = width.clamp(300.0, 420.0);
     if (next == _leftSidebarWidth) return;
     _leftSidebarWidth = next;
     _scheduleSavePrefs();
@@ -170,7 +170,7 @@ class NavigationState extends ChangeNotifier {
       _rightSidebarWidth =
           prefs.getDouble('wisp.shell.right_sidebar_width') ?? 320.0;
       _leftSidebarWidth =
-          prefs.getDouble('wisp.shell.left_sidebar_width') ?? 240.0;
+          prefs.getDouble('wisp.shell.left_sidebar_width') ?? 300.0;
       notifyListeners();
     } catch (_) {}
   }
