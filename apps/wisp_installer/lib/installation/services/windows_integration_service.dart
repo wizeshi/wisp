@@ -22,8 +22,20 @@ class WindowsIntegrationService {
 
   /// Relaunches this installer with UAC elevation, passing [options] via a
   /// temporary JSON config file (including the invoking user's support directory).
-  /// Returns `true` if the elevated process started, `false` if UAC was declined.
-  static Future<bool> relaunchElevated(InstallOptions options) async {
+  ///
+  /// When packaged as a 7-Zip SFX, exiting the non-elevated instance early
+  /// causes `7zSD.sfx` to delete the extracted temp directory (including
+  /// `payload/` and `data/`) while the elevated instance is still running.
+  /// This method therefore waits for the elevated process to exit before
+  /// returning `true`. Once UAC is accepted and the elevated process starts,
+  /// [onElevatedStarted] is invoked so the caller can hide its window.
+  ///
+  /// Returns `true` if the elevated process started (and has now exited),
+  /// or `false` if UAC was declined or launch failed.
+  static Future<bool> relaunchElevated(
+    InstallOptions options, {
+    Future<void> Function()? onElevatedStarted,
+  }) async {
     final supportDir = await PreflightService.resolveSupportDirectory(
       overridePath: options.supportDirOverride,
     );
@@ -35,17 +47,45 @@ class WindowsIntegrationService {
 
     final exe = _psSingleQuote(Platform.resolvedExecutable);
     final arg = _psSingleQuote('--elevated-config=${configFile.path}');
+    const readySentinel = 'WISP_ELEVATED_STARTED';
 
-    final result = await Process.run('powershell', [
+    final script = '''
+\$ErrorActionPreference = 'Stop'
+\$p = Start-Process -FilePath '$exe' -ArgumentList '$arg' -Verb RunAs -PassThru
+if (-not \$p) { exit 1 }
+Write-Output '$readySentinel'
+[Console]::Out.Flush()
+\$p.WaitForExit()
+''';
+
+    final process = await Process.start('powershell', [
       '-NoProfile',
       '-NonInteractive',
       '-ExecutionPolicy',
       'Bypass',
       '-Command',
-      "Start-Process -FilePath '$exe' -ArgumentList '$arg' -Verb RunAs | Out-Null",
+      script,
     ]);
 
-    if (result.exitCode != 0) {
+    // Drain stderr so the subprocess can never block on a full pipe buffer.
+    final stderrDrain = process.stderr.drain<void>();
+
+    var elevatedStarted = false;
+    await for (final line in process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())) {
+      if (!elevatedStarted && line.trim() == readySentinel) {
+        elevatedStarted = true;
+        try {
+          await onElevatedStarted?.call();
+        } catch (_) {}
+      }
+    }
+
+    await stderrDrain;
+    await process.exitCode;
+
+    if (!elevatedStarted) {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }

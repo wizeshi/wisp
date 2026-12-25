@@ -58,6 +58,8 @@ if (Test-VCToolsInstalled) {
 # ---------------------------------------------------------------------------
 # NuGet CLI
 # ---------------------------------------------------------------------------
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
 $toolsDir = Join-Path $PSScriptRoot "tools"
 $nugetExe = Join-Path $toolsDir "nuget.exe"
 
@@ -70,7 +72,7 @@ if ($existingNuget) {
 } else {
     Write-Host "Downloading NuGet CLI..."
     New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
-    Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nugetExe
+    Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nugetExe -UseBasicParsing
 }
 
 if (-not $existingNuget) {
@@ -84,20 +86,76 @@ if (-not $existingNuget) {
 }
 
 # ---------------------------------------------------------------------------
-# Enigma Virtual Box
+# 7-Zip SFX tools (ip7z/7zip 26.06 LZMA SDK: 7zr.exe + 7zSD.sfx)
 # ---------------------------------------------------------------------------
-$evbConsole = "${env:ProgramFiles(x86)}\Enigma Virtual Box\enigmavbconsole.exe"
+$sevenZipDir = Join-Path $toolsDir "7zip"
+$sevenZrExe  = Join-Path $sevenZipDir "7zr.exe"
+$sfxModule   = Join-Path $sevenZipDir "7zSD.sfx"
 
-if (Test-Path $evbConsole) {
-    Write-Host "Enigma Virtual Box already installed. Skipping."
+if ((Test-Path $sevenZrExe) -and (Test-Path $sfxModule)) {
+    Write-Host "7-Zip SFX tools already installed at $sevenZipDir. Skipping."
 } else {
-    Assert-Admin "Enigma Virtual Box"
-    Write-Host "Installing Enigma Virtual Box..."
-    winget install --id Enigma.VirtualBox --exact `
-        --accept-package-agreements --accept-source-agreements --silent
+    Write-Host "Downloading 7-Zip SFX tools (LZMA SDK 26.06)..."
+    New-Item -ItemType Directory -Force -Path $sevenZipDir | Out-Null
 
-    if (-not (Test-Path $evbConsole)) {
-        Write-Error "Enigma Virtual Box install finished but enigmavbconsole.exe wasn't found at the expected path."
+    $tempDir = Join-Path $env:TEMP ("wisp_7z_setup_" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+
+    try {
+        $lzmaArchive = Join-Path $tempDir "lzma2606.7z"
+        Invoke-WebRequest `
+            -Uri "https://github.com/ip7z/7zip/releases/download/26.06/lzma2606.7z" `
+            -OutFile $lzmaArchive `
+            -UseBasicParsing
+
+        $extractor = $null
+        $cmd7z = Get-Command 7z.exe -ErrorAction SilentlyContinue
+        if ($cmd7z) {
+            $extractor = $cmd7z.Source
+        } elseif (Test-Path "C:\Program Files\7-Zip\7z.exe") {
+            $extractor = "C:\Program Files\7-Zip\7z.exe"
+        } else {
+            Write-Host "No system 7z.exe found. Downloading bootstrap 7zr.exe..."
+            $extractor = Join-Path $tempDir "7zr.exe"
+            Invoke-WebRequest `
+                -Uri "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe" `
+                -OutFile $extractor `
+                -UseBasicParsing
+        }
+
+        & $extractor e $lzmaArchive "-o$sevenZipDir" "bin\x64\7zr.exe" "bin\7zSD.sfx" -y
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to extract 7-Zip SFX tools from $lzmaArchive (exit code $LASTEXITCODE)."
+        }
+    } finally {
+        if (Test-Path $tempDir) {
+            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if (-not ((Test-Path $sevenZrExe) -and (Test-Path $sfxModule))) {
+        Write-Error "7-Zip SFX tool extraction finished but 7zr.exe or 7zSD.sfx wasn't found in $sevenZipDir."
+        exit 1
+    }
+}
+
+# ---------------------------------------------------------------------------
+# rcedit (icon, version metadata, and UAC manifest stamping for 7zSD.sfx)
+# ---------------------------------------------------------------------------
+$rceditExe = Join-Path $toolsDir "rcedit-x64.exe"
+
+if (Test-Path $rceditExe) {
+    Write-Host "rcedit-x64.exe already installed at $rceditExe. Skipping."
+} else {
+    Write-Host "Downloading rcedit-x64.exe (v2.0.0)..."
+    New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+    Invoke-WebRequest `
+        -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" `
+        -OutFile $rceditExe `
+        -UseBasicParsing
+
+    if (-not (Test-Path $rceditExe)) {
+        Write-Error "rcedit-x64.exe download finished but file wasn't found at $rceditExe."
         exit 1
     }
 }

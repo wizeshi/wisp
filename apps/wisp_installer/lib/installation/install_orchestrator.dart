@@ -813,8 +813,8 @@ class InstallOrchestrator {
     throw StateError('Installed payload did not contain $name.');
   }
 
-  /// Windows: EVB virtualizes a `payload/` folder placed next to the
-  /// installer exe at pack time (see scripts/windows/build_installer.ps1).
+  /// Windows: the 7-Zip SFX extracts `payload/` next to `wisp_installer.exe`
+  /// in a temporary directory (see scripts/windows/build_installer.ps1).
   Directory resolveWindowsPayloadDir() {
     final exeDir = p.dirname(Platform.resolvedExecutable);
     return Directory(p.join(exeDir, 'payload'));

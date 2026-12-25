@@ -443,6 +443,41 @@ void main() {
       );
       expect(animatedList.padding, EdgeInsets.zero);
     });
+
+    testWidgets('left-aligns lyrics lines and SizeTransition', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(appStyle: AppStyle.Spotify),
+          home: const Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: AnimatedLyricsPreviewList(
+                lines: [
+                  LyricsLine(content: 'First line', startTimeMs: 0),
+                  LyricsLine(content: 'Second line', startTimeMs: 1000),
+                ],
+                textStyle: TextStyle(fontSize: 16),
+                enableWordFill: false,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final sizeTransitions = tester.widgetList<SizeTransition>(
+        find.byType(SizeTransition),
+      );
+      expect(sizeTransitions, isNotEmpty);
+      for (final transition in sizeTransitions) {
+        expect(transition.alignment, Alignment.topLeft);
+      }
+
+      final texts = tester.widgetList<Text>(find.byType(Text));
+      expect(texts, isNotEmpty);
+      for (final text in texts) {
+        expect(text.textAlign, TextAlign.left);
+      }
+    });
   });
 
   group('isAppVersionUpToDate', () {

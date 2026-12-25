@@ -184,6 +184,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
         positionMsListenable: widget.positionMsListenable,
         isActive: isFirst,
         textStyle: widget.textStyle,
+        textAlign: TextAlign.left,
         activeColor:
             widget.activeWordColor ??
             widget.textStyle.color ??
@@ -203,6 +204,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
             );
       textContent = Text(
         line.content,
+        textAlign: TextAlign.left,
         maxLines: widget.maxLines,
         overflow: widget.overflow,
         style: inactiveStyle,
@@ -211,7 +213,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
 
     return SizeTransition(
       sizeFactor: sizeAnimation,
-      alignment: Alignment.topCenter,
+      alignment: Alignment.topLeft,
       child: FadeTransition(
         opacity: opacityAnimation,
         child: SlideTransition(

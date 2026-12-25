@@ -116,43 +116,44 @@ extension PlaybackSelectors on BuildContext {
 
   /// Whether the current playback context is the album [albumId] (or,
   /// failing an id match, a context whose name matches [albumTitle] — some
-  /// sources only surface a context name, not a stable id), or failing
-  /// that, whether the currently playing track simply belongs to this
-  /// album.
+  /// sources only surface a context name, not a stable id).
   bool watchIsPlayingAlbum({
     required String albumId,
     required String albumTitle,
   }) {
     return select<WispAudioHandler, bool>((player) {
       if (!player.isPlaying) return false;
-      if (player.playbackContext?.type == PlaybackContextType.album) {
-        if (player.playbackContext?.id == albumId) return true;
-        final contextName = player.playbackContext?.name.trim();
-        return contextName != null &&
-            contextName.isNotEmpty &&
-            contextName == albumTitle.trim();
+      if (player.playbackContext?.type != PlaybackContextType.album) {
+        return false;
       }
-      return player.currentTrack?.album?.id == albumId;
+      if (albumId.isNotEmpty && player.playbackContext?.id == albumId) {
+        return true;
+      }
+      final contextName = player.playbackContext?.name.trim();
+      return contextName != null &&
+          contextName.isNotEmpty &&
+          contextName == albumTitle.trim();
     });
   }
 
   /// Whether the current playback context is the artist [artistId] (or a
-  /// context named [artistName]), or failing that, whether the currently
-  /// playing track's artists include this artist.
+  /// context named [artistName]).
   bool watchIsPlayingArtist({
     required String artistId,
     required String artistName,
   }) {
     return select<WispAudioHandler, bool>((player) {
       if (!player.isPlaying) return false;
-      if (player.playbackContext?.type == PlaybackContextType.artist) {
-        if (player.playbackContext?.id == artistId) return true;
-        final contextName = player.playbackContext?.name.trim();
-        return contextName != null &&
-            contextName.isNotEmpty &&
-            contextName == artistName.trim();
+      if (player.playbackContext?.type != PlaybackContextType.artist) {
+        return false;
       }
-      return false;
+      if (artistId.isNotEmpty && player.playbackContext?.id == artistId) {
+        return true;
+      }
+      final contextName = player.playbackContext?.name.trim();
+      return contextName != null &&
+          contextName.isNotEmpty &&
+          contextName == artistName.trim();
     });
   }
 
@@ -167,7 +168,9 @@ extension PlaybackSelectors on BuildContext {
       if (player.playbackContext?.type != PlaybackContextType.playlist) {
         return false;
       }
-      if (player.playbackContext?.id == playlistId) return true;
+      if (playlistId.isNotEmpty && player.playbackContext?.id == playlistId) {
+        return true;
+      }
       final contextName = player.playbackContext?.name.trim();
       return contextName != null &&
           contextName.isNotEmpty &&

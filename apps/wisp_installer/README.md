@@ -13,6 +13,4 @@ To be specific, it installs the core app, as well as the following optional comp
 Compiling for macOS is simple. Just run ```flutter build macos``` and the resulting .app file is ready to execute.
 
 ### Windows
-To compile for Windows, you need to have Enigma VirtualBox installed, as well as the Windows SDK. You can then run ```flutter build windows``` to generate the .dlls and .exe file. 
-
-After this, you'll need to install Enigma Virtual Box. Open it, and select the wisp .exe as the input file. Then, add the .dlls and the "data" folder as additional files. If you want, change the location of the output. Finally, click "Process" and wait until it's done.
+Run `scripts/windows/setup.ps1` once to install build dependencies (including the 7-Zip SFX module and `rcedit`), then run `scripts/windows/build_installer.ps1` to build `apps/wisp_app`, `apps/wisp_installer`, and pack them into the self-extracting executable `dist/wisp_installer-windows.exe`.

@@ -25,6 +25,7 @@ class GenericSlider extends StatelessWidget {
   final double min;
   final double max;
   final int? divisions;
+  final String? label;
   final AppStyle? style;
 
   const GenericSlider({
@@ -47,6 +48,7 @@ class GenericSlider extends StatelessWidget {
     this.min = 0.0,
     this.max = 1.0,
     this.divisions,
+    this.label,
     this.style,
   });
 
@@ -92,6 +94,7 @@ class GenericSlider extends StatelessWidget {
           onChanged: onChanged,
           onChangeEnd: onChangeEnd,
           divisions: divisions,
+          label: label,
           min: min,
           max: effectiveMax,
           trackThickness: trackHeight,
@@ -170,6 +173,7 @@ class GenericSlider extends StatelessWidget {
             min: min,
             max: effectiveMax,
             divisions: divisions,
+            label: label,
             padding: padding,
             onChangeStart: onChangeStart,
             onChanged: onChanged,

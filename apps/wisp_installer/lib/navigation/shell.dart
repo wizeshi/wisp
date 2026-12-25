@@ -460,6 +460,11 @@ class _AppShellState extends State<AppShell> with WindowListener {
         !(_preflight?.isElevated ?? false)) {
       final elevated = await WindowsIntegrationService.relaunchElevated(
         options,
+        onElevatedStarted: () async {
+          try {
+            await windowManager.hide();
+          } catch (_) {}
+        },
       );
       if (!mounted) return;
       if (elevated) {
@@ -489,6 +494,11 @@ class _AppShellState extends State<AppShell> with WindowListener {
         !(_preflight?.isElevated ?? false)) {
       final elevated = await WindowsIntegrationService.relaunchElevated(
         options,
+        onElevatedStarted: () async {
+          try {
+            await windowManager.hide();
+          } catch (_) {}
+        },
       );
       if (!mounted) return;
       if (elevated) {

@@ -869,6 +869,9 @@ class _DesktopRightControls extends StatelessWidget {
     final rightSidebarVisible = context.select<NavigationState, bool>(
       (n) => n.rightSidebarVisible,
     );
+    final isDesktopImmersive = context.select<NavigationState, bool>(
+      (n) => n.desktopImmersiveMode,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
@@ -878,7 +881,7 @@ class _DesktopRightControls extends StatelessWidget {
         final volumeSpacing = tokens.playerVolumeSpacing;
         final isLyricsRouteOpen = routeName == '/lyrics';
         final isQueueOpen = routeName == '/queue';
-        final isFullScreenOpen = routeName == '/player';
+        final isFullScreenOpen = isDesktopImmersive || routeName == '/player';
         final hasTrack = currentTrack != null;
         final isSidebarOpen = hasTrack && rightSidebarVisible;
         final activeColor = Theme.of(context).colorScheme.primary;
@@ -1192,6 +1195,24 @@ Future<void> _openConnectMenuWithAccent(BuildContext context) async {
   }
 
   final navigation = context.read<NavigationState>();
+  if (navigation.desktopImmersiveMode) {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: dialogContext.colors.surfaceElevated,
+        insetPadding: const EdgeInsets.all(24),
+        child: SizedBox(
+          width: 360,
+          height: 480,
+          child: ConnectMenu(
+            compact: true,
+            onClose: () => Navigator.of(dialogContext).pop(),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   final isConnectSidebarOpen =
       navigation.rightSidebarVisible &&
       navigation.rightSidebarContent == RightSidebarContent.connect;
@@ -1468,6 +1489,7 @@ class _HoverVolumeSliderState extends State<_HoverVolumeSlider> {
         max: 1,
         value: widget.value,
         divisions: 100,
+        label: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
         trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),

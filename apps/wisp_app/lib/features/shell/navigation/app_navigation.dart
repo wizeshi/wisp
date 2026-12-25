@@ -42,9 +42,7 @@ class AppNavigation {
 
   void restorePreviousFullPlayerDesktopMode() {
     final previousMode = fullPlayerDesktopPreviousMode.value;
-    if (previousMode != null) {
-      fullPlayerDesktopMode.value = previousMode;
-    }
+    fullPlayerDesktopMode.value = previousMode ?? FullPlayerDesktopMode.artwork;
   }
 
   NavigatorState? get _shellNavigator =>

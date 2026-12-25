@@ -30,18 +30,12 @@ Opá, duvido que realmente queiras contribuir, mas cá vai:
 
 #### WINDOWS
 
-For Windows, there's not really much you need to do yourself. Just run the setup powershell script in scripts/windows, and it'll install everything needed.
-
-If, for some reason, you can't or it won't work, here's the dependency list:
-- NuGet
-- VS BuildTools, with "Desktop development with C++" + "MSVC v142" + "C++ ATL"
-
 Para o Windows, já não há muito que precises de fazer. Só corre o script de setup que está nos scripts/windows, e vai instalar tudo sozinho. 
 
 Se, por alguma razão, tipo não podes ou o script não funciona, a lista de dependências vai aqui:
 - NuGet
 - VS BuildTools com "Desktop development with C++" + "MSVC v142" + "C++ ATL" (assinala as cruzes!)
-- Enigma VirtualBox
+- Ferramentas 7-Zip SFX e rcedit (descarregadas automaticamente por scripts/windows/setup.ps1)
 
 ### O que fazer e não fazer
 

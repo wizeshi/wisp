@@ -480,13 +480,16 @@ class _OriginalDesktopRightControls extends StatelessWidget {
     final rightSidebarVisible = context.select<NavigationState, bool>(
       (n) => n.rightSidebarVisible,
     );
+    final isDesktopImmersive = context.select<NavigationState, bool>(
+      (n) => n.desktopImmersiveMode,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
         final routeName = route?.settings.name;
         final isLyricsRouteOpen = routeName == '/lyrics';
         final isQueueOpen = routeName == '/queue';
-        final isFullScreenOpen = routeName == '/player';
+        final isFullScreenOpen = isDesktopImmersive || routeName == '/player';
         final hasTrack = currentTrack != null;
         final isSidebarOpen = hasTrack && rightSidebarVisible;
         final primaryColor = Theme.of(context).colorScheme.primary;
@@ -663,7 +666,8 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                           navigation.rightSidebarVisible &&
                           navigation.rightSidebarContent ==
                               RightSidebarContent.connect;
-                      return connect.isLinked || isDesktopConnectMenuOpen;
+                      return connect.isLinked ||
+                          (!isFullScreenOpen && isDesktopConnectMenuOpen);
                     },
                     builder: (context, isConnectActive, child) {
                       return _buildSegmentItem(
@@ -694,13 +698,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                       colors: colors,
                       borderRadius: radius,
                       onPressed: () async {
-                        final currentScreen = NavigationHistory
-                            .instance
-                            .currentRoute
-                            .value
-                            ?.settings
-                            .name;
-                        if (currentScreen == '/player') {
+                        if (isFullScreenOpen) {
                           await AppNavigation.instance.closeFullPlayer();
                         } else {
                           await _openFullPlayer(context);

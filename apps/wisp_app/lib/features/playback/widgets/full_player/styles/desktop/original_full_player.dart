@@ -2,6 +2,7 @@
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -106,6 +107,15 @@ class _OriginalDesktopFullScreenPlayerState
       curve: Curves.easeInOutCubic,
     );
 
+    final initialNavMode = switch (_currentMode) {
+      OriginalDesktopMode.lyrics => FullPlayerDesktopMode.lyrics,
+      OriginalDesktopMode.queue => FullPlayerDesktopMode.queue,
+      OriginalDesktopMode.disc => FullPlayerDesktopMode.artwork,
+    };
+    AppNavigation.instance.setFullPlayerDesktopMode(
+      initialNavMode,
+      rememberPrevious: false,
+    );
     AppNavigation.instance.fullPlayerDesktopMode.addListener(
       _handleNavigationModeChanged,
     );
@@ -319,10 +329,10 @@ class _OriginalDesktopFullScreenPlayerState
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 1. Animated canvas when available, otherwise rotating blurred cover
+              // 1. Blurred animated canvas when available, otherwise rotating blurred cover
               Positioned.fill(
                 child: useCanvasBg
-                    ? CanvasVideo(url: canvasUrl, fallbackUrl: imageUrl)
+                    ? _buildBlurredCanvasBackground(canvasUrl, imageUrl)
                     : RepaintBoundary(
                         child: RotatingBlurredCoverBackground(
                           imageUrl: imageUrl,
@@ -384,6 +394,56 @@ class _OriginalDesktopFullScreenPlayerState
           ),
         );
       },
+    );
+  }
+
+  Widget _buildBlurredCanvasBackground(String url, String fallbackUrl) {
+    return RepaintBoundary(
+      child: SizedBox.expand(
+        child: ColoredBox(
+          color: Colors.black,
+          child: ClipRect(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final height = constraints.maxHeight;
+                final downscale = math.max(
+                  1.0,
+                  math.max(width / 240.0, height / 160.0),
+                );
+                final targetW = math.max(64.0, width / downscale);
+                final targetH = math.max(64.0, height / downscale);
+                final sigma = (90.0 / downscale).clamp(6.0, 24.0);
+
+                return Transform.scale(
+                  scale: 1.08,
+                  child: SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      clipBehavior: Clip.hardEdge,
+                      child: SizedBox(
+                        width: targetW,
+                        height: targetH,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: sigma,
+                            sigmaY: sigma,
+                            tileMode: TileMode.clamp,
+                          ),
+                          child: CanvasVideo(
+                            url: url,
+                            fallbackUrl: fallbackUrl,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -574,21 +634,49 @@ class _OriginalDesktopFullScreenPlayerState
                 children: [
                   LikeButton(track: track, iconSize: 22),
                   const SizedBox(width: 4),
-                  GenericIconButton(
-                    icon: const Icon(
-                      Symbols.more_horiz,
-                      color: Colors.white70,
-                      size: 22,
+                  Builder(
+                    builder: (buttonContext) => GenericIconButton(
+                      icon: const Icon(
+                        Symbols.more_horiz,
+                        color: Colors.white70,
+                        size: 22,
+                      ),
+                      onPressed: track != null
+                          ? () {
+                              Rect? anchorRect;
+                              final overlayState = Overlay.of(
+                                buttonContext,
+                                rootOverlay: true,
+                              );
+                              final overlayBox =
+                                  overlayState.context.findRenderObject()
+                                      as RenderBox?;
+                              final buttonBox =
+                                  buttonContext.findRenderObject()
+                                      as RenderBox?;
+                              if (overlayBox != null && buttonBox != null) {
+                                anchorRect = Rect.fromPoints(
+                                  buttonBox.localToGlobal(
+                                    Offset.zero,
+                                    ancestor: overlayBox,
+                                  ),
+                                  buttonBox.localToGlobal(
+                                    buttonBox.size.bottomRight(Offset.zero),
+                                    ancestor: overlayBox,
+                                  ),
+                                );
+                              }
+                              unawaited(
+                                EntityContextMenus.showTrackMenuWithCanvasToggle(
+                                  buttonContext,
+                                  track: track,
+                                  anchorRect: anchorRect,
+                                ),
+                              );
+                            }
+                          : null,
+                      tooltip: 'More options',
                     ),
-                    onPressed: track != null
-                        ? () => unawaited(
-                            EntityContextMenus.showTrackMenuWithCanvasToggle(
-                              context,
-                              track: track,
-                            ),
-                          )
-                        : null,
-                    tooltip: 'More options',
                   ),
                 ],
               ),

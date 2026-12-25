@@ -25,12 +25,21 @@ import 'package:wisp/features/playback/widgets/full_player.dart';
 import 'package:wisp/features/playback/widgets/full_player/styles/desktop/original_full_player.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/playback/playback_selectors.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 
 class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   final List<GenericSong> _queue;
+  final PlaybackContext? _playbackContext;
+  final bool _isPlaying;
+  final double _userVolume;
 
-  _FakeQueueAudioHandler(this._queue);
+  _FakeQueueAudioHandler(
+    this._queue, {
+    this._playbackContext,
+    this._isPlaying = false,
+    this._userVolume = 1.0,
+  });
 
   @override
   void addListener(VoidCallback listener) {}
@@ -42,7 +51,7 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   void dispose() {}
 
   @override
-  PlaybackContext? get playbackContext => null;
+  PlaybackContext? get playbackContext => _playbackContext;
 
   @override
   List<GenericSong> get queueTracks => _queue;
@@ -54,7 +63,7 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   GenericSong? get currentTrack => _queue.isEmpty ? null : _queue.first;
 
   @override
-  bool get isPlaying => false;
+  bool get isPlaying => _isPlaying;
 
   @override
   bool get isLoading => false;
@@ -102,13 +111,17 @@ class _FakeQueueAudioHandler extends Fake implements WispAudioHandler {
   bool get isOnline => true;
 
   @override
-  double get userVolume => 1.0;
+  double get userVolume => _userVolume;
 
   @override
   int get trackChangeToken => 0;
 }
 
 class _FakeNavigationState extends Fake implements NavigationState {
+  final bool _desktopImmersiveMode;
+
+  _FakeNavigationState({this._desktopImmersiveMode = false});
+
   @override
   void addListener(VoidCallback listener) {}
 
@@ -117,6 +130,12 @@ class _FakeNavigationState extends Fake implements NavigationState {
 
   @override
   bool get rightSidebarVisible => false;
+
+  @override
+  RightSidebarContent get rightSidebarContent => RightSidebarContent.library;
+
+  @override
+  bool get desktopImmersiveMode => _desktopImmersiveMode;
 
   @override
   void dispose() {}
@@ -1037,6 +1056,274 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Original player bar routes Lyrics/Queue buttons to full-player mode and shows percentage volume label',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final track = GenericSong(
+          id: 'orig-bar-1',
+          source: 'spotify',
+          title: 'Original Bar Track',
+          artists: [
+            GenericSimpleArtist(
+              id: 'artist-1',
+              source: 'spotify',
+              name: 'Artist',
+              thumbnailUrl: '',
+            ),
+          ],
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        SharedPreferences.setMockInitialValues({});
+        final prefs = PreferencesProvider();
+        await prefs.setStyle(AppStyle.Original);
+        final lyricsCartridge = _FakeLyricsCartridge();
+        final audioHandler = _FakeQueueAudioHandler([track], userVolume: 0.5);
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<WispAudioHandler>.value(
+                value: audioHandler,
+              ),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+              ChangeNotifierProvider<MetadataManager>(
+                create: (_) => _FakeMetadataManager(),
+              ),
+              ChangeNotifierProvider<LyricsCartridge>.value(
+                value: lyricsCartridge,
+              ),
+              ChangeNotifierProvider<ConnectSessionProvider>(
+                create: (_) => _FakeConnectSessionProvider(),
+              ),
+              ChangeNotifierProvider<LibraryState>(
+                create: (_) => _FakeLibraryState(),
+              ),
+              ChangeNotifierProvider<CoverArtPaletteProvider>(
+                create: (_) => _FakeCoverArtPaletteProvider(),
+              ),
+              ChangeNotifierProvider<NavigationState>(
+                create: (_) =>
+                    _FakeNavigationState(desktopImmersiveMode: true),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.Original),
+              home: Builder(
+                builder: (context) => M3EInheritedTheme(
+                  data: M3EThemeData.fromMaterial(Theme.of(context)),
+                  child: const Scaffold(
+                    body: OriginalDesktopFullScreenPlayer(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        final slider = tester.widget<M3ESlider>(find.byType(M3ESlider));
+        expect(slider.label, '50%');
+
+        // Tap the player bar's Queue segment button (tooltip matches 'Queue')
+        await tester.tap(find.byTooltip('Queue'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(QueueView), findsOneWidget);
+
+        // Tap the player bar's Lyrics segment button
+        await tester.tap(find.byTooltip('Lyrics'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(QueueView), findsNothing);
+
+        // Tapping Lyrics again restores previous mode (Queue)
+        await tester.tap(find.byTooltip('Lyrics'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(QueueView), findsOneWidget);
+
+        // Reset to Disc for subsequent tests
+        await tester.tap(find.text('Disc'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'AppleMusicDesktopFullScreenPlayer omits the desktop handoff button',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final track = GenericSong(
+          id: 'am-no-handoff-1',
+          source: 'spotify',
+          title: 'AM Desktop Track',
+          artists: [
+            GenericSimpleArtist(
+              id: 'artist-1',
+              source: 'spotify',
+              name: 'Artist',
+              thumbnailUrl: '',
+            ),
+          ],
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        final prefs = PreferencesProvider();
+        final lyricsCartridge = _FakeLyricsCartridge();
+        final audioHandler = _FakeQueueAudioHandler([track]);
+        final coordinator = PlaybackCoordinator();
+        addTearDown(coordinator.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<PreferencesProvider>.value(value: prefs),
+              ChangeNotifierProvider<WispAudioHandler>.value(
+                value: audioHandler,
+              ),
+              ChangeNotifierProvider<PlaybackCoordinator>.value(
+                value: coordinator,
+              ),
+              ChangeNotifierProvider<MetadataManager>(
+                create: (_) => _FakeMetadataManager(),
+              ),
+              ChangeNotifierProvider<LyricsCartridge>.value(
+                value: lyricsCartridge,
+              ),
+              ChangeNotifierProvider<ConnectSessionProvider>(
+                create: (_) => _FakeConnectSessionProvider(),
+              ),
+              ChangeNotifierProvider<LibraryState>(
+                create: (_) => _FakeLibraryState(),
+              ),
+              ChangeNotifierProvider<CoverArtPaletteProvider>(
+                create: (_) => _FakeCoverArtPaletteProvider(),
+              ),
+              ChangeNotifierProvider<NavigationState>(
+                create: (_) => _FakeNavigationState(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.dark(appStyle: AppStyle.AppleMusic),
+              home: const Scaffold(
+                body: AppleMusicDesktopFullScreenPlayer(),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(find.byTooltip('Devices / Handoff'), findsNothing);
+        expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'watchIsPlayingAlbum ignores album match when playing from a playlist context',
+      (tester) async {
+        final album = GenericSimpleAlbum(
+          id: 'alb-1',
+          source: 'spotify',
+          title: 'Test Album',
+          thumbnailUrl: '',
+          artists: const [],
+          label: '',
+          releaseDate: DateTime(2024),
+        );
+        final track = GenericSong(
+          id: 'trk-1',
+          source: 'spotify',
+          title: 'Album Track',
+          artists: const [],
+          album: album,
+          thumbnailUrl: '',
+          explicit: false,
+          durationSecs: 180,
+        );
+
+        final playlistHandler = _FakeQueueAudioHandler(
+          [track],
+          isPlaying: true,
+          playbackContext: PlaybackContext(
+            type: PlaybackContextType.playlist,
+            id: 'pl-1',
+            name: 'All Album Tracks',
+            source: 'spotify',
+          ),
+        );
+
+        bool? resultFromPlaylist;
+        await tester.pumpWidget(
+          ChangeNotifierProvider<WispAudioHandler>.value(
+            value: playlistHandler,
+            child: Builder(
+              builder: (context) {
+                resultFromPlaylist = context.watchIsPlayingAlbum(
+                  albumId: 'alb-1',
+                  albumTitle: 'Test Album',
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(resultFromPlaylist, isFalse);
+
+        final albumHandler = _FakeQueueAudioHandler(
+          [track],
+          isPlaying: true,
+          playbackContext: PlaybackContext(
+            type: PlaybackContextType.album,
+            id: 'alb-1',
+            name: 'Test Album',
+            source: 'spotify',
+          ),
+        );
+
+        bool? resultFromAlbum;
+        await tester.pumpWidget(
+          ChangeNotifierProvider<WispAudioHandler>.value(
+            value: albumHandler,
+            child: Builder(
+              builder: (context) {
+                resultFromAlbum = context.watchIsPlayingAlbum(
+                  albumId: 'alb-1',
+                  albumTitle: 'Test Album',
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(resultFromAlbum, isTrue);
       },
     );
   });

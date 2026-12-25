@@ -503,58 +503,22 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
 
   Widget _buildHeader(BuildContext context) {
     if (_isDesktop) {
-      final btnColor = Theme.of(context).colorScheme.primary;
       return Align(
         alignment: Alignment.centerRight,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Selector<ConnectSessionProvider, bool>(
-              selector: (context, connect) => connect.isLinked,
-              builder: (context, isLinked, _) => _buildModeActionButton(
-                tooltip: 'Devices / Handoff',
-                icon: CupertinoIcons.antenna_radiowaves_left_right,
-                selected: isLinked,
-                onTap: () {
-                  context.read<ConnectSessionProvider>().startDiscovery();
-                  unawaited(
-                    showDialog<void>(
-                      context: context,
-                      builder: (dialogContext) => Dialog(
-                        backgroundColor: dialogContext.colors.surfaceElevated,
-                        insetPadding: const EdgeInsets.all(24),
-                        child: SizedBox(
-                          width: 360,
-                          height: 480,
-                          child: ConnectMenu(
-                            compact: true,
-                            onClose: () => Navigator.of(dialogContext).pop(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-                activeColor: btnColor,
-              ),
-            ),
-            const SizedBox(width: 4),
-            GenericIconButton(
-              style: AppStyle.AppleMusic,
-              tooltip: 'Exit fullscreen',
-              icon: const Icon(Icons.fullscreen_exit, size: 18),
-              color: Colors.white,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(
-                minWidth: 32,
-                minHeight: 32,
-              ),
-              splashRadius: 16,
-              onPressed: () {
-                unawaited(AppNavigation.instance.closeFullPlayer());
-              },
-            ),
-          ],
+        child: GenericIconButton(
+          style: AppStyle.AppleMusic,
+          tooltip: 'Exit fullscreen',
+          icon: const Icon(Icons.fullscreen_exit, size: 18),
+          color: Colors.white,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(
+            minWidth: 32,
+            minHeight: 32,
+          ),
+          splashRadius: 16,
+          onPressed: () {
+            unawaited(AppNavigation.instance.closeFullPlayer());
+          },
         ),
       );
     }

@@ -47,7 +47,7 @@ For Windows, there's not really much you need to do yourself. Just run the setup
 If, for some reason, you can't or it won't work, here's the dependency list:
 - NuGet
 - VS BuildTools, with "Desktop development with C++" + "MSVC v142" + "C++ ATL" (use the checkmarks!)
-- Enigma VirtualBox
+- 7-Zip SFX tools & rcedit (downloaded automatically by scripts/windows/setup.ps1)
 
 #### MACOS & IOS
 
