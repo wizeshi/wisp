@@ -63,38 +63,38 @@ class _PlayerBarTopProgressBarState
             !_isHovering &&
             !_isDragging;
 
-        return ValueListenableBuilder<Duration>(
-          valueListenable: coordinator.effectivePositionListenable,
-          builder: (context, position, _) {
-            final data = _PositionData(
-              position: position,
-              bufferedPosition: player.bufferedPosition,
-              duration: meta.duration,
-              isLoading: meta.isLoading,
-            );
-
-            if (useWrapper) {
-              return FocusFreezeBuilder<_PositionData>(
-                value: data,
-                freezeWhenUnfocused: prefState.checked,
-                throttledFps:
-                    prefState.behavior == BackgroundWidgetBehavior.throttle
-                    ? prefState.fps
-                    : null,
-                throttleWhenFocused: prefState.throttleFocused,
-                focusedThrottledFps: prefState.throttleFocused
-                    ? prefState.fps
-                    : null,
-                builder: (context, frozenData) {
-                  return _buildBarContent(context, frozenData, activeColor);
-                },
+        return RepaintBoundary(
+          child: ValueListenableBuilder<Duration>(
+            valueListenable: coordinator.effectivePositionListenable,
+            builder: (context, position, _) {
+              final data = _PositionData(
+                position: position,
+                bufferedPosition: player.bufferedPosition,
+                duration: meta.duration,
+                isLoading: meta.isLoading,
               );
-            }
 
-            return RepaintBoundary(
-              child: _buildBarContent(context, data, activeColor),
-            );
-          },
+              if (useWrapper) {
+                return FocusFreezeBuilder<_PositionData>(
+                  value: data,
+                  freezeWhenUnfocused: prefState.checked,
+                  throttledFps:
+                      prefState.behavior == BackgroundWidgetBehavior.throttle
+                      ? prefState.fps
+                      : null,
+                  throttleWhenFocused: prefState.throttleFocused,
+                  focusedThrottledFps: prefState.throttleFocused
+                      ? prefState.fps
+                      : null,
+                  builder: (context, frozenData) {
+                    return _buildBarContent(context, frozenData, activeColor);
+                  },
+                );
+              }
+
+              return _buildBarContent(context, data, activeColor);
+            },
+          ),
         );
       },
     );
@@ -282,13 +282,15 @@ class _PlayerBarCircularProgressRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final trackColor = context.colors.borderSubtle;
     if (isLoading) {
-      return SizedBox(
-        width: 40,
-        height: 40,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.5,
-          backgroundColor: trackColor,
-          valueColor: AlwaysStoppedAnimation<Color>(ringColor),
+      return RepaintBoundary(
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.5,
+            backgroundColor: trackColor,
+            valueColor: AlwaysStoppedAnimation<Color>(ringColor),
+          ),
         ),
       );
     }
@@ -362,14 +364,16 @@ class _PlayerBarCircularProgressRing extends StatelessWidget {
   }
 
   Widget _buildRing(double progress, Color trackColor) {
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: CircularProgressIndicator(
-        value: progress,
-        strokeWidth: 2.5,
-        backgroundColor: trackColor,
-        valueColor: AlwaysStoppedAnimation<Color>(ringColor),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: CircularProgressIndicator(
+          value: progress,
+          strokeWidth: 2.5,
+          backgroundColor: trackColor,
+          valueColor: AlwaysStoppedAnimation<Color>(ringColor),
+        ),
       ),
     );
   }
@@ -446,7 +450,60 @@ class _TopProgressBarPainter extends CustomPainter {
           oldDelegate.bufferedProgress != bufferedProgress;
     }
     final minDelta = 1.0 / (width * devicePixelRatio);
-    return (oldDelegate.progress - progress).abs() >= minDelta ||
+    final shouldRepaint =
+        (oldDelegate.progress - progress).abs() >= minDelta ||
         (oldDelegate.bufferedProgress - bufferedProgress).abs() >= minDelta;
+    if (!shouldRepaint) {
+      // Preserve last known width on the retained painter so the next frame
+      // does not see _lastWidth == 0 and bypass the sub-pixel skip.
+      _lastWidth = width;
+    }
+    return shouldRepaint;
+  }
+}
+
+class _MiniProgressBarPainter extends CustomPainter {
+  final double progress;
+  final double bufferedProgress;
+  final Color trackColor;
+  final Color bufferedColor;
+  final Color progressColor;
+
+  const _MiniProgressBarPainter({
+    required this.progress,
+    required this.bufferedProgress,
+    required this.trackColor,
+    required this.bufferedColor,
+    required this.progressColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    paint.color = trackColor;
+    canvas.drawRect(Offset.zero & size, paint);
+    if (bufferedProgress > progress) {
+      paint.color = bufferedColor;
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width * bufferedProgress.clamp(0.0, 1.0), size.height),
+        paint,
+      );
+    }
+    if (progress > 0) {
+      paint.color = progressColor;
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width * progress.clamp(0.0, 1.0), size.height),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniProgressBarPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.bufferedProgress != bufferedProgress ||
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.bufferedColor != bufferedColor ||
+        oldDelegate.progressColor != progressColor;
   }
 }

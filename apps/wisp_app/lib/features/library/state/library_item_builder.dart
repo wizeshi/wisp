@@ -544,6 +544,9 @@ List<LibraryDisplayEntry> buildExpandedLibraryEntries({
   }
 
   final mergedPlaylists = _mergePlaylists(library, localPlaylistState);
+  final playlistById = <String, GenericPlaylist>{
+    for (final p in mergedPlaylists) p.id: p,
+  };
   final hiddenIds =
       localPlaylistState?.hiddenCartridgePlaylistIds ?? const <String>{};
   final folderMap = <String, PlaylistFolder>{
@@ -561,7 +564,7 @@ List<LibraryDisplayEntry> buildExpandedLibraryEntries({
             !hiddenIds.contains(raw.id) &&
             folderState.folderIdForPlaylist(raw.id) == activeFolderId &&
             seenIds.add(raw.id)) {
-          final live = mergedPlaylists.where((p) => p.id == raw.id).firstOrNull;
+          final live = playlistById[raw.id];
           children.add(live ?? raw);
         }
       }

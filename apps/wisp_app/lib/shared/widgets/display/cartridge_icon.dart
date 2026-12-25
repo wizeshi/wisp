@@ -115,6 +115,34 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     }
   }
 
+  static Future<Directory?>? _cachedSupportDirFuture;
+  static Future<List<Directory>>? _cachedDevDirsFuture;
+
+  static Future<Directory?> _getCachedSupportDir() {
+    return _cachedSupportDirFuture ??= getApplicationSupportDirectory().then<Directory?>(
+      (d) => d,
+      onError: (_) => null,
+    );
+  }
+
+  static Future<List<Directory>> _getCachedDevDirs() {
+    return _cachedDevDirsFuture ??= () async {
+      final result = <Directory>[];
+      final devBases = [
+        p.join(Directory.current.path, 'cartridges'),
+        p.join(Directory.current.path, '..', 'cartridges'),
+        p.join(Directory.current.path, '..', '..', 'cartridges'),
+      ];
+      for (final base in devBases) {
+        final d = Directory(base);
+        if (await d.exists()) {
+          result.add(d);
+        }
+      }
+      return result;
+    }();
+  }
+
   Future<String?> _findOrDownloadIcon() async {
     final cleanId = widget.cartridgeId.toLowerCase();
     final candidateTypes = widget.type != null
@@ -123,10 +151,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     final isOfficialOrInstalledLookup =
         widget.repoId == null || widget.repoId == 'official';
 
-    Directory? supportDir;
-    try {
-      supportDir = await getApplicationSupportDirectory();
-    } catch (_) {}
+    final supportDir = await _getCachedSupportDir();
 
     // 1. If explicit remoteIconUrl is provided for a third-party repo, check its repo-scoped icon cache first
     if (supportDir != null && !isOfficialOrInstalledLookup) {
@@ -155,17 +180,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
     }
 
     if (isOfficialOrInstalledLookup) {
-      final devBases = [
-        p.join(Directory.current.path, 'cartridges'),
-        p.join(Directory.current.path, '..', 'cartridges'),
-        p.join(Directory.current.path, '..', '..', 'cartridges'),
-      ];
-      for (final base in devBases) {
-        final d = Directory(base);
-        if (await d.exists()) {
-          searchDirs.add(d);
-        }
-      }
+      searchDirs.addAll(await _getCachedDevDirs());
     }
 
     if (widget.packagePath != null && widget.packagePath!.isNotEmpty) {

@@ -131,18 +131,37 @@ class ListeningHabitsService extends ChangeNotifier {
   File? _backfillAttemptedFile;
   Future<void>? _activeSave;
   bool _pendingSave = false;
+  Timer? _saveDebounceTimer;
+  Timer? _backfillTimer;
+  Set<String>? _cachedUniqueGenres;
+  Set<String>? _cachedUniqueArtists;
+  Map<String, int>? _cachedGenreFrequency;
+  Map<String, Set<String>>? _artistGenresCache;
+
+  void _invalidateAggregates() {
+    _cachedUniqueGenres = null;
+    _cachedUniqueArtists = null;
+    _cachedGenreFrequency = null;
+    _artistGenresCache = null;
+  }
 
   List<TrackListeningRecord> get history => List.unmodifiable(_history);
 
   Set<String> get allUniqueGenres {
+    final cached = _cachedUniqueGenres;
+    if (cached != null) return cached;
     final set = <String>{};
     for (final record in _history) {
       set.addAll(record.genres);
     }
-    return set;
+    final result = Set<String>.unmodifiable(set);
+    _cachedUniqueGenres = result;
+    return result;
   }
 
   Set<String> get allUniqueArtists {
+    final cached = _cachedUniqueArtists;
+    if (cached != null) return cached;
     final set = <String>{};
     for (final record in _history) {
       for (final artist in record.artistNames) {
@@ -152,36 +171,48 @@ class ListeningHabitsService extends ChangeNotifier {
         }
       }
     }
-    return set;
+    final result = Set<String>.unmodifiable(set);
+    _cachedUniqueArtists = result;
+    return result;
   }
 
   Set<String> getGenresForArtist(String artistName) {
-    final set = <String>{};
-    final artistLower = artistName.trim().toLowerCase();
-    for (final record in _history) {
-      final matches = record.artistNames.any(
-        (a) => a.trim().toLowerCase() == artistLower,
-      );
-      if (matches) {
-        for (final genre in record.genres) {
-          final trimmed = genre.trim().toLowerCase();
-          if (trimmed.isNotEmpty) {
-            set.add(trimmed);
+    var cache = _artistGenresCache;
+    if (cache == null) {
+      final built = <String, Set<String>>{};
+      for (final record in _history) {
+        if (record.genres.isEmpty) continue;
+        for (final artist in record.artistNames) {
+          final key = artist.trim().toLowerCase();
+          if (key.isEmpty) continue;
+          final genres = built.putIfAbsent(key, () => <String>{});
+          for (final genre in record.genres) {
+            final trimmed = genre.trim().toLowerCase();
+            if (trimmed.isNotEmpty) {
+              genres.add(trimmed);
+            }
           }
         }
       }
+      cache = built;
+      _artistGenresCache = cache;
     }
-    return set;
+    final artistLower = artistName.trim().toLowerCase();
+    return cache[artistLower] ?? const <String>{};
   }
 
   Map<String, int> get genreFrequency {
+    final cached = _cachedGenreFrequency;
+    if (cached != null) return cached;
     final map = <String, int>{};
     for (final record in _history) {
       for (final genre in record.genres) {
         map[genre] = (map[genre] ?? 0) + 1;
       }
     }
-    return map;
+    final result = Map<String, int>.unmodifiable(map);
+    _cachedGenreFrequency = result;
+    return result;
   }
 
   /// Minimum number of completed tracks required to unlock the DJ feature.
@@ -365,7 +396,8 @@ class ListeningHabitsService extends ChangeNotifier {
       }
     }
     if (changed) {
-      unawaited(_saveHistory());
+      _invalidateAggregates();
+      _scheduleSaveHistory();
     }
   }
 
@@ -412,19 +444,20 @@ class ListeningHabitsService extends ChangeNotifier {
 
     _isBackfilling = true;
     try {
-      // Collect up to [maxBackfillPerRun] unique unattempted track IDs, newest first.
+      // Build cleanTrackId -> history indices map once (O(N)) to avoid repeated scans.
+      final indexByCleanId = <String, List<int>>{};
       final candidateIds = <String>{};
       for (int i = _history.length - 1; i >= 0; i--) {
-        if (candidateIds.length >= maxBackfillPerRun) break;
         final r = _history[i];
+        final cleanId = _cleanTrackId(r.trackId);
+        if (cleanId.isEmpty) continue;
+        indexByCleanId.putIfAbsent(cleanId, () => <int>[]).add(i);
+
+        if (candidateIds.length >= maxBackfillPerRun) continue;
         final needsThumb = r.thumbnailUrl == null || r.thumbnailUrl!.isEmpty;
         final needsDuration = r.durationSecs == 0;
         if (!needsThumb && !needsDuration) continue;
-
-        final cleanId = _cleanTrackId(r.trackId);
-        if (cleanId.isEmpty || _backfillAttemptedIds.contains(cleanId)) {
-          continue;
-        }
+        if (_backfillAttemptedIds.contains(cleanId)) continue;
         candidateIds.add(cleanId);
       }
 
@@ -436,12 +469,14 @@ class ListeningHabitsService extends ChangeNotifier {
       for (final cleanId in candidateIds) {
         _backfillAttemptedIds.add(cleanId);
         attemptedChanged = true;
+        final indices = indexByCleanId[cleanId] ?? const <int>[];
+        if (indices.isEmpty) continue;
         try {
           String? recordSource;
-          for (final existing in _history) {
-            if (_cleanTrackId(existing.trackId) == cleanId &&
-                existing.source.isNotEmpty) {
-              recordSource = existing.source;
+          for (final idx in indices) {
+            final src = _history[idx].source;
+            if (src.isNotEmpty) {
+              recordSource = src;
               break;
             }
           }
@@ -452,9 +487,8 @@ class ListeningHabitsService extends ChangeNotifier {
                   source: recordSource,
                 );
 
-          for (int i = 0; i < _history.length; i++) {
+          for (final i in indices) {
             final r = _history[i];
-            if (_cleanTrackId(r.trackId) != cleanId) continue;
             final needsThumb =
                 r.thumbnailUrl == null || r.thumbnailUrl!.isEmpty;
             final needsDuration = r.durationSecs == 0;
@@ -496,7 +530,8 @@ class ListeningHabitsService extends ChangeNotifier {
         await _saveBackfillAttempted();
       }
       if (changed) {
-        await _saveHistory();
+        _invalidateAggregates();
+        _scheduleSaveHistory();
         notifyListeners();
       }
     } finally {
@@ -511,7 +546,10 @@ class ListeningHabitsService extends ChangeNotifier {
     _metadataManager = manager;
     if (!_backfillStarted) {
       _backfillStarted = true;
-      unawaited(backfillMissingThumbnails());
+      _backfillTimer?.cancel();
+      _backfillTimer = Timer(const Duration(seconds: 20), () {
+        unawaited(backfillMissingThumbnails());
+      });
     }
   }
 
@@ -553,6 +591,7 @@ class ListeningHabitsService extends ChangeNotifier {
               }
             }
             _trimHistoryIfNeeded();
+            _invalidateAggregates();
           }
         }
       }
@@ -577,34 +616,38 @@ class ListeningHabitsService extends ChangeNotifier {
 
       final metadataManager = _metadataManager;
       if (metadataManager != null) {
-        // 1. Fetch track genres via metadata cartridge
-        try {
-          genres = await metadataManager.getTrackGenres(
-            trackId,
-            source: trackSource,
-          );
-        } catch (e) {
-          logger.w('[ListeningHabits] Failed to get genres for $trackId: $e');
-        }
+        final needsInfo =
+            languages.isEmpty || releaseDate == null || releaseDate.year == 0;
+        final genresFuture = metadataManager
+            .getTrackGenres(trackId, source: trackSource)
+            .catchError((Object e) {
+              logger.w(
+                '[ListeningHabits] Failed to get genres for $trackId: $e',
+              );
+              return const <String>[];
+            });
+        final infoFuture = needsInfo
+            ? metadataManager
+                  .getTrackInfo(trackId, source: trackSource)
+                  .then<GenericSong?>((v) => v)
+                  .catchError((Object e) {
+                    logger.w(
+                      '[ListeningHabits] Failed to fetch track info for $trackId: $e',
+                    );
+                    return null;
+                  })
+            : Future<GenericSong?>.value(null);
 
-        // 2. If language is missing or release date is default/unset, fetch full track info
-        if (languages.isEmpty || releaseDate == null || releaseDate.year == 0) {
-          try {
-            final info = await metadataManager.getTrackInfo(
-              trackId,
-              source: trackSource,
-            );
-            if (info.languages != null && info.languages!.isNotEmpty) {
-              languages = info.languages!;
-            }
-            if (info.album?.releaseDate != null &&
-                info.album!.releaseDate.year != 0) {
-              releaseDate = info.album!.releaseDate;
-            }
-          } catch (e) {
-            logger.w(
-              '[ListeningHabits] Failed to fetch track info for $trackId: $e',
-            );
+        final results = await Future.wait<Object?>([genresFuture, infoFuture]);
+        genres = (results[0] as List<String>?) ?? const [];
+        final info = results[1] as GenericSong?;
+        if (info != null) {
+          if (info.languages != null && info.languages!.isNotEmpty) {
+            languages = info.languages!;
+          }
+          if (info.album?.releaseDate != null &&
+              info.album!.releaseDate.year != 0) {
+            releaseDate = info.album!.releaseDate;
           }
         }
       }
@@ -632,6 +675,7 @@ class ListeningHabitsService extends ChangeNotifier {
 
       _history.add(record);
       _trimHistoryIfNeeded();
+      _invalidateAggregates();
       logger.i(
         '[ListeningHabits] Track finished: "${record.title}" | '
         'Genres: ${record.genres} | '
@@ -639,7 +683,7 @@ class ListeningHabitsService extends ChangeNotifier {
         'Year: ${record.releaseYear}',
       );
 
-      await _saveHistory();
+      _scheduleSaveHistory();
       notifyListeners();
     } catch (e, st) {
       logger.e(
@@ -647,6 +691,25 @@ class ListeningHabitsService extends ChangeNotifier {
         error: e,
         stackTrace: st,
       );
+    }
+  }
+
+  void _scheduleSaveHistory() {
+    if (_storeFile == null) return;
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = Timer(const Duration(seconds: 5), () {
+      _saveDebounceTimer = null;
+      unawaited(_saveHistory());
+    });
+  }
+
+  /// Flushes any pending debounced history write to disk immediately.
+  Future<void> flush() async {
+    final hadTimer = _saveDebounceTimer?.isActive ?? false;
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = null;
+    if (hadTimer || _pendingSave || _activeSave != null) {
+      await _saveHistory();
     }
   }
 
@@ -783,25 +846,26 @@ class ListeningHabitsService extends ChangeNotifier {
       List<String> genres = const [];
 
       if (metadataManager != null) {
-        // 1. Fetch full track info
-        try {
-          info = await metadataManager.getTrackInfo(
-            cleanTrackId,
-            source: trackSource,
-          );
-        } catch (e) {
-          logger.w('[ListeningHabits] Ingestion getTrackInfo failed for $cleanTrackId: $e');
-        }
-
-        // 2. Fetch track genres
-        try {
-          genres = await metadataManager.getTrackGenres(
-            cleanTrackId,
-            source: trackSource,
-          );
-        } catch (e) {
-          logger.w('[ListeningHabits] Ingestion getTrackGenres failed for $cleanTrackId: $e');
-        }
+        final infoFuture = metadataManager
+            .getTrackInfo(cleanTrackId, source: trackSource)
+            .then<GenericSong?>((v) => v)
+            .catchError((Object e) {
+              logger.w(
+                '[ListeningHabits] Ingestion getTrackInfo failed for $cleanTrackId: $e',
+              );
+              return null;
+            });
+        final genresFuture = metadataManager
+            .getTrackGenres(cleanTrackId, source: trackSource)
+            .catchError((Object e) {
+              logger.w(
+                '[ListeningHabits] Ingestion getTrackGenres failed for $cleanTrackId: $e',
+              );
+              return const <String>[];
+            });
+        final results = await Future.wait<Object?>([infoFuture, genresFuture]);
+        info = results[0] as GenericSong?;
+        genres = (results[1] as List<String>?) ?? const [];
       }
 
       final resolvedTitle = (info != null && info.title.isNotEmpty) ? info.title : track.title;
@@ -842,12 +906,13 @@ class ListeningHabitsService extends ChangeNotifier {
         _history.add(record);
         _trimHistoryIfNeeded();
       }
+      _invalidateAggregates();
       unsavedChanges++;
       processed++;
 
-      // Periodically persist every 5 tracks
+      // Periodically schedule persist every 5 tracks
       if (unsavedChanges >= 5) {
-        await _saveHistory();
+        _scheduleSaveHistory();
         notifyListeners();
         unsavedChanges = 0;
       }

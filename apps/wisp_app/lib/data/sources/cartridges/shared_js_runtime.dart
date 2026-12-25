@@ -292,8 +292,8 @@ class SharedJsRuntime {
         }
       };
     ''';
-    rt.evaluate(globalPolyfills);
-    rt.enableHandlePromises();
+    final polyRes = rt.evaluate(globalPolyfills);
+    _freeJsResultIfQuickJs(rt, polyRes);
   }
 
   void _handleResultChannel(String channel, dynamic args) {
@@ -521,9 +521,8 @@ class SharedJsRuntime {
   }
 
   Future<dynamic> searchAudio(String cartridgeId, Map<String, dynamic> query) {
-    final queryStr = jsonEncode(query);
     return _invokeJs(
-      'globalThis.__wisp_invoke_searchAudio(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(queryStr)});',
+      'globalThis.__wisp_invoke_searchAudio(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(query)});',
       timeout: const Duration(seconds: 20),
     );
   }
@@ -533,17 +532,15 @@ class SharedJsRuntime {
     String mediaId,
     Map<String, dynamic> options,
   ) {
-    final optsStr = jsonEncode(options);
     return _invokeJs(
-      'globalThis.__wisp_invoke_getStreamUrl(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(mediaId)}, ${jsonEncode(optsStr)});',
+      'globalThis.__wisp_invoke_getStreamUrl(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(mediaId)}, ${jsonEncode(options)});',
       timeout: const Duration(seconds: 25),
     );
   }
 
   Future<dynamic> getLyrics(String cartridgeId, Map<String, dynamic> query) {
-    final queryStr = jsonEncode(query);
     return _invokeJs(
-      'globalThis.__wisp_invoke_getLyrics(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(queryStr)});',
+      'globalThis.__wisp_invoke_getLyrics(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(query)});',
       timeout: const Duration(seconds: 15),
     );
   }
@@ -553,9 +550,8 @@ class SharedJsRuntime {
     String method,
     List<dynamic> args,
   ) {
-    final argsJson = jsonEncode(args);
     return _invokeJs(
-      'globalThis.__wisp_invoke_metadata(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(argsJson)});',
+      'globalThis.__wisp_invoke_metadata(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
       timeout: const Duration(seconds: 25),
     );
   }
@@ -565,9 +561,8 @@ class SharedJsRuntime {
     String method,
     List<dynamic> args,
   ) {
-    final argsJson = jsonEncode(args);
     return _invokeJs(
-      'globalThis.__wisp_invoke_auth(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(argsJson)});',
+      'globalThis.__wisp_invoke_auth(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
       timeout: const Duration(seconds: 30),
     );
   }

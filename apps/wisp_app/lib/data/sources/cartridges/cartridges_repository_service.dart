@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
@@ -122,6 +123,10 @@ class CartridgesRepositoryService {
     return dir;
   }
 
+  static bool _legacyCacheCleaned = false;
+  static const int _maxRepoCacheFiles = 64;
+  static const Duration _maxRepoCacheAge = Duration(days: 14);
+
   Future<Directory?> _getRepoCacheDirectory({Directory? cacheDirOverride}) async {
     if (cacheDirOverride != null) {
       if (!await cacheDirOverride.exists()) {
@@ -130,15 +135,55 @@ class CartridgesRepositoryService {
       return cacheDirOverride;
     }
     try {
-      final supportDir = await getApplicationSupportDirectory();
-      final dir = Directory(p.join(supportDir.path, 'cartridge_repo_cache'));
+      final cacheDir = await getApplicationCacheDirectory();
+      final dir = Directory(p.join(cacheDir.path, 'cartridge_repo_cache'));
       if (!await dir.exists()) {
         await dir.create(recursive: true);
+      }
+      if (!_legacyCacheCleaned) {
+        _legacyCacheCleaned = true;
+        unawaited(_cleanupLegacyAndPruneRepoCache(dir));
       }
       return dir;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> _cleanupLegacyAndPruneRepoCache(Directory activeDir) async {
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final legacyDir = Directory(p.join(supportDir.path, 'cartridge_repo_cache'));
+      if (await legacyDir.exists()) {
+        await legacyDir.delete(recursive: true);
+      }
+    } catch (_) {}
+
+    try {
+      final now = DateTime.now();
+      final files = <(File file, DateTime modified)>[];
+      await for (final entity in activeDir.list(followLinks: false)) {
+        if (entity is File && entity.path.endsWith('.json')) {
+          try {
+            final stat = await entity.stat();
+            if (now.difference(stat.modified) > _maxRepoCacheAge) {
+              await entity.delete();
+            } else {
+              files.add((entity, stat.modified));
+            }
+          } catch (_) {}
+        }
+      }
+      if (files.length > _maxRepoCacheFiles) {
+        files.sort((a, b) => a.$2.compareTo(b.$2));
+        final removeCount = files.length - _maxRepoCacheFiles;
+        for (var i = 0; i < removeCount; i++) {
+          try {
+            await files[i].$1.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   Future<_CachedHttpResponse?> _readHttpCache(
@@ -153,7 +198,9 @@ class CartridgesRepositoryService {
       final hash = sha1.convert(utf8.encode(url)).toString();
       final file = File(p.join(cacheDir.path, '$hash.json'));
       if (!await file.exists()) return null;
-      final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final json =
+          (await JsonUtils.decode(await file.readAsString()))
+              as Map<String, dynamic>;
       final body = json['body'] as String?;
       if (body == null) return null;
       return _CachedHttpResponse(
@@ -181,14 +228,13 @@ class CartridgesRepositoryService {
       if (cacheDir == null) return;
       final hash = sha1.convert(utf8.encode(url)).toString();
       final file = File(p.join(cacheDir.path, '$hash.json'));
-      await file.writeAsString(
-        jsonEncode({
-          'url': url,
-          'etag': ?etag,
-          'body': body,
-          'fetchedAt': DateTime.now().toUtc().toIso8601String(),
-        }),
-      );
+      final encoded = await JsonUtils.encode({
+        'url': url,
+        'etag': ?etag,
+        'body': body,
+        'fetchedAt': DateTime.now().toUtc().toIso8601String(),
+      });
+      await file.writeAsString(encoded);
     } catch (_) {}
   }
 
@@ -299,8 +345,7 @@ class CartridgesRepositoryService {
   }) async {
     lastRepoErrors.clear();
     final Map<String, CartridgePackage> discovered = {};
-    final httpClient = httpClientOverride ?? http.Client();
-    final shouldCloseClient = httpClientOverride == null;
+    final httpClient = httpClientOverride ?? AppHttpClient.instance.client;
 
     final repositories = preferences != null
         ? preferences.cartridgeRepositories
@@ -308,25 +353,19 @@ class CartridgesRepositoryService {
 
     final enabledRepos = repositories.where((r) => r.isEnabled).toList();
 
-    try {
-      final repoResults = await Future.wait(
-        enabledRepos.map(
-          (repo) => fetchRepositoryPackages(
-            repo,
-            httpClient: httpClient,
-            preferences: preferences,
-            cacheDirOverride: cacheDirOverride,
-          ),
+    final repoResults = await Future.wait(
+      enabledRepos.map(
+        (repo) => fetchRepositoryPackages(
+          repo,
+          httpClient: httpClient,
+          preferences: preferences,
+          cacheDirOverride: cacheDirOverride,
         ),
-      );
-      for (final packages in repoResults) {
-        for (final pkg in packages) {
-          discovered[pkg.catalogKey] = pkg;
-        }
-      }
-    } finally {
-      if (shouldCloseClient) {
-        httpClient.close();
+      ),
+    );
+    for (final packages in repoResults) {
+      for (final pkg in packages) {
+        discovered[pkg.catalogKey] = pkg;
       }
     }
 
@@ -458,8 +497,7 @@ class CartridgesRepositoryService {
     PreferencesProvider? preferences,
     Directory? cacheDirOverride,
   }) async {
-    final client = httpClient ?? http.Client();
-    final shouldClose = httpClient == null;
+    final client = httpClient ?? AppHttpClient.instance.client;
     try {
       // 1. Try `cartridges.json` index URLs first
       for (final indexUrl in repo.candidateIndexUrls) {
@@ -538,10 +576,6 @@ class CartridgesRepositoryService {
         '[CartridgesRepositoryService] Repo scan failed for ${repo.id}: $e',
       );
       return const [];
-    } finally {
-      if (shouldClose) {
-        client.close();
-      }
     }
   }
 
@@ -611,44 +645,53 @@ class CartridgesRepositoryService {
         'https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${repo.branch}/$activeRoot';
     final normalizedBase = rawRoot.replaceAll(RegExp(r'/+$'), '');
 
-    final fetchedPackages = await Future.wait(
-      manifestEntries.map((entry) async {
-        final manifestPath = (entry['path'] as String).replaceAll('\\', '/');
-        final parentDir = p.dirname(manifestPath).replaceAll('\\', '/');
-        final relativeCartridgePath = parentDir.substring(activeRoot.length);
-        final siblingFiles = blobsByDir[parentDir] ?? const <String>[];
+    final fetchedPackages = <CartridgePackage>[];
+    const maxConcurrency = 4;
+    for (var i = 0; i < manifestEntries.length; i += maxConcurrency) {
+      final end = (i + maxConcurrency) < manifestEntries.length
+          ? (i + maxConcurrency)
+          : manifestEntries.length;
+      final batch = manifestEntries.sublist(i, end);
+      final batchResults = await Future.wait(
+        batch.map((entry) async {
+          final manifestPath = (entry['path'] as String).replaceAll('\\', '/');
+          final parentDir = p.dirname(manifestPath).replaceAll('\\', '/');
+          final relativeCartridgePath = parentDir.substring(activeRoot.length);
+          final siblingFiles = blobsByDir[parentDir] ?? const <String>[];
 
-        try {
-          final rawManifestUrl =
-              '$normalizedBase/$relativeCartridgePath/manifest.json';
-          final mBody = await _httpGetWithEtag(
-            client,
-            rawManifestUrl,
-            timeout: const Duration(seconds: 4),
-            cacheDirOverride: cacheDirOverride,
-          );
-          if (mBody != null) {
-            final json = jsonDecode(mBody) as Map<String, dynamic>;
-            json['path'] = relativeCartridgePath;
-            json['files'] = siblingFiles.isNotEmpty
-                ? siblingFiles
-                : ['manifest.json', json['entry'] ?? 'index.js'];
-            return CartridgePackage.fromJson(
-              json,
-              repository: repo,
-              rawBaseUrl: normalizedBase,
+          try {
+            final rawManifestUrl =
+                '$normalizedBase/$relativeCartridgePath/manifest.json';
+            final mBody = await _httpGetWithEtag(
+              client,
+              rawManifestUrl,
+              timeout: const Duration(seconds: 4),
+              cacheDirOverride: cacheDirOverride,
+            );
+            if (mBody != null) {
+              final json = jsonDecode(mBody) as Map<String, dynamic>;
+              json['path'] = relativeCartridgePath;
+              json['files'] = siblingFiles.isNotEmpty
+                  ? siblingFiles
+                  : ['manifest.json', json['entry'] ?? 'index.js'];
+              return CartridgePackage.fromJson(
+                json,
+                repository: repo,
+                rawBaseUrl: normalizedBase,
+              );
+            }
+          } catch (e) {
+            logger.d(
+              '[CartridgesRepositoryService] Failed to fetch manifest for $manifestPath: $e',
             );
           }
-        } catch (e) {
-          logger.d(
-            '[CartridgesRepositoryService] Failed to fetch manifest for $manifestPath: $e',
-          );
-        }
-        return null;
-      }),
-    );
+          return null;
+        }),
+      );
+      fetchedPackages.addAll(batchResults.whereType<CartridgePackage>());
+    }
 
-    return fetchedPackages.whereType<CartridgePackage>().toList();
+    return fetchedPackages;
   }
 
   Future<
@@ -1060,81 +1103,90 @@ class CartridgesRepositoryService {
 
       final criticalFiles = {'manifest.json', pkg.entry};
       final Set<String> writtenFiles = {};
-      final client = httpClientOverride ?? http.Client();
-      final shouldCloseClient = httpClientOverride == null;
+      final client = httpClientOverride ?? AppHttpClient.instance.client;
+      final baseUrl = (pkg.rawBaseUrl != null && pkg.rawBaseUrl!.isNotEmpty)
+          ? pkg.rawBaseUrl!.replaceAll(RegExp(r'/+$'), '')
+          : repoRawBaseUrl;
 
-      try {
-        for (final fileName in pkg.files) {
-          Uint8List? bytes;
+      Future<void> installFile(String fileName) async {
+        final targetFile = File(p.join(targetDir.path, fileName));
+        if (!await targetFile.parent.exists()) {
+          await targetFile.parent.create(recursive: true);
+        }
 
-          // Local workspace override applies ONLY for official repo packages
-          if (pkg.isOfficial && baseDirOverride == null) {
-            final localPaths = [
-              p.join(Directory.current.path, 'cartridges', pkg.path, fileName),
-              p.join(
-                Directory.current.path,
-                '..',
-                '..',
-                'cartridges',
-                pkg.path,
-                fileName,
-              ),
-              p.join(
-                Directory.current.path,
-                '..',
-                'cartridges',
-                pkg.path,
-                fileName,
-              ),
-            ];
+        // Local workspace override applies ONLY for official repo packages
+        if (pkg.isOfficial && baseDirOverride == null) {
+          final localPaths = [
+            p.join(Directory.current.path, 'cartridges', pkg.path, fileName),
+            p.join(
+              Directory.current.path,
+              '..',
+              '..',
+              'cartridges',
+              pkg.path,
+              fileName,
+            ),
+            p.join(
+              Directory.current.path,
+              '..',
+              'cartridges',
+              pkg.path,
+              fileName,
+            ),
+          ];
 
-            for (final lp in localPaths) {
-              final f = File(lp);
-              if (await f.exists()) {
-                bytes = await f.readAsBytes();
-                break;
-              }
+          for (final lp in localPaths) {
+            final f = File(lp);
+            if (await f.exists()) {
+              await f.copy(targetFile.path);
+              writtenFiles.add(fileName);
+              return;
             }
           }
+        }
 
-          if (bytes == null) {
-            final baseUrl =
-                (pkg.rawBaseUrl != null && pkg.rawBaseUrl!.isNotEmpty)
-                ? pkg.rawBaseUrl!.replaceAll(RegExp(r'/+$'), '')
-                : repoRawBaseUrl;
-            final candidateUrls = <String>[
-              '$baseUrl/${pkg.path}/$fileName',
-            ];
-            for (final fileUrl in candidateUrls) {
-              try {
-                final res = await client
-                    .get(Uri.parse(fileUrl))
-                    .timeout(const Duration(seconds: 10));
-                if (res.statusCode == 200) {
-                  bytes = res.bodyBytes;
-                  break;
-                }
-              } catch (_) {}
+        final fileUrl = '$baseUrl/${pkg.path}/$fileName';
+        final partFile = File('${targetFile.path}.part');
+        IOSink? sink;
+        try {
+          final request = http.Request('GET', Uri.parse(fileUrl));
+          final response = await client
+              .send(request)
+              .timeout(const Duration(seconds: 15));
+          if (response.statusCode == 200) {
+            sink = partFile.openWrite();
+            await sink.addStream(response.stream);
+            await sink.close();
+            sink = null;
+            if (await targetFile.exists()) {
+              await targetFile.delete();
             }
-          }
-
-          if (bytes != null) {
-            final targetFile = File(p.join(targetDir.path, fileName));
-            if (!await targetFile.parent.exists()) {
-              await targetFile.parent.create(recursive: true);
-            }
-            await targetFile.writeAsBytes(bytes);
+            await partFile.rename(targetFile.path);
             writtenFiles.add(fileName);
-          } else {
-            logger.w(
-              '[CartridgesRepositoryService] Could not find content for $fileName',
-            );
+            return;
           }
+          unawaited(response.stream.listen(null).cancel());
+        } catch (_) {
+          try {
+            await sink?.close();
+          } catch (_) {}
+          sink = null;
+          try {
+            if (await partFile.exists()) await partFile.delete();
+          } catch (_) {}
         }
-      } finally {
-        if (shouldCloseClient) {
-          client.close();
-        }
+
+        logger.w(
+          '[CartridgesRepositoryService] Could not find content for $fileName',
+        );
+      }
+
+      const maxFileConcurrency = 4;
+      for (var i = 0; i < pkg.files.length; i += maxFileConcurrency) {
+        final end = (i + maxFileConcurrency) < pkg.files.length
+            ? (i + maxFileConcurrency)
+            : pkg.files.length;
+        await Future.wait(pkg.files.sublist(i, end).map(installFile));
       }
 
       if (!criticalFiles.every(writtenFiles.contains)) {

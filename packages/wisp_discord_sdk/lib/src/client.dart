@@ -53,6 +53,8 @@ class DiscordClient {
   /// Whether [initialize] has succeeded and [dispose] has not been called.
   bool get isInitialized => _initialized && !_disposed;
 
+  static const bool _isReleaseMode = bool.fromEnvironment('dart.vm.product');
+
   /// Initializes the Discord Social SDK client and starts the C++ callback pump.
   void initialize(int clientId) {
     if (_disposed) {
@@ -73,7 +75,7 @@ class DiscordClient {
 
     _bindings.registerCallbacks(
       _statusCallable!.nativeFunction,
-      _logCallable!.nativeFunction,
+      _isReleaseMode ? nullptr : _logCallable!.nativeFunction,
       _authCallable!.nativeFunction,
       _tokenCallable!.nativeFunction,
       _resultCallable!.nativeFunction,

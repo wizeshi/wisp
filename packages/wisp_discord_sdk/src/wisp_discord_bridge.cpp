@@ -36,9 +36,19 @@ CallbackTable g_callbacks;
 
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_disposing{false};
+std::atomic<bool> g_connected{false};
+std::atomic<int32_t> g_active_burst_ticks{0};
 std::mutex g_cv_mutex;
 std::condition_variable g_cv;
 std::thread g_worker_thread;
+
+void wake_worker(int32_t burst_ticks = 20) {
+  {
+    std::lock_guard<std::mutex> cv_lock(g_cv_mutex);
+    g_active_burst_ticks.store(burst_ticks, std::memory_order_release);
+  }
+  g_cv.notify_one();
+}
 
 char* dup_str(const std::string& s) {
   char* out = new char[s.size() + 1];
@@ -140,9 +150,21 @@ void worker_loop() {
   while (g_running.load(std::memory_order_acquire)) {
     discordpp::RunCallbacks();
 
+    int32_t burst = g_active_burst_ticks.load(std::memory_order_acquire);
+    int wait_ms;
+    if (burst > 0) {
+      g_active_burst_ticks.fetch_sub(1, std::memory_order_acq_rel);
+      wait_ms = 30;
+    } else if (g_connected.load(std::memory_order_acquire)) {
+      wait_ms = 200;
+    } else {
+      wait_ms = 500;
+    }
+
     std::unique_lock<std::mutex> lock(g_cv_mutex);
-    g_cv.wait_for(lock, std::chrono::milliseconds(20), []() {
-      return !g_running.load(std::memory_order_acquire);
+    g_cv.wait_for(lock, std::chrono::milliseconds(wait_ms), []() {
+      return !g_running.load(std::memory_order_acquire) ||
+             g_active_burst_ticks.load(std::memory_order_acquire) > 0;
     });
   }
 }
@@ -185,6 +207,9 @@ WISP_EXPORT bool wisp_discord_init(uint64_t client_id) {
       [](discordpp::Client::Status status,
          discordpp::Client::Error error,
          int32_t error_detail) {
+        g_connected.store(
+            status == discordpp::Client::Status::Ready,
+            std::memory_order_release);
         auto cbs = snapshot_callbacks();
         if (cbs.status == nullptr) return;
         cbs.status(
@@ -298,6 +323,7 @@ WISP_EXPORT void wisp_discord_authorize(
         };
         cbs.auth(evt);
       });
+  wake_worker();
 }
 
 WISP_EXPORT void wisp_discord_abort_authorize(void) {
@@ -389,6 +415,7 @@ WISP_EXPORT void wisp_discord_refresh_token(
         };
         cbs.token(evt);
       });
+  wake_worker();
 }
 
 WISP_EXPORT void wisp_discord_revoke_token(
@@ -447,12 +474,14 @@ WISP_EXPORT void wisp_discord_update_token(
         };
         cbs.result(evt);
       });
+  wake_worker();
 }
 
 WISP_EXPORT void wisp_discord_connect(void) {
   auto client = snapshot_client();
   if (client) {
     client->Connect();
+    wake_worker();
   }
 }
 
@@ -460,6 +489,8 @@ WISP_EXPORT void wisp_discord_disconnect(void) {
   auto client = snapshot_client();
   if (client) {
     client->Disconnect();
+    g_connected.store(false, std::memory_order_release);
+    wake_worker(5);
   }
 }
 
@@ -567,12 +598,14 @@ WISP_EXPORT void wisp_discord_set_activity(
         };
         cbs.result(evt);
       });
+  wake_worker(10);
 }
 
 WISP_EXPORT void wisp_discord_clear_activity(void) {
   auto client = snapshot_client();
   if (client) {
     client->ClearRichPresence();
+    wake_worker(5);
   }
 }
 

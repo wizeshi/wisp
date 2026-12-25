@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
+import 'dart:collection' show Queue;
 import 'dart:io' show File;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -20,6 +22,11 @@ class CoverArtPaletteProvider extends ChangeNotifier {
   final Map<String, Future<CoverArtPaletteColors?>> _colorFutureCache = {};
   final Map<(String, Brightness), ColorScheme> _schemeCache = {};
   static const int _maxCacheSize = 64;
+  static const int _maxConcurrentExtractions = 3;
+  static final RegExp _windowsDriveRegex = RegExp(r'^[a-zA-Z]:[/\\]');
+
+  int _activeExtractions = 0;
+  final Queue<Completer<void>> _extractionWaitQueue = Queue();
 
   ColorScheme? get palette => _darkPalette;
   ColorScheme? get darkPalette => _darkPalette;
@@ -48,9 +55,9 @@ class CoverArtPaletteProvider extends ChangeNotifier {
       return;
     }
 
-    final cached = _colorCache[nextImageUrl];
+    final cached = _getLru(_colorCache, nextImageUrl);
     if (cached != null) {
-      _applyColors(cached);
+      _applyColors(cached, imageUrl: nextImageUrl);
       return;
     }
 
@@ -65,16 +72,15 @@ class CoverArtPaletteProvider extends ChangeNotifier {
   }) {
     if (imageUrl.isEmpty) return null;
     final key = (imageUrl, brightness);
-    final cachedScheme = _schemeCache[key];
+    final cachedScheme = _getLru(_schemeCache, key);
     if (cachedScheme != null) return cachedScheme;
-    final cachedColors = _colorCache[imageUrl];
+    final cachedColors = _getLru(_colorCache, imageUrl);
     if (cachedColors == null) return null;
     final scheme = CoverArtKMeans.buildColorScheme(
       cachedColors,
       brightness: brightness,
     );
-    _schemeCache[key] = scheme;
-    _pruneCache(_schemeCache);
+    _putLru(_schemeCache, key, scheme);
     return scheme;
   }
 
@@ -90,8 +96,7 @@ class CoverArtPaletteProvider extends ChangeNotifier {
       colors,
       brightness: brightness,
     );
-    _schemeCache[(imageUrl, brightness)] = scheme;
-    _pruneCache(_schemeCache);
+    _putLru(_schemeCache, (imageUrl, brightness), scheme);
     return scheme;
   }
 
@@ -99,7 +104,7 @@ class CoverArtPaletteProvider extends ChangeNotifier {
     if (imageUrl.isEmpty) {
       return Future.value(null);
     }
-    final cached = _colorCache[imageUrl];
+    final cached = _getLru(_colorCache, imageUrl);
     if (cached != null) {
       return Future.value(cached);
     }
@@ -107,7 +112,6 @@ class CoverArtPaletteProvider extends ChangeNotifier {
     if (cachedFuture != null) {
       return cachedFuture;
     }
-    _pruneCache(_colorFutureCache);
     final future = _buildColors(imageUrl);
     _colorFutureCache[imageUrl] = future;
     return future;
@@ -127,10 +131,32 @@ class CoverArtPaletteProvider extends ChangeNotifier {
       return;
     }
 
-    _applyColors(colors);
+    _applyColors(colors, imageUrl: imageUrl);
+  }
+
+  Future<void> _acquireExtractionSlot() {
+    if (_activeExtractions < _maxConcurrentExtractions) {
+      _activeExtractions++;
+      return Future<void>.value();
+    }
+    final completer = Completer<void>();
+    _extractionWaitQueue.add(completer);
+    return completer.future;
+  }
+
+  void _releaseExtractionSlot() {
+    if (_extractionWaitQueue.isNotEmpty) {
+      final next = _extractionWaitQueue.removeFirst();
+      next.complete();
+      return;
+    }
+    if (_activeExtractions > 0) {
+      _activeExtractions--;
+    }
   }
 
   Future<CoverArtPaletteColors?> _buildColors(String imageUrl) async {
+    await _acquireExtractionSlot();
     try {
       final provider = _imageProviderForUrl(imageUrl);
       if (provider == null) {
@@ -140,11 +166,11 @@ class CoverArtPaletteProvider extends ChangeNotifier {
         provider: provider,
       );
       if (colors != null) {
-        _colorCache[imageUrl] = colors;
-        _pruneCache(_colorCache);
+        _putLru(_colorCache, imageUrl, colors);
       }
       return colors;
     } finally {
+      _releaseExtractionSlot();
       _colorFutureCache.remove(imageUrl);
     }
   }
@@ -164,20 +190,43 @@ class CoverArtPaletteProvider extends ChangeNotifier {
 
   bool _isLocalImagePath(String path) {
     if (path.startsWith('/') || path.startsWith('file://')) return true;
-    return RegExp(r'^[a-zA-Z]:[/\\]').hasMatch(path);
+    return _windowsDriveRegex.hasMatch(path);
   }
 
-  void _pruneCache<K, V>(Map<K, V> cache) {
+  V? _getLru<K, V>(Map<K, V> cache, K key) {
+    final value = cache.remove(key);
+    if (value != null) {
+      cache[key] = value;
+    }
+    return value;
+  }
+
+  void _putLru<K, V>(Map<K, V> cache, K key, V value) {
+    cache.remove(key);
+    cache[key] = value;
     while (cache.length > _maxCacheSize) {
       cache.remove(cache.keys.first);
     }
   }
 
-  void _applyColors(CoverArtPaletteColors? colors) {
+  void _applyColors(CoverArtPaletteColors? colors, {String? imageUrl}) {
     if (colors == null) {
       _darkPalette = null;
       _lightPalette = null;
       _primaryColor = null;
+    } else if (imageUrl != null && imageUrl.isNotEmpty) {
+      if (!_colorCache.containsKey(imageUrl)) {
+        _putLru(_colorCache, imageUrl, colors);
+      }
+      _darkPalette = cachedPaletteForImageUrl(
+        imageUrl,
+        brightness: Brightness.dark,
+      );
+      _lightPalette = cachedPaletteForImageUrl(
+        imageUrl,
+        brightness: Brightness.light,
+      );
+      _primaryColor = _darkPalette?.primary;
     } else {
       _darkPalette = CoverArtKMeans.buildColorScheme(
         colors,

@@ -27,7 +27,11 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   final Duration _standbyIdleTimeout;
   final int _backBufferBytes;
+  static const Duration _positionPublishInterval = Duration(milliseconds: 100);
   Timer? _standbyIdleTimer;
+  Timer? _throttledPublishTimer;
+  final Stopwatch _publishStopwatch = Stopwatch()..start();
+  int _lastPublishMs = -1000;
 
   late Player _active;
   Player? _standby;
@@ -64,11 +68,9 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   MediaKitPlaybackEngine({
     PlaybackEngineSettings? settings,
-    Duration standbyIdleTimeout = defaultStandbyIdleTimeout,
-    int backBufferBytes = defaultBackBufferBytes,
-  }) : _settings = settings ?? PlaybackEngineSettings(),
-       _standbyIdleTimeout = standbyIdleTimeout,
-       _backBufferBytes = backBufferBytes {
+    this._standbyIdleTimeout = defaultStandbyIdleTimeout,
+    this._backBufferBytes = defaultBackBufferBytes,
+  }) : _settings = settings ?? PlaybackEngineSettings() {
     MediaKit.ensureInitialized();
     
     log('[MediaKitPlaybackEngine]: initialized with settings: ${_settings.toString()}');
@@ -388,12 +390,14 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> setOutputDevice(String deviceId) => _enqueue(() async {
     log('[MediaKitPlaybackEngine] setOutputDevice: $deviceId');
 
-    log('[MediaKitPlaybackEngine] _active.state.audioDevices: ${_active.state.audioDevices.map((d) => d.name).toList()}');
+    if (kDebugMode) {
+      log('[MediaKitPlaybackEngine] _active.state.audioDevices: ${_active.state.audioDevices.map((d) => d.name).toList()}');
 
-    unawaited((() async {
-      final audioDevices = await (_active.platform as NativePlayer).getProperty('audio-device-list');
-      log('[MediaKitPlaybackEngine] mpv inner state: $audioDevices');
-    })());
+      unawaited((() async {
+        final audioDevices = await (_active.platform as NativePlayer).getProperty('audio-device-list');
+        log('[MediaKitPlaybackEngine] mpv inner state: $audioDevices');
+      })());
+    }
 
     if (Platform.isIOS) {
       log('[MediaKitPlaybackEngine] Output device switching is OS-managed on iOS; ignoring setOutputDevice($deviceId)');
@@ -455,6 +459,8 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     if (_disposed) return;
     _disposed = true;
     _cancelStandbyIdleTimer();
+    _throttledPublishTimer?.cancel();
+    _throttledPublishTimer = null;
     _cancelTransition();
     await _operations.catchError((_) {});
     final players = _playerSubscriptions.keys.toList(growable: false);
@@ -557,14 +563,21 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   Future<void> _applyBufferForSource(Player player, PlaybackSource source) async {
     try {
-      final bufferBytes = source.isLossless ? 12 * 1024 * 1024 : 8 * 1024 * 1024;
+      final isLocalFile = source.uri.isScheme('file');
+      final bufferBytes = isLocalFile
+          ? 2 * 1024 * 1024
+          : (source.isLossless ? 12 * 1024 * 1024 : 8 * 1024 * 1024);
+      final backBytes = isLocalFile ? 1024 * 1024 : _backBufferBytes;
       final platform = player.platform;
       if (platform is NativePlayer) {
         await platform.setProperty('demuxer-max-bytes', bufferBytes.toString());
         await platform.setProperty(
           'demuxer-max-back-bytes',
-          _backBufferBytes.toString(),
+          backBytes.toString(),
         );
+        if (isLocalFile) {
+          await platform.setProperty('cache-on-disk', 'no');
+        }
       }
     } catch (_) {}
   }
@@ -583,8 +596,14 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
     subs.add(player.stream.playing.listen((_) => publishIfReported()));
     subs.add(player.stream.buffering.listen((_) => publishIfReported()));
-    subs.add(player.stream.position.listen((_) => publishIfReported()));
-    subs.add(player.stream.buffer.listen((_) => publishIfReported()));
+    subs.add(player.stream.position.listen((_) {
+      if (!identical(player, _reportingPlayer ?? _active)) return;
+      _scheduleThrottledStatePublish();
+    }));
+    subs.add(player.stream.buffer.listen((_) {
+      if (!identical(player, _reportingPlayer ?? _active)) return;
+      _scheduleThrottledStatePublish();
+    }));
     subs.add(player.stream.duration.listen((_) => publishIfReported()));
     subs.add(player.stream.completed.listen((didComplete) {
       if (didComplete && identical(player, _active) && !_disposed) {
@@ -616,8 +635,29 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _publishState();
   }
 
+  void _scheduleThrottledStatePublish() {
+    if (_disposed) return;
+    final nowMs = _publishStopwatch.elapsedMilliseconds;
+    final elapsed = nowMs - _lastPublishMs;
+    if (elapsed >= _positionPublishInterval.inMilliseconds) {
+      _throttledPublishTimer?.cancel();
+      _throttledPublishTimer = null;
+      _publishState();
+      return;
+    }
+    if (_throttledPublishTimer != null) return;
+    final remainingMs = _positionPublishInterval.inMilliseconds - elapsed;
+    _throttledPublishTimer = Timer(Duration(milliseconds: remainingMs), () {
+      _throttledPublishTimer = null;
+      _publishState();
+    });
+  }
+
   void _publishState() {
     if (_disposed) return;
+    _throttledPublishTimer?.cancel();
+    _throttledPublishTimer = null;
+    _lastPublishMs = _publishStopwatch.elapsedMilliseconds;
     // During a crossfade this is the incoming player, so position/duration/
     // isPlaying line up with `_activeSource` (also already flipped to the
     // incoming track) instead of lagging behind until the slots swap.

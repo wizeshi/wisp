@@ -206,15 +206,13 @@ class WispInnerTubeXEngine implements YoutubeEngine {
         yield* JvmRuntimeManager.instance.installJre();
       }
 
-      // 2. Ensure InnerTubeX jar is available
+      // 2. Ensure InnerTubeX jar is available (daemon starts lazily on first RPC)
       final jarFile = await _backend.resolveJarFile();
       if (!await jarFile.exists()) {
         _setState(YoutubeEngineState.installing);
         yield* InnerTubeXInstaller().installJarOnly();
       }
 
-      // 3. Ensure daemon starts
-      await _backend.ensureStarted();
       _setState(YoutubeEngineState.ready);
     } catch (e) {
       _setState(YoutubeEngineState.unavailable);

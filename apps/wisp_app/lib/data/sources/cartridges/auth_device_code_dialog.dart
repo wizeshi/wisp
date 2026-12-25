@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -125,12 +126,18 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
         ..headers['User-Agent'] = widget.userAgent
         ..body = body;
       if (useDpop) {
-        req.headers['DPoP'] = JumoCryptoUtils.createDpopProof(
-          privateKeyHex: widget.dpopPrivateKeyHex!,
-          publicKeyB64Url: widget.dpopPublicKey!,
-          method: 'POST',
-          url: widget.tokenUrl,
-          nonce: dpopNonce,
+        final privKey = widget.dpopPrivateKeyHex!;
+        final pubKey = widget.dpopPublicKey!;
+        final url = widget.tokenUrl;
+        final nonce = dpopNonce;
+        req.headers['DPoP'] = await Isolate.run(
+          () => JumoCryptoUtils.createDpopProof(
+            privateKeyHex: privKey,
+            publicKeyB64Url: pubKey,
+            method: 'POST',
+            url: url,
+            nonce: nonce,
+          ),
         );
       }
       final streamed = await AppHttpClient.instance.send(

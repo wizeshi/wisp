@@ -4,6 +4,7 @@ library;
 
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -50,11 +51,13 @@ class LyricsWaitingDots extends StatelessWidget {
       );
     });
 
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: verticalPadding),
-      child: Align(
-        alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
-        child: Row(mainAxisSize: MainAxisSize.min, children: dots),
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: verticalPadding),
+        child: Align(
+          alignment: isRight ? Alignment.centerRight : Alignment.centerLeft,
+          child: Row(mainAxisSize: MainAxisSize.min, children: dots),
+        ),
       ),
     );
   }
@@ -64,10 +67,12 @@ class LyricsWaitingDots extends StatelessWidget {
 class LyricsBackgroundVocals extends StatelessWidget {
   final LyricsLine line;
   final List<List<TextSelection>> bgWordRanges;
+  final List<LyricsLine>? cachedBgLines;
   final String Function(String content) formatContent;
   final bool isSynced;
   final bool isLineActive;
   final int positionMs;
+  final ValueListenable<int>? positionMsListenable;
   final double baseOpacity;
   final TextStyle effectiveBaseStyle;
   final double fontSize;
@@ -82,10 +87,12 @@ class LyricsBackgroundVocals extends StatelessWidget {
     super.key,
     required this.line,
     required this.bgWordRanges,
+    this.cachedBgLines,
     required this.formatContent,
     required this.isSynced,
     required this.isLineActive,
     required this.positionMs,
+    this.positionMsListenable,
     required this.baseOpacity,
     required this.effectiveBaseStyle,
     required this.fontSize,
@@ -154,15 +161,19 @@ class LyricsBackgroundVocals extends StatelessWidget {
 
       final Widget phraseWidget;
       if (isBgActive && bg.hasWordTiming && bgRanges.isNotEmpty) {
+        final bgLine = (cachedBgLines != null && bIdx < cachedBgLines!.length)
+            ? cachedBgLines![bIdx]
+            : LyricsLine(
+                content: bgFormattedText,
+                startTimeMs: bgStart,
+                endTimeMs: resolvedBgEnd,
+                words: bg.words,
+                speaker: line.speaker,
+              );
         phraseWidget = WordFillLyricsLine(
-          line: LyricsLine(
-            content: bgFormattedText,
-            startTimeMs: bgStart,
-            endTimeMs: resolvedBgEnd,
-            words: bg.words,
-            speaker: line.speaker,
-          ),
-          positionMs: positionMs,
+          line: bgLine,
+          positionMs: positionMsListenable == null ? positionMs : null,
+          positionMsListenable: positionMsListenable,
           textStyle: bgBaseStyle,
           activeColor: activeColor.withValues(alpha: bgOpacity),
           inactiveColor: activeColor.withValues(alpha: 0.45 * bgOpacity),

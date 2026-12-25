@@ -17,8 +17,12 @@ import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
 import 'youtube_audio.dart';
 
 class YouTubeMetadataCartridge extends MetadataCartridge {
+  static final RegExp _cookieLineSplitRegex = RegExp(r'[\r\n]+');
+  static final RegExp _multiWhitespaceRegex = RegExp(r'\s+');
+
   final MetadataCacheStore _metadataCache = MetadataCacheStore.instance;
-  final YouTubeCartridge _youtube = YouTubeCartridge();
+  YouTubeCartridge? _youtubeInstance;
+  YouTubeCartridge get _youtube => _youtubeInstance ??= YouTubeCartridge();
 
   static const String _metadataCartridge = 'youtube';
 
@@ -153,7 +157,7 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
 
   static Map<String, String> parseCookieString(String raw) {
     final Map<String, String> result = {};
-    final lines = raw.split(RegExp(r'[\r\n]+'));
+    final lines = raw.split(_cookieLineSplitRegex);
     for (final line in lines) {
       final trimmed = line.trim();
       if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
@@ -214,8 +218,14 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     final cleanId = trackId.contains(':') ? trackId.split(':').last : trackId;
-    final cached = await getCachedTrackInfo(cleanId);
-    if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
+    final entry = await _readCacheEntry(type: 'track', id: cleanId);
+    final cached = (entry != null && entry.payload.isNotEmpty)
+        ? GenericSong.fromJson(entry.payload)
+        : null;
+    if (cached != null &&
+        (policy == MetadataFetchPolicy.cacheFirst ||
+            (policy == MetadataFetchPolicy.refreshIfExpired &&
+                !entry!.isExpired))) {
       return cached;
     }
 
@@ -367,8 +377,14 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     final cleanId = albumId.contains(':') ? albumId.split(':').last : albumId;
-    final cached = await getCachedAlbumInfo(cleanId);
-    if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
+    final entry = await _readCacheEntry(type: 'album', id: cleanId);
+    final cached = (entry != null && entry.payload.isNotEmpty)
+        ? GenericAlbum.fromJson(entry.payload)
+        : null;
+    if (cached != null &&
+        (policy == MetadataFetchPolicy.cacheFirst ||
+            (policy == MetadataFetchPolicy.refreshIfExpired &&
+                !entry!.isExpired))) {
       return cached;
     }
 
@@ -408,8 +424,14 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     final cleanId = artistId.contains(':') ? artistId.split(':').last : artistId;
-    final cached = await getCachedArtistInfo(cleanId);
-    if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
+    final entry = await _readCacheEntry(type: 'artist', id: cleanId);
+    final cached = (entry != null && entry.payload.isNotEmpty)
+        ? GenericArtist.fromJson(entry.payload)
+        : null;
+    if (cached != null &&
+        (policy == MetadataFetchPolicy.cacheFirst ||
+            (policy == MetadataFetchPolicy.refreshIfExpired &&
+                !entry!.isExpired))) {
       return cached;
     }
 
@@ -447,8 +469,14 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     final cleanId = playlistId.contains(':') ? playlistId.split(':').last : playlistId;
-    final cached = await getCachedPlaylistInfo(cleanId);
-    if (policy == MetadataFetchPolicy.cacheFirst && cached != null) {
+    final entry = await _readCacheEntry(type: 'playlist', id: cleanId);
+    final cached = (entry != null && entry.payload.isNotEmpty)
+        ? GenericPlaylist.fromJson(entry.payload)
+        : null;
+    if (cached != null &&
+        (policy == MetadataFetchPolicy.cacheFirst ||
+            (policy == MetadataFetchPolicy.refreshIfExpired &&
+                !entry!.isExpired))) {
       return cached;
     }
 
@@ -612,7 +640,7 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
 
   String _cacheKeyForQuery(String query) {
     final normalized = query.trim().toLowerCase().replaceAll(
-      RegExp(r'\s+'),
+      _multiWhitespaceRegex,
       ' ',
     );
     return normalized.isEmpty ? 'empty' : normalized;

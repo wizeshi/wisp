@@ -160,22 +160,46 @@ class LibraryFolderState extends ChangeNotifier {
   }
 
   void syncPlaylists(List<GenericPlaylist> playlists) {
-    _originalPlaylistOrder
-      ..clear()
-      ..addAll(
-        playlists.where((p) => !isLikedSongsPlaylistId(p.id)).map((p) => p.id),
-      );
+    final nextOrder = <String>[
+      for (final p in playlists)
+        if (!isLikedSongsPlaylistId(p.id)) p.id,
+    ];
+    final playlistIds = nextOrder.toSet();
 
-    final playlistIds = playlists
-        .where((p) => !isLikedSongsPlaylistId(p.id))
-        .map((p) => p.id)
-        .toSet();
+    var orderChanged = nextOrder.length != _originalPlaylistOrder.length;
+    if (!orderChanged) {
+      for (var i = 0; i < nextOrder.length; i++) {
+        if (nextOrder[i] != _originalPlaylistOrder[i]) {
+          orderChanged = true;
+          break;
+        }
+      }
+    }
 
+    final prevAssignmentsLen = _playlistFolderIds.length;
+    final prevLastPlayedLen = _playlistLastPlayed.length;
     _playlistFolderIds.removeWhere((key, value) => !playlistIds.contains(key));
     _playlistLastPlayed.removeWhere((key, value) => !playlistIds.contains(key));
+    final assignmentsChanged = _playlistFolderIds.length != prevAssignmentsLen;
+    final lastPlayedChanged = _playlistLastPlayed.length != prevLastPlayedLen;
+
+    if (!orderChanged && !assignmentsChanged && !lastPlayedChanged) {
+      return;
+    }
+
+    if (orderChanged) {
+      _originalPlaylistOrder
+        ..clear()
+        ..addAll(nextOrder);
+    }
 
     notifyListeners();
-    _savePrefs(keys: const {_prefsAssignments, _prefsLastPlayed});
+    if (assignmentsChanged || lastPlayedChanged) {
+      _savePrefs(keys: {
+        if (assignmentsChanged) _prefsAssignments,
+        if (lastPlayedChanged) _prefsLastPlayed,
+      });
+    }
   }
 
   PlaylistFolder? getFolderById(String folderId) {
@@ -489,6 +513,13 @@ class LibraryFolderState extends ChangeNotifier {
       folderOrderIndex[_originalFolderOrder[i]] = i;
     }
 
+    final lastPlayedByFolder = <String, DateTime?>{
+      for (final folder in _folders) folder.id: _folderLastPlayed(assigned[folder.id]),
+    };
+    final lowerTitleByFolder = <String, String>{
+      for (final folder in _folders) folder.id: folder.title.toLowerCase(),
+    };
+
     final folders = List<PlaylistFolder>.from(_folders);
     folders.sort((a, b) {
       if (a.isPinned != b.isPinned) {
@@ -502,8 +533,8 @@ class LibraryFolderState extends ChangeNotifier {
 
       switch (_sortMode) {
         case LibrarySortMode.recent:
-          final aTime = _folderLastPlayed(assigned[a.id]);
-          final bTime = _folderLastPlayed(assigned[b.id]);
+          final aTime = lastPlayedByFolder[a.id];
+          final bTime = lastPlayedByFolder[b.id];
           if (aTime != null && bTime != null) {
             final cmp = bTime.compareTo(aTime);
             if (cmp != 0) return cmp;
@@ -515,7 +546,9 @@ class LibraryFolderState extends ChangeNotifier {
           final aIdx = folderOrderIndex[a.id] ?? 999999;
           final bIdx = folderOrderIndex[b.id] ?? 999999;
           if (aIdx != bIdx) return aIdx.compareTo(bIdx);
-          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          return (lowerTitleByFolder[a.id] ?? '').compareTo(
+            lowerTitleByFolder[b.id] ?? '',
+          );
 
         case LibrarySortMode.recentlyAdded:
           final aIdx = folderOrderIndex[a.id] ?? 999999;

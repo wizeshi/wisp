@@ -1328,9 +1328,16 @@ class _LyricsPreviewCard extends StatefulWidget {
 }
 
 class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
-  bool _hovering = false;
+  final ValueNotifier<bool> _hoveringNotifier = ValueNotifier<bool>(false);
   LyricsResult? _cachedLyricsRef;
   List<LyricsLine> _cachedNonEmptyLines = const [];
+  String? _lastDelayTrackId;
+
+  @override
+  void dispose() {
+    _hoveringNotifier.dispose();
+    super.dispose();
+  }
 
   List<LyricsLine> _getNonEmptyLines(LyricsResult lyrics) {
     if (!identical(_cachedLyricsRef, lyrics)) {
@@ -1400,8 +1407,17 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
     final fgSecondary = fgPrimary.withValues(alpha: 0.72);
     final btnColor = primary;
 
-    return Consumer<LyricsCartridge>(
-      builder: (context, lyricsCartridge, child) {
+    return Selector<
+      LyricsCartridge,
+      (LyricsFetchState, LyricsFetchState, double)
+    >(
+      selector: (_, c) => (
+        c.getState(track, LyricsSyncMode.word),
+        c.getState(track, LyricsSyncMode.line),
+        c.getDelaySecondsCached(track.id),
+      ),
+      builder: (context, _, child) {
+        final lyricsCartridge = context.read<LyricsCartridge>();
         final wordState = lyricsCartridge.getState(track, LyricsSyncMode.word);
         final lineState = lyricsCartridge.getState(track, LyricsSyncMode.line);
         if (!wordState.isLoading &&
@@ -1412,7 +1428,12 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
           });
         }
 
-        lyricsCartridge.ensureDelayLoaded(track.id);
+        if (_lastDelayTrackId != track.id) {
+          _lastDelayTrackId = track.id;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            lyricsCartridge.ensureDelayLoaded(track.id);
+          });
+        }
 
         final wordLyrics = wordState.lyrics;
         final lyrics = wordLyrics?.isWordSynced == true
@@ -1450,8 +1471,8 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
         return Column(
           children: [
             MouseRegion(
-              onEnter: (_) => setState(() => _hovering = true),
-              onExit: (_) => setState(() => _hovering = false),
+              onEnter: (_) => _hoveringNotifier.value = true,
+              onExit: (_) => _hoveringNotifier.value = false,
               child: _SectionCard(
                 backgroundColor: bgColor,
                 child: SizedBox(
@@ -1510,15 +1531,23 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                       Positioned(
                         right: 8,
                         bottom: 8,
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 160),
-                          opacity: (_hovering && lyrics != null) ? 1.0 : 0.0,
-                          child: IgnorePointer(
-                            ignoring: !_hovering || lyrics == null,
-                            child: SizedBox(
-                              width: 38,
-                              height: 38,
-                              child: GenericIconButton.filled(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _hoveringNotifier,
+                          builder: (context, hovering, child) =>
+                              AnimatedOpacity(
+                                duration: const Duration(milliseconds: 160),
+                                opacity: (hovering && lyrics != null)
+                                    ? 1.0
+                                    : 0.0,
+                                child: IgnorePointer(
+                                  ignoring: !hovering || lyrics == null,
+                                  child: child,
+                                ),
+                              ),
+                          child: SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: GenericIconButton.filled(
                                 mouseCursor: SystemMouseCursors.click,
                                 backgroundColor: btnColor,
                                 color: Theme.of(context).colorScheme.onPrimary,
@@ -1537,7 +1566,6 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                               ),
                             ),
                           ),
-                        ),
                       ),
                     ],
                   ),
@@ -1684,7 +1712,13 @@ class _QueuePreviewCard extends StatefulWidget {
 }
 
 class _QueuePreviewCardState extends State<_QueuePreviewCard> {
-  bool _hovering = false;
+  final ValueNotifier<bool> _hoveringNotifier = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _hoveringNotifier.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1714,8 +1748,8 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
         final btnColor = Theme.of(context).colorScheme.primary;
 
         return MouseRegion(
-          onEnter: (_) => setState(() => _hovering = true),
-          onExit: (_) => setState(() => _hovering = false),
+          onEnter: (_) => _hoveringNotifier.value = true,
+          onExit: (_) => _hoveringNotifier.value = false,
           child: _SectionCard(
             child: SizedBox(
               width: double.infinity,
@@ -1783,15 +1817,20 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                   Positioned(
                     right: 8,
                     bottom: 8,
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 160),
-                      opacity: (_hovering && upcoming.isNotEmpty) ? 1.0 : 0.0,
-                      child: IgnorePointer(
-                        ignoring: !_hovering || upcoming.isEmpty,
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: GenericIconButton.filled(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _hoveringNotifier,
+                      builder: (context, hovering, child) => AnimatedOpacity(
+                        duration: const Duration(milliseconds: 160),
+                        opacity: (hovering && upcoming.isNotEmpty) ? 1.0 : 0.0,
+                        child: IgnorePointer(
+                          ignoring: !hovering || upcoming.isEmpty,
+                          child: child,
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: 38,
+                        height: 38,
+                        child: GenericIconButton.filled(
                             mouseCursor: SystemMouseCursors.click,
                             backgroundColor: btnColor,
                             color: Theme.of(context).colorScheme.onPrimary,
@@ -1805,7 +1844,6 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                           ),
                         ),
                       ),
-                    ),
                   ),
                 ],
               ),

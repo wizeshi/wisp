@@ -18,6 +18,7 @@ import 'package:wisp/core/utils/liked_songs.dart';
 class MetadataManager extends ChangeNotifier {
   final Map<String, MetadataCartridge> _cartridges = {};
   List<MetadataCartridge>? _cachedAllCartridges;
+  List<MetadataCartridge>? _cachedAvailableCartridges;
   PreferencesProvider? _preferences;
   String _lastMetadataPrefsSignature = '';
 
@@ -55,6 +56,7 @@ class MetadataManager extends ChangeNotifier {
     _preferences = preferences;
     _lastMetadataPrefsSignature = _computeMetadataPrefsSignature(preferences);
     _preferences?.addListener(_onPreferencesChanged);
+    _cachedAvailableCartridges = null;
     notifyListeners();
   }
 
@@ -62,6 +64,7 @@ class MetadataManager extends ChangeNotifier {
     final nextSig = _computeMetadataPrefsSignature(_preferences);
     if (nextSig == _lastMetadataPrefsSignature) return;
     _lastMetadataPrefsSignature = nextSig;
+    _cachedAvailableCartridges = null;
     notifyListeners();
   }
 
@@ -86,6 +89,7 @@ class MetadataManager extends ChangeNotifier {
       return false;
     });
     _cachedAllCartridges = null;
+    _cachedAvailableCartridges = null;
   }
 
   /// Register or update a metadata cartridge.
@@ -96,6 +100,7 @@ class MetadataManager extends ChangeNotifier {
     }
     _cartridges[key] = cartridge;
     _cachedAllCartridges = null;
+    _cachedAvailableCartridges = null;
     logger.i('[MetadataManager] Registered cartridge: $key (${cartridge.displayName})');
     notifyListeners();
   }
@@ -105,6 +110,7 @@ class MetadataManager extends ChangeNotifier {
     final key = cartridgeId.toLowerCase();
     if (_cartridges.remove(key) != null) {
       _cachedAllCartridges = null;
+      _cachedAvailableCartridges = null;
       logger.i('[MetadataManager] Unregistered cartridge: $key');
       notifyListeners();
     }
@@ -117,6 +123,9 @@ class MetadataManager extends ChangeNotifier {
   /// Cartridges currently enabled according to user preferences,
   /// ordered by custom user priority (or default priority).
   List<MetadataCartridge> get availableCartridges {
+    final cached = _cachedAvailableCartridges;
+    if (cached != null) return cached;
+
     final prefs = _preferences;
     final enabled = _cartridges.values.where((p) {
       if (prefs == null) return true;
@@ -140,7 +149,7 @@ class MetadataManager extends ChangeNotifier {
       return bPrio.compareTo(aPrio);
     });
 
-    return List.unmodifiable(enabled);
+    return _cachedAvailableCartridges = List.unmodifiable(enabled);
   }
 
   /// Whether any metadata cartridge is currently enabled.
@@ -568,19 +577,42 @@ class MetadataManager extends ChangeNotifier {
     );
     final items = <PlaylistItem>[...?(playlist.songs)];
 
-    int offset = items.length;
-    while (offset < (playlist.total ?? 0)) {
-      final morePlaylist = await cartridge.getPlaylistInfo(
-        playlistId,
-        offset: offset,
-        limit: fetchLimit,
-        policy: MetadataFetchPolicy.refreshAlways,
-      );
-      final more = morePlaylist.songs ?? const <PlaylistItem>[];
-      if (more.isEmpty) break;
-      items.addAll(more);
-      offset = items.length;
-      if (more.length < fetchLimit || morePlaylist.hasMore == false) break;
+    final total = playlist.total ?? items.length;
+    if (items.length < total && items.isNotEmpty) {
+      final offsets = <int>[];
+      for (var off = items.length; off < total; off += fetchLimit) {
+        offsets.add(off);
+      }
+      const batchConcurrency = 3;
+      var stopFetching = false;
+      for (var i = 0; i < offsets.length && !stopFetching; i += batchConcurrency) {
+        final end = (i + batchConcurrency) < offsets.length
+            ? (i + batchConcurrency)
+            : offsets.length;
+        final batch = offsets.sublist(i, end);
+        final pages = await Future.wait(
+          batch.map(
+            (off) => cartridge.getPlaylistInfo(
+              playlistId,
+              offset: off,
+              limit: fetchLimit,
+              policy: MetadataFetchPolicy.refreshAlways,
+            ),
+          ),
+        );
+        for (final morePlaylist in pages) {
+          final more = morePlaylist.songs ?? const <PlaylistItem>[];
+          if (more.isEmpty) {
+            stopFetching = true;
+            break;
+          }
+          items.addAll(more);
+          if (more.length < fetchLimit || morePlaylist.hasMore == false) {
+            stopFetching = true;
+            break;
+          }
+        }
+      }
     }
 
     final full = GenericPlaylist(
@@ -652,19 +684,42 @@ class MetadataManager extends ChangeNotifier {
     );
     final items = <GenericSong>[...?(album.songs)];
 
-    int offset = items.length;
-    while (album.hasMore == true && offset < (album.total ?? 0)) {
-      final moreAlbum = await cartridge.getAlbumInfo(
-        albumId,
-        offset: offset,
-        limit: 50,
-        policy: MetadataFetchPolicy.refreshIfExpired,
-      );
-      final more = moreAlbum.songs ?? const <GenericSong>[];
-      if (more.isEmpty) break;
-      items.addAll(more);
-      offset = items.length;
-      if (more.length < 50) break;
+    final albumTotal = album.total ?? items.length;
+    if (album.hasMore == true && items.length < albumTotal && items.isNotEmpty) {
+      final offsets = <int>[];
+      for (var off = items.length; off < albumTotal; off += 50) {
+        offsets.add(off);
+      }
+      const batchConcurrency = 3;
+      var stopFetching = false;
+      for (var i = 0; i < offsets.length && !stopFetching; i += batchConcurrency) {
+        final end = (i + batchConcurrency) < offsets.length
+            ? (i + batchConcurrency)
+            : offsets.length;
+        final batch = offsets.sublist(i, end);
+        final pages = await Future.wait(
+          batch.map(
+            (off) => cartridge.getAlbumInfo(
+              albumId,
+              offset: off,
+              limit: 50,
+              policy: MetadataFetchPolicy.refreshIfExpired,
+            ),
+          ),
+        );
+        for (final moreAlbum in pages) {
+          final more = moreAlbum.songs ?? const <GenericSong>[];
+          if (more.isEmpty) {
+            stopFetching = true;
+            break;
+          }
+          items.addAll(more);
+          if (more.length < 50) {
+            stopFetching = true;
+            break;
+          }
+        }
+      }
     }
 
     final full = GenericAlbum(
@@ -745,17 +800,55 @@ class MetadataManager extends ChangeNotifier {
     );
     items.addAll(freshFirst);
 
-    var offset = items.length;
-    while (true) {
-      final page = await cartridge.getUserSavedTracks(
-        limit: limit,
-        offset: offset,
-        policy: MetadataFetchPolicy.refreshIfExpired,
-      );
-      if (page.isEmpty) break;
-      items.addAll(page);
-      offset = items.length;
-      if (page.length < limit) break;
+    final totalLiked = cartridge.likedTracksTotalCount;
+    if (freshFirst.length >= limit) {
+      if (totalLiked != null && totalLiked > items.length) {
+        final offsets = <int>[];
+        for (var off = items.length; off < totalLiked; off += limit) {
+          offsets.add(off);
+        }
+        const batchConcurrency = 3;
+        var stopFetching = false;
+        for (var i = 0; i < offsets.length && !stopFetching; i += batchConcurrency) {
+          final end = (i + batchConcurrency) < offsets.length
+              ? (i + batchConcurrency)
+              : offsets.length;
+          final batch = offsets.sublist(i, end);
+          final pages = await Future.wait(
+            batch.map(
+              (off) => cartridge.getUserSavedTracks(
+                limit: limit,
+                offset: off,
+                policy: MetadataFetchPolicy.refreshIfExpired,
+              ),
+            ),
+          );
+          for (final page in pages) {
+            if (page.isEmpty) {
+              stopFetching = true;
+              break;
+            }
+            items.addAll(page);
+            if (page.length < limit) {
+              stopFetching = true;
+              break;
+            }
+          }
+        }
+      } else {
+        var offset = items.length;
+        while (true) {
+          final page = await cartridge.getUserSavedTracks(
+            limit: limit,
+            offset: offset,
+            policy: MetadataFetchPolicy.refreshIfExpired,
+          );
+          if (page.isEmpty) break;
+          items.addAll(page);
+          offset = items.length;
+          if (page.length < limit) break;
+        }
+      }
     }
 
     setLikedTracksFromItems(items);
@@ -883,7 +976,7 @@ class MetadataManager extends ChangeNotifier {
 
   final Map<String, Future<String?>> _canvasFutureCache = {};
 
-  /// Get canvas background video URL for track.
+  /// Get canvas background video URL for track (deduplicates concurrent in-flight lookups).
   Future<String?> getCanvasUrl(String trackId, {String? cartridgeId, String? source}) {
     final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     final cacheKey = '${cartridge.cartridgeId}:$trackId';
@@ -891,11 +984,13 @@ class MetadataManager extends ChangeNotifier {
     if (existing != null) {
       return existing;
     }
-    if (_canvasFutureCache.length > 200) {
-      _canvasFutureCache.remove(_canvasFutureCache.keys.first);
-    }
     final future = cartridge.getCanvasUrl(trackId);
     _canvasFutureCache[cacheKey] = future;
+    future.whenComplete(() {
+      if (identical(_canvasFutureCache[cacheKey], future)) {
+        _canvasFutureCache.remove(cacheKey);
+      }
+    });
     return future;
   }
 

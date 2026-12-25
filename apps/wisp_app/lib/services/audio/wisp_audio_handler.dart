@@ -152,7 +152,17 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   bool _keepPositionBetweenRestarts = false;
   AudioQuality _preferredAudioQuality = AudioQuality.auto;
   ActiveTrackQualityInfo? _activeTrackQuality;
+  static const int _maxTrackQualityCacheEntries = 200;
   final Map<String, ActiveTrackQualityInfo> _trackQualityCache = {};
+
+  void _cacheTrackQuality(String key, ActiveTrackQualityInfo quality) {
+    if (key.isEmpty) return;
+    _trackQualityCache.remove(key);
+    _trackQualityCache[key] = quality;
+    while (_trackQualityCache.length > _maxTrackQualityCacheEntries) {
+      _trackQualityCache.remove(_trackQualityCache.keys.first);
+    }
+  }
   int _savedPositionMs = 0;
   int _lastSessionSaveMs = 0;
 
@@ -176,12 +186,18 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   // bookkeeping only — the engine owns whatever slots/players it needs to
   // actually hold the preloaded audio.
   int _preloadGeneration = 0;
-  bool _isPreloadInProgress = false;
+  Future<void>? _preloadFuture;
+  bool get _isPreloadInProgress => _preloadFuture != null;
+  bool _isCrossfadePending = false;
   int? _preloadedNextIndex;
   GenericSong? _preloadedNextTrack;
   String? _lastFailedPreloadTrackId;
   int _lastPreloadFailureMs = 0;
   static const Duration _preloadRetryCooldown = Duration(seconds: 2);
+  static const int _audioServiceQueueWindowRadius = 25;
+  List<String> _lastBroadcastQueueIds = const [];
+  int _lastBroadcastWindowStart = -1;
+  int _lastBroadcastWindowEnd = -1;
 
   // Explicit "the user asked to pause" intent. A position tick from the
   // engine can arrive just as pause() is being processed; without this a
@@ -290,7 +306,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (!enabled) {
       _savedPositionMs = 0;
     }
-    _saveQueue();
+    _saveQueue(queueChanged: false);
     notifyListeners();
   }
 
@@ -329,10 +345,15 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   List<AudioOutputDevice> get outputDevices => _availableOutputDevices;
   AudioOutputDevice? get activeOutputDevice => _activeOutputDevice;
 
-  ConnectPlaybackSnapshot buildConnectSnapshot() {
+  ConnectPlaybackSnapshot buildConnectSnapshot({
+    bool includeOriginalQueue = true,
+    bool includeResolvedYoutubeIds = true,
+  }) {
     return ConnectPlaybackSnapshot(
       queue: List<GenericSong>.from(_queue),
-      originalQueue: List<GenericSong>.from(_originalQueue),
+      originalQueue: includeOriginalQueue
+          ? List<GenericSong>.from(_originalQueue)
+          : const <GenericSong>[],
       currentIndex: _currentIndex,
       positionMs: position.inMilliseconds,
       durationMs: duration.inMilliseconds,
@@ -341,7 +362,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       repeatMode: _repeatMode.toString(),
       playbackContext: _playbackContext,
       volume: _engineVolume,
-      resolvedYoutubeIds: getResolvedYoutubeIdsForTracks(_queue),
+      resolvedYoutubeIds: includeResolvedYoutubeIds
+          ? getResolvedYoutubeIdsForTracks(_queue)
+          : const <String, String>{},
     );
   }
 
@@ -574,10 +597,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
 
     if (changed) {
-      _broadcastQueue();
-      _broadcastPlaybackState();
-      _updateMediaItem();
-      notifyListeners();
+      // Sub-calls above (seek, skipToQueueItem, play, pause, setShuffleEnabled,
+      // setRepeatMode, setQueue, setVolume) already broadcast/notify for their
+      // own mutations; only emit directly when duration changed directly.
+      if (delta.durationMs != null && delta.queue == null) {
+        _updateMediaItem();
+        notifyListeners();
+      }
     }
   }
 
@@ -815,15 +841,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     if (!_engineIsTransitioning) {
       final effectiveTrackDuration = duration > Duration.zero ? duration : engineState.duration;
-      unawaited(
-        _maybeSchedulePreload(engineState.position, effectiveTrackDuration),
-      );
+      _maybeSchedulePreload(engineState.position, effectiveTrackDuration);
       if (_crossfadeEnabled) {
-        unawaited(
-          _maybeStartCrossfadeTransition(
-            engineState.position,
-            effectiveTrackDuration,
-          ),
+        _maybeStartCrossfadeTransition(
+          engineState.position,
+          effectiveTrackDuration,
         );
       }
     }
@@ -847,7 +869,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _lastPositionUpdateMs = nowMs;
     if (_keepPositionBetweenRestarts && nowMs - _lastSessionSaveMs > 10000) {
       _lastSessionSaveMs = nowMs;
-      _saveQueue();
+      _saveQueue(queueChanged: false);
     }
     if (!_disposed) {
       _positionNotifier.value = position;
@@ -948,7 +970,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _updateMediaSessionPosition(
       position,
       DateTime.now().millisecondsSinceEpoch,
-      force: true,
+      force: false,
     );
   }
 
@@ -1062,20 +1084,21 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     int nextIndex,
     GenericSong nextTrack, {
     Duration timeout = const Duration(seconds: 5),
-    Duration pollInterval = const Duration(milliseconds: 150),
   }) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (_isPreloadReady(nextIndex, nextTrack)) return true;
-      await Future.delayed(pollInterval);
+    if (_isPreloadReady(nextIndex, nextTrack)) return true;
+    final pending = _preloadFuture;
+    if (pending != null) {
+      try {
+        await pending.timeout(timeout);
+      } catch (_) {}
     }
     return _isPreloadReady(nextIndex, nextTrack);
   }
 
-  Future<void> _maybeSchedulePreload(
+  void _maybeSchedulePreload(
     Duration position,
     Duration trackDuration,
-  ) async {
+  ) {
     if (!_playlistPlaybackEnabled ||
         !_engineIsPlaying ||
         _userPaused ||
@@ -1105,7 +1128,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final nextTrack = _queue[nextIndex];
 
     if (_isPreloadReady(nextIndex, nextTrack)) return;
-    if (_isPreloadInProgress) return;
+    if (_preloadFuture != null) return;
     if (_lastFailedPreloadTrackId == nextTrack.id &&
         DateTime.now().millisecondsSinceEpoch - _lastPreloadFailureMs <
             _preloadRetryCooldown.inMilliseconds) {
@@ -1115,17 +1138,21 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     unawaited(_scheduleNextTrackPreload());
   }
 
-  Future<void> _scheduleNextTrackPreload() async {
-    if (!_playlistPlaybackEnabled || _queue.isEmpty || _currentIndex < 0 || _repeatMode == RepeatMode.one) {
-      return;
+  Future<void> _scheduleNextTrackPreload() {
+    if (!_playlistPlaybackEnabled ||
+        _queue.isEmpty ||
+        _currentIndex < 0 ||
+        _repeatMode == RepeatMode.one) {
+      return Future<void>.value();
     }
-    if (_isPreloadInProgress) return;
+    final existing = _preloadFuture;
+    if (existing != null) return existing;
 
     final nextIndex = _nextQueueIndex();
     if (nextIndex == null) {
       _clearPreloadBookkeeping();
       unawaited(_engine.clearPreload());
-      return;
+      return Future<void>.value();
     }
 
     final generation = ++_preloadGeneration;
@@ -1135,47 +1162,55 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (_lastFailedPreloadTrackId == nextTrack.id &&
         DateTime.now().millisecondsSinceEpoch - _lastPreloadFailureMs <
             _preloadRetryCooldown.inMilliseconds) {
-      return;
+      return Future<void>.value();
     }
 
     _preloadedNextIndex = nextIndex;
     _preloadedNextTrack = nextTrack;
-    _isPreloadInProgress = true;
 
-    try {
-      final source = await _getPlaybackSourceWithRetry(nextTrack);
-      if (source == null) {
-        throw Exception('Could not get audio source for ${nextTrack.title}');
+    late final Future<void> run;
+    run = () async {
+      try {
+        final source = await _getPlaybackSourceWithRetry(nextTrack);
+        if (source == null) {
+          throw Exception('Could not get audio source for ${nextTrack.title}');
+        }
+
+        // Validate before handing anything to the engine — a track change or
+        // queue mutation may have made this preload stale while we awaited
+        // network I/O above.
+        final stillValid =
+            generation == _preloadGeneration &&
+            trackChangeToken == _trackChangeToken &&
+            _preloadedNextIndex == nextIndex &&
+            _preloadedNextTrack?.id == nextTrack.id;
+        if (!stillValid) return;
+
+        await _engine.preloadNext(source);
+        _lastFailedPreloadTrackId = null;
+      } catch (e) {
+        logger.w('[Audio/Player] Preload failed', error: e);
+        _clearPreloadBookkeeping();
+        _lastFailedPreloadTrackId = nextTrack.id;
+        _lastPreloadFailureMs = DateTime.now().millisecondsSinceEpoch;
+        unawaited(_engine.clearPreload());
+      } finally {
+        if (identical(_preloadFuture, run)) {
+          _preloadFuture = null;
+        }
       }
-
-      // Validate before handing anything to the engine — a track change or
-      // queue mutation may have made this preload stale while we awaited
-      // network I/O above.
-      final stillValid =
-          generation == _preloadGeneration &&
-          trackChangeToken == _trackChangeToken &&
-          _preloadedNextIndex == nextIndex &&
-          _preloadedNextTrack?.id == nextTrack.id;
-      if (!stillValid) return;
-
-      await _engine.preloadNext(source);
-      _lastFailedPreloadTrackId = null;
-    } catch (e) {
-      logger.w('[Audio/Player] Preload failed', error: e);
-      _clearPreloadBookkeeping();
-      _lastFailedPreloadTrackId = nextTrack.id;
-      _lastPreloadFailureMs = DateTime.now().millisecondsSinceEpoch;
-      unawaited(_engine.clearPreload());
-    } finally {
-      _isPreloadInProgress = false;
-    }
+    }();
+    _preloadFuture = run;
+    return run;
   }
 
-  Future<void> _maybeStartCrossfadeTransition(
+  void _maybeStartCrossfadeTransition(
     Duration position,
     Duration trackDuration,
-  ) async {
-    if (_isTrackTransitioning || _engineIsTransitioning) return;
+  ) {
+    if (_isCrossfadePending || _isTrackTransitioning || _engineIsTransitioning) {
+      return;
+    }
     if (!_crossfadeEnabled || _currentTrack == null || _userPaused) return;
     if (_repeatMode == RepeatMode.one) return;
     if (trackDuration <= Duration.zero) return;
@@ -1193,16 +1228,25 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (nextIndex == null) return;
     final nextTrack = _queue[nextIndex];
 
-    if (!_isPreloadReady(nextIndex, nextTrack)) {
-      _preloadedNextIndex = nextIndex;
-      _preloadedNextTrack = nextTrack;
-      await _scheduleNextTrackPreload();
-      if (!await _waitForPreloadReady(nextIndex, nextTrack)) return;
-    }
+    _isCrossfadePending = true;
+    unawaited(
+      () async {
+        try {
+          if (!_isPreloadReady(nextIndex, nextTrack)) {
+            _preloadedNextIndex = nextIndex;
+            _preloadedNextTrack = nextTrack;
+            await _scheduleNextTrackPreload();
+            if (!await _waitForPreloadReady(nextIndex, nextTrack)) return;
+          }
 
-    if (_engineIsTransitioning || _userPaused) return;
-    _markTrackFinished(_currentTrack, _trackChangeToken);
-    await _transitionToNext();
+          if (_engineIsTransitioning || _userPaused) return;
+          _markTrackFinished(_currentTrack, _trackChangeToken);
+          await _transitionToNext();
+        } finally {
+          _isCrossfadePending = false;
+        }
+      }(),
+    );
   }
 
   /// Asks the engine to swap onto whatever it already has preloaded. All
@@ -1246,16 +1290,20 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         : null;
     _errorMessage = null;
     _updateMediaItem();
+    _maybeRefreshBroadcastQueueWindow();
+    final stateChanged = _state != PlaybackState.playing;
     _setState(PlaybackState.playing);
-    _broadcastPlaybackState();
-    _ensureRpcTimer();
-    _ensureMprisTimer();
-    _updateDiscordPresence(force: true);
-    _saveQueue();
+    if (!stateChanged) {
+      _broadcastPlaybackState();
+      _ensureRpcTimer();
+      _ensureMprisTimer();
+      _updateDiscordPresence(force: true);
+      notifyListeners();
+    }
+    _saveQueue(queueChanged: false);
     _queueCaching(nextTrack);
-    notifyListeners();
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: nextIndex));
-    unawaited(_maybeSchedulePreload(Duration.zero, _lastKnownDuration ?? duration));
+    _maybeSchedulePreload(Duration.zero, _lastKnownDuration ?? duration);
 
     try {
       await _engine.transitionToPreloaded(play: true);
@@ -1272,7 +1320,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _gaplessPlaybackEnabled = enabled;
     await _engine.updateSettings(_buildEngineSettings());
     if (_playlistPlaybackEnabled) {
-      unawaited(_maybeSchedulePreload(position, duration));
+      _maybeSchedulePreload(position, duration);
     } else {
       _clearPreloadBookkeeping();
       unawaited(_engine.clearPreload());
@@ -1285,7 +1333,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _crossfadeEnabled = enabled;
     await _engine.updateSettings(_buildEngineSettings());
     if (_playlistPlaybackEnabled) {
-      unawaited(_maybeSchedulePreload(position, duration));
+      _maybeSchedulePreload(position, duration);
     } else {
       _clearPreloadBookkeeping();
       unawaited(_engine.clearPreload());
@@ -1414,8 +1462,56 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   void _broadcastQueue() {
     _refreshCachedQueues();
+    _pushMediaSessionQueueWindow(force: false);
+  }
+
+  void _maybeRefreshBroadcastQueueWindow() {
+    if (_queue.isEmpty) return;
+    final anchor = _currentIndex < 0 ? 0 : _currentIndex;
+    final needsRefresh =
+        _lastBroadcastWindowStart < 0 ||
+        (anchor - _lastBroadcastWindowStart < 5 && _lastBroadcastWindowStart > 0) ||
+        (_lastBroadcastWindowEnd - anchor < 5 && _lastBroadcastWindowEnd < _queue.length);
+    if (needsRefresh) {
+      _pushMediaSessionQueueWindow(force: false);
+    }
+  }
+
+  void _pushMediaSessionQueueWindow({required bool force}) {
     try {
-      queue.add(_queue.map(_toMediaItem).toList());
+      if (_queue.isEmpty) {
+        if (!force && _lastBroadcastQueueIds.isEmpty) return;
+        _lastBroadcastQueueIds = const [];
+        _lastBroadcastWindowStart = 0;
+        _lastBroadcastWindowEnd = 0;
+        queue.add(const []);
+        return;
+      }
+      final anchor = _currentIndex.clamp(0, _queue.length - 1);
+      final start = (anchor - _audioServiceQueueWindowRadius).clamp(0, _queue.length);
+      final end = (anchor + _audioServiceQueueWindowRadius + 1).clamp(start, _queue.length);
+      final windowLen = end - start;
+      var same = !force &&
+          windowLen == _lastBroadcastQueueIds.length &&
+          start == _lastBroadcastWindowStart &&
+          end == _lastBroadcastWindowEnd;
+      if (same) {
+        for (var i = 0; i < windowLen; i++) {
+          if (_queue[start + i].id != _lastBroadcastQueueIds[i]) {
+            same = false;
+            break;
+          }
+        }
+      }
+      if (same) return;
+      _lastBroadcastWindowStart = start;
+      _lastBroadcastWindowEnd = end;
+      _lastBroadcastQueueIds = [
+        for (var i = start; i < end; i++) _queue[i].id,
+      ];
+      queue.add([
+        for (var i = start; i < end; i++) _toMediaItem(_queue[i]),
+      ]);
     } catch (_) {}
   }
 
@@ -1659,23 +1755,26 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _currentTrack = track;
       _updateActiveQualityForTrack(track);
       _forcePositionUpdate(position);
-      _setState(play ? PlaybackState.playing : PlaybackState.paused);
-      _broadcastPlaybackState();
-      if (play) {
-        _ensureRpcTimer();
-        _ensureMprisTimer();
-      } else {
-        _stopMprisTimer();
+      _maybeRefreshBroadcastQueueWindow();
+      final nextState = play ? PlaybackState.playing : PlaybackState.paused;
+      final stateChanged = _state != nextState;
+      _setState(nextState);
+      if (!stateChanged) {
+        _broadcastPlaybackState();
+        if (play) {
+          _ensureRpcTimer();
+          _ensureMprisTimer();
+        } else {
+          _stopMprisTimer();
+        }
+        _updateDiscordPresence(force: true);
+        notifyListeners();
       }
-      _updateDiscordPresence(force: true);
-      _saveQueue();
+      _saveQueue(queueChanged: false);
       _queueCaching(track);
-      notifyListeners();
       if (play) {
         unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: safeIndex));
-        unawaited(
-          _maybeSchedulePreload(position, _lastKnownDuration ?? duration),
-        );
+        _maybeSchedulePreload(position, _lastKnownDuration ?? duration);
       }
     } catch (e) {
       logger.e('[Audio/Player] Track load error', error: e);
@@ -1727,23 +1826,19 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     );
   }
 
-  bool _isFetchingDJSimilarTracks = false;
+  Future<bool>? _djFetchFuture;
 
-  Future<bool> _tryAppendDJSimilarTracks() async {
-    if (!isDJMode || _queue.isEmpty) return false;
-    if (_isFetchingDJSimilarTracks) {
-      while (_isFetchingDJSimilarTracks) {
-        await Future.delayed(const Duration(milliseconds: 100));
-      }
-      return true;
-    }
+  Future<bool> _tryAppendDJSimilarTracks() {
+    if (!isDJMode || _queue.isEmpty) return Future<bool>.value(false);
+    final existing = _djFetchFuture;
+    if (existing != null) return existing;
 
     final metadata = _metadataManager;
     if (metadata == null) {
       logger.w(
         '[Audio/DJ] Cannot fetch similar tracks: MetadataManager not bound',
       );
-      return false;
+      return Future<bool>.value(false);
     }
 
     final lastTrack = _queue.last;
@@ -1754,89 +1849,95 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       logger.d(
         '[Audio/DJ] Cartridge for ${lastTrack.source} does not support recommendations, skipping similar tracks',
       );
-      return false;
+      return Future<bool>.value(false);
     }
 
     final cleanId = lastTrack.id.startsWith('spotify:track:')
         ? lastTrack.id.split(':').last
         : lastTrack.id;
 
-    _isFetchingDJSimilarTracks = true;
-    try {
-      logger.i(
-        '[Audio/DJ] Fetching similar tracks for end of queue: ${lastTrack.title} ($cleanId)',
-      );
-      final similar = await metadata.getSimilarTracks(
-        cleanId,
-        source: lastTrack.source,
-      );
-      if (similar == null || similar.isEmpty) {
-        logger.w('[Audio/DJ] getSimilarTracks returned null or empty');
+    late final Future<bool> run;
+    run = () async {
+      try {
+        logger.i(
+          '[Audio/DJ] Fetching similar tracks for end of queue: ${lastTrack.title} ($cleanId)',
+        );
+        final similar = await metadata.getSimilarTracks(
+          cleanId,
+          source: lastTrack.source,
+        );
+        if (similar == null || similar.isEmpty) {
+          logger.w('[Audio/DJ] getSimilarTracks returned null or empty');
+          return false;
+        }
+
+        final existingIds = _queue.map((t) => t.id).toSet();
+        final newTracks = <GenericSong>[];
+
+        for (final item in similar) {
+          if (!existingIds.contains(item.id)) {
+            newTracks.add(
+              GenericSong(
+                id: item.id,
+                source: item.source,
+                title: item.title,
+                artists: item.artists,
+                thumbnailUrl: item.thumbnailUrl,
+                explicit: item.explicit,
+                durationSecs: item.durationSecs,
+                album: item.album,
+              ),
+            );
+          }
+        }
+
+        final tracksToAdd = newTracks.isNotEmpty
+            ? newTracks
+            : similar
+                  .where((t) => t.id != lastTrack.id)
+                  .map(
+                    (item) => GenericSong(
+                      id: item.id,
+                      source: item.source,
+                      title: item.title,
+                      artists: item.artists,
+                      thumbnailUrl: item.thumbnailUrl,
+                      explicit: item.explicit,
+                      durationSecs: item.durationSecs,
+                      album: item.album,
+                    ),
+                  )
+                  .toList();
+
+        if (tracksToAdd.isEmpty) {
+          return false;
+        }
+
+        _queue.addAll(tracksToAdd);
+        _broadcastQueue();
+        _saveQueue();
+        _invalidatePlaybackPrefetch();
+        notifyListeners();
+        _maybeSchedulePreload(position, duration);
+        logger.i(
+          '[Audio/DJ] Appended ${tracksToAdd.length} similar tracks to queue',
+        );
+        return true;
+      } catch (e, stack) {
+        logger.e(
+          '[Audio/DJ] Failed to fetch and append similar tracks',
+          error: e,
+          stackTrace: stack,
+        );
         return false;
-      }
-
-      final existingIds = _queue.map((t) => t.id).toSet();
-      final newTracks = <GenericSong>[];
-
-      for (final item in similar) {
-        if (!existingIds.contains(item.id)) {
-          newTracks.add(
-            GenericSong(
-              id: item.id,
-              source: item.source,
-              title: item.title,
-              artists: item.artists,
-              thumbnailUrl: item.thumbnailUrl,
-              explicit: item.explicit,
-              durationSecs: item.durationSecs,
-              album: item.album,
-            ),
-          );
+      } finally {
+        if (identical(_djFetchFuture, run)) {
+          _djFetchFuture = null;
         }
       }
-
-      final tracksToAdd = newTracks.isNotEmpty
-          ? newTracks
-          : similar
-                .where((t) => t.id != lastTrack.id)
-                .map(
-                  (item) => GenericSong(
-                    id: item.id,
-                    source: item.source,
-                    title: item.title,
-                    artists: item.artists,
-                    thumbnailUrl: item.thumbnailUrl,
-                    explicit: item.explicit,
-                    durationSecs: item.durationSecs,
-                    album: item.album,
-                  ),
-                )
-                .toList();
-
-      if (tracksToAdd.isEmpty) {
-        return false;
-      }
-
-      _queue.addAll(tracksToAdd);
-      _broadcastQueue();
-      _saveQueue();
-      _invalidatePlaybackPrefetch();
-      notifyListeners();
-      unawaited(_maybeSchedulePreload(position, duration));
-      logger.i(
-        '[Audio/DJ] Appended ${tracksToAdd.length} similar tracks to queue',
-      );
-      return true;
-    } catch (e, stack) {
-      logger.e(
-        '[Audio/DJ] Failed to fetch and append similar tracks',
-        error: e,
-        stackTrace: stack,
-      );
-      return false;
-    } finally {
-      _isFetchingDJSimilarTracks = false;
-    }
+    }();
+    _djFetchFuture = run;
+    return run;
   }
 
   Future<void> _reloadCurrentTrackSource() async {
@@ -1909,7 +2010,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
             trackId: track.id,
             videoId: cacheEntry?.videoId,
           );
-      _trackQualityCache[track.id] = quality;
+      _cacheTrackQuality(track.id, quality);
       if (track.id == _currentTrack?.id) {
         _activeTrackQuality = quality;
         notifyListeners();
@@ -1938,7 +2039,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
                   trackId: track.id,
                   videoId: cacheEntry?.videoId,
                 );
-            _trackQualityCache[track.id] = quality;
+            _cacheTrackQuality(track.id, quality);
             if (track.id == _currentTrack?.id) {
               _activeTrackQuality = quality;
               notifyListeners();
@@ -1970,6 +2071,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final resolved = await AudioResolver.instance.resolveTrack(
       track,
       preferredQuality: _preferredAudioQuality,
+      orderedSources: orderedAudioSources,
     );
     if (resolved == null) return null;
 
@@ -1990,11 +2092,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
               sampleRate: resolved.stream.sampleRate,
               bitrate: resolved.stream.bitrate,
             );
-        _trackQualityCache[track.id] = quality;
-        _trackQualityCache[resolved.mediaId] = quality;
+        _cacheTrackQuality(track.id, quality);
+        _cacheTrackQuality(resolved.mediaId, quality);
         if (track.id == _currentTrack?.id) {
           _activeTrackQuality = quality;
-          notifyListeners();
+          if (!_isTrackTransitioning) notifyListeners();
         }
         return PlaybackSource(
           uri: Uri.file(resolvedCachedPath),
@@ -2017,13 +2119,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       sampleRate: resolved.stream.sampleRate,
       bitrate: resolved.stream.bitrate,
     );
-    _trackQualityCache[track.id] = quality;
+    _cacheTrackQuality(track.id, quality);
     if (resolved.mediaId.isNotEmpty) {
-      _trackQualityCache[resolved.mediaId] = quality;
+      _cacheTrackQuality(resolved.mediaId, quality);
     }
     if (track.id == _currentTrack?.id) {
       _activeTrackQuality = quality;
-      notifyListeners();
+      if (!_isTrackTransitioning) notifyListeners();
     }
 
     // Stream through AudioStreamingProxy to assemble HLS playlists / decrypt / spool
@@ -2138,30 +2240,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _queueTrackCache(track);
     }
 
-    if (_currentIndex + 1 < _queue.length) {
-      _preResolveNextTrack(_queue[_currentIndex + 1]);
-    }
-
     _schedulePreCacheUpcomingTracks();
-  }
-
-  Future<void> _preResolveNextTrack(GenericSong track) async {
-    if (!_isOnline) return;
-
-    final cacheManager = AudioCacheManager.instance;
-    if (cacheManager.isTrackCached(track.id)) {
-      return;
-    }
-
-    try {
-      await AudioResolver.instance.resolveTrack(
-        track,
-        preferredQuality: _preferredAudioQuality,
-      );
-      logger.d('[Audio/Player] Pre-resolved next track URL: ${track.title}');
-    } catch (e) {
-      logger.w('[Audio/Player] Failed to pre-resolve next track', error: e);
-    }
   }
 
   Future<void> _queueTrackCache(GenericSong track) async {
@@ -2349,7 +2428,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _ensureMprisTimer();
     _updateDiscordPresence(force: true);
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
-    unawaited(_maybeSchedulePreload(position, duration));
+    _maybeSchedulePreload(position, duration);
   }
 
   @override
@@ -2359,7 +2438,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       await _engine.pause();
     } catch (_) {}
     _setState(PlaybackState.paused);
-    _saveQueue(immediate: true);
+    _saveQueue(immediate: true, queueChanged: false);
   }
 
   Future<void> togglePlayPause() async {
@@ -2385,7 +2464,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _savedPositionMs = position.inMilliseconds;
       _forcePositionUpdate(position);
       _broadcastPlaybackState();
-      _saveQueue();
+      _saveQueue(queueChanged: false);
       return;
     }
     await _engine.seek(position);
@@ -2397,7 +2476,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     unawaited(_engine.clearPreload());
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
     if (_engineIsPlaying) {
-      unawaited(_maybeSchedulePreload(position, duration));
+      _maybeSchedulePreload(position, duration);
     }
   }
 
@@ -2803,7 +2882,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       return;
     }
     _repeatMode = mode;
-    _saveQueue();
+    _saveQueue(queueChanged: false);
     notifyListeners();
     _clearPreloadBookkeeping();
     unawaited(_engine.clearPreload());
@@ -2964,7 +3043,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
   }
 
-  Future<void> _saveQueue({bool immediate = false}) async {
+  Future<void> _saveQueue({
+    bool immediate = false,
+    bool queueChanged = true,
+  }) async {
     try {
       final currentPosMs = !_keepPositionBetweenRestarts
           ? 0
@@ -2981,7 +3063,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         repeatMode: _repeatMode,
         playbackContext: _playbackContext,
       );
-      PlaybackSessionStore.instance.saveSession(session, immediate: immediate);
+      PlaybackSessionStore.instance.saveSession(
+        session,
+        immediate: immediate,
+        queueChanged: queueChanged,
+      );
     } catch (e) {
       logger.e('[Audio/Player] Save queue error', error: e);
     }

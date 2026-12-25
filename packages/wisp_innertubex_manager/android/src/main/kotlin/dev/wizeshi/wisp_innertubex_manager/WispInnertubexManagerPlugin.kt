@@ -54,38 +54,52 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
     private lateinit var context: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val httpClient = HttpClient(OkHttp) {
-        engine {
-            config {
-                connectTimeout(15, TimeUnit.SECONDS)
-                readTimeout(0, TimeUnit.MILLISECONDS)
-                callTimeout(0, TimeUnit.MILLISECONDS)
+    private var httpClientInitialized = false
+    private val httpClient by lazy {
+        httpClientInitialized = true
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    connectTimeout(15, TimeUnit.SECONDS)
+                    readTimeout(30, TimeUnit.SECONDS)
+                    callTimeout(45, TimeUnit.SECONDS)
+                }
             }
-        }
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                isLenient = true
-            })
+            install(ContentNegotiation) {
+                json(Json {
+                    ignoreUnknownKeys = true
+                    isLenient = true
+                })
+            }
         }
     }
 
-    private val innerTube = InnerTube(httpClient)
-    private val configStore = RemotePlayerConfigStore(httpClient, PlayerConfigRepository.disabled())
-    private val cipherService = YouTubeCipherService(httpClient, configStore)
-    private val extractor = InnerTubeExtractor(
-        configParser = YtConfigParserImpl(
-            httpClient = httpClient,
+    private var innerTubeInitialized = false
+    private val innerTube by lazy {
+        innerTubeInitialized = true
+        InnerTube(httpClient).also {
+            it.locale = resolveSafeYouTubeLocale()
+        }
+    }
+    private val configStore by lazy {
+        RemotePlayerConfigStore(httpClient, PlayerConfigRepository.disabled())
+    }
+    private var cipherServiceInitialized = false
+    private val cipherService by lazy {
+        cipherServiceInitialized = true
+        YouTubeCipherService(httpClient, configStore)
+    }
+    private val extractor by lazy {
+        InnerTubeExtractor(
+            configParser = YtConfigParserImpl(
+                httpClient = httpClient,
+                innerTube = innerTube,
+                remotePlayerConfigStore = configStore,
+                cipherService = cipherService
+            ),
+            cipherService = cipherService,
             innerTube = innerTube,
-            remotePlayerConfigStore = configStore,
-            cipherService = cipherService
-        ),
-        cipherService = cipherService,
-        innerTube = innerTube,
-    )
-
-    init {
-        innerTube.locale = resolveSafeYouTubeLocale()
+        )
     }
 
     private val jsonParser = Json {
@@ -245,17 +259,18 @@ class WispInnertubexManagerPlugin : FlutterPlugin, MethodCallHandler {
         context = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "dev.wizeshi.wisp/innertubex_android")
         channel.setMethodCallHandler(this)
-        scope.launch(Dispatchers.IO) {
-            runCatching { extractor.prewarm() }
-        }
     }
 
     override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        if (!cipherServiceInitialized && !innerTubeInitialized && !httpClientInitialized) {
+            scope.cancel()
+            return
+        }
         scope.launch(Dispatchers.IO) {
-            runCatching { cipherService.dispose() }
-            runCatching { innerTube.close() }
-            runCatching { httpClient.close() }
+            if (cipherServiceInitialized) runCatching { cipherService.dispose() }
+            if (innerTubeInitialized) runCatching { innerTube.close() }
+            if (httpClientInitialized) runCatching { httpClient.close() }
             scope.cancel()
         }
     }

@@ -471,29 +471,67 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _buildMobileContent(String effectiveSource) {
     final colors = context.colors;
-    return WispListView(
+    final isTrackOnly = (_tracks.isNotEmpty &&
+        _artists.isEmpty &&
+        _albums.isEmpty &&
+        _playlists.isEmpty);
+    final activeTab = isTrackOnly ? SearchTab.tracks : _selectedTab;
+    final itemCount = switch (activeTab) {
+      SearchTab.tracks => _tracks.length,
+      SearchTab.artists => _artists.length,
+      SearchTab.albums => _albums.length,
+      SearchTab.playlists => _playlists.length,
+    };
+
+    return WispCustomScrollView(
       controller: _scrollController,
-      padding: EdgeInsets.fromLTRB(
-        16,
-        4,
-        16,
-        mobileBottomBarPadding(context, extra: 16),
-      ),
-      children: [
-        Text(
-          'Best Match',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Best Match',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildMobileBestMatchCard(),
+                const SizedBox(height: 12),
+                _buildMobileTypePills(effectiveSource),
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 8),
-        _buildMobileBestMatchCard(),
-        const SizedBox(height: 12),
-        _buildMobileTypePills(effectiveSource),
-        const SizedBox(height: 10),
-        _buildMobileSelectedTypeList(effectiveSource),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverFixedExtentList(
+            itemExtent: 54,
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final row = switch (activeTab) {
+                  SearchTab.tracks => _buildMobileTrackRow(_tracks[index]),
+                  SearchTab.artists => _buildMobileArtistRow(_artists[index]),
+                  SearchTab.albums => _buildMobileAlbumRow(_albums[index]),
+                  SearchTab.playlists =>
+                    _buildMobilePlaylistRow(_playlists[index]),
+                };
+                return RepaintBoundary(child: row);
+              },
+              childCount: itemCount,
+              addAutomaticKeepAlives: false,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: mobileBottomBarPadding(context, extra: 16)),
+        ),
       ],
     );
   }
@@ -604,57 +642,6 @@ class _SearchViewState extends State<SearchView> {
     );
   }
 
-  Widget _buildMobileSelectedTypeList(String effectiveSource) {
-    final isTrackOnly = (_tracks.isNotEmpty &&
-        _artists.isEmpty &&
-        _albums.isEmpty &&
-        _playlists.isEmpty);
-    if (isTrackOnly) {
-      return Column(
-        children: _tracks
-            .map((track) => RepaintBoundary(child: _buildMobileTrackRow(track)))
-            .toList(growable: false),
-      );
-    }
-
-    switch (_selectedTab) {
-      case SearchTab.tracks:
-        return Column(
-          children: _tracks
-              .map(
-                (track) => RepaintBoundary(child: _buildMobileTrackRow(track)),
-              )
-              .toList(growable: false),
-        );
-      case SearchTab.artists:
-        return Column(
-          children: _artists
-              .map(
-                (artist) =>
-                    RepaintBoundary(child: _buildMobileArtistRow(artist)),
-              )
-              .toList(growable: false),
-        );
-      case SearchTab.albums:
-        return Column(
-          children: _albums
-              .map(
-                (album) => RepaintBoundary(child: _buildMobileAlbumRow(album)),
-              )
-              .toList(growable: false),
-        );
-      case SearchTab.playlists:
-        return Column(
-          children: _playlists
-              .map(
-                (playlist) =>
-                    RepaintBoundary(child: _buildMobilePlaylistRow(playlist)),
-              )
-              .toList(growable: false),
-        );
-    }
-  }
-
   Widget _buildMobileTrackRow(GenericSong track) {
     final searchContext = PlaybackContext(
       type: PlaybackContextType.searchResults,
@@ -763,7 +750,7 @@ class _SearchViewState extends State<SearchView> {
             if (_artists.isNotEmpty) ...[
               CardRail(
                 title: 'Artists',
-                items: _artists.toList(),
+                items: _artists,
                 itemBuilder: (context, artist) {
                   return ArtistCard(artist: artist);
                 },
@@ -772,7 +759,7 @@ class _SearchViewState extends State<SearchView> {
             if (_albums.isNotEmpty) ...[
               CardRail(
                 title: 'Albums',
-                items: _albums.toList(),
+                items: _albums,
                 itemBuilder: (context, album) {
                   return AlbumCard(album: album);
                 },
@@ -781,7 +768,7 @@ class _SearchViewState extends State<SearchView> {
             if (_playlists.isNotEmpty) ...[
               CardRail(
                 title: 'Playlists',
-                items: _playlists.toList(),
+                items: _playlists,
                 itemBuilder: (context, playlist) {
                   return PlaylistCard(playlist: playlist);
                 },
@@ -1131,42 +1118,52 @@ class _SearchViewState extends State<SearchView> {
         final history = context.read<SearchState>().history;
         if (history.isEmpty) return _buildPromptState();
 
-        return WispListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            8,
-            16,
-            mobileBottomBarPadding(context, extra: 16),
-          ),
-          children: [
-            // Header row
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Recent searches',
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+        return WispCustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              sliver: SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Recent searches',
+                        style: TextStyle(
+                          color: context.colors.textSecondary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                    GenericTextButton(
+                      onPressed: _searchState.clearHistory,
+                      foregroundColor: context.colors.textMuted,
+                      textStyle: const TextStyle(fontSize: 12),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: const Text('Clear all'),
+                    ),
+                  ],
                 ),
-                GenericTextButton(
-                  onPressed: _searchState.clearHistory,
-                  foregroundColor: context.colors.textMuted,
-                  textStyle: const TextStyle(fontSize: 12),
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: const Text('Clear all'),
-                ),
-              ],
+              ),
             ),
-            const SizedBox(height: 4),
-            ...history.map((query) => _buildMobileHistoryItem(query)),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.builder(
+                itemCount: history.length,
+                addAutomaticKeepAlives: false,
+                itemBuilder: (context, index) =>
+                    _buildMobileHistoryItem(history[index]),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: mobileBottomBarPadding(context, extra: 16),
+              ),
+            ),
           ],
         );
       },

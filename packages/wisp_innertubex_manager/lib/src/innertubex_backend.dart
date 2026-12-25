@@ -218,12 +218,15 @@ class InnerTubeXBackend {
     }
   }
 
+  static const Duration _defaultRpcTimeout = Duration(seconds: 20);
+
   Future<Map<String, dynamic>> resolveStream(
     String videoId, {
     String? quality,
     String? client,
     bool? allowProgressive,
     bool? allowSabr,
+    Duration? timeout,
   }) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('resolveStream', {
@@ -247,7 +250,7 @@ class InnerTubeXBackend {
       final uri = queryParams.isEmpty
           ? Uri.parse('$baseUrl/resolve/$videoId')
           : Uri.parse('$baseUrl/resolve/$videoId').replace(queryParameters: queryParams);
-      final res = await _client.get(uri);
+      final res = await _client.get(uri).timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Failed to resolve stream: ${res.statusCode}');
       }
@@ -255,7 +258,7 @@ class InnerTubeXBackend {
     });
   }
 
-  Future<List<InnerTubeSearchResult>> search(String query, {String? type, int limit = 20}) async {
+  Future<List<InnerTubeSearchResult>> search(String query, {String? type, int limit = 20, Duration? timeout}) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('search', {
         'query': query,
@@ -272,7 +275,7 @@ class InnerTubeXBackend {
         Uri.parse('$baseUrl/search'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'query': query, 'type': type, 'limit': limit}),
-      );
+      ).timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Search failed with status ${res.statusCode}');
       }
@@ -282,7 +285,7 @@ class InnerTubeXBackend {
     });
   }
 
-  Future<InnerTubeTrack> getTrackDetails(String videoId) async {
+  Future<InnerTubeTrack> getTrackDetails(String videoId, {Duration? timeout}) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('getTrackDetails', {'videoId': videoId});
       return InnerTubeTrack.fromJson(Map<String, dynamic>.from(res as Map));
@@ -290,7 +293,9 @@ class InnerTubeXBackend {
 
     return _idleTracker.runTracked(() async {
       await ensureStarted();
-      final res = await _client.get(Uri.parse('$baseUrl/track/$videoId'));
+      final res = await _client
+          .get(Uri.parse('$baseUrl/track/$videoId'))
+          .timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Track fetch failed with status ${res.statusCode}');
       }
@@ -298,7 +303,7 @@ class InnerTubeXBackend {
     });
   }
 
-  Future<InnerTubeAlbum> getAlbumDetails(String browseId) async {
+  Future<InnerTubeAlbum> getAlbumDetails(String browseId, {Duration? timeout}) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('getAlbumDetails', {'browseId': browseId});
       return InnerTubeAlbum.fromJson(Map<String, dynamic>.from(res as Map));
@@ -306,7 +311,9 @@ class InnerTubeXBackend {
 
     return _idleTracker.runTracked(() async {
       await ensureStarted();
-      final res = await _client.get(Uri.parse('$baseUrl/album/$browseId'));
+      final res = await _client
+          .get(Uri.parse('$baseUrl/album/$browseId'))
+          .timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Album fetch failed with status ${res.statusCode}');
       }
@@ -314,7 +321,7 @@ class InnerTubeXBackend {
     });
   }
 
-  Future<InnerTubeArtist> getArtistDetails(String browseId) async {
+  Future<InnerTubeArtist> getArtistDetails(String browseId, {Duration? timeout}) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('getArtistDetails', {'browseId': browseId});
       return InnerTubeArtist.fromJson(Map<String, dynamic>.from(res as Map));
@@ -322,7 +329,9 @@ class InnerTubeXBackend {
 
     return _idleTracker.runTracked(() async {
       await ensureStarted();
-      final res = await _client.get(Uri.parse('$baseUrl/artist/$browseId'));
+      final res = await _client
+          .get(Uri.parse('$baseUrl/artist/$browseId'))
+          .timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Artist fetch failed with status ${res.statusCode}');
       }
@@ -330,7 +339,7 @@ class InnerTubeXBackend {
     });
   }
 
-  Future<InnerTubePlaylist> getPlaylistDetails(String browseId) async {
+  Future<InnerTubePlaylist> getPlaylistDetails(String browseId, {Duration? timeout}) async {
     if (Platform.isAndroid) {
       final res = await _androidChannel.invokeMethod('getPlaylistDetails', {'browseId': browseId});
       return InnerTubePlaylist.fromJson(Map<String, dynamic>.from(res as Map));
@@ -338,7 +347,9 @@ class InnerTubeXBackend {
 
     return _idleTracker.runTracked(() async {
       await ensureStarted();
-      final res = await _client.get(Uri.parse('$baseUrl/playlist/$browseId'));
+      final res = await _client
+          .get(Uri.parse('$baseUrl/playlist/$browseId'))
+          .timeout(timeout ?? _defaultRpcTimeout);
       if (res.statusCode != 200) {
         throw InnerTubeXBackendException('Playlist fetch failed with status ${res.statusCode}');
       }

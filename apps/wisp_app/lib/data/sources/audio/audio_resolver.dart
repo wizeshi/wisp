@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:wisp/core/utils/logger.dart';
@@ -62,6 +63,17 @@ class AudioResolver {
   _orderedSourcesResolver;
   final Future<String?> Function(String trackId)? _isrcLookup;
 
+  final Map<String, Future<AudioResolvedStream?>> _inFlightResolutions = {};
+  final LinkedHashMap<String, ({AudioResolvedStream result, DateTime expiresAt})>
+  _recentResolutions = LinkedHashMap();
+  static const int _maxRecentResolutions = 32;
+  static const Duration _recentResolutionTtl = Duration(minutes: 2);
+
+  /// Clears the short-lived in-memory resolution cache.
+  void clearRecentResolutions() {
+    _recentResolutions.clear();
+  }
+
   /// Resolves an audio stream for [track] across registered audio cartridges.
   ///
   /// Cascade priority:
@@ -72,6 +84,8 @@ class AudioResolver {
     GenericSong track, {
     PreferencesProvider? preferences,
     AudioQuality? preferredQuality,
+    List<AudioSource>? orderedSources,
+    bool bypassCache = false,
   }) async {
     final artistNames = track.artists.map((a) => a.name).toList();
     final canonicalKey = AudioMappingStore.canonicalKey(
@@ -81,8 +95,59 @@ class AudioResolver {
 
     final effectiveQuality =
         preferredQuality ?? preferences?.preferredAudioQuality ?? AudioQuality.auto;
+    final requestKey = '$canonicalKey|${effectiveQuality.name}';
 
-    final orderedSources = await _orderedSourcesResolver(preferences);
+    if (!bypassCache && orderedSources == null) {
+      final cached = _recentResolutions.remove(requestKey);
+      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+        _recentResolutions[requestKey] = cached;
+        return cached.result;
+      }
+    }
+
+    final inFlight = _inFlightResolutions[requestKey];
+    if (inFlight != null && !bypassCache) {
+      return inFlight;
+    }
+
+    final future = _resolveTrackInternal(
+      track: track,
+      artistNames: artistNames,
+      canonicalKey: canonicalKey,
+      effectiveQuality: effectiveQuality,
+      preferences: preferences,
+      providedSources: orderedSources,
+    );
+    _inFlightResolutions[requestKey] = future;
+    try {
+      final resolved = await future;
+      if (resolved != null) {
+        if (_recentResolutions.length >= _maxRecentResolutions) {
+          _recentResolutions.remove(_recentResolutions.keys.first);
+        }
+        _recentResolutions[requestKey] = (
+          result: resolved,
+          expiresAt: DateTime.now().add(_recentResolutionTtl),
+        );
+      }
+      return resolved;
+    } finally {
+      if (identical(_inFlightResolutions[requestKey], future)) {
+        _inFlightResolutions.remove(requestKey);
+      }
+    }
+  }
+
+  Future<AudioResolvedStream?> _resolveTrackInternal({
+    required GenericSong track,
+    required List<String> artistNames,
+    required String canonicalKey,
+    required AudioQuality effectiveQuality,
+    PreferencesProvider? preferences,
+    List<AudioSource>? providedSources,
+  }) async {
+    final orderedSources =
+        providedSources ?? await _orderedSourcesResolver(preferences);
     if (orderedSources.isEmpty) {
       logger.w('[AudioResolver] No audio cartridges currently enabled');
       return null;

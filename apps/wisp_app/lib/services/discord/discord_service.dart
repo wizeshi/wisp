@@ -614,7 +614,6 @@ class DiscordService extends ChangeNotifier {
 
   void _setConnectionState(DiscordConnectionState next) {
     if (_connectionState == next) {
-      notifyListeners();
       return;
     }
     _connectionState = next;

@@ -52,7 +52,7 @@ class WispNavigation extends StatefulWidget {
 
 class _WispNavigationState extends State<WispNavigation> {
   bool _isCollapsed = false;
-  bool _isHoveringHeader = false;
+  final ValueNotifier<bool> _hoveringHeaderNotifier = ValueNotifier<bool>(false);
   bool _layoutCollapsed = false;
   LibraryState? _observedLibraryState;
   LibraryFolderState? _observedFolderState;
@@ -97,6 +97,7 @@ class _WispNavigationState extends State<WispNavigation> {
     _observedLibraryState?.removeListener(_invalidateLibraryCache);
     _observedFolderState?.removeListener(_invalidateLibraryCache);
     _observedLocalPlaylistState?.removeListener(_invalidateLibraryCache);
+    _hoveringHeaderNotifier.dispose();
     super.dispose();
   }
 
@@ -313,38 +314,41 @@ class _WispNavigationState extends State<WispNavigation> {
           children: [
             Expanded(
               child: MouseRegion(
-                onEnter: (_) => setState(() => _isHoveringHeader = true),
-                onExit: (_) => setState(() => _isHoveringHeader = false),
+                onEnter: (_) => _hoveringHeaderNotifier.value = true,
+                onExit: (_) => _hoveringHeaderNotifier.value = false,
                 child: Row(
                   spacing: 4,
                   children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 85),
-                      curve: Curves.easeOut,
-                      width: _isHoveringHeader ? 24 : 0,
-                      child: ClipRect(
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 100),
-                          opacity: _isHoveringHeader ? 1 : 0,
-                          child: IgnorePointer(
-                            ignoring: !_isHoveringHeader,
-                            child: GenericIconButton(
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minHeight: 24,
-                                minWidth: 24,
-                                maxHeight: 24,
-                                maxWidth: 24,
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _hoveringHeaderNotifier,
+                      builder: (context, isHovering, _) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 85),
+                        curve: Curves.easeOut,
+                        width: isHovering ? 24 : 0,
+                        child: ClipRect(
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 100),
+                            opacity: isHovering ? 1 : 0,
+                            child: IgnorePointer(
+                              ignoring: !isHovering,
+                              child: GenericIconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minHeight: 24,
+                                  minWidth: 24,
+                                  maxHeight: 24,
+                                  maxWidth: 24,
+                                ),
+                                tooltip: 'Collapse Sidebar',
+                                icon: Icon(
+                                  Symbols.left_panel_close,
+                                  color: colors.textPrimary,
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  setState(() => _isCollapsed = !_isCollapsed);
+                                },
                               ),
-                              tooltip: 'Collapse Sidebar',
-                              icon: Icon(
-                                Symbols.left_panel_close,
-                                color: colors.textPrimary,
-                                size: 20,
-                              ),
-                              onPressed: () {
-                                setState(() => _isCollapsed = !_isCollapsed);
-                              },
                             ),
                           ),
                         ),
@@ -462,23 +466,25 @@ class _WispNavigationState extends State<WispNavigation> {
   Widget _buildCollapsedViewSelector() {
     final colors = context.colors;
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHoveringHeader = true),
-      onExit: (_) => setState(() => _isHoveringHeader = false),
+      onEnter: (_) => _hoveringHeaderNotifier.value = true,
+      onExit: (_) => _hoveringHeaderNotifier.value = false,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _isHoveringHeader
-              ? GenericIconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minHeight: 32,
-                    minWidth: 32,
-                    maxHeight: 32,
-                    maxWidth: 32,
-                  ),
-                  tooltip: 'Expand Sidebar',
-                  icon: Icon(
-                    Symbols.left_panel_open,
+          ValueListenableBuilder<bool>(
+            valueListenable: _hoveringHeaderNotifier,
+            builder: (context, isHovering, _) => isHovering
+                ? GenericIconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minHeight: 32,
+                      minWidth: 32,
+                      maxHeight: 32,
+                      maxWidth: 32,
+                    ),
+                    tooltip: 'Expand Sidebar',
+                    icon: Icon(
+                      Symbols.left_panel_open,
                     color: colors.textPrimary,
                     size: 28,
                   ),
@@ -498,6 +504,7 @@ class _WispNavigationState extends State<WispNavigation> {
                     size: 28,
                   ),
                 ),
+          ),
         ],
       ),
     );

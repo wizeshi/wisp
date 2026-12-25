@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -13,6 +14,8 @@ class EngineInstallMetadata {
   final String source;
   final String? fileName;
   final String? manifestVersion;
+  final int? fileSize;
+  final int? fileModifiedMs;
 
   const EngineInstallMetadata({
     this.version,
@@ -21,6 +24,8 @@ class EngineInstallMetadata {
     this.source = 'github',
     this.fileName,
     this.manifestVersion,
+    this.fileSize,
+    this.fileModifiedMs,
   });
 
   EngineInstallMetadata copyWith({
@@ -30,6 +35,8 @@ class EngineInstallMetadata {
     String? source,
     String? fileName,
     String? manifestVersion,
+    int? fileSize,
+    int? fileModifiedMs,
   }) {
     return EngineInstallMetadata(
       version: version ?? this.version,
@@ -38,6 +45,8 @@ class EngineInstallMetadata {
       source: source ?? this.source,
       fileName: fileName ?? this.fileName,
       manifestVersion: manifestVersion ?? this.manifestVersion,
+      fileSize: fileSize ?? this.fileSize,
+      fileModifiedMs: fileModifiedMs ?? this.fileModifiedMs,
     );
   }
 
@@ -49,6 +58,8 @@ class EngineInstallMetadata {
         'source': source,
         if (fileName != null) 'fileName': fileName,
         if (manifestVersion != null) 'manifestVersion': manifestVersion,
+        if (fileSize != null) 'fileSize': fileSize,
+        if (fileModifiedMs != null) 'fileModifiedMs': fileModifiedMs,
       };
 
   factory EngineInstallMetadata.fromJson(Map<String, dynamic> json) {
@@ -61,6 +72,8 @@ class EngineInstallMetadata {
       source: (json['source'] as String?) ?? 'github',
       fileName: json['fileName'] as String?,
       manifestVersion: json['manifestVersion'] as String?,
+      fileSize: (json['fileSize'] as num?)?.toInt(),
+      fileModifiedMs: (json['fileModifiedMs'] as num?)?.toInt(),
     );
   }
 
@@ -271,12 +284,45 @@ class JarInspectionResult {
 class EngineFileUtils {
   EngineFileUtils._();
 
-  static Future<String> computeFileSha256(File file) async {
-    final digest = await sha256.bind(file.openRead()).first;
+  static Future<String> computeFileSha256(File file) {
+    final path = file.path;
+    return Isolate.run(() => _computeSha256InIsolate(path));
+  }
+
+  static Future<String> computeFileSha256Cached(
+    File file,
+    EngineInstallMetadata? meta,
+  ) async {
+    if (meta != null &&
+        meta.sha256 != null &&
+        meta.sha256!.isNotEmpty &&
+        meta.fileSize != null &&
+        meta.fileModifiedMs != null) {
+      try {
+        final stat = await file.stat();
+        if (stat.size == meta.fileSize &&
+            stat.modified.millisecondsSinceEpoch == meta.fileModifiedMs) {
+          return meta.sha256!.toLowerCase();
+        }
+      } catch (_) {}
+    }
+    return computeFileSha256(file);
+  }
+
+  static Future<String> _computeSha256InIsolate(String path) async {
+    final digest = await sha256.bind(File(path).openRead()).first;
     return digest.toString().toLowerCase();
   }
 
-  static Future<JarInspectionResult> inspectJarFile(File file) async {
+  static Future<JarInspectionResult> inspectJarFile(File file) {
+    final path = file.path;
+    return Isolate.run(() => _inspectJarFileInIsolate(path));
+  }
+
+  static Future<JarInspectionResult> _inspectJarFileInIsolate(
+    String path,
+  ) async {
+    final file = File(path);
     if (!await file.exists()) {
       return const JarInspectionResult(
         isValid: false,

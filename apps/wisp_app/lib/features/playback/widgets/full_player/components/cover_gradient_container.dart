@@ -48,7 +48,8 @@ class CoverGradientContainer extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         gradientLayer,
-        if (background != null) Positioned.fill(child: background!),
+        if (background != null)
+          Positioned.fill(child: RepaintBoundary(child: background!)),
         child,
       ],
     );

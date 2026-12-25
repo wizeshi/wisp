@@ -83,12 +83,19 @@ class _WindowedPositionNotifier extends ValueNotifier<int> {
   int _startMs = 0;
   int _endMs = 0;
   bool _hasBounds = false;
+  bool _discreteOnly = false;
   int _lastEdgeState = -2; // -1 = before, 0 = inside, 1 = after
 
-  void configureBounds(int startMs, int endMs) {
-    if (_hasBounds && _startMs == startMs && _endMs == endMs) return;
+  void configureBounds(int startMs, int endMs, {bool discreteOnly = false}) {
+    if (_hasBounds &&
+        _startMs == startMs &&
+        _endMs == endMs &&
+        _discreteOnly == discreteOnly) {
+      return;
+    }
     _startMs = startMs;
     _endMs = endMs;
+    _discreteOnly = discreteOnly;
     _hasBounds = true;
     _lastEdgeState = -2;
   }
@@ -99,7 +106,7 @@ class _WindowedPositionNotifier extends ValueNotifier<int> {
       return;
     }
     final int state = ms < _startMs ? -1 : (ms >= _endMs ? 1 : 0);
-    if (state != 0 && state == _lastEdgeState) {
+    if ((state != 0 || _discreteOnly) && state == _lastEdgeState) {
       return;
     }
     _lastEdgeState = state;
@@ -227,12 +234,17 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
       final firstStart = widget.line.words.isNotEmpty
           ? math.min(widget.line.startTimeMs, widget.line.words.first.startTimeMs)
           : widget.line.startTimeMs;
-      _windowedNotifier.configureBounds(firstStart, _effectiveLineEndMs);
+      _windowedNotifier.configureBounds(
+        firstStart,
+        _effectiveLineEndMs,
+        discreteOnly: false,
+      );
     } else {
       _wordRanges = const [];
       _windowedNotifier.configureBounds(
         widget.line.startTimeMs,
         _effectiveLineEndMs,
+        discreteOnly: true,
       );
     }
   }
@@ -498,23 +510,25 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
 
     if (!hasWords) {
       if (widget.isActive == null && hasLiveListenable) {
-        return ValueListenableBuilder<int>(
-          valueListenable: _windowedNotifier,
-          builder: (context, currentPos, _) {
-            final isLineActive = currentPos >= widget.line.startTimeMs &&
-                (widget.line.endTimeMs == null ||
-                    currentPos < widget.line.endTimeMs!);
-            return Text(
-              widget.line.content,
-              style: effectiveBaseStyle.copyWith(
-                color: isLineActive ? activeColor : inactiveColor,
-              ),
-              textAlign: textAlign,
-              maxLines: widget.maxLines,
-              overflow: effectiveOverflow,
-              softWrap: effectiveSoftWrap,
-            );
-          },
+        return RepaintBoundary(
+          child: ValueListenableBuilder<int>(
+            valueListenable: _windowedNotifier,
+            builder: (context, currentPos, _) {
+              final isLineActive = currentPos >= widget.line.startTimeMs &&
+                  (widget.line.endTimeMs == null ||
+                      currentPos < widget.line.endTimeMs!);
+              return Text(
+                widget.line.content,
+                style: effectiveBaseStyle.copyWith(
+                  color: isLineActive ? activeColor : inactiveColor,
+                ),
+                textAlign: textAlign,
+                maxLines: widget.maxLines,
+                overflow: effectiveOverflow,
+                softWrap: effectiveSoftWrap,
+              );
+            },
+          ),
         );
       }
 

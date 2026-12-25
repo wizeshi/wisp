@@ -45,6 +45,8 @@ class TextParser {
         _htmlEntityRegex.hasMatch(input));
   }
 
+  static final RegExp _singleNewlineRegex = RegExp(r'(?<!\n)\n(?!\n)');
+
   static List<InlineSpan> parse(
     BuildContext context,
     String input, {
@@ -52,7 +54,12 @@ class TextParser {
     TextStyle? linkStyle,
   }) {
     final spans = <InlineSpan>[];
+    if (!input.contains('<')) {
+      _appendTextSpan(spans, input, style);
+      return spans;
+    }
     var currentIndex = 0;
+    TextStyle? resolvedLinkStyle;
 
     for (final match in _anchorTagRegex.allMatches(input)) {
       if (match.start > currentIndex) {
@@ -70,6 +77,12 @@ class TextParser {
 
       if (cartridgeLink != null &&
           _supportedContextTypes.contains(cartridgeLink.type)) {
+        resolvedLinkStyle ??= (style ?? DefaultTextStyle.of(context).style)
+            .merge(
+              linkStyle ??
+                  TextStyle(color: Theme.of(context).colorScheme.primary),
+            );
+        final linkTextStyle = resolvedLinkStyle;
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
@@ -83,19 +96,13 @@ class TextParser {
                 source: cartridgeLink.source,
               ),
               builder: (isHovering) {
-                final baseStyle = style ?? DefaultTextStyle.of(context).style;
-                final resolvedLinkStyle = baseStyle.merge(
-                  linkStyle ??
-                      TextStyle(color: Theme.of(context).colorScheme.primary),
-                );
-
                 return Text(
                   innerText,
-                  style: resolvedLinkStyle.copyWith(
+                  style: linkTextStyle.copyWith(
                     decoration: isHovering
                         ? TextDecoration.underline
                         : TextDecoration.none,
-                    decorationColor: resolvedLinkStyle.color,
+                    decorationColor: linkTextStyle.color,
                   ),
                 );
               },
@@ -295,6 +302,5 @@ Widget buildParsedText(
 }
 
 String removeUselessSingleNewlines(String input) {
-  final RegExp singleNewline = RegExp(r'(?<!\n)\n(?!\n)');
-  return input.replaceAll(singleNewline, ' ');
+  return input.replaceAll(TextParser._singleNewlineRegex, ' ');
 }

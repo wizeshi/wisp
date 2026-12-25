@@ -1039,20 +1039,25 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
                 ),
               );
 
-              cardBody = BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                child: cardBody,
-              );
-
               return ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => FullScreenPlayer.show(builderContext),
-                    child: cardBody,
-                  ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => FullScreenPlayer.show(builderContext),
+                        child: cardBody,
+                      ),
+                    ),
+                  ],
                 ),
               );
             },

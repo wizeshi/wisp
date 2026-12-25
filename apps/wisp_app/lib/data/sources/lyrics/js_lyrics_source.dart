@@ -96,7 +96,7 @@ class JsLyricsSource extends LyricsSource {
         logger.i('[JsLyricsSource/$id] Cartridge returned null or empty data for "${song.title}"');
         return null;
       }
-      return _parseJsResult(raw, mode);
+      return await _parseJsResultAsync(raw, mode);
     } catch (e, stack) {
       logger.e('[JsLyricsSource/$id] Failed to get lyrics: $e', error: e, stackTrace: stack);
       return null;
@@ -109,6 +109,57 @@ class JsLyricsSource extends LyricsSource {
     LyricsSyncMode requestedMode,
   ) =>
       _parseJsResult(data, requestedMode);
+
+  Future<LyricsResult?> _parseJsResultAsync(
+    Map<String, dynamic> data,
+    LyricsSyncMode requestedMode,
+  ) async {
+    try {
+      final rawTtml = data['ttml']?.toString();
+      final isTtmlPayload =
+          rawTtml != null &&
+          rawTtml.trim().isNotEmpty &&
+          (data['format']?.toString().toLowerCase() == 'ttml' ||
+              !(data['lines'] is List && (data['lines'] as List).isNotEmpty));
+
+      if (!isTtmlPayload) {
+        return _parseJsResult(data, requestedMode);
+      }
+
+      final cartridgeKey =
+          (data['cartridge'] as String? ?? id).trim().toLowerCase();
+      final cartridgeName = data['cartridgeName'] as String? ?? name;
+      final parsed = await TtmlParser.parseAsync(
+        rawTtml,
+        defaultCartridgeName: cartridgeName,
+      );
+      final matchedType = LyricsCartridgeType.values
+          .where((e) => e.name.toLowerCase() == cartridgeKey)
+          .firstOrNull;
+      final result = LyricsResult(
+        cartridge: matchedType ?? LyricsCartridgeType.custom,
+        customCartridgeName:
+            matchedType == null ? cartridgeName : parsed.customCartridgeName,
+        syncMode: parsed.syncMode,
+        attribution: data['attribution'] as String? ?? parsed.attribution,
+        lines: parsed.lines,
+      );
+
+      if (result.lines.isEmpty) {
+        logger.w('[JsLyricsSource/$id] Lyrics result contained 0 valid lyric lines');
+        return null;
+      }
+
+      logger.i(
+        '[JsLyricsSource/$id] Parsed ${result.lines.length} lines from ${result.cartridgeLabel} (mode: ${result.syncMode.name})',
+      );
+
+      return result;
+    } catch (e, stack) {
+      logger.e('[JsLyricsSource/$id] Error parsing lyrics result: $e', error: e, stackTrace: stack);
+      return null;
+    }
+  }
 
   LyricsResult? _parseJsResult(
     Map<String, dynamic> data,

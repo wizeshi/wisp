@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -187,6 +188,31 @@ class ArtworkThumbnail extends StatelessWidget {
     this.semanticLabel,
   });
 
+  static const List<double> _cacheLogicalBuckets = <double>[
+    32,
+    48,
+    56,
+    64,
+    88,
+    128,
+    160,
+    224,
+    300,
+    400,
+    512,
+    640,
+    800,
+    1024,
+  ];
+
+  static double _quantizeCacheLogicalDim(double value) {
+    if (!value.isFinite || value <= 0) return ArtworkSize.small.logicalSize;
+    for (final bucket in _cacheLogicalBuckets) {
+      if (value <= bucket) return bucket;
+    }
+    return value;
+  }
+
   double get _renderSize => sizeOverride ?? size.logicalSize;
 
   @override
@@ -258,12 +284,40 @@ class ArtworkThumbnail extends StatelessWidget {
           resolvedH = size.logicalSize;
         }
 
+        final isUnconstrainedFullCover =
+            size == ArtworkSize.full &&
+            sizeOverride == null &&
+            (width == null || !width!.isFinite) &&
+            (height == null || !height!.isFinite);
+
+        final double resolvedCacheW;
+        if (width != null && width!.isFinite) {
+          resolvedCacheW = width!;
+        } else if (sizeOverride != null && sizeOverride!.isFinite) {
+          resolvedCacheW = sizeOverride!;
+        } else if (isUnconstrainedFullCover) {
+          resolvedCacheW = size.logicalSize;
+        } else {
+          resolvedCacheW = _quantizeCacheLogicalDim(resolvedW);
+        }
+
+        final double resolvedCacheH;
+        if (height != null && height!.isFinite) {
+          resolvedCacheH = height!;
+        } else if (sizeOverride != null && sizeOverride!.isFinite) {
+          resolvedCacheH = sizeOverride!;
+        } else if (isUnconstrainedFullCover) {
+          resolvedCacheH = size.logicalSize;
+        } else {
+          resolvedCacheH = _quantizeCacheLogicalDim(resolvedH);
+        }
+
         return _buildContent(
           context,
           resolvedW,
           resolvedH,
-          cacheLogicalW,
-          cacheLogicalH,
+          resolvedCacheW,
+          resolvedCacheH,
         );
       },
     );
@@ -281,6 +335,10 @@ class ArtworkThumbnail extends StatelessWidget {
         (cacheLogicalWidth * devicePixelRatio).round().clamp(1, 4096);
     final cacheHeight =
         (cacheLogicalHeight * devicePixelRatio).round().clamp(1, 4096);
+    final diskCacheWidth =
+        (cacheWidth <= 256 ? 512 : math.max(cacheWidth, 1024)).clamp(1, 4096);
+    final diskCacheHeight =
+        (cacheHeight <= 256 ? 512 : math.max(cacheHeight, 1024)).clamp(1, 4096);
 
     final minDim = renderWidth < renderHeight ? renderWidth : renderHeight;
     final resolvedBorderRadius =
@@ -296,6 +354,8 @@ class ArtworkThumbnail extends StatelessWidget {
         alignment: alignment,
         memCacheWidth: cacheWidth,
         memCacheHeight: cacheHeight,
+        maxWidthDiskCache: diskCacheWidth,
+        maxHeightDiskCache: diskCacheHeight,
         fadeInDuration: fadeInDuration ?? const Duration(milliseconds: 500),
         fadeOutDuration: fadeOutDuration ?? const Duration(milliseconds: 1000),
         useOldImageOnUrlChange: useOldImageOnUrlChange,

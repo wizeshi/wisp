@@ -232,6 +232,8 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   int? _lastNotifiedDelayMs;
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
+  int _lastBgActiveMask = 0;
+  final ValueNotifier<int> _effectivePositionMsNotifier = ValueNotifier<int>(0);
   bool _userInteracting = false;
   bool _autoScrollPaused = false;
   int _programmaticScrollDepth = 0;
@@ -416,6 +418,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     _detachClock();
     _positionTicker?.dispose();
     _disposeLines();
+    _effectivePositionMsNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -451,6 +454,9 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                 1000)
             .round();
     final effectivePosition = _effectivePositionMs(delayMs);
+    if (_effectivePositionMsNotifier.value != effectivePosition) {
+      _effectivePositionMsNotifier.value = effectivePosition;
+    }
 
     if (widget.lyricsRenderMode == LyricsSyncMode.unsynced) {
       final newIndex = widget.lyrics.lines.isEmpty ? -1 : 0;
@@ -473,16 +479,29 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
         : null;
     final previousWaitingDotsIndex = _previousWaitingDotsIndex;
 
-    final hasActiveWordTiming = widget.lyricsRenderMode == LyricsSyncMode.word &&
-        (timing.activeIndices.any((i) =>
-              i >= 0 &&
-              i < widget.lyrics.lines.length &&
-              (widget.lyrics.lines[i].hasWordTiming ||
-                  widget.lyrics.lines[i].hasBackground)) ||
-            (timing.activeIndex >= 0 &&
-                timing.activeIndex < widget.lyrics.lines.length &&
-                (widget.lyrics.lines[timing.activeIndex].hasWordTiming ||
-                    widget.lyrics.lines[timing.activeIndex].hasBackground)));
+    var bgActiveMask = 0;
+    for (final i in timing.activeIndices) {
+      if (i >= 0 &&
+          i < widget.lyrics.lines.length &&
+          widget.lyrics.lines[i].hasBackground) {
+        final line = widget.lyrics.lines[i];
+        for (var b = 0; b < line.background.length; b++) {
+          final bg = line.background[b];
+          final bgStart = bg.startTimeMs;
+          int? resolvedBgEnd = bg.endTimeMs;
+          if (resolvedBgEnd == null && bg.words.isNotEmpty) {
+            final lastWord = bg.words.last;
+            resolvedBgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
+          }
+          resolvedBgEnd ??= (line.endTimeMs ?? (bgStart + 2000));
+          if (effectivePosition >= bgStart &&
+              effectivePosition < resolvedBgEnd) {
+            bgActiveMask |= 1 << (b & 30);
+          }
+        }
+      }
+    }
+    final bgStateChanged = bgActiveMask != _lastBgActiveMask;
     final fadeOutChanged = timing.shouldFadePreviousLine &&
         (timing.fadeOutProgress - _lastNotifiedFadeOut).abs() > 0.002;
     final waitingDotsChanged = timing.showWaitingDots &&
@@ -492,13 +511,14 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
         waitingDotsIndex != previousWaitingDotsIndex ||
         delayMs != _lastNotifiedDelayMs;
 
-    if (!hasActiveWordTiming &&
+    if (!bgStateChanged &&
         !fadeOutChanged &&
         !waitingDotsChanged &&
         !indicesChanged) {
       return;
     }
 
+    _lastBgActiveMask = bgActiveMask;
     _previousWaitingDotsIndex = waitingDotsIndex;
     _lastNotifiedDelayMs = delayMs;
     _lastNotifiedFadeOut = timing.shouldFadePreviousLine
@@ -808,6 +828,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                   index: index,
                   syncMode: widget.lyricsRenderMode,
                   frameListenable: _lineTimingNotifiers[index],
+                  positionMsListenable: _effectivePositionMsNotifier,
                   activeFontSize: widget.activeFontSize,
                   inactiveFontSize: widget.inactiveFontSize,
                   activeColor: widget.activeColor,
@@ -850,6 +871,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
   final int index;
   final LyricsSyncMode syncMode;
   final ValueListenable<LyricsFrame> frameListenable;
+  final ValueListenable<int>? positionMsListenable;
   final ValueChanged<Duration> onSeek;
   final double activeFontSize;
   final double inactiveFontSize;
@@ -863,6 +885,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
     required this.index,
     required this.syncMode,
     required this.frameListenable,
+    this.positionMsListenable,
     required this.onSeek,
     required this.activeFontSize,
     required this.inactiveFontSize,
@@ -878,6 +901,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
 
 class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
   late List<List<TextSelection>> _bgWordRanges;
+  late List<LyricsLine> _cachedBgLines;
 
   String _formatBgContent(String content) {
     final trimmed = content.trim();
@@ -905,6 +929,22 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
     _bgWordRanges = widget.line.background
         .map((bg) => resolveWordRanges(_formatBgContent(bg.content), bg.words))
         .toList();
+    _cachedBgLines = widget.line.background.map((bg) {
+      final bgStart = bg.startTimeMs;
+      int? resolvedBgEnd = bg.endTimeMs;
+      if (resolvedBgEnd == null && bg.words.isNotEmpty) {
+        final lastWord = bg.words.last;
+        resolvedBgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
+      }
+      resolvedBgEnd ??= (widget.line.endTimeMs ?? (bgStart + 2000));
+      return LyricsLine(
+        content: _formatBgContent(bg.content),
+        startTimeMs: bgStart,
+        endTimeMs: resolvedBgEnd,
+        words: bg.words,
+        speaker: widget.line.speaker,
+      );
+    }).toList(growable: false);
   }
 
   @override
@@ -959,7 +999,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
         }
 
         final baseStyle = TextStyle(
-          color: color,
+          color: color.withValues(alpha: (color.a * opacity).clamp(0.0, 1.0)),
           fontSize: fontSize,
           fontWeight: fontWeight,
           height: 1.1,
@@ -979,7 +1019,9 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
             widget.line.hasWordTiming) {
           textContent = WordFillLyricsLine(
             line: widget.line,
-            positionMs: frame.positionMs,
+            positionMs:
+                widget.positionMsListenable == null ? frame.positionMs : null,
+            positionMsListenable: widget.positionMsListenable,
             textStyle: effectiveBaseStyle,
             activeColor: widget.activeColor.withValues(alpha: opacity),
             inactiveColor: widget.activeColor.withValues(alpha: 0.45 * opacity),
@@ -1002,10 +1044,12 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
             ? LyricsBackgroundVocals(
                 line: widget.line,
                 bgWordRanges: _bgWordRanges,
+                cachedBgLines: _cachedBgLines,
                 formatContent: _formatBgContent,
                 isSynced: isSynced,
                 isLineActive: isLineActive,
                 positionMs: frame.positionMs,
+                positionMsListenable: widget.positionMsListenable,
                 baseOpacity: opacity,
                 effectiveBaseStyle: effectiveBaseStyle,
                 fontSize: fontSize,
@@ -1030,25 +1074,21 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
                 children: [textContent, backgroundContent],
               );
 
-        final lineWidget = AnimatedOpacity(
-          duration: const Duration(milliseconds: 220),
-          opacity: opacity,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              mouseCursor: canSeek
-                  ? SystemMouseCursors.click
-                  : SystemMouseCursors.basic,
-              onTap: canSeek
-                  ? () => widget.onSeek(
-                      Duration(
-                        milliseconds: widget.line.startTimeMs + frame.delayMs,
-                      ),
-                    )
-                  : null,
-              child: Align(alignment: alignment, child: fullContent),
-            ),
+        final lineWidget = Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            mouseCursor: canSeek
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onTap: canSeek
+                ? () => widget.onSeek(
+                    Duration(
+                      milliseconds: widget.line.startTimeMs + frame.delayMs,
+                    ),
+                  )
+                : null,
+            child: Align(alignment: alignment, child: fullContent),
           ),
         );
 

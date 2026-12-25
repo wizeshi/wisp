@@ -33,13 +33,14 @@ class WispToastHost extends StatefulWidget {
   /// Finds the [WispToastManager] in the nearest ancestor or falls back to
   /// the root navigator context.
   static WispToastManager? maybeOf(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_WispToastScope>();
+    final scope = context.getInheritedWidgetOfExactType<_WispToastScope>();
     if (scope != null) return scope.manager;
 
     // Fallback to navigatorKey context if available and different
     final rootContext = NavigationHistory.instance.navigatorKey.currentContext;
     if (rootContext != null && rootContext != context) {
-      final rootScope = rootContext.dependOnInheritedWidgetOfExactType<_WispToastScope>();
+      final rootScope = rootContext
+          .getInheritedWidgetOfExactType<_WispToastScope>();
       if (rootScope != null) return rootScope.manager;
     }
     return _activeHostState;
@@ -62,7 +63,15 @@ class _WispToastHostState extends State<WispToastHost>
     implements WispToastManager {
   static const int _maxVisibleToasts = 3;
   final List<_ActiveToast> _toasts = [];
+  final ValueNotifier<List<_ActiveToast>> _toastsNotifier =
+      ValueNotifier<List<_ActiveToast>>(const []);
   bool _isHovering = false;
+
+  void _emitToasts() {
+    _toastsNotifier.value = _toasts.isEmpty
+        ? const []
+        : List<_ActiveToast>.unmodifiable(_toasts);
+  }
 
   @override
   void initState() {
@@ -79,6 +88,7 @@ class _WispToastHostState extends State<WispToastHost>
       toast.dispose();
     }
     _toasts.clear();
+    _toastsNotifier.dispose();
     super.dispose();
   }
 
@@ -117,9 +127,8 @@ class _WispToastHostState extends State<WispToastHost>
       controller: controller,
     );
 
-    setState(() {
-      _toasts.add(activeToast);
-    });
+    _toasts.add(activeToast);
+    _emitToasts();
 
     controller.forward();
 
@@ -163,9 +172,8 @@ class _WispToastHostState extends State<WispToastHost>
 
     toast.controller.reverse().then((_) {
       if (!mounted) return;
-      setState(() {
-        _toasts.remove(toast);
-      });
+      _toasts.remove(toast);
+      _emitToasts();
       toast.dispose();
     });
   }
@@ -180,7 +188,6 @@ class _WispToastHostState extends State<WispToastHost>
 
   @override
   Widget build(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
     final isDesktop = !context.isCompactWidth;
     final uiScale = WispUiScaleScope.scaleOf(context);
     final desktopTop = (isWindowsPlatform || Platform.isMacOS) &&
@@ -193,38 +200,53 @@ class _WispToastHostState extends State<WispToastHost>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          widget.child,
-          if (_toasts.isNotEmpty)
-            Positioned(
-              top: isDesktop
-                  ? desktopTop
-                  : mediaQuery.padding.top + 12,
-              right: 16,
-              left: isDesktop ? null : 16,
-              width: isDesktop ? 380 : null,
-              child: MouseRegion(
-                onEnter: (_) => _pauseTimers(),
-                onExit: (_) => _resumeTimers(),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: isDesktop
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.stretch,
+          RepaintBoundary(child: widget.child),
+          RepaintBoundary(
+            child: ValueListenableBuilder<List<_ActiveToast>>(
+              valueListenable: _toastsNotifier,
+              builder: (context, toasts, _) {
+                if (toasts.isEmpty) return const SizedBox.shrink();
+                final topPadding = isDesktop
+                    ? desktopTop
+                    : MediaQuery.paddingOf(context).top + 12;
+                return Stack(
+                  fit: StackFit.expand,
                   children: [
-                    for (final toast in _toasts)
-                      Padding(
-                        key: ValueKey(toast.id),
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: _ToastItemView(
-                          toast: toast,
-                          isDesktop: isDesktop,
-                          onDismiss: () => _dismissToast(toast),
+                    Positioned(
+                      top: topPadding,
+                      right: 16,
+                      left: isDesktop ? null : 16,
+                      width: isDesktop ? 380 : null,
+                      child: MouseRegion(
+                        onEnter: (_) => _pauseTimers(),
+                        onExit: (_) => _resumeTimers(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: isDesktop
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.stretch,
+                          children: [
+                            for (final toast in toasts)
+                              Padding(
+                                key: ValueKey(toast.id),
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: RepaintBoundary(
+                                  child: _ToastItemView(
+                                    toast: toast,
+                                    isDesktop: isDesktop,
+                                    onDismiss: () => _dismissToast(toast),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
+          ),
         ],
       ),
     );
@@ -250,13 +272,7 @@ class _ToastItemView extends StatelessWidget {
       position: Tween<Offset>(
         begin: slideBegin,
         end: Offset.zero,
-      ).animate(
-        CurvedAnimation(
-          parent: toast.controller,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        ),
-      ),
+      ).animate(toast.slideAnimation),
       child: FadeTransition(
         opacity: toast.controller,
         child: Dismissible(
@@ -294,6 +310,7 @@ class _ActiveToast {
   final Duration duration;
   Duration remainingDuration;
   final AnimationController controller;
+  late final CurvedAnimation slideAnimation;
   Timer? timer;
   DateTime? startTime;
   bool isDismissing = false;
@@ -309,10 +326,17 @@ class _ActiveToast {
     required this.duration,
     required this.remainingDuration,
     required this.controller,
-  });
+  }) {
+    slideAnimation = CurvedAnimation(
+      parent: controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
 
   void dispose() {
     timer?.cancel();
+    slideAnimation.dispose();
     controller.dispose();
   }
 }

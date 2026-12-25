@@ -214,7 +214,6 @@ class AudioCacheManager extends ChangeNotifier {
       await ConnectivityService.instance.initialize();
       _connectivitySubscription = ConnectivityService.instance.onResultsChanged
           .listen(_handleConnectivityChange);
-      await ConnectivityService.instance.checkConnectivity();
       _isOnWifi = ConnectivityService.instance.isOnWifiOrEthernet;
 
       _initialized = true;
@@ -373,7 +372,9 @@ class AudioCacheManager extends ChangeNotifier {
 
   Future<bool> _hasPreferredNetwork() async {
     try {
-      final result = await ConnectivityService.instance.checkConnectivity();
+      final result = _initialized
+          ? ConnectivityService.instance.currentResults
+          : await ConnectivityService.instance.checkConnectivity();
       if (result.contains(ConnectivityResult.none)) {
         if (_wifiOnlyDownloads) return _isOnWifi;
         return true;
@@ -474,6 +475,11 @@ class AudioCacheManager extends ChangeNotifier {
         _coordinator.setProgress(trackId, 1.0);
         onDownloadProgress?.call(trackId, 1.0);
       } else {
+        final progressClock = Stopwatch()..start();
+        var lastEmitMs = 0;
+        var lastEmittedProgress = 0.0;
+        var lastNotifiedPercent = 0;
+
         await _downloadFileWithProgress(
           url: streamUrl,
           destinationPath: tempPartPath,
@@ -485,28 +491,41 @@ class AudioCacheManager extends ChangeNotifier {
           },
           onReceiveProgress: (received, total) {
             if (total > 0) {
-              task.progress = received / total;
-              // Update ONLY the granular track coordinator so visible track rows don't storm
-              _coordinator.setProgress(trackId, task.progress);
-              onDownloadProgress?.call(trackId, task.progress);
+              final progress = received / total;
+              task.progress = progress;
+              final nowMs = progressClock.elapsedMilliseconds;
+              final shouldEmit =
+                  received >= total ||
+                  (progress - lastEmittedProgress) >= 0.01 ||
+                  (nowMs - lastEmitMs) >= 100;
+              if (shouldEmit) {
+                lastEmitMs = nowMs;
+                lastEmittedProgress = progress;
+                // Update ONLY the granular track coordinator so visible track rows don't storm
+                _coordinator.setProgress(trackId, progress);
+                onDownloadProgress?.call(trackId, progress);
+              }
 
-              // Update desktop notification every 5%
-              final progressPercent = (task.progress * 100).toInt();
-              if (progressPercent % 5 == 0 && !isMobilePlatform) {
-                DesktopNotificationCenter.instance.showProgress(
-                  id: notificationId,
-                  title: task.trackTitle,
-                  body: '${task.artistName} • $progressPercent%',
-                  progress: progressPercent,
-                  maxProgress: 100,
-                );
+              // Update desktop notification strictly once per 5% bucket
+              if (!isMobilePlatform) {
+                final bucket = ((progress * 100).floor() ~/ 5) * 5;
+                if (bucket > lastNotifiedPercent) {
+                  lastNotifiedPercent = bucket;
+                  DesktopNotificationCenter.instance.showProgress(
+                    id: notificationId,
+                    title: task.trackTitle,
+                    body: '${task.artistName} • $bucket%',
+                    progress: bucket,
+                    maxProgress: 100,
+                  );
+                }
               }
             }
           },
         );
       }
 
-      // Atomically register completed file into storage
+      // Atomically register completed file into storage (fires _handleStorageChanged)
       final entry = await _storage.registerCompletedDownload(
         trackId: trackId,
         videoId: resolvedId,
@@ -524,8 +543,6 @@ class AudioCacheManager extends ChangeNotifier {
       _coordinator.setCompleted(trackId);
 
       onDownloadComplete?.call(trackId, true, null);
-      onCacheChanged?.call();
-      notifyListeners();
 
       if (!isMobilePlatform) {
         DesktopNotificationCenter.instance.showComplete(
@@ -658,32 +675,27 @@ class AudioCacheManager extends ChangeNotifier {
     final key = _normalizeTrackId(trackId);
     await _storage.removeEntry(key);
     _coordinator.setRemoved(key);
-    notifyListeners();
   }
 
   /// Clear all cache entries
   Future<void> clearCache() async {
     cancelAllDownloads();
     await _storage.clearAll();
-    notifyListeners();
   }
 
   /// Clear only auto-cached entries
   Future<void> clearAutoCache() async {
     await _storage.clearAutoCache();
-    notifyListeners();
   }
 
   /// Clear only user downloads
   Future<void> clearUserDownloads() async {
     await _storage.clearUserDownloads();
-    notifyListeners();
   }
 
   // Settings
   Future<void> setMaxCacheSize(int sizeBytes) async {
     await _storage.setMaxCacheSizeBytes(sizeBytes);
-    notifyListeners();
   }
 
   Future<void> setMaxConcurrentDownloads(int count) async {

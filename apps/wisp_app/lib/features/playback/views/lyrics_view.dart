@@ -98,6 +98,8 @@ class _LyricsViewState extends State<LyricsView>
   int? _lastNotifiedDelayMs;
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
+  int _lastBgActiveMask = 0;
+  final ValueNotifier<int> _effectivePositionMsNotifier = ValueNotifier<int>(0);
 
   static const Duration _lineScrollDuration = Duration(milliseconds: 620);
 
@@ -138,6 +140,7 @@ class _LyricsViewState extends State<LyricsView>
     _positionTicker?.dispose();
     _scrollController.dispose();
     _autoScrollEnabledNotifier.dispose();
+    _effectivePositionMsNotifier.dispose();
     _clearLineAllocations();
     _delayController.dispose();
     super.dispose();
@@ -328,6 +331,9 @@ class _LyricsViewState extends State<LyricsView>
     final delayMs = (_lyricsDelaySeconds * 1000).round();
     final adjustedPosition = positionMs - delayMs;
     final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
+    if (_effectivePositionMsNotifier.value != effectivePosition) {
+      _effectivePositionMsNotifier.value = effectivePosition;
+    }
 
     if (lyrics.syncMode == LyricsSyncMode.unsynced) {
       final newIndex = lyrics.lines.isEmpty ? -1 : 0;
@@ -354,16 +360,26 @@ class _LyricsViewState extends State<LyricsView>
             : null;
     final previousWaitingDotsIndex = _previousWaitingDotsIndex;
 
-    final hasActiveWordTiming = _syncMode == LyricsSyncMode.word &&
-        (timing.activeIndices.any((i) =>
-              i >= 0 &&
-              i < lyrics.lines.length &&
-              (lyrics.lines[i].hasWordTiming ||
-                  lyrics.lines[i].hasBackground)) ||
-            (timing.activeIndex >= 0 &&
-                timing.activeIndex < lyrics.lines.length &&
-                (lyrics.lines[timing.activeIndex].hasWordTiming ||
-                    lyrics.lines[timing.activeIndex].hasBackground)));
+    var bgActiveMask = 0;
+    for (final i in timing.activeIndices) {
+      if (i >= 0 && i < lyrics.lines.length && lyrics.lines[i].hasBackground) {
+        final line = lyrics.lines[i];
+        for (var b = 0; b < line.background.length; b++) {
+          final bg = line.background[b];
+          final bgStart = bg.startTimeMs;
+          int? resolvedBgEnd = bg.endTimeMs;
+          if (resolvedBgEnd == null && bg.words.isNotEmpty) {
+            final lastWord = bg.words.last;
+            resolvedBgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
+          }
+          resolvedBgEnd ??= (line.endTimeMs ?? (bgStart + 2000));
+          if (effectivePosition >= bgStart && effectivePosition < resolvedBgEnd) {
+            bgActiveMask |= 1 << (b & 30);
+          }
+        }
+      }
+    }
+    final bgStateChanged = bgActiveMask != _lastBgActiveMask;
     final fadeOutChanged = timing.shouldFadePreviousLine &&
         (timing.fadeOutProgress - _lastNotifiedFadeOut).abs() > 0.002;
     final waitingDotsChanged = timing.showWaitingDots &&
@@ -373,7 +389,7 @@ class _LyricsViewState extends State<LyricsView>
         waitingDotsIndex != previousWaitingDotsIndex ||
         delayMs != _lastNotifiedDelayMs;
 
-    if (!hasActiveWordTiming &&
+    if (!bgStateChanged &&
         !fadeOutChanged &&
         !waitingDotsChanged &&
         !indicesChanged &&
@@ -381,6 +397,7 @@ class _LyricsViewState extends State<LyricsView>
       return;
     }
 
+    _lastBgActiveMask = bgActiveMask;
     _previousWaitingDotsIndex = waitingDotsIndex;
     _lastNotifiedDelayMs = delayMs;
     _lastNotifiedFadeOut = timing.shouldFadePreviousLine
@@ -1333,6 +1350,8 @@ class _LyricsViewState extends State<LyricsView>
                                 backgroundColor: backgroundColor,
                                 player: player,
                                 frameListenable: _lineTimingNotifiers[index],
+                                positionMsListenable:
+                                    _effectivePositionMsNotifier,
                                 onSeek: (position) => context
                                     .read<PlaybackCoordinator>()
                                     .seek(position),
@@ -1766,8 +1785,6 @@ class _MobileLyricsPlaybackBar extends StatefulWidget {
 }
 
 class _MobileLyricsPlaybackBarState extends State<_MobileLyricsPlaybackBar> {
-  double? _dragPositionRatio;
-
   Color _tintedDominantColor(
     Color color,
     WispColors colors, {
@@ -1788,23 +1805,11 @@ class _MobileLyricsPlaybackBarState extends State<_MobileLyricsPlaybackBar> {
     return Color.lerp(colors.canvas, pastel, blend.clamp(0.55, 0.9)) ?? pastel;
   }
 
-  String _formatMobileDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds =
-        duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
-
   @override
   Widget build(BuildContext context) {
     final coordinator = context.read<PlaybackCoordinator>();
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (c) => c.effectiveIsPlaying,
-    );
-    final freezeProgress = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.playerProgressBar,
-      ),
     );
 
     final durationSecs = widget.track.durationSecs;
@@ -1816,201 +1821,237 @@ class _MobileLyricsPlaybackBarState extends State<_MobileLyricsPlaybackBar> {
     final barOnInk = colors.onColor(barInk);
 
     return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
-        child: Container(
-          decoration: BoxDecoration(
-            color: barBackground,
-            border: Border(
-              top: BorderSide(
-                color: barInk.withValues(alpha: 0.12),
-                width: 0.5,
-              ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+              child: const SizedBox.expand(),
             ),
           ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ValueListenableBuilder<Duration>(
-                    valueListenable: coordinator.effectivePositionListenable,
-                    builder: (context, position, _) {
-                      Widget buildProgress(Duration pos) {
-                        final duration = durationSecs > 0
-                            ? Duration(seconds: durationSecs)
-                            : (pos > Duration.zero
-                                  ? pos
-                                  : const Duration(seconds: 1));
-                        final maxMs = duration.inMilliseconds;
-                        final curMs = pos.inMilliseconds.clamp(0, maxMs);
-                        final progress = _dragPositionRatio ??
-                            (maxMs > 0 ? (curMs / maxMs).clamp(0.0, 1.0) : 0.0);
-                        final displayPosition = _dragPositionRatio != null
-                            ? Duration(
-                                milliseconds: (_dragPositionRatio! * maxMs)
-                                    .round(),
-                              )
-                            : pos;
-
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GenericSlider(
-                              value: progress,
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 5,
-                              ),
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 10,
-                              ),
-                              activeTrackColor: barInk,
-                              inactiveTrackColor: barInk.withValues(alpha: 0.22),
-                              thumbColor: barInk,
-                              overlayColor: barInk.withValues(alpha: 0.15),
-                              onChangeStart: (val) {
-                                setState(() {
-                                  _dragPositionRatio = val;
-                                });
-                              },
-                              onChanged: (value) {
-                                setState(() {
-                                  _dragPositionRatio = value;
-                                });
-                              },
-                              onChangeEnd: (value) {
-                                final targetMs = (value * maxMs).round();
-                                coordinator.seek(
-                                  Duration(milliseconds: targetMs),
-                                );
-                                setState(() {
-                                  _dragPositionRatio = null;
-                                });
-                              },
-                            ),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    _formatMobileDuration(displayPosition),
-                                    style: TextStyle(
-                                      color: barInk.withValues(alpha: 0.6),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    _formatMobileDuration(duration),
-                                    style: TextStyle(
-                                      color: barInk.withValues(alpha: 0.6),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-
-                      final prefState = context.select<
-                        PreferencesProvider,
-                        ({
-                          BackgroundWidgetBehavior behavior,
-                          bool throttleFocused,
-                          int fps,
-                        })
-                      >(
-                        (prefs) => (
-                          behavior: prefs.backgroundWidgetBehavior,
-                          throttleFocused:
-                              prefs.throttleFocusedPlaybackAnimations,
-                          fps: prefs.throttledAnimationFps,
+          Container(
+            decoration: BoxDecoration(
+              color: barBackground,
+              border: Border(
+                top: BorderSide(
+                  color: barInk.withValues(alpha: 0.12),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _MobileLyricsProgressScrubber(
+                      coordinator: coordinator,
+                      durationSecs: durationSecs,
+                      barInk: barInk,
+                    ),
+                    const SizedBox(height: 2),
+                    // Controls: Skip Backward, Play/Pause, Skip Forward
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        GenericIconButton(
+                          icon: const Icon(
+                            Icons.skip_previous_rounded,
+                            size: 28,
+                          ),
+                          color: barInk,
+                          splashRadius: 22,
+                          onPressed: () => coordinator.skipPrevious(),
                         ),
-                      );
-                      if ((freezeProgress || prefState.throttleFocused) &&
-                          _dragPositionRatio == null) {
-                        return FocusFreezeBuilder<Duration>(
-                          value: position,
-                          freezeWhenUnfocused: freezeProgress,
-                          throttledFps:
-                              prefState.behavior ==
-                                  BackgroundWidgetBehavior.throttle
-                              ? prefState.fps
-                              : null,
-                          throttleWhenFocused: prefState.throttleFocused,
-                          focusedThrottledFps: prefState.throttleFocused
-                              ? prefState.fps
-                              : null,
-                          builder: (context, frozenPos) =>
-                              buildProgress(frozenPos),
-                        );
-                      }
-                      return buildProgress(position);
-                    },
-                  ),
-                  const SizedBox(height: 2),
-                  // Controls: Skip Backward, Play/Pause, Skip Forward
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      GenericIconButton(
-                        icon:
-                            const Icon(Icons.skip_previous_rounded, size: 28),
-                        color: barInk,
-                        splashRadius: 22,
-                        onPressed: () => coordinator.skipPrevious(),
-                      ),
-                      const SizedBox(width: 20),
-                      Material(
-                        color: barInk,
-                        shape: const CircleBorder(),
-                        elevation: 2,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () {
-                            if (isPlaying) {
-                              coordinator.pause();
-                            } else {
-                              coordinator.play();
-                            }
-                          },
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            child: Icon(
-                              isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 26,
-                              color: barOnInk,
+                        const SizedBox(width: 20),
+                        Material(
+                          color: barInk,
+                          shape: const CircleBorder(),
+                          elevation: 2,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () {
+                              if (isPlaying) {
+                                coordinator.pause();
+                              } else {
+                                coordinator.play();
+                              }
+                            },
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 26,
+                                color: barOnInk,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 20),
-                      GenericIconButton(
-                        icon: const Icon(Icons.skip_next_rounded, size: 28),
-                        color: barInk,
-                        splashRadius: 22,
-                        onPressed: () => coordinator.skipNext(),
-                      ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 20),
+                        GenericIconButton(
+                          icon: const Icon(Icons.skip_next_rounded, size: 28),
+                          color: barInk,
+                          splashRadius: 22,
+                          onPressed: () => coordinator.skipNext(),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileLyricsProgressScrubber extends StatefulWidget {
+  final PlaybackCoordinator coordinator;
+  final int durationSecs;
+  final Color barInk;
+
+  const _MobileLyricsProgressScrubber({
+    required this.coordinator,
+    required this.durationSecs,
+    required this.barInk,
+  });
+
+  @override
+  State<_MobileLyricsProgressScrubber> createState() =>
+      _MobileLyricsProgressScrubberState();
+}
+
+class _MobileLyricsProgressScrubberState
+    extends State<_MobileLyricsProgressScrubber> {
+  double? _dragPositionRatio;
+
+  String _formatMobileDuration(Duration duration) {
+    final minutes = duration.inMinutes;
+    final seconds = duration.inSeconds
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefState = context.select<
+      PreferencesProvider,
+      ({
+        bool freezeProgress,
+        BackgroundWidgetBehavior behavior,
+        bool throttleFocused,
+        int fps,
+      })
+    >(
+      (prefs) => (
+        freezeProgress: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.playerProgressBar,
         ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
+      ),
+    );
+    final barInk = widget.barInk;
+    final durationSecs = widget.durationSecs;
+
+    Widget buildProgress(Duration pos) {
+      final duration = durationSecs > 0
+          ? Duration(seconds: durationSecs)
+          : (pos > Duration.zero ? pos : const Duration(seconds: 1));
+      final maxMs = duration.inMilliseconds;
+      final curMs = pos.inMilliseconds.clamp(0, maxMs);
+      final progress =
+          _dragPositionRatio ??
+          (maxMs > 0 ? (curMs / maxMs).clamp(0.0, 1.0) : 0.0);
+      final displayPosition = _dragPositionRatio != null
+          ? Duration(milliseconds: (_dragPositionRatio! * maxMs).round())
+          : pos;
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GenericSlider(
+            value: progress,
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+            activeTrackColor: barInk,
+            inactiveTrackColor: barInk.withValues(alpha: 0.22),
+            thumbColor: barInk,
+            overlayColor: barInk.withValues(alpha: 0.15),
+            onChangeStart: (val) {
+              setState(() => _dragPositionRatio = val);
+            },
+            onChanged: (value) {
+              setState(() => _dragPositionRatio = value);
+            },
+            onChangeEnd: (value) {
+              final targetMs = (value * maxMs).round();
+              widget.coordinator.seek(Duration(milliseconds: targetMs));
+              setState(() => _dragPositionRatio = null);
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _formatMobileDuration(displayPosition),
+                  style: TextStyle(
+                    color: barInk.withValues(alpha: 0.6),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  _formatMobileDuration(duration),
+                  style: TextStyle(
+                    color: barInk.withValues(alpha: 0.6),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    return RepaintBoundary(
+      child: ValueListenableBuilder<Duration>(
+        valueListenable: widget.coordinator.effectivePositionListenable,
+        builder: (context, position, _) {
+          if ((prefState.freezeProgress || prefState.throttleFocused) &&
+              _dragPositionRatio == null) {
+            return FocusFreezeBuilder<Duration>(
+              value: position,
+              freezeWhenUnfocused: prefState.freezeProgress,
+              throttledFps:
+                  prefState.behavior == BackgroundWidgetBehavior.throttle
+                  ? prefState.fps
+                  : null,
+              throttleWhenFocused: prefState.throttleFocused,
+              focusedThrottledFps: prefState.throttleFocused
+                  ? prefState.fps
+                  : null,
+              builder: (context, frozenPos) => buildProgress(frozenPos),
+            );
+          }
+          return buildProgress(position);
+        },
       ),
     );
   }

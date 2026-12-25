@@ -44,8 +44,16 @@ class LocalPlaylistState extends ChangeNotifier {
   Set<String> get hiddenCartridgePlaylistIds =>
       Set.unmodifiable(_hiddenCartridgePlaylistIds);
 
-  List<GenericPlaylist> get genericPlaylists =>
-      _playlists.map(_toGenericPlaylist).toList();
+  List<GenericPlaylist>? _cachedGenericPlaylists;
+
+  @override
+  void notifyListeners() {
+    _cachedGenericPlaylists = null;
+    super.notifyListeners();
+  }
+
+  List<GenericPlaylist> get genericPlaylists => _cachedGenericPlaylists ??=
+      List<GenericPlaylist>.unmodifiable(_playlists.map(_toGenericPlaylist));
 
   bool isLocalPlaylistId(String id) => _playlists.any((p) => p.id == id);
 

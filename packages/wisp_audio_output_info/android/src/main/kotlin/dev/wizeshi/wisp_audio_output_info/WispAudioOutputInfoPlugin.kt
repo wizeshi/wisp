@@ -15,6 +15,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
@@ -188,21 +189,37 @@ private class ActiveOutputDeviceStreamHandler(
 
     private var eventSink: EventChannel.EventSink? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
     private var isListening = false
     private var isForeground = true
 
-    // Dedup state so the half-second poll below only actually pushes an
-    // event when the resolved device id changes, not on every tick.
+    private val cachedMediaAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .build()
+    }
+
+    // Dedup state so the poll below only pushes an event when the resolved
+    // device id changes, not on every tick.
     private var hasEmitted = false
     private var lastEmittedId: String? = null
+    private var lastRawRoutedId: Int? = null
 
     private val deviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) = emit()
-        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = emit()
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) = emit(checkFastPath = false)
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = emit(checkFastPath = false)
     }
 
     private val routeStateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(receivedContext: Context?, intent: Intent?) = emit()
+        override fun onReceive(receivedContext: Context?, intent: Intent?) {
+            val handler = workerHandler
+            if (handler != null) {
+                handler.post { emit(checkFastPath = false) }
+            } else {
+                emit(checkFastPath = false)
+            }
+        }
     }
 
     private val playbackCallback: AudioManager.AudioPlaybackCallback? =
@@ -210,29 +227,17 @@ private class ActiveOutputDeviceStreamHandler(
             object : AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(
                     configs: MutableList<AudioPlaybackConfiguration>,
-                ) = emit()
+                ) = emit(checkFastPath = false)
             }
         } else {
             null
         }
 
-    /**
-     * Android gives third-party apps no broadcast or callback for "the
-     * active output changed" when the user switches between two already-
-     * connected devices via the system Output Switcher — no add/remove, no
-     * SCO/headset/HDMI state change fires. (BluetoothA2dp has
-     * ACTION_ACTIVE_DEVICE_CHANGED, but it's @SystemApi/BLUETOOTH_PRIVILEGED,
-     * unavailable to normal apps.) A short poll while something is actually
-     * listening is the only way to catch that case without waiting on the
-     * manual refresh button. emit() already diffs against the last-sent id,
-     * so this only costs a getAudioDevicesForAttributes() call every tick,
-     * never an unnecessary platform-channel round trip to Dart.
-     */
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!isListening || !isForeground) return
-            emit()
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            emit(checkFastPath = true)
+            workerHandler?.postDelayed(this, POLL_INTERVAL_MS)
         }
     }
 
@@ -240,23 +245,28 @@ private class ActiveOutputDeviceStreamHandler(
         if (isForeground == foreground) return
         isForeground = foreground
         if (!isListening) return
+        val handler = workerHandler ?: return
         if (foreground) {
-            mainHandler.post {
+            handler.post {
                 if (!isListening || !isForeground) return@post
-                emit()
-                mainHandler.removeCallbacks(pollRunnable)
-                mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+                emit(checkFastPath = false)
+                handler.removeCallbacks(pollRunnable)
+                handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
             }
         } else {
-            mainHandler.removeCallbacks(pollRunnable)
+            handler.removeCallbacks(pollRunnable)
         }
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         isListening = true
         eventSink = events
-        audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
-        playbackCallback?.let { audioManager.registerAudioPlaybackCallback(it, mainHandler) }
+        val thread = HandlerThread("wisp-audio-output-info").apply { start() }
+        val handler = Handler(thread.looper)
+        workerThread = thread
+        workerHandler = handler
+        audioManager.registerAudioDeviceCallback(deviceCallback, handler)
+        playbackCallback?.let { audioManager.registerAudioPlaybackCallback(it, handler) }
         context.registerReceiver(
             routeStateReceiver,
             IntentFilter().apply {
@@ -265,30 +275,48 @@ private class ActiveOutputDeviceStreamHandler(
                 addAction(AudioManager.ACTION_HDMI_AUDIO_PLUG)
             },
         )
-        emit()
-        if (isForeground) {
-            mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+        handler.post {
+            emit(checkFastPath = false)
+            if (isListening && isForeground) {
+                handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+            }
         }
     }
 
     override fun onCancel(arguments: Any?) {
         isListening = false
-        mainHandler.removeCallbacks(pollRunnable)
+        workerHandler?.removeCallbacks(pollRunnable)
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
         playbackCallback?.let { audioManager.unregisterAudioPlaybackCallback(it) }
         context.unregisterReceiver(routeStateReceiver)
+        workerThread?.quitSafely()
+        workerThread = null
+        workerHandler = null
         eventSink = null
         hasEmitted = false
         lastEmittedId = null
+        lastRawRoutedId = null
     }
 
-    private fun emit() {
+    private fun emit(checkFastPath: Boolean) {
+        if (!isListening) return
+        if (checkFastPath && hasEmitted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val routedId = audioManager.getAudioDevicesForAttributes(cachedMediaAttributes).firstOrNull()?.id
+            if (routedId != null && routedId == lastRawRoutedId) {
+                return
+            }
+            lastRawRoutedId = routedId
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            lastRawRoutedId = audioManager.getAudioDevicesForAttributes(cachedMediaAttributes).firstOrNull()?.id
+        }
         val map = AudioDeviceMapper.currentOutputMap(audioManager)
         val id = map?.get("id") as? String
         if (hasEmitted && id == lastEmittedId) return
         hasEmitted = true
         lastEmittedId = id
-        eventSink?.success(map)
+        mainHandler.post {
+            eventSink?.success(map)
+        }
     }
 
     private companion object {
@@ -465,6 +493,12 @@ private object AudioDeviceMapper {
         return toMap(current, hasInput = inputIds.contains(current.id), isCurrent = true)
     }
 
+    private val mediaAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .build()
+    }
+
     /**
      * Prefers PlaybackDeviceSource's live ground truth (API 31+, only
      * while actively playing); falls back to the heuristic otherwise.
@@ -474,9 +508,6 @@ private object AudioDeviceMapper {
         rawOutputs: List<AudioDeviceInfo>,
     ): AudioDeviceInfo? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val mediaAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .build()
             val routed = audioManager.getAudioDevicesForAttributes(mediaAttributes).firstOrNull()
             if (routed != null) {
                 val matched = rawOutputs.firstOrNull { it.id == routed.id }

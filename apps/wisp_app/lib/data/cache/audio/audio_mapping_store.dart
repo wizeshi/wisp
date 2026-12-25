@@ -54,6 +54,7 @@ class AudioMappingStore {
   AudioMappingStore._();
 
   static const Duration _debounceDuration = Duration(milliseconds: 1000);
+  static const int _maxNonManualEntries = 2000;
 
   final Map<String, List<AudioMappingItem>> _mappings = {};
   File? _file;
@@ -80,6 +81,8 @@ class AudioMappingStore {
   /// Extracts alphanumeric words, lowercases them, removes duplicates, sorts them
   /// alphabetically, and joins with an underscore (`_`).
   /// Example: "Let It Happen", ["Tame Impala"] -> "happen_impala_it_let_tame".
+  static final RegExp _nonAlnumRegex = RegExp(r'[^a-z0-9]+');
+
   static String canonicalKey({
     required String title,
     required Iterable<String> artists,
@@ -89,7 +92,7 @@ class AudioMappingStore {
     void addTokens(String text) {
       final words = text
           .toLowerCase()
-          .split(RegExp(r'[^a-z0-9]+'))
+          .split(_nonAlnumRegex)
           .where((w) => w.isNotEmpty);
       tokens.addAll(words);
     }
@@ -308,8 +311,31 @@ class AudioMappingStore {
       list.add(item);
     }
 
+    _mappings.remove(canonicalKey);
     _mappings[canonicalKey] = list;
+    _trimIfNeeded();
     _scheduleDebouncedFlush();
+  }
+
+  void _trimIfNeeded() {
+    if (_mappings.length <= _maxNonManualEntries) return;
+    final keysToRemove = <String>[];
+    var nonManualCount = 0;
+    for (final entry in _mappings.entries) {
+      if (entry.value.any((item) => item.manualOverride)) continue;
+      nonManualCount++;
+    }
+    if (nonManualCount <= _maxNonManualEntries) return;
+    var excess = nonManualCount - _maxNonManualEntries;
+    for (final entry in _mappings.entries) {
+      if (excess <= 0) break;
+      if (entry.value.any((item) => item.manualOverride)) continue;
+      keysToRemove.add(entry.key);
+      excess--;
+    }
+    for (final key in keysToRemove) {
+      _mappings.remove(key);
+    }
   }
 
   /// Removes a mapping for a specific cartridge, or all mappings under [canonicalKey].

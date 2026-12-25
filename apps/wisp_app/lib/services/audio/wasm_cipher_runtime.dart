@@ -4,9 +4,12 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:wasm_run/wasm_run.dart';
+
+final RegExp _windowsDrivePrefixRegex = RegExp(r'^[A-Za-z]:');
 
 /// Validates and resolves a cartridge-relative `.wasm` module path strictly
 /// inside [cartridgeDir].
@@ -24,7 +27,7 @@ Future<String> resolveCartridgeWasmPath({
   if (p.isAbsolute(trimmed) ||
       trimmed.startsWith('/') ||
       trimmed.startsWith(r'\') ||
-      RegExp(r'^[A-Za-z]:').hasMatch(trimmed)) {
+      _windowsDrivePrefixRegex.hasMatch(trimmed)) {
     throw ArgumentError.value(
       wasmModule,
       'wasmModule',
@@ -180,9 +183,11 @@ int _asInt(Object? value) {
 /// - `cipher_last_error_len() -> i32`
 class WasmCipherEngine {
   final Map<String, _PooledWasmCipherModule> _modules = {};
+  final Map<String, Future<_PooledWasmCipherModule>> _loadingModules = {};
   final Map<int, _PooledWasmCipherModule> _streamOwners = {};
   final Map<int, int> _streamNativeHandles = {};
   int _nextStreamId = 1;
+  bool _disposed = false;
 
   Future<void>? _initFuture;
 
@@ -191,13 +196,42 @@ class WasmCipherEngine {
   }
 
   Future<_PooledWasmCipherModule> _loadModule(String canonicalWasmPath) async {
+    if (_disposed) {
+      throw StateError('WasmCipherEngine disposed');
+    }
     final existing = _modules[canonicalWasmPath];
     if (existing != null) return existing;
 
+    final inFlight = _loadingModules[canonicalWasmPath];
+    if (inFlight != null) return inFlight;
+
+    final future = _loadModuleImpl(canonicalWasmPath);
+    _loadingModules[canonicalWasmPath] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_loadingModules[canonicalWasmPath], future)) {
+        _loadingModules.remove(canonicalWasmPath);
+      }
+    }
+  }
+
+  Future<_PooledWasmCipherModule> _loadModuleImpl(
+    String canonicalWasmPath,
+  ) async {
     await _ensureInitialized();
+    if (_disposed) {
+      throw StateError('WasmCipherEngine disposed');
+    }
     final bytes = await File(canonicalWasmPath).readAsBytes();
     final module = await compileWasmModule(bytes);
     final instance = await module.builder().build();
+
+    if (_disposed) {
+      instance.dispose();
+      instance.module.dispose();
+      throw StateError('WasmCipherEngine disposed');
+    }
 
     final memory = instance.getMemory('memory');
     final allocFn = instance.getFunction('cipher_alloc');
@@ -257,9 +291,11 @@ class WasmCipherEngine {
     return streamId;
   }
 
-  /// Decrypts [chunk] at byte [offset] using the stream [streamId].
-  Uint8List decryptChunk(int streamId, int offset, Uint8List chunk) {
-    if (chunk.isEmpty) return chunk;
+  (_PooledWasmCipherModule, int) _decryptInPlace(
+    int streamId,
+    int offset,
+    Uint8List chunk,
+  ) {
     final mod = _streamOwners[streamId];
     final nativeHandle = _streamNativeHandles[streamId];
     if (mod == null || nativeHandle == null) {
@@ -276,9 +312,31 @@ class WasmCipherEngine {
         mod.readLastError('WASM cipher_decrypt failed with status $status'),
       );
     }
+    return (mod, ptr);
+  }
+
+  /// Decrypts [chunk] at byte [offset] using the stream [streamId].
+  Uint8List decryptChunk(int streamId, int offset, Uint8List chunk) {
+    if (chunk.isEmpty) return chunk;
+    final (mod, ptr) = _decryptInPlace(streamId, offset, chunk);
     final out = Uint8List(chunk.length);
     out.setRange(0, chunk.length, mod.memory.view, ptr);
     return out;
+  }
+
+  /// Decrypts [chunk] and packs the decrypted slice directly from WASM linear
+  /// memory into a [TransferableTypedData] without an intermediate copy.
+  TransferableTypedData decryptChunkToTransferable(
+    int streamId,
+    int offset,
+    Uint8List chunk,
+  ) {
+    if (chunk.isEmpty) {
+      return TransferableTypedData.fromList([chunk]);
+    }
+    final (mod, ptr) = _decryptInPlace(streamId, offset, chunk);
+    final view = Uint8List.sublistView(mod.memory.view, ptr, ptr + chunk.length);
+    return TransferableTypedData.fromList([view]);
   }
 
   /// Closes a single stream handle without unloading the pooled WASM module.
@@ -308,6 +366,8 @@ class WasmCipherEngine {
 
   /// Disposes all active streams and pooled WASM modules.
   void dispose() {
+    _disposed = true;
+    _loadingModules.clear();
     for (final id in _streamOwners.keys.toList()) {
       closeStream(id);
     }

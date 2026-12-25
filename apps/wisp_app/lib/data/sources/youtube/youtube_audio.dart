@@ -91,7 +91,8 @@ class YouTubeStreamResult {
 }
 
 class YouTubeCartridge {
-  final YoutubeExplode _youtube = YoutubeExplode();
+  YoutubeExplode? _youtubeInstance;
+  YoutubeExplode get _youtube => _youtubeInstance ??= YoutubeExplode();
   static const _platform = MethodChannel('dev.wizeshi.wisp/youtube');
 
   static const List<YouTubeEngine> defaultEngineOrder = [
@@ -482,11 +483,11 @@ class YouTubeCartridge {
     final List<YouTubeEngine> enginesToTry;
     if (useStoredPreferences &&
         _isDefaultOrder(preferredEngineOrder)) {
-      final savedOrder =
-          await PreferencesProvider.getYouTubeEngineOrderStatic();
-      final disabledNames =
-          await PreferencesProvider.getDisabledYouTubeEnginesStatic();
-      enginesToTry = resolveEngineOrder(savedOrder, disabledNames);
+      final results = await Future.wait([
+        PreferencesProvider.getYouTubeEngineOrderStatic(),
+        PreferencesProvider.getDisabledYouTubeEnginesStatic(),
+      ]);
+      enginesToTry = resolveEngineOrder(results[0], results[1]);
     } else {
       enginesToTry = preferredEngineOrder;
     }
@@ -555,7 +556,6 @@ class YouTubeCartridge {
 
     String streamURL = '';
     YouTubeStreamResult? streamResult;
-    bool alreadyValidated = false;
     Object? lastError;
 
     switch (engine) {
@@ -588,7 +588,6 @@ class YouTubeCartridge {
           try {
             streamURL = await _getStreamUrlUsingNewPipeDesktop(videoId);
             streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
-            alreadyValidated = true;
           } catch (e) {
             lastError = e;
             logger.w(
@@ -600,7 +599,6 @@ class YouTubeCartridge {
           try {
             streamURL = await _getStreamUrlUsingNewPipeAndroid(videoId);
             streamResult = YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
-            alreadyValidated = true;
           } catch (e) {
             lastError = e;
             logger.w(
@@ -643,8 +641,7 @@ class YouTubeCartridge {
               final uri = Uri.tryParse(streamURL);
               if (uri != null &&
                   (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
-                alreadyValidated = true;
-              }
+                  }
             }
             streamResult = YouTubeStreamResult(
               url: streamURL,
@@ -709,7 +706,6 @@ class YouTubeCartridge {
           final result = await _getStreamUsingYoutubeExplode(videoId);
           streamURL = result.url;
           streamResult = result;
-          alreadyValidated = true;
         } catch (e) {
           lastError = e;
           logger.w('[YouTube/Explode] Fallback failed', error: e);
@@ -719,17 +715,12 @@ class YouTubeCartridge {
     }
 
     if (streamURL.isNotEmpty) {
-      if (!alreadyValidated &&
-          !await isStreamUrlValid(streamURL, headers: streamResult?.headers)) {
-        logger.w(
-          "[YouTube] Stream URL from $engine is invalid (403/404), trying next engine...",
-        );
-        if (throwOnError) {
-          throw YouTubeException('Stream URL returned 403/404/410.');
-        }
-        return null;
+      // Skip eager HTTP Range probe for fresh local extractions (InnerTubeX,
+      // NewPipe, YT-DLP, YouTubeKit); playback retry/fallback handles 403/404.
+      if (streamResult != null) {
+        return streamResult;
       }
-      return streamResult ?? YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
+      return YouTubeStreamResult(url: streamURL, format: 'm4a', bitrate: 160);
     }
 
     if (throwOnError && lastError != null) {
@@ -745,16 +736,7 @@ class YouTubeCartridge {
     logger.d("[YouTube/NewPipe] Fetching stream URL for video ID: $videoID");
     try {
       final url = await NewPipeManager.instance.getStreamUrl(videoID);
-
-      await isStreamUrlValid(url).then((isValid) {
-        if (!isValid) {
-          logger.w(
-            "[YouTube/NewPipe] Stream URL is invalid (403/404), falling back to YT-DLP",
-          );
-          throw YouTubeException('Stream URL is invalid (403/404)');
-        }
-        streamURL = url;
-      });
+      streamURL = url;
 
       logger.d(
         "[YouTube/NewPipe] ✓ NewPipeExtractor succeeded for video ID: $videoID",
@@ -777,11 +759,6 @@ class YouTubeCartridge {
 
     try {
       final bestAudioUrl = await NewPipeManager.instance.getStreamUrl(videoID);
-
-      if (!await isStreamUrlValid(bestAudioUrl)) {
-        logger.w("[YouTube/NewPipe] (desktop) Stream URL is invalid (403/404)");
-        throw YouTubeException('Stream URL is invalid (403/404)');
-      }
 
       logger.d(
         "[YouTube/NewPipe] (desktop) ✓ Got stream URL via daemon (${bestAudioUrl.length} chars)",
@@ -849,27 +826,39 @@ class YouTubeCartridge {
         );
       }
 
-      // Streams are merged across clients, so the single highest-bitrate pick
-      // could still belong to a client that 403s. Walk the sorted list and
-      // return the first one that actually resolves.
+      // Streams are merged across clients, so probe candidates in small parallel
+      // batches (3 at a time) and pick the highest-bitrate one that resolves.
       final sortedStreams = audioStreams.sortByBitrate().reversed.toList();
-      for (final stream in sortedStreams) {
-        final url = stream.url.toString();
-        if (await isStreamUrlValid(url)) {
-          final containerName = stream.container.name.toLowerCase();
-          final format = (containerName == 'webm' || containerName == 'opus') ? 'opus' : 'm4a';
-          final bitrateKbps = stream.bitrate.kiloBitsPerSecond.round();
-          logger.d(
-            '[YouTube/Explode] ✓ Got stream URL (${url.length} chars, format: $format, bitrate: ${bitrateKbps}k)',
-          );
-          return YouTubeStreamResult(
-            url: url,
-            format: format,
-            bitrate: bitrateKbps > 0 ? bitrateKbps : 160,
-          );
+      const batchSize = 3;
+      for (var i = 0; i < sortedStreams.length; i += batchSize) {
+        final end = (i + batchSize < sortedStreams.length)
+            ? i + batchSize
+            : sortedStreams.length;
+        final batch = sortedStreams.sublist(i, end);
+        final results = await Future.wait(
+          batch.map((stream) => isStreamUrlValid(stream.url.toString())),
+        );
+        for (var j = 0; j < batch.length; j++) {
+          if (results[j]) {
+            final stream = batch[j];
+            final url = stream.url.toString();
+            final containerName = stream.container.name.toLowerCase();
+            final format = (containerName == 'webm' || containerName == 'opus')
+                ? 'opus'
+                : 'm4a';
+            final bitrateKbps = stream.bitrate.kiloBitsPerSecond.round();
+            logger.d(
+              '[YouTube/Explode] ✓ Got stream URL (${url.length} chars, format: $format, bitrate: ${bitrateKbps}k)',
+            );
+            return YouTubeStreamResult(
+              url: url,
+              format: format,
+              bitrate: bitrateKbps > 0 ? bitrateKbps : 160,
+            );
+          }
         }
         logger.w(
-          '[YouTube/Explode] Stream candidate returned non-200, trying next',
+          '[YouTube/Explode] Stream candidate batch returned non-200, trying next',
         );
       }
 

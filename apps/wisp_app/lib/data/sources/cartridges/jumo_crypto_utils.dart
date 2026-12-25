@@ -190,54 +190,58 @@ class JumoCryptoUtils {
     final count = (segmentBytes[base + 9] << 16) | (segmentBytes[base + 10] << 8) | segmentBytes[base + 11];
 
     final dataStart = uuidStart + dataOffset;
-    var entryOffset = base + 12;
+    final firstEntryOffset = base + 12;
     final entrySize = 8 + ivLen;
 
-    final decryptedFrames = <Uint8List>[];
-    var totalDecryptedBytes = 0;
+    // Pass 1: validate frame entries and compute exact output buffer size.
+    var entryOffset = firstEntryOffset;
     var cursor = dataStart;
-
-    final cipher = CTRStreamCipher(AESEngine());
-
+    var totalDecryptedBytes = 0;
     for (var i = 0; i < count; i++) {
       if (entryOffset + entrySize > segmentBytes.length) {
         throw Exception('Truncated segment frame entries');
       }
       final size = view.getUint32(entryOffset, Endian.big);
-      final flags = view.getUint16(entryOffset + 6, Endian.big);
-      final ivSlice = segmentBytes.sublist(entryOffset + 8, entryOffset + 8 + ivLen);
-      entryOffset += entrySize;
-
       if (cursor + size > segmentBytes.length) {
         throw Exception('Frame overruns segment data');
       }
-
-      final frameCiphertext = segmentBytes.sublist(cursor, cursor + size);
+      totalDecryptedBytes += size;
       cursor += size;
+      entryOffset += entrySize;
+    }
+
+    // Pass 2: decrypt directly into a single pre-allocated output buffer.
+    final result = Uint8List(totalDecryptedBytes);
+    final counter = Uint8List(16);
+    final keyParam = KeyParameter(contentKey);
+    final cipher = CTRStreamCipher(AESEngine());
+    final copyLen = ivLen < 8 ? ivLen : 8;
+
+    entryOffset = firstEntryOffset;
+    cursor = dataStart;
+    var outPos = 0;
+    for (var i = 0; i < count; i++) {
+      final size = view.getUint32(entryOffset, Endian.big);
+      final flags = view.getUint16(entryOffset + 6, Endian.big);
 
       if (flags == 0) {
-        decryptedFrames.add(frameCiphertext);
-        totalDecryptedBytes += frameCiphertext.length;
+        result.setRange(outPos, outPos + size, segmentBytes, cursor);
       } else {
-        final counter = Uint8List(16);
-        final copyLen = ivSlice.length < 8 ? ivSlice.length : 8;
-        counter.setRange(0, copyLen, ivSlice);
-
-        cipher.init(false, ParametersWithIV(KeyParameter(contentKey), counter));
-        final framePlaintext = Uint8List(frameCiphertext.length);
-        cipher.processBytes(frameCiphertext, 0, frameCiphertext.length, framePlaintext, 0);
-
-        decryptedFrames.add(framePlaintext);
-        totalDecryptedBytes += framePlaintext.length;
+        if (copyLen > 0) {
+          counter.setRange(0, copyLen, segmentBytes, entryOffset + 8);
+        }
+        if (copyLen < 16) {
+          counter.fillRange(copyLen, 16, 0);
+        }
+        cipher.init(false, ParametersWithIV(keyParam, counter));
+        cipher.processBytes(segmentBytes, cursor, size, result, outPos);
       }
+
+      cursor += size;
+      outPos += size;
+      entryOffset += entrySize;
     }
 
-    final result = Uint8List(totalDecryptedBytes);
-    var pos = 0;
-    for (final frame in decryptedFrames) {
-      result.setRange(pos, pos + frame.length, frame);
-      pos += frame.length;
-    }
     return result;
   }
 

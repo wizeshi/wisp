@@ -72,9 +72,10 @@ class CardRail<T> extends StatefulWidget {
 
 class _CardRailState<T> extends State<CardRail<T>> {
   final ScrollController _controller = ScrollController();
-  bool _canScrollLeft = false;
-  bool _canScrollRight = false;
-  bool _isHovered = false;
+  final ValueNotifier<({bool canLeft, bool canRight, bool hovered})>
+      _overlayNotifier = ValueNotifier<({bool canLeft, bool canRight, bool hovered})>(
+        (canLeft: false, canRight: false, hovered: false),
+      );
 
   @override
   void initState() {
@@ -95,6 +96,7 @@ class _CardRailState<T> extends State<CardRail<T>> {
   void dispose() {
     _controller.removeListener(_updateArrows);
     _controller.dispose();
+    _overlayNotifier.dispose();
     super.dispose();
   }
 
@@ -104,11 +106,23 @@ class _CardRailState<T> extends State<CardRail<T>> {
     final offset = _controller.offset;
     final canLeft = offset > 4;
     final canRight = offset < (maxExtent - 4);
-    if (canLeft == _canScrollLeft && canRight == _canScrollRight) return;
-    setState(() {
-      _canScrollLeft = canLeft;
-      _canScrollRight = canRight;
-    });
+    final current = _overlayNotifier.value;
+    if (canLeft == current.canLeft && canRight == current.canRight) return;
+    _overlayNotifier.value = (
+      canLeft: canLeft,
+      canRight: canRight,
+      hovered: current.hovered,
+    );
+  }
+
+  void _setHovered(bool hovered) {
+    final current = _overlayNotifier.value;
+    if (current.hovered == hovered) return;
+    _overlayNotifier.value = (
+      canLeft: current.canLeft,
+      canRight: current.canRight,
+      hovered: hovered,
+    );
   }
 
   void _scrollBy(double delta) {
@@ -130,7 +144,6 @@ class _CardRailState<T> extends State<CardRail<T>> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final isDesktop = _isDesktop;
-    final showArrows = isDesktop && _isHovered;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,78 +164,102 @@ class _CardRailState<T> extends State<CardRail<T>> {
           height: widget.itemHeight,
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final itemExtent = widget.expandItemsToRailWidth
+                  ? constraints.maxWidth
+                  : widget.itemWidth + widget.itemSpacing;
               return MouseRegion(
                 cursor: SystemMouseCursors.basic,
-                onEnter: isDesktop
-                    ? (_) => setState(() => _isHovered = true)
-                    : null,
-                onExit: isDesktop
-                    ? (_) => setState(() => _isHovered = false)
-                    : null,
+                onEnter: isDesktop ? (_) => _setHovered(true) : null,
+                onExit: isDesktop ? (_) => _setHovered(false) : null,
                 child: Stack(
                   children: [
-                    WispListView.separated(
+                    WispListView.builder(
                       controller: _controller,
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.only(bottom: 4),
                       itemCount: widget.items.length,
-                      separatorBuilder: (context, index) =>
-                          SizedBox(width: widget.itemSpacing),
+                      itemExtent: itemExtent,
+                      addAutomaticKeepAlives: false,
                       itemBuilder: (context, index) {
                         final card = widget.itemBuilder(
                           context,
                           widget.items[index],
                         );
-                        return widget.expandItemsToRailWidth
-                            ? SizedBox(width: constraints.maxWidth, child: card)
-                            : SizedBox(width: widget.itemWidth, child: card);
+                        if (widget.expandItemsToRailWidth) {
+                          return card;
+                        }
+                        return Padding(
+                          padding: EdgeInsets.only(right: widget.itemSpacing),
+                          child: card,
+                        );
                       },
                     ),
-                    if (_canScrollRight)
-                      Positioned(
-                        top: 0,
-                        bottom: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Container(
-                            width: 52,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: [
-                                  Colors.transparent,
-                                  context.colors.canvas.withValues(alpha: 0.78),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<
+                        ({bool canLeft, bool canRight, bool hovered})
+                      >(
+                        valueListenable: _overlayNotifier,
+                        builder: (context, state, _) {
+                          final showArrows = isDesktop && state.hovered;
+                          if (!state.canRight && !showArrows) {
+                            return const SizedBox.shrink();
+                          }
+                          return Stack(
+                            children: [
+                              if (state.canRight)
+                                Positioned(
+                                  top: 0,
+                                  bottom: 0,
+                                  right: 0,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      width: 52,
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.centerLeft,
+                                          end: Alignment.centerRight,
+                                          colors: [
+                                            Colors.transparent,
+                                            context.colors.canvas.withValues(
+                                              alpha: 0.78,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (showArrows && state.canLeft)
+                                Positioned(
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: Center(
+                                    child: _ScrollArrowButton(
+                                      icon: Icons.chevron_left,
+                                      onPressed: () =>
+                                          _scrollBy(-widget.itemWidth * 1.5),
+                                    ),
+                                  ),
+                                ),
+                              if (showArrows && state.canRight)
+                                Positioned(
+                                  right: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: Center(
+                                    child: _ScrollArrowButton(
+                                      icon: Icons.chevron_right,
+                                      onPressed: () =>
+                                          _scrollBy(widget.itemWidth * 1.5),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
-                    if (showArrows && _canScrollLeft)
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _ScrollArrowButton(
-                            icon: Icons.chevron_left,
-                            onPressed: () => _scrollBy(-widget.itemWidth * 1.5),
-                          ),
-                        ),
-                      ),
-                    if (showArrows && _canScrollRight)
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _ScrollArrowButton(
-                            icon: Icons.chevron_right,
-                            onPressed: () => _scrollBy(widget.itemWidth * 1.5),
-                          ),
-                        ),
-                      ),
+                    ),
                   ],
                 ),
               );

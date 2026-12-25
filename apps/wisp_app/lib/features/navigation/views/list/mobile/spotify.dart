@@ -286,50 +286,52 @@ class _MobileSpotifyListViewState extends State<MobileSpotifyListView> {
         Positioned(
           top: MediaQuery.paddingOf(context).top + kToolbarHeight - 25,
           right: 16,
-          child: IgnorePointer(
-            ignoring: !_showStickyBar,
-            child: AnimatedScale(
-              scale: _showStickyBar ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutBack,
-              child: AnimatedOpacity(
-                opacity: _showStickyBar ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.shadow.withValues(
-                          alpha: colors.isDark ? 0.45 : 0.18,
-                        ),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: SizedBox(
-                    width: 50,
-                    height: 50,
-                    child: Selector<WispAudioHandler, bool>(
-                      selector: (context, player) =>
-                          player.isPlaying &&
-                          player.currentTrack != null &&
-                          player.playbackContext?.matches(widget.viewContext) ==
-                              true,
-                      builder: (context, isPlayingList, _) {
-                        return GenericFilledButton(
-                          onPressed: widget.isLoading ? null : widget.onPlayAll,
-                          backgroundColor: colorScheme.primary,
-                          foregroundColor: colorScheme.onPrimary,
-                          shape: const CircleBorder(),
-                          padding: EdgeInsets.zero,
-                          child: Icon(
-                            isPlayingList ? Icons.pause : Icons.play_arrow,
-                            size: 28,
+          child: RepaintBoundary(
+            child: IgnorePointer(
+              ignoring: !_showStickyBar,
+              child: AnimatedScale(
+                scale: _showStickyBar ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                child: AnimatedOpacity(
+                  opacity: _showStickyBar ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.shadow.withValues(
+                            alpha: colors.isDark ? 0.45 : 0.18,
                           ),
-                        );
-                      },
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: SizedBox(
+                      width: 50,
+                      height: 50,
+                      child: Selector<WispAudioHandler, bool>(
+                        selector: (context, player) =>
+                            player.isPlaying &&
+                            player.currentTrack != null &&
+                            player.playbackContext?.matches(widget.viewContext) ==
+                                true,
+                        builder: (context, isPlayingList, _) {
+                          return GenericFilledButton(
+                            onPressed: widget.isLoading ? null : widget.onPlayAll,
+                            backgroundColor: colorScheme.primary,
+                            foregroundColor: colorScheme.onPrimary,
+                            shape: const CircleBorder(),
+                            padding: EdgeInsets.zero,
+                            child: Icon(
+                              isPlayingList ? Icons.pause : Icons.play_arrow,
+                              size: 28,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),

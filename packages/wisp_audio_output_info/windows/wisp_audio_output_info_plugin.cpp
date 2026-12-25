@@ -839,6 +839,16 @@ namespace wisp_audio_output_info
         LPCWSTR device_id,
         const PROPERTYKEY key) override
     {
+      if (!IsEqualPropertyKey(key, PKEY_Device_FriendlyName) &&
+          !IsEqualPropertyKey(key, PKEY_DeviceInterface_FriendlyName) &&
+          !IsEqualPropertyKey(key, PKEY_Device_DeviceDesc) &&
+          !IsEqualPropertyKey(key, PKEY_Device_Manufacturer) &&
+          !IsEqualPropertyKey(key, PKEY_Device_ContainerId) &&
+          !IsEqualPropertyKey(key, PKEY_AudioEndpoint_FormFactor) &&
+          !IsEqualPropertyKey(key, PKEY_Device_InstanceId))
+      {
+        return S_OK;
+      }
 
       NotifyDeviceChange();
 
@@ -1183,7 +1193,7 @@ namespace wisp_audio_output_info
     active_output_sink_.reset();
   }
 
-  void WispAudioOutputInfoPlugin::ScheduleDevicesUpdate()
+  void WispAudioOutputInfoPlugin::ScheduleDevicesUpdate(bool force_emit)
   {
     {
       std::lock_guard<std::mutex> lock(worker_mutex_);
@@ -1192,11 +1202,15 @@ namespace wisp_audio_output_info
         return;
       }
       devices_dirty_ = true;
+      if (force_emit)
+      {
+        devices_force_emit_ = true;
+      }
     }
     worker_cv_.notify_one();
   }
 
-  void WispAudioOutputInfoPlugin::ScheduleDefaultUpdate()
+  void WispAudioOutputInfoPlugin::ScheduleDefaultUpdate(bool force_emit)
   {
     {
       std::lock_guard<std::mutex> lock(worker_mutex_);
@@ -1205,6 +1219,23 @@ namespace wisp_audio_output_info
         return;
       }
       default_dirty_ = true;
+      if (force_emit)
+      {
+        default_force_emit_ = true;
+      }
+    }
+    worker_cv_.notify_one();
+  }
+
+  void WispAudioOutputInfoPlugin::EnqueueWorkerTask(std::function<void()> task)
+  {
+    {
+      std::lock_guard<std::mutex> lock(worker_mutex_);
+      if (worker_stop_)
+      {
+        return;
+      }
+      pending_tasks_.push_back(std::move(task));
     }
     worker_cv_.notify_one();
   }
@@ -1216,35 +1247,57 @@ namespace wisp_audio_output_info
     while (true)
     {
       bool run_devices = false;
+      bool force_devices = false;
       bool run_default = false;
+      bool force_default = false;
+      std::vector<std::function<void()>> tasks;
       {
         std::unique_lock<std::mutex> lock(worker_mutex_);
         worker_cv_.wait(lock, [this]()
-                        { return worker_stop_ || devices_dirty_ || default_dirty_; });
+                        { return worker_stop_ || devices_dirty_ || default_dirty_ || !pending_tasks_.empty(); });
         if (worker_stop_)
         {
           break;
         }
-        // Coalesce rapid WASAPI bursts (~100ms) before enumerating devices.
-        worker_cv_.wait_for(lock, std::chrono::milliseconds(100), [this]()
-                            { return worker_stop_; });
-        if (worker_stop_)
+        if (!pending_tasks_.empty())
         {
-          break;
+          tasks.swap(pending_tasks_);
+        }
+        else
+        {
+          // Coalesce rapid WASAPI bursts (~100ms) before enumerating devices.
+          worker_cv_.wait_for(lock, std::chrono::milliseconds(100), [this]()
+                              { return worker_stop_ || !pending_tasks_.empty(); });
+          if (worker_stop_)
+          {
+            break;
+          }
+          if (!pending_tasks_.empty())
+          {
+            tasks.swap(pending_tasks_);
+          }
         }
         run_devices = devices_dirty_;
+        force_devices = devices_force_emit_;
         run_default = default_dirty_;
+        force_default = default_force_emit_;
         devices_dirty_ = false;
+        devices_force_emit_ = false;
         default_dirty_ = false;
+        default_force_emit_ = false;
       }
 
+      for (auto &task : tasks)
+      {
+        task();
+      }
       if (run_devices)
       {
-        OnAudioDeviceNotification();
+        OnAudioDeviceNotification(force_devices);
       }
       if (run_default)
       {
-        OnDefaultOutputChanged();
+        OnDefaultOutputChanged(force_default);
       }
     }
 
@@ -1272,8 +1325,8 @@ namespace wisp_audio_output_info
           std::move(events);
     }
 
-    // Immediately emit the current list.
-    EmitOutputDevices();
+    // Dispatch initial emission onto the worker thread instead of blocking UI.
+    ScheduleDevicesUpdate(true);
   }
 
   void WispAudioOutputInfoPlugin::
@@ -1284,6 +1337,8 @@ namespace wisp_audio_output_info
         event_sink_mutex_);
 
     output_devices_sink_.reset();
+    has_last_output_devices_ = false;
+    last_output_devices_ = flutter::EncodableValue();
   }
 
   void WispAudioOutputInfoPlugin::
@@ -1300,8 +1355,8 @@ namespace wisp_audio_output_info
           std::move(events);
     }
 
-    // Immediately emit the current device.
-    EmitActiveOutputDevice();
+    // Dispatch initial emission onto the worker thread instead of blocking UI.
+    ScheduleDefaultUpdate(true);
   }
 
   void WispAudioOutputInfoPlugin::
@@ -1312,6 +1367,8 @@ namespace wisp_audio_output_info
         event_sink_mutex_);
 
     active_output_sink_.reset();
+    has_last_active_output_ = false;
+    last_active_output_ = flutter::EncodableValue();
   }
 
   // =============================================================================
@@ -1319,23 +1376,23 @@ namespace wisp_audio_output_info
   // =============================================================================
 
   void WispAudioOutputInfoPlugin::
-      OnAudioDeviceNotification()
+      OnAudioDeviceNotification(bool force_emit)
   {
 
     std::lock_guard<std::mutex> lock(
         notification_mutex_);
 
-    EmitOutputDevices();
+    EmitOutputDevices(force_emit);
   }
 
   void WispAudioOutputInfoPlugin::
-      OnDefaultOutputChanged()
+      OnDefaultOutputChanged(bool force_emit)
   {
 
     std::lock_guard<std::mutex> lock(
         notification_mutex_);
 
-    EmitActiveOutputDevice();
+    EmitActiveOutputDevice(force_emit);
   }
 
   // =============================================================================
@@ -1343,7 +1400,7 @@ namespace wisp_audio_output_info
   // =============================================================================
 
   void WispAudioOutputInfoPlugin::
-      EmitOutputDevices()
+      EmitOutputDevices(bool force_emit)
   {
 
     // Don't bother doing the work if nobody is listening.
@@ -1380,15 +1437,20 @@ namespace wisp_audio_output_info
 
     enumerator->Release();
 
+    EncodableValue payload(std::move(devices));
+
     std::lock_guard<std::mutex> lock(
         event_sink_mutex_);
 
     if (output_devices_sink_ != nullptr)
     {
-
-      output_devices_sink_->Success(
-          EncodableValue(
-              std::move(devices)));
+      if (!force_emit && has_last_output_devices_ && payload == last_output_devices_)
+      {
+        return;
+      }
+      has_last_output_devices_ = true;
+      last_output_devices_ = payload;
+      output_devices_sink_->Success(payload);
     }
   }
 
@@ -1397,7 +1459,7 @@ namespace wisp_audio_output_info
   // =============================================================================
 
   void WispAudioOutputInfoPlugin::
-      EmitActiveOutputDevice()
+      EmitActiveOutputDevice(bool force_emit)
   {
 
     // Don't bother doing the work if nobody is listening.
@@ -1439,9 +1501,13 @@ namespace wisp_audio_output_info
 
     if (active_output_sink_ != nullptr)
     {
-
-      active_output_sink_->Success(
-          device);
+      if (!force_emit && has_last_active_output_ && device == last_active_output_)
+      {
+        return;
+      }
+      has_last_active_output_ = true;
+      last_active_output_ = device;
+      active_output_sink_->Success(device);
     }
   }
 
@@ -1466,6 +1532,31 @@ namespace wisp_audio_output_info
     if (call.method_name() ==
         "getCurrentOutput")
     {
+      if (worker_thread_.joinable())
+      {
+        auto shared_result = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(
+            std::move(result));
+        EnqueueWorkerTask([shared_result]()
+                          {
+          IMMDeviceEnumerator *enumerator = nullptr;
+          HRESULT hr = CoCreateInstance(
+              __uuidof(MMDeviceEnumerator),
+              nullptr,
+              CLSCTX_ALL,
+              __uuidof(IMMDeviceEnumerator),
+              reinterpret_cast<void **>(&enumerator));
+          if (FAILED(hr) || enumerator == nullptr)
+          {
+            shared_result->Error(
+                "WINDOWS_AUDIO_ERROR",
+                "Failed to create the Windows audio device enumerator.");
+            return;
+          }
+          EncodableValue device = GetCurrentOutput(enumerator);
+          enumerator->Release();
+          shared_result->Success(device); });
+        return;
+      }
 
       IMMDeviceEnumerator *enumerator = nullptr;
 
@@ -1507,6 +1598,31 @@ namespace wisp_audio_output_info
     if (call.method_name() ==
         "getOutputDevices")
     {
+      if (worker_thread_.joinable())
+      {
+        auto shared_result = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(
+            std::move(result));
+        EnqueueWorkerTask([shared_result]()
+                          {
+          IMMDeviceEnumerator *enumerator = nullptr;
+          HRESULT hr = CoCreateInstance(
+              __uuidof(MMDeviceEnumerator),
+              nullptr,
+              CLSCTX_ALL,
+              __uuidof(IMMDeviceEnumerator),
+              reinterpret_cast<void **>(&enumerator));
+          if (FAILED(hr) || enumerator == nullptr)
+          {
+            shared_result->Error(
+                "WINDOWS_AUDIO_ERROR",
+                "Failed to create the Windows audio device enumerator.");
+            return;
+          }
+          EncodableList devices = EnumerateOutputDevices(enumerator);
+          enumerator->Release();
+          shared_result->Success(EncodableValue(std::move(devices))); });
+        return;
+      }
 
       IMMDeviceEnumerator *enumerator = nullptr;
 

@@ -22,6 +22,7 @@ import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
@@ -111,7 +112,9 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   ) {
     final Widget imageContent = ArtworkThumbnail(
       source: ArtworkSource.fromUrl(imageUrl),
-      size: ArtworkSize.full,
+      size: (size.isFinite && size <= 88)
+          ? ArtworkSize.small
+          : ArtworkSize.full,
       width: double.infinity,
       height: double.infinity,
       borderRadius: BorderRadius.circular(8),
@@ -345,7 +348,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
             lyricsCartridge: lyricsCartridge,
             trackId: player.currentTrack!.id,
             visible: true,
-            liquidGlass: true,
+            liquidGlass: false,
           ),
         ),
       ],
@@ -498,6 +501,14 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       source: currentTrack.source,
     );
     _canvasUrlFutureCache[trackId] = future;
+    future.then(
+      (_) {},
+      onError: (_) {
+        if (identical(_canvasUrlFutureCache[trackId], future)) {
+          _canvasUrlFutureCache.remove(trackId);
+        }
+      },
+    );
     return future;
   }
 
@@ -914,28 +925,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   ) {
     return Column(
       children: [
-        Selector<
-          global_audio_player.WispAudioHandler,
-          ({
-            Duration duration,
-            bool isLoading,
-            bool isBuffering,
-            bool hasTrack,
-            bool isPlaying,
-          })
-        >(
-          selector: (context, p) => (
-            duration: p.duration,
-            isLoading: p.isLoading,
-            isBuffering: p.isBuffering,
-            hasTrack: p.currentTrack != null,
-            isPlaying: p.isPlaying,
-          ),
-          builder: (context, _, _) => _buildProgressBar(
-            context,
-            context.read<global_audio_player.WispAudioHandler>(),
-          ),
-        ),
+        _buildProgressBar(context, player),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -1414,11 +1404,25 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (c) => c.useLinkedPlaybackState,
     );
-    final freezeProgress = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.playerProgressBar,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({
+        bool freezeProgress,
+        BackgroundWidgetBehavior behavior,
+        bool throttleFocused,
+        int fps,
+      })
+    >(
+      (prefs) => (
+        freezeProgress: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.playerProgressBar,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
       ),
     );
+    final freezeProgress = prefState.freezeProgress;
     final colorScheme = Theme.of(context).colorScheme;
     final qualityBadge = AudioQualityBadge(
       preferredColor: Colors.white,
@@ -1430,142 +1434,131 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       ),
     );
 
-    return Selector<
-      global_audio_player.WispAudioHandler,
-      ({
-        Duration duration,
-        bool isLoading,
-        bool isBuffering,
-        bool hasTrack,
-        bool isPlaying,
-      })
-    >(
-      selector: (context, p) => (
-        duration: p.duration,
-        isLoading: p.isLoading,
-        isBuffering: p.isBuffering,
-        hasTrack: p.currentTrack != null,
-        isPlaying: p.isPlaying,
-      ),
-      builder: (context, playbackState, qualityChild) {
-        final duration = playbackState.duration;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: coordinator.effectivePositionListenable,
-          child: qualityChild,
-          builder: (context, position, innerQualityChild) {
-            Widget buildContent(Duration displayPos) {
-              final isLoading = _isUiLoading(
-                player,
-                useHandoffState,
-                displayPos,
-              );
-              final bufferedPosition = coordinator.effectiveBufferedPosition;
-              final clampedPosition = displayPos > duration
-                  ? duration
-                  : displayPos;
-              final progress = duration.inMilliseconds > 0
-                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
-                      0.0,
-                      1.0,
-                    )
-                  : 0.0;
-              final bufferedProgress = duration.inMilliseconds > 0
-                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
-                        .clamp(0.0, 1.0)
-                  : 0.0;
+    return RepaintBoundary(
+      child: Selector<
+        global_audio_player.WispAudioHandler,
+        ({
+          Duration duration,
+          bool isLoading,
+          bool isBuffering,
+          bool hasTrack,
+          bool isPlaying,
+        })
+      >(
+        selector: (context, p) => (
+          duration: p.duration,
+          isLoading: p.isLoading,
+          isBuffering: p.isBuffering,
+          hasTrack: p.currentTrack != null,
+          isPlaying: p.isPlaying,
+        ),
+        child: qualityBadge,
+        builder: (context, playbackState, qualityChild) {
+          final duration = playbackState.duration;
+          return ValueListenableBuilder<Duration>(
+            valueListenable: coordinator.effectivePositionListenable,
+            child: qualityChild,
+            builder: (context, position, innerQualityChild) {
+              Widget buildContent(Duration displayPos) {
+                final isLoading = _isUiLoading(
+                  player,
+                  useHandoffState,
+                  displayPos,
+                );
+                final bufferedPosition = coordinator.effectiveBufferedPosition;
+                final clampedPosition = displayPos > duration
+                    ? duration
+                    : displayPos;
+                final progress = duration.inMilliseconds > 0
+                    ? (displayPos.inMilliseconds / duration.inMilliseconds)
+                          .clamp(0.0, 1.0)
+                    : 0.0;
+                final bufferedProgress = duration.inMilliseconds > 0
+                    ? (bufferedPosition.inMilliseconds /
+                              duration.inMilliseconds)
+                          .clamp(0.0, 1.0)
+                    : 0.0;
 
-              if (isLoading) {
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: SizedBox(
-                          height: 4,
-                          child: LinearProgressIndicator(
-                            backgroundColor: Colors.grey[400],
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.grey[300]!,
+                if (isLoading) {
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: RepaintBoundary(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: SizedBox(
+                              height: 4,
+                              child: LinearProgressIndicator(
+                                backgroundColor: Colors.grey[400],
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Colors.grey[300]!,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            _formatDuration(clampedPosition),
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.65),
-                              fontSize: 11,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 0),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _formatDuration(clampedPosition),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 11,
+                              ),
                             ),
-                          ),
-                          Text(
-                            _formatDuration(duration),
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.65),
-                              fontSize: 11,
+                            Text(
+                              _formatDuration(duration),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 11,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  );
+                }
+
+                return _AppleMobileProgressScrubber(
+                  progress: progress,
+                  bufferedProgress: bufferedProgress,
+                  clampedPosition: clampedPosition,
+                  duration: duration,
+                  primaryColor: colorScheme.primary,
+                  qualityChild: innerQualityChild,
+                  formatDuration: _formatDuration,
+                  onSeekCommit: (newPosition) {
+                    context.read<PlaybackCoordinator>().seek(newPosition);
+                  },
                 );
               }
 
-              return _AppleMobileProgressScrubber(
-                progress: progress,
-                bufferedProgress: bufferedProgress,
-                clampedPosition: clampedPosition,
-                duration: duration,
-                primaryColor: colorScheme.primary,
-                qualityChild: innerQualityChild,
-                formatDuration: _formatDuration,
-                onSeekCommit: (newPosition) {
-                  context.read<PlaybackCoordinator>().seek(newPosition);
-                },
-              );
-            }
-
-            final prefState = context.select<
-              PreferencesProvider,
-              ({
-                BackgroundWidgetBehavior behavior,
-                bool throttleFocused,
-                int fps,
-              })
-            >(
-              (prefs) => (
-                behavior: prefs.backgroundWidgetBehavior,
-                throttleFocused: prefs.throttleFocusedPlaybackAnimations,
-                fps: prefs.throttledAnimationFps,
-              ),
-            );
-            if (freezeProgress || prefState.throttleFocused) {
-              return FocusFreezeBuilder<Duration>(
-                value: position,
-                freezeWhenUnfocused: freezeProgress,
-                throttledFps:
-                    prefState.behavior == BackgroundWidgetBehavior.throttle
-                    ? prefState.fps
-                    : null,
-                throttleWhenFocused: prefState.throttleFocused,
-                focusedThrottledFps: prefState.throttleFocused
-                    ? prefState.fps
-                    : null,
-                builder: (context, frozenPos) => buildContent(frozenPos),
-              );
-            }
-            return buildContent(position);
-          },
-        );
-      },
-      child: qualityBadge,
+              if (freezeProgress || prefState.throttleFocused) {
+                return FocusFreezeBuilder<Duration>(
+                  value: position,
+                  freezeWhenUnfocused: freezeProgress,
+                  throttledFps:
+                      prefState.behavior == BackgroundWidgetBehavior.throttle
+                      ? prefState.fps
+                      : null,
+                  throttleWhenFocused: prefState.throttleFocused,
+                  focusedThrottledFps: prefState.throttleFocused
+                      ? prefState.fps
+                      : null,
+                  builder: (context, frozenPos) => buildContent(frozenPos),
+                );
+              }
+              return buildContent(position);
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -2247,6 +2240,7 @@ class _AppleSingleLineLyricsGateState
     _current = _evaluate();
     _currentKey = _keyFor(_current);
     widget.positionListenable.addListener(_onPositionChanged);
+    AppFocusService.instance.isFocused.addListener(_onFocusChanged);
   }
 
   @override
@@ -2262,11 +2256,26 @@ class _AppleSingleLineLyricsGateState
 
   @override
   void dispose() {
+    AppFocusService.instance.isFocused.removeListener(_onFocusChanged);
     widget.positionListenable.removeListener(_onPositionChanged);
     super.dispose();
   }
 
+  void _onFocusChanged() {
+    if (AppFocusService.instance.isFocused.value && mounted) {
+      _syncNow();
+    }
+  }
+
   void _onPositionChanged() {
+    if (widget.pauseLyricsWhenUnfocused &&
+        !AppFocusService.instance.isFocused.value) {
+      return;
+    }
+    _syncNow();
+  }
+
+  void _syncNow() {
     final next = _evaluate();
     final nextKey = _keyFor(next);
     if (nextKey != _currentKey && mounted) {
@@ -2287,7 +2296,8 @@ class _AppleSingleLineLyricsGateState
       return const SizedBox.shrink();
     }
 
-    return AnimatedSwitcher(
+    return RepaintBoundary(
+      child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 320),
       switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
       switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
@@ -2337,6 +2347,7 @@ class _AppleSingleLineLyricsGateState
               enableTicker: true,
               pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
             ),
+      ),
     );
   }
 }

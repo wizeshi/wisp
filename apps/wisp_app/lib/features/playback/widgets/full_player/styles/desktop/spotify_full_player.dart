@@ -1,6 +1,8 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -122,7 +124,9 @@ class SpotifyDesktopFullScreenPlayer extends StatefulWidget {
 class _SpotifyDesktopFullScreenPlayerState
     extends State<SpotifyDesktopFullScreenPlayer> {
   late final _SpotifyDesktopFullScreenState _desktopState;
+  final ValueNotifier<bool> _controlsVisibleNotifier = ValueNotifier<bool>(true);
   Timer? _inactivityTimer;
+  DateTime? _lastHoverResetAt;
   late final ScrollController _scrollController;
   final Map<String, Future<String?>> _canvasUrlFutureCache = {};
 
@@ -146,6 +150,14 @@ class _SpotifyDesktopFullScreenPlayerState
       source: currentTrack.source,
     );
     _canvasUrlFutureCache[trackId] = future;
+    future.then(
+      (_) {},
+      onError: (_) {
+        if (identical(_canvasUrlFutureCache[trackId], future)) {
+          _canvasUrlFutureCache.remove(trackId);
+        }
+      },
+    );
     return future;
   }
 
@@ -167,6 +179,7 @@ class _SpotifyDesktopFullScreenPlayerState
       _handleExternalDesktopModeChange,
     );
     _scrollController.dispose();
+    _controlsVisibleNotifier.dispose();
     _desktopState.dispose();
     super.dispose();
   }
@@ -204,20 +217,28 @@ class _SpotifyDesktopFullScreenPlayerState
         }
 
         if (!inCardsArea) {
-          setState(() {
-            _desktopState.setTopControlsVisible(false);
-          });
+          _controlsVisibleNotifier.value = false;
+          _desktopState.setTopControlsVisible(false);
         }
       }
     });
   }
 
-  void _resetInactivityTimer() {
-    if (!_desktopState.topControlsVisible) {
-      setState(() {
-        _desktopState.setTopControlsVisible(true);
-      });
+  void _resetInactivityTimer({bool fromHover = false}) {
+    final now = DateTime.now();
+    if (!_controlsVisibleNotifier.value) {
+      _controlsVisibleNotifier.value = true;
+      _desktopState.setTopControlsVisible(true);
+      _lastHoverResetAt = now;
+      _startInactivityTimer();
+      return;
     }
+    if (fromHover &&
+        _lastHoverResetAt != null &&
+        now.difference(_lastHoverResetAt!) < const Duration(milliseconds: 250)) {
+      return;
+    }
+    _lastHoverResetAt = now;
     _startInactivityTimer();
   }
 
@@ -228,15 +249,11 @@ class _SpotifyDesktopFullScreenPlayerState
       ({
         GenericSong? currentTrack,
         int trackChangeToken,
-        int currentIndex,
-        int queueLength,
       })
     >(
       selector: (context, p) => (
         currentTrack: p.currentTrack,
         trackChangeToken: p.trackChangeToken,
-        currentIndex: p.currentIndex,
-        queueLength: p.queueTracks.length,
       ),
       builder: (context, slice, child) {
         final player = context.read<global_audio_player.WispAudioHandler>();
@@ -273,8 +290,8 @@ class _SpotifyDesktopFullScreenPlayerState
         return ChangeNotifierProvider<_SpotifyDesktopFullScreenState>.value(
           value: _desktopState,
           child: MouseRegion(
-            onEnter: (_) => _resetInactivityTimer(),
-            onHover: (_) => _resetInactivityTimer(),
+            onEnter: (_) => _resetInactivityTimer(fromHover: true),
+            onHover: (_) => _resetInactivityTimer(fromHover: true),
             child: _SpotifyDesktopFullScreenBody(
               player: player,
               lyricsCartridge: context.read<LyricsCartridge>(),
@@ -283,6 +300,8 @@ class _SpotifyDesktopFullScreenPlayerState
               canvasUrlFuture: canvasUrlFuture,
               metadataManager: metadataManager,
               scrollController: _scrollController,
+              controlsVisibleNotifier: _controlsVisibleNotifier,
+              onUserActivity: () => _resetInactivityTimer(fromHover: true),
             ),
           ),
         );
@@ -310,6 +329,8 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   final Future<String?>? canvasUrlFuture;
   final MetadataManager metadataManager;
   final ScrollController scrollController;
+  final ValueNotifier<bool> controlsVisibleNotifier;
+  final VoidCallback onUserActivity;
 
   const _SpotifyDesktopFullScreenBody({
     required this.player,
@@ -319,6 +340,8 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     required this.canvasUrlFuture,
     required this.metadataManager,
     required this.scrollController,
+    required this.controlsVisibleNotifier,
+    required this.onUserActivity,
   });
 
   Widget _buildSlidingBackground({
@@ -362,22 +385,23 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
 
             const topBarHeight = 66.0;
             const bottomBarHeight = 90.0;
-            final controlsVisible = desktopState.topControlsVisible;
             final showCards =
                 desktopState.preferredMode != _SpotifyDisplayMode.lyrics;
-            final reservedBottomInset = showCards && controlsVisible
-                ? bottomBarHeight
-                : 0.0;
 
             final background = Stack(
               fit: StackFit.expand,
               children: [
                 Container(color: dominantColor),
                 if (showCards)
-                  AnimatedOpacity(
-                    opacity: controlsVisible ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOut,
+                  ValueListenableBuilder<bool>(
+                    valueListenable: controlsVisibleNotifier,
+                    builder: (context, controlsVisible, child) =>
+                        AnimatedOpacity(
+                          opacity: controlsVisible ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                          child: child,
+                        ),
                     child: _buildBackgroundGradient(
                       dominantColor,
                       desktopState.preferredMode,
@@ -401,10 +425,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.only(
                         top: showCards ? topBarHeight : 0,
-                        // when cards are shown reserve space for the bottom bar;
-                        // when in lyrics mode allow the lyrics to extend under
-                        // the player bar (the player overlays in lyrics mode).
-                        bottom: reservedBottomInset,
+                        bottom: 0,
                       ),
                       child: showCards
                           ? _buildScrollableVisualAndCards(
@@ -424,11 +445,14 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: _buildTopBar(
-                      context,
-                      player,
-                      desktopState,
-                      hasCanvas,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: controlsVisibleNotifier,
+                      builder: (context, _, _) => _buildTopBar(
+                        context,
+                        player,
+                        desktopState,
+                        hasCanvas,
+                      ),
                     ),
                   ),
 
@@ -438,44 +462,49 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                       left: 32,
                       right: 32,
                       bottom: 32,
-                      child: IgnorePointer(
-                        ignoring: controlsVisible,
-                        child: AnimatedOpacity(
-                          opacity: controlsVisible ? 0 : 1,
-                          duration: !controlsVisible
-                              ? Duration(milliseconds: 750)
-                              : Duration(milliseconds: 200),
-                          curve: Easing.emphasizedAccelerate,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                song.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: controlsVisibleNotifier,
+                        builder: (context, controlsVisible, child) =>
+                            IgnorePointer(
+                              ignoring: controlsVisible,
+                              child: AnimatedOpacity(
+                                opacity: controlsVisible ? 0 : 1,
+                                duration: !controlsVisible
+                                    ? const Duration(milliseconds: 750)
+                                    : const Duration(milliseconds: 200),
+                                curve: Easing.emphasizedAccelerate,
+                                child: child,
                               ),
-                              Row(
-                                children: [
-                                  TrackBadges(track: song),
-                                  Flexible(
-                                    child: ClickableArtistNames(
-                                      artists: song.artists,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w400,
-                                        color: Colors.white70,
-                                      ),
+                            ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              song.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                TrackBadges(track: song),
+                                Flexible(
+                                  child: ClickableArtistNames(
+                                    artists: song.artists,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w400,
+                                      color: Colors.white70,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -484,7 +513,9 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: _buildAnimatedBottomPlayerBar(context, desktopState),
+                    child: _AutoHideSpotifyPlayerBar(
+                      visibleListenable: controlsVisibleNotifier,
+                    ),
                   ),
 
                   // Small lyrics delay control (inline TextField) shown in lyrics mode.
@@ -493,10 +524,14 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     Positioned(
                       right: 24,
                       bottom: bottomBarHeight + 12,
-                      child: InlineDelayEditor(
-                        lyricsCartridge: lyricsCartridge,
-                        trackId: song.id,
-                        visible: desktopState.topControlsVisible,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: controlsVisibleNotifier,
+                        builder: (context, controlsVisible, _) =>
+                            InlineDelayEditor(
+                              lyricsCartridge: lyricsCartridge,
+                              trackId: song.id,
+                              visible: controlsVisible,
+                            ),
                       ),
                     ),
                 ],
@@ -755,22 +790,13 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
         return NotificationListener<ScrollNotification>(
           onNotification: (notification) {
             if (notification is ScrollUpdateNotification) {
-              final desktopState = context
-                  .read<_SpotifyDesktopFullScreenState>();
-              if (!desktopState.topControlsVisible) {
-                desktopState.setTopControlsVisible(true);
-              }
-              // Reset the inactivity timer on user scroll so controls stay visible.
-              final parentState = context
-                  .findAncestorStateOfType<
-                    _SpotifyDesktopFullScreenPlayerState
-                  >();
-              parentState?._resetInactivityTimer();
+              onUserActivity();
             }
             return false;
           },
           child: CustomScrollView(
             controller: scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
             physics: const ClampingScrollPhysics(),
             slivers: <Widget>[
               SliverToBoxAdapter(
@@ -908,11 +934,6 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     final artist = song?.artists.isNotEmpty == true
         ? song!.artists.first
         : null;
-    final queue = player.queueTracks;
-    final nextIndex = player.currentIndex + 1;
-    final nextTrack = nextIndex >= 0 && nextIndex < queue.length
-        ? queue[nextIndex]
-        : null;
     final lyricsCartridge = context.read<LyricsCartridge>();
 
     return Padding(
@@ -948,43 +969,60 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                   onTrailingPressed: () =>
                       desktopState.setPreferredMode(_SpotifyDisplayMode.queue),
                   background: const Color(0xFF1A1A1A).withValues(alpha: 0.85),
-                  child: nextTrack == null
-                      ? const Padding(
+                  child: Selector<
+                    global_audio_player.WispAudioHandler,
+                    ({int nextIndex, GenericSong? nextTrack})
+                  >(
+                    selector: (_, p) {
+                      final q = p.queueTracks;
+                      final idx = p.currentIndex + 1;
+                      return (
+                        nextIndex: idx,
+                        nextTrack: (idx >= 0 && idx < q.length) ? q[idx] : null,
+                      );
+                    },
+                    builder: (context, nextData, _) {
+                      final nt = nextData.nextTrack;
+                      if (nt == null) {
+                        return const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text(
                             'Queue is empty',
                             style: TextStyle(color: Colors.grey, fontSize: 13),
                           ),
-                        )
-                      : TrackRow(
-                          track: nextTrack,
-                          height: 46,
-                          padding: EdgeInsets.zero,
-                          playIconLocation: PlayIconLocation.art,
-                          onTap: () {
-                            context
-                                .read<PlaybackCoordinator>()
-                                .playQueueIndex(nextIndex);
-                          },
-                          onPlayPause: () {
-                            context
-                                .read<PlaybackCoordinator>()
-                                .playQueueIndex(nextIndex);
-                          },
-                          onSecondaryTapDown: (details) {
-                            EntityContextMenus.showTrackMenu(
-                              context,
-                              track: nextTrack,
-                              globalPosition: details.globalPosition,
-                            );
-                          },
-                          onLongPress: () {
-                            EntityContextMenus.showTrackMenu(
-                              context,
-                              track: nextTrack,
-                            );
-                          },
-                        ),
+                        );
+                      }
+                      return TrackRow(
+                        track: nt,
+                        height: 46,
+                        padding: EdgeInsets.zero,
+                        playIconLocation: PlayIconLocation.art,
+                        onTap: () {
+                          context.read<PlaybackCoordinator>().playQueueIndex(
+                            nextData.nextIndex,
+                          );
+                        },
+                        onPlayPause: () {
+                          context.read<PlaybackCoordinator>().playQueueIndex(
+                            nextData.nextIndex,
+                          );
+                        },
+                        onSecondaryTapDown: (details) {
+                          EntityContextMenus.showTrackMenu(
+                            context,
+                            track: nt,
+                            globalPosition: details.globalPosition,
+                          );
+                        },
+                        onLongPress: () {
+                          EntityContextMenus.showTrackMenu(
+                            context,
+                            track: nt,
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -1058,30 +1096,6 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
     );
   }
 
-  Widget _buildBottomPlayerBar(BuildContext context) {
-    return const WispPlayerBar();
-  }
-
-  Widget _buildAnimatedBottomPlayerBar(
-    BuildContext context,
-    _SpotifyDesktopFullScreenState desktopState,
-  ) {
-    final visible = desktopState.topControlsVisible;
-    return IgnorePointer(
-      ignoring: !visible,
-      child: AnimatedSlide(
-        offset: visible ? Offset.zero : const Offset(0, 1),
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: const Duration(milliseconds: 220),
-          child: _buildBottomPlayerBar(context),
-        ),
-      ),
-    );
-  }
-
   void _openTrackMenu(BuildContext context) {
     final currentTrack_ = currentTrack;
     if (currentTrack_ == null) return;
@@ -1105,6 +1119,83 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
         context,
         track: currentTrack_,
         anchorRect: anchorRect,
+      ),
+    );
+  }
+}
+
+class _AutoHideSpotifyPlayerBar extends StatefulWidget {
+  final ValueListenable<bool> visibleListenable;
+
+  const _AutoHideSpotifyPlayerBar({required this.visibleListenable});
+
+  @override
+  State<_AutoHideSpotifyPlayerBar> createState() =>
+      _AutoHideSpotifyPlayerBarState();
+}
+
+class _AutoHideSpotifyPlayerBarState extends State<_AutoHideSpotifyPlayerBar> {
+  late bool _visible = widget.visibleListenable.value;
+  bool _isSettledHidden = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.visibleListenable.addListener(_handleVisibilityChanged);
+    _isSettledHidden = !_visible;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoHideSpotifyPlayerBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visibleListenable != widget.visibleListenable) {
+      oldWidget.visibleListenable.removeListener(_handleVisibilityChanged);
+      widget.visibleListenable.addListener(_handleVisibilityChanged);
+      _visible = widget.visibleListenable.value;
+      _isSettledHidden = !_visible;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.visibleListenable.removeListener(_handleVisibilityChanged);
+    super.dispose();
+  }
+
+  void _handleVisibilityChanged() {
+    final next = widget.visibleListenable.value;
+    if (next == _visible) return;
+    setState(() {
+      _visible = next;
+      if (next) _isSettledHidden = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isSettledHidden && !_visible) {
+      return const SizedBox(height: 90);
+    }
+
+    return IgnorePointer(
+      ignoring: !_visible,
+      child: AnimatedSlide(
+        offset: _visible ? Offset.zero : const Offset(0, 1),
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        onEnd: () {
+          if (!_visible && mounted && !_isSettledHidden) {
+            setState(() => _isSettledHidden = true);
+          }
+        },
+        child: AnimatedOpacity(
+          opacity: _visible ? 1 : 0,
+          duration: const Duration(milliseconds: 220),
+          child: TickerMode(
+            enabled: _visible,
+            child: const RepaintBoundary(child: WispPlayerBar()),
+          ),
+        ),
       ),
     );
   }

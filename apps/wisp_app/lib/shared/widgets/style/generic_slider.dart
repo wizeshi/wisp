@@ -6,7 +6,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
-class GenericSlider extends StatelessWidget {
+class GenericSlider extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
@@ -53,141 +53,216 @@ class GenericSlider extends StatelessWidget {
   });
 
   @override
+  State<GenericSlider> createState() => _GenericSliderState();
+}
+
+class _GenericSliderState extends State<GenericSlider> {
+  // Memoized Original (M3E) theme wrappers so value ticks never recreate
+  // ThemeData / M3EColorScheme / M3EThemeData.
+  ThemeData? _lastBaseTheme;
+  M3EThemeData? _lastBaseM3eTheme;
+  Color? _lastActiveTrackColor;
+  Color? _lastInactiveTrackColor;
+  Color? _lastThumbColor;
+  double? _lastTrackHeight;
+  double? _lastEffectiveThumbLength;
+  ThemeData? _cachedTheme;
+  M3EThemeData? _cachedM3eTheme;
+
+  void _ensureOriginalThemeCache({
+    required ThemeData baseTheme,
+    required M3EThemeData baseM3eTheme,
+    required double? effectiveThumbLength,
+  }) {
+    final needsColorOverride =
+        widget.activeTrackColor != null ||
+        widget.inactiveTrackColor != null ||
+        widget.thumbColor != null;
+    final needsThemeCache =
+        needsColorOverride || effectiveThumbLength != null;
+    if (!needsThemeCache) {
+      _cachedTheme = null;
+      _cachedM3eTheme = null;
+      _lastBaseTheme = baseTheme;
+      _lastBaseM3eTheme = baseM3eTheme;
+      return;
+    }
+
+    if (identical(_lastBaseTheme, baseTheme) &&
+        identical(_lastBaseM3eTheme, baseM3eTheme) &&
+        _lastActiveTrackColor == widget.activeTrackColor &&
+        _lastInactiveTrackColor == widget.inactiveTrackColor &&
+        _lastThumbColor == widget.thumbColor &&
+        _lastTrackHeight == widget.trackHeight &&
+        _lastEffectiveThumbLength == effectiveThumbLength) {
+      return;
+    }
+
+    _lastBaseTheme = baseTheme;
+    _lastBaseM3eTheme = baseM3eTheme;
+    _lastActiveTrackColor = widget.activeTrackColor;
+    _lastInactiveTrackColor = widget.inactiveTrackColor;
+    _lastThumbColor = widget.thumbColor;
+    _lastTrackHeight = widget.trackHeight;
+    _lastEffectiveThumbLength = effectiveThumbLength;
+
+    final ColorScheme? m3eColorScheme = needsColorOverride
+        ? baseTheme.colorScheme.copyWith(
+            primary:
+                widget.activeTrackColor ??
+                widget.thumbColor ??
+                baseTheme.colorScheme.primary,
+            secondaryContainer:
+                widget.inactiveTrackColor ??
+                baseTheme.colorScheme.secondaryContainer,
+          )
+        : null;
+
+    _cachedTheme = m3eColorScheme != null
+        ? baseTheme.copyWith(colorScheme: m3eColorScheme)
+        : null;
+    _cachedM3eTheme = baseM3eTheme.copyWith(
+      colorScheme: m3eColorScheme != null
+          ? M3EColorScheme.fromColorScheme(m3eColorScheme)
+          : baseM3eTheme.colorScheme,
+      sliderTheme: effectiveThumbLength != null
+          ? baseM3eTheme.sliderTheme.copyWith(
+              height: math.max(
+                effectiveThumbLength + 4,
+                (widget.trackHeight ?? 4) + 12,
+              ),
+              handleHeight: effectiveThumbLength,
+            )
+          : baseM3eTheme.sliderTheme,
+    );
+  }
+
+  double _snapValue(double raw, double min, double effectiveMax) {
+    final count = widget.divisions;
+    if (count == null || count <= 0) {
+      return raw.clamp(min, effectiveMax).toDouble();
+    }
+    final step = (effectiveMax - min) / count;
+    final snapped = min + ((raw - min) / step).round() * step;
+    return snapped.clamp(min, effectiveMax).toDouble();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final effectiveStyle = style ?? context.appStyle;
-    final effectiveMax = max > min ? max : min + 1.0;
-    final effectiveValue = value.clamp(min, effectiveMax).toDouble();
-    final effectiveSecondary = secondaryTrackValue
+    final effectiveStyle = widget.style ?? context.appStyle;
+    final min = widget.min;
+    final effectiveMax = widget.max > min ? widget.max : min + 1.0;
+    final effectiveValue = widget.value.clamp(min, effectiveMax).toDouble();
+    final effectiveSecondary = widget.secondaryTrackValue
         ?.clamp(min, effectiveMax)
         .toDouble();
     final theme = Theme.of(context);
     final colors = context.colors;
 
+    final Widget result;
     switch (effectiveStyle) {
       case AppStyle.Original:
-        final m3eColorScheme =
-            (activeTrackColor != null ||
-                inactiveTrackColor != null ||
-                thumbColor != null)
-            ? theme.colorScheme.copyWith(
-                primary:
-                    activeTrackColor ?? thumbColor ?? theme.colorScheme.primary,
-                secondaryContainer:
-                    inactiveTrackColor ?? theme.colorScheme.secondaryContainer,
-              )
-            : null;
-
         final double? effectiveThumbLength;
-        if (thumbShape is RoundSliderThumbShape) {
-          final radius = (thumbShape as RoundSliderThumbShape).enabledThumbRadius;
+        if (widget.thumbShape is RoundSliderThumbShape) {
+          final radius =
+              (widget.thumbShape as RoundSliderThumbShape).enabledThumbRadius;
           effectiveThumbLength = (radius * 2.6).clamp(14.0, 24.0);
-        } else if (trackHeight != null) {
-          effectiveThumbLength = (trackHeight! * 3.0).clamp(16.0, 28.0);
+        } else if (widget.trackHeight != null) {
+          effectiveThumbLength = (widget.trackHeight! * 3.0).clamp(16.0, 28.0);
         } else {
           effectiveThumbLength = null;
         }
-        final double? effectiveCornerRadius =
-            trackHeight != null ? (trackHeight! / 2) : null;
+        final double? effectiveCornerRadius = widget.trackHeight != null
+            ? (widget.trackHeight! / 2)
+            : null;
+
+        final baseM3eTheme = M3ETheme.of(context);
+        _ensureOriginalThemeCache(
+          baseTheme: theme,
+          baseM3eTheme: baseM3eTheme,
+          effectiveThumbLength: effectiveThumbLength,
+        );
 
         Widget slider = M3ESlider(
           value: effectiveValue,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd,
-          divisions: divisions,
-          label: label,
+          onChanged: widget.onChanged,
+          onChangeEnd: widget.onChangeEnd,
+          divisions: widget.divisions,
+          label: widget.label,
           min: min,
           max: effectiveMax,
-          trackThickness: trackHeight,
+          trackThickness: widget.trackHeight,
           cornerRadius: effectiveCornerRadius,
           thumbLength: effectiveThumbLength,
-          enabled: onChanged != null,
+          enabled: widget.onChanged != null,
         );
 
-        if (m3eColorScheme != null || effectiveThumbLength != null) {
-          final innerSlider = slider;
-          slider = Builder(
-            builder: (innerContext) {
-              final m3eTheme = M3ETheme.of(innerContext);
-              return M3ETheme(
-                data: m3eTheme.copyWith(
-                  colorScheme: m3eColorScheme != null
-                      ? M3EColorScheme.fromColorScheme(m3eColorScheme)
-                      : m3eTheme.colorScheme,
-                  sliderTheme: effectiveThumbLength != null
-                      ? m3eTheme.sliderTheme.copyWith(
-                          height: math.max(
-                            effectiveThumbLength + 4,
-                            (trackHeight ?? 4) + 12,
-                          ),
-                          handleHeight: effectiveThumbLength,
-                        )
-                      : m3eTheme.sliderTheme,
-                ),
-                child: innerSlider,
-              );
-            },
-          );
+        final cachedM3e = _cachedM3eTheme;
+        if (cachedM3e != null) {
+          slider = M3ETheme(data: cachedM3e, child: slider);
         }
 
-        if (m3eColorScheme != null) {
-          slider = Theme(
-            data: theme.copyWith(colorScheme: m3eColorScheme),
-            child: slider,
-          );
+        final cachedTheme = _cachedTheme;
+        if (cachedTheme != null) {
+          slider = Theme(data: cachedTheme, child: slider);
         }
 
-        if (onChangeStart != null && onChanged != null) {
+        if (widget.onChangeStart != null && widget.onChanged != null) {
           slider = Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (event) {
               if (event.buttons == kPrimaryButton) {
-                onChangeStart!(effectiveValue);
+                widget.onChangeStart!(effectiveValue);
               }
             },
             child: slider,
           );
         }
 
-        if (padding != null) {
-          slider = Padding(padding: padding!, child: slider);
+        if (widget.padding != null) {
+          slider = Padding(padding: widget.padding!, child: slider);
         }
 
-        return slider;
+        result = slider;
       case AppStyle.Spotify:
-        return SliderTheme(
+        result = SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            activeTrackColor: activeTrackColor ?? theme.colorScheme.primary,
-            secondaryActiveTrackColor: secondaryActiveTrackColor,
-            inactiveTrackColor: inactiveTrackColor ?? colors.trackInactive,
-            thumbColor: thumbColor ?? theme.colorScheme.primary,
+            activeTrackColor:
+                widget.activeTrackColor ?? theme.colorScheme.primary,
+            secondaryActiveTrackColor: widget.secondaryActiveTrackColor,
+            inactiveTrackColor:
+                widget.inactiveTrackColor ?? colors.trackInactive,
+            thumbColor: widget.thumbColor ?? theme.colorScheme.primary,
             overlayColor:
-                overlayColor ?? theme.colorScheme.primary.withValues(alpha: 0.2),
-            trackHeight: trackHeight ?? 4,
-            thumbShape: thumbShape,
-            overlayShape: overlayShape,
-            trackShape: trackShape,
+                widget.overlayColor ??
+                theme.colorScheme.primary.withValues(alpha: 0.2),
+            trackHeight: widget.trackHeight ?? 4,
+            thumbShape: widget.thumbShape,
+            overlayShape: widget.overlayShape,
+            trackShape: widget.trackShape,
           ),
           child: Slider(
             value: effectiveValue,
             secondaryTrackValue: effectiveSecondary,
             min: min,
             max: effectiveMax,
-            divisions: divisions,
-            label: label,
-            padding: padding,
-            onChangeStart: onChangeStart,
-            onChanged: onChanged,
-            onChangeEnd: onChangeEnd,
+            divisions: widget.divisions,
+            label: widget.label,
+            padding: widget.padding,
+            onChangeStart: widget.onChangeStart,
+            onChanged: widget.onChanged,
+            onChangeEnd: widget.onChangeEnd,
           ),
         );
       case AppStyle.AppleMusic:
-        final enabled = onChanged != null;
+        final enabled = widget.onChanged != null;
         final double restW;
         final double restH;
         final double liftedW;
         final double liftedH;
-        if (thumbShape is RoundSliderThumbShape) {
-          final r = (thumbShape as RoundSliderThumbShape).enabledThumbRadius;
+        if (widget.thumbShape is RoundSliderThumbShape) {
+          final r =
+              (widget.thumbShape as RoundSliderThumbShape).enabledThumbRadius;
           restH = (r * 2).clamp(8.0, 18.0);
           restW = r <= 4 ? restH : (r * 2.5).clamp(12.0, 24.0);
           liftedW = (restW * 1.45).clamp(14.0, 34.0);
@@ -198,17 +273,10 @@ class GenericSlider extends StatelessWidget {
           liftedW = 40.0;
           liftedH = 26.0;
         }
-        final layoutHeight = math.max(liftedH + 4, (trackHeight ?? 6) + 12);
-
-        double snapValue(double raw) {
-          final count = divisions;
-          if (count == null || count <= 0) {
-            return raw.clamp(min, effectiveMax).toDouble();
-          }
-          final step = (effectiveMax - min) / count;
-          final snapped = min + ((raw - min) / step).round() * step;
-          return snapped.clamp(min, effectiveMax).toDouble();
-        }
+        final layoutHeight = math.max(
+          liftedH + 4,
+          (widget.trackHeight ?? 6) + 12,
+        );
 
         Widget glassSlider = LayoutBuilder(
           builder: (context, constraints) {
@@ -222,14 +290,17 @@ class GenericSlider extends StatelessWidget {
               value: effectiveValue,
               minimumValue: min,
               maximumValue: effectiveMax,
-              onChangeStart: onChangeStart,
-              onChanged: enabled ? (v) => onChanged!(snapValue(v)) : (_) {},
-              onChangeEnd: onChangeEnd != null
-                  ? (v) => onChangeEnd!(snapValue(v))
+              onChangeStart: widget.onChangeStart,
+              onChanged: enabled
+                  ? (v) => widget.onChanged!(_snapValue(v, min, effectiveMax))
+                  : (_) {},
+              onChangeEnd: widget.onChangeEnd != null
+                  ? (v) =>
+                        widget.onChangeEnd!(_snapValue(v, min, effectiveMax))
                   : null,
-              activeColor: activeTrackColor ?? theme.colorScheme.primary,
-              inactiveColor: inactiveTrackColor ?? colors.trackInactive,
-              thumbColor: thumbColor ?? colors.textSecondary,
+              activeColor: widget.activeTrackColor ?? theme.colorScheme.primary,
+              inactiveColor: widget.inactiveTrackColor ?? colors.trackInactive,
+              thumbColor: widget.thumbColor ?? colors.textSecondary,
               isContinuous: true,
               layout: LiquidGlassSliderLayout(
                 width: width,
@@ -239,7 +310,7 @@ class GenericSlider extends StatelessWidget {
                 thumbHeight: restH,
                 liftedThumbWidth: liftedW,
                 liftedThumbHeight: liftedH,
-                trackHeight: trackHeight ?? 6,
+                trackHeight: widget.trackHeight ?? 6,
               ),
             );
           },
@@ -249,10 +320,12 @@ class GenericSlider extends StatelessWidget {
             child: Opacity(opacity: 0.5, child: glassSlider),
           );
         }
-        if (padding != null) {
-          glassSlider = Padding(padding: padding!, child: glassSlider);
+        if (widget.padding != null) {
+          glassSlider = Padding(padding: widget.padding!, child: glassSlider);
         }
-        return glassSlider;
+        result = glassSlider;
     }
+
+    return RepaintBoundary(child: result);
   }
 }

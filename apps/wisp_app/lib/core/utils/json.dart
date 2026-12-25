@@ -19,10 +19,13 @@ class JsonUtils {
     return compute(jsonDecode, source);
   }
 
-  /// Encodes JSON data, offloading large lists to an isolate while encoding small payloads synchronously for speed.
+  /// Encodes JSON data, offloading large lists/maps to an isolate while encoding small payloads synchronously for speed.
   static Future<String> encode(Object? value, {int itemCountHint = 0}) async {
-    final effectiveCount =
-        itemCountHint > 0 ? itemCountHint : (value is List ? value.length : 0);
+    final effectiveCount = itemCountHint > 0
+        ? itemCountHint
+        : (value is List
+              ? value.length
+              : (value is Map ? value.length : 0));
     if (effectiveCount < _encodeIsolateListThreshold) {
       return jsonEncode(value);
     }

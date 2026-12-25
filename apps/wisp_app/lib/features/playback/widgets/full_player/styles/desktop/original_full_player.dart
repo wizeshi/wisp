@@ -23,8 +23,8 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
-import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -83,6 +83,14 @@ class _OriginalDesktopFullScreenPlayerState
       source: currentTrack.source,
     );
     _canvasUrlFutureCache[currentTrack.id] = future;
+    future.then(
+      (_) {},
+      onError: (_) {
+        if (identical(_canvasUrlFutureCache[currentTrack.id], future)) {
+          _canvasUrlFutureCache.remove(currentTrack.id);
+        }
+      },
+    );
     return future;
   }
 
@@ -152,8 +160,37 @@ class _OriginalDesktopFullScreenPlayerState
     _syncRotationWithPlayback();
   }
 
+  bool _listeningToVinylClock = false;
+  int _lastVinylClockUs = 0;
+
+  void _attachVinylClock() {
+    if (_listeningToVinylClock) return;
+    _listeningToVinylClock = true;
+    _lastVinylClockUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    ThrottledAnimationClock.instance.addListener(_onVinylClockTick);
+  }
+
+  void _detachVinylClock() {
+    if (!_listeningToVinylClock) return;
+    _listeningToVinylClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onVinylClockTick);
+  }
+
+  void _onVinylClockTick() {
+    if (!mounted) {
+      _detachVinylClock();
+      return;
+    }
+    final nowUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    final dtSec = ((nowUs - _lastVinylClockUs) / 1000000.0).clamp(0.0, 0.25);
+    _lastVinylClockUs = nowUs;
+    _vinylRotationController.value =
+        (_vinylRotationController.value + dtSec / 3.6) % 1.0;
+  }
+
   @override
   void dispose() {
+    _detachVinylClock();
     _inactivityTimer?.cancel();
     _coordinatorRef?.removeListener(_syncRotationWithPlayback);
     _prefsRef?.removeListener(_syncRotationWithPlayback);
@@ -246,21 +283,38 @@ class _OriginalDesktopFullScreenPlayerState
     if (!mounted) return;
     final coordinator = context.read<PlaybackCoordinator>();
     final isPlaying = coordinator.effectiveIsPlaying;
-    final freezeWhenUnfocused = context
-        .read<PreferencesProvider>()
-        .pausedBackgroundWidgetsEnabled
-        .contains(PausedBackgroundWidget.rotatingAlbumArtFullScreen);
+    final prefs = context.read<PreferencesProvider>();
+    final freezeWhenUnfocused = prefs.pausedBackgroundWidgetsEnabled.contains(
+      PausedBackgroundWidget.rotatingAlbumArtFullScreen,
+    );
+    final isFocused = AppFocusService.instance.isFocused.value;
+    final shouldThrottle = isFocused
+        ? prefs.throttleFocusedPlaybackAnimations
+        : (freezeWhenUnfocused &&
+              prefs.backgroundWidgetBehavior ==
+                  BackgroundWidgetBehavior.throttle);
 
     final shouldRotate = _shouldRotateVinyl(
       isPlaying: isPlaying,
-      freezeWhenUnfocused: freezeWhenUnfocused,
+      freezeWhenUnfocused:
+          freezeWhenUnfocused &&
+          prefs.backgroundWidgetBehavior == BackgroundWidgetBehavior.pause,
     );
 
     if (shouldRotate) {
-      if (!_vinylRotationController.isAnimating) {
-        _vinylRotationController.repeat();
+      if (shouldThrottle) {
+        if (_vinylRotationController.isAnimating) {
+          _vinylRotationController.stop(canceled: false);
+        }
+        _attachVinylClock();
+      } else {
+        _detachVinylClock();
+        if (!_vinylRotationController.isAnimating) {
+          _vinylRotationController.repeat();
+        }
       }
     } else {
+      _detachVinylClock();
       if (_vinylRotationController.isAnimating) {
         _vinylRotationController.stop(canceled: false);
       }
@@ -925,19 +979,6 @@ class _VinylDiscWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.rotatingAlbumArtFullScreen,
-      ),
-    );
-
-    if (freezeWhenUnfocused) {
-      return FocusFreezeBuilder<double>(
-        value: rotationController.value,
-        builder: (context, _) => _buildTurntable(context),
-      );
-    }
-
     return _buildTurntable(context);
   }
 
@@ -991,62 +1032,67 @@ class _VinylDiscWidget extends StatelessWidget {
                 ),
               ),
 
-              // 2. Rotating Vinyl Body
+              // 2. Rotating Vinyl Body (outer RepaintBoundary prevents
+              // RenderTransform.markNeedsPaint from dirtying full-player chrome)
               Positioned(
                 left: discCenterX - discRadius,
                 top: discCenterY - discRadius,
                 width: discDiameter,
                 height: discDiameter,
-                child: RotationTransition(
-                  turns: rotationController,
-                  child: RepaintBoundary(
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Base vinyl black disc
-                        Container(
-                          width: discDiameter,
-                          height: discDiameter,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const RadialGradient(
-                              colors: [
-                                Color(0xFF161616),
-                                Color(0xFF0F0F0F),
-                                Color(0xFF070707),
-                              ],
-                              stops: [0.4, 0.85, 1.0],
-                            ),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              width: 1.5,
-                            ),
-                          ),
-                        ),
-
-                        // Grooves and specular sheen lines
-                        CustomPaint(
-                          size: Size(discDiameter, discDiameter),
-                          painter: _VinylGroovesPainter(diameter: discDiameter),
-                        ),
-
-                        // Center Label (Track Thumbnail)
-                        _buildCenterLabel(discDiameter),
-
-                        // Spindle hole
-                        Container(
-                          width: discDiameter * 0.05,
-                          height: discDiameter * 0.05,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF0A0A0A),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.35),
-                              width: 1.5,
+                child: RepaintBoundary(
+                  child: RotationTransition(
+                    turns: rotationController,
+                    child: RepaintBoundary(
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Base vinyl black disc
+                          Container(
+                            width: discDiameter,
+                            height: discDiameter,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const RadialGradient(
+                                colors: [
+                                  Color(0xFF161616),
+                                  Color(0xFF0F0F0F),
+                                  Color(0xFF070707),
+                                ],
+                                stops: [0.4, 0.85, 1.0],
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                width: 1.5,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+
+                          // Grooves and specular sheen lines
+                          CustomPaint(
+                            size: Size(discDiameter, discDiameter),
+                            painter: _VinylGroovesPainter(
+                              diameter: discDiameter,
+                            ),
+                          ),
+
+                          // Center Label (Track Thumbnail)
+                          _buildCenterLabel(discDiameter),
+
+                          // Spindle hole
+                          Container(
+                            width: discDiameter * 0.05,
+                            height: discDiameter * 0.05,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF0A0A0A),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

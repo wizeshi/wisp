@@ -38,6 +38,10 @@ class JvmRuntimeManager {
   late final WispSupportDirectory _supportDirectory;
 
   Completer<void>? _installLock;
+  (String, int, int)? _cachedVersionKey;
+  String? _cachedVersion;
+  static final RegExp _versionQuoteRegex = RegExp(r'version\s+"([^"]+)"');
+  static final RegExp _lineBreakRegex = RegExp(r'\r?\n');
 
   Future<Directory> getJavaDirectory() async {
     final supportDir = await _supportDirectory.get();
@@ -90,6 +94,11 @@ class JvmRuntimeManager {
     if (Platform.isIOS) return null;
     try {
       final execPath = await getJavaExecutablePath();
+      final stat = await File(execPath).stat();
+      if (stat.type == FileSystemEntityType.notFound) return null;
+      final key = (execPath, stat.size, stat.modified.millisecondsSinceEpoch);
+      if (_cachedVersionKey == key) return _cachedVersion;
+
       final process = await Process.start(execPath, const ['-version']);
       final stdoutFuture = process.stdout.transform(utf8.decoder).join();
       final stderrFuture = process.stderr.transform(utf8.decoder).join();
@@ -102,13 +111,20 @@ class JvmRuntimeManager {
       );
       if (exitCode != 0) return null;
       final output = '${await stderrFuture}\n${await stdoutFuture}';
-      final match = RegExp(r'version\s+"([^"]+)"').firstMatch(output);
-      if (match != null) return match.group(1)?.trim();
-      final fallback = output
-          .split(RegExp(r'\r?\n'))
-          .map((l) => l.trim())
-          .firstWhere((l) => l.isNotEmpty, orElse: () => '');
-      return fallback.isEmpty ? null : fallback;
+      final match = _versionQuoteRegex.firstMatch(output);
+      String? version;
+      if (match != null) {
+        version = match.group(1)?.trim();
+      } else {
+        final fallback = output
+            .split(_lineBreakRegex)
+            .map((l) => l.trim())
+            .firstWhere((l) => l.isNotEmpty, orElse: () => '');
+        version = fallback.isEmpty ? null : fallback;
+      }
+      _cachedVersionKey = key;
+      _cachedVersion = version;
+      return version;
     } catch (_) {
       return null;
     }

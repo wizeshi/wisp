@@ -13,15 +13,20 @@ class Logger {
   static final Logger _instance = Logger._internal();
 
   static const int _maxLogFiles = 15;
+  static const int _maxLogFileBytes = 10 * 1024 * 1024;
+  static const int _maxPreInitBufferEntries = 200;
   static const Duration _maxLogAge = Duration(days: 7);
 
   File? logFile;
   IOSink? _sink;
+  bool _initialized = false;
   bool _initFailed = false;
+  int _writtenBytes = 0;
+  final List<String> _preInitBuffer = [];
 
   late final Future<void> _initFuture;
 
-  Future<void> _writeQueue = Future.value();
+  final Future<void> _writeQueue = Future.value();
 
   factory Logger() {
     return _instance;
@@ -103,8 +108,20 @@ class Logger {
       }
 
       _sink = logFile!.openWrite(mode: FileMode.append);
+      _initialized = true;
+      if (_preInitBuffer.isNotEmpty) {
+        final sink = _sink!;
+        for (final line in _preInitBuffer) {
+          if (_writtenBytes < _maxLogFileBytes) {
+            sink.write(line);
+            _writtenBytes += line.length;
+          }
+        }
+        _preInitBuffer.clear();
+      }
     } catch (_) {
       _initFailed = true;
+      _preInitBuffer.clear();
     }
   }
 
@@ -175,32 +192,29 @@ class Logger {
     return "${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}";
   }
 
-  /// Queues [data] to be written to the log file. Calls are chained
-  /// onto [_writeQueue] so that, no matter how fast they arrive, each
-  /// write completes fully before the next one starts — and any calls
-  /// made before initialization finishes are simply queued behind it
-  /// rather than dropped.
-  Future<void> _writeToLogFile(String data) {
-    if (_initFailed) return _writeQueue;
-    _writeQueue = _writeQueue
-        .then((_) async {
-          await _initFuture;
-
-          if (_initFailed || _sink == null) {
-            return;
-          }
-
-          _sink!.write(data);
-        })
-        .catchError((_) {});
-
-    return _writeQueue;
+  /// Writes [data] to the log file synchronously once initialized,
+  /// buffering up to [_maxPreInitBufferEntries] lines before init completes.
+  void _writeToLogFile(String data) {
+    if (_initFailed || _writtenBytes >= _maxLogFileBytes) return;
+    if (_initialized) {
+      final sink = _sink;
+      if (sink == null) return;
+      try {
+        sink.write(data);
+        _writtenBytes += data.length;
+      } catch (_) {}
+      return;
+    }
+    if (_preInitBuffer.length < _maxPreInitBufferEntries) {
+      _preInitBuffer.add(data);
+    }
   }
 
   /// Flushes and closes the underlying sink. Call this on app
   /// shutdown to make sure buffered log lines are actually persisted
   /// to disk before the process exits.
   Future<void> close() async {
+    await _initFuture;
     await _writeQueue;
     await _sink?.flush();
     await _sink?.close();

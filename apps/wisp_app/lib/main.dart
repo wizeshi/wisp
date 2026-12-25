@@ -40,6 +40,7 @@ import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
+import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
@@ -69,14 +70,6 @@ void main() async {
   PaintingBinding.instance.imageCache.maximumSize = 80;
 
   bool isDesktop = isDesktopPlatform;
-
-  if (isDesktop) {
-    // Register the custom protocol handler for desktop platforms
-    final isRegistered = await ProtocolRegistrar.isRegistered('wisp');
-    if (!isRegistered) {
-      await ProtocolRegistrar.register(scheme: 'wisp');
-    }
-  }
 
   final appLinks = AppLinks();
 
@@ -144,25 +137,40 @@ void main() async {
     }
   }
 
-  // Initialize network connectivity monitoring service
-  await ConnectivityService.instance.initialize();
-
-  // Initialize audio cache manager
-  await AudioCacheManager.instance.initialize();
-
-  // Start audio streaming proxy for loopback streaming and spooling cache
-  await AudioStreamingProxy.instance.start();
+  // Parallelize independent network, cache, and loopback proxy initialization.
+  await Future.wait([
+    ConnectivityService.instance.initialize().then(
+      (_) => AudioCacheManager.instance.initialize(),
+    ),
+    AudioStreamingProxy.instance.start(),
+  ]);
 
   // Initialize Discord Social SDK service (non-blocking across all platforms)
   unawaited(DiscordService.instance.initialize());
 
-  // Initialize listening habits service
-  await ListeningHabitsService.instance.initialize();
-
-  // Initialize auth, metadata, and lyrics source managers early so cartridges are ready before UI builds
+  // Initialize auth source manager first, then metadata & lyrics in parallel.
   await AuthSourceManager.instance.initialize();
-  await MetadataSourceManager.instance.initialize();
-  await LyricsSourceManager.instance.initialize();
+  await Future.wait([
+    MetadataSourceManager.instance.initialize(),
+    LyricsSourceManager.instance.initialize(),
+  ]);
+
+  // Defer non-critical startup work until after the first frame.
+  binding.addPostFrameCallback((_) {
+    if (isDesktop) {
+      unawaited(() async {
+        try {
+          final isRegistered = await ProtocolRegistrar.isRegistered('wisp');
+          if (!isRegistered) {
+            await ProtocolRegistrar.register(scheme: 'wisp');
+          }
+        } catch (e) {
+          logger.d('[Main] ProtocolRegistrar deferred init failed: $e');
+        }
+      }());
+    }
+    unawaited(ListeningHabitsService.instance.initialize());
+  });
 
   // Install a Flutter framework error handler so we can log full stacks.
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -275,6 +283,13 @@ class _WispAppState extends State<WispApp> with WindowListener {
       logger.d('[Main] windowManager.setPreventClose(true) failed: $e');
     }
   }
+
+  (ColorScheme?, AppStyle)? _lastLightThemeKey;
+  ThemeData? _cachedLightTheme;
+  (ColorScheme?, AppStyle)? _lastDarkThemeKey;
+  ThemeData? _cachedDarkTheme;
+  ThemeData? _lastM3eSourceTheme;
+  M3EThemeData? _cachedM3eTheme;
 
   void _syncUiScaleToBinding() {
     WispScaledWidgetsBinding.maybeInstance?.setUserScalePercent(
@@ -403,47 +418,74 @@ class _WispAppState extends State<WispApp> with WindowListener {
       ),
     ]);
 
-    await _safeStep(
-      'playbackSessionStore',
-      () => PlaybackSessionStore.instance.flush(),
-      timeout: const Duration(milliseconds: 500),
-    );
-    await _safeStep(
-      'jvmDaemons',
-      () => JvmDaemonProcess.shutdownAll(
+    await Future.wait([
+      _safeStep(
+        'playbackSessionStore',
+        () => PlaybackSessionStore.instance.flush(),
         timeout: const Duration(milliseconds: 500),
       ),
-      timeout: const Duration(milliseconds: 800),
-    );
+      _safeStep(
+        'audioMappingStore',
+        () => AudioMappingStore.instance.flush(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'audioStorageFlush',
+        () => AudioCacheManager.instance.storage.flush(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'listeningHabitsFlush',
+        () => ListeningHabitsService.instance.flush(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'metadataCacheIndexFlush',
+        () => MetadataCacheStore.instance.flushIndex(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'jvmDaemons',
+        () => JvmDaemonProcess.shutdownAll(
+          timeout: const Duration(milliseconds: 500),
+        ),
+        timeout: const Duration(milliseconds: 800),
+      ),
+    ]);
 
-    await _safeStep('audioCache', () => AudioCacheManager.instance.dispose());
-    await _safeStep('connectivity', () => ConnectivityService.instance.dispose());
-    await _safeStep('appFocus', () => AppFocusService.instance.dispose());
-    await _safeStep(
-      'authSourceManager',
-      () => AuthSourceManager.instance.dispose(),
-    );
-    await _safeStep(
-      'audioSourceManager',
-      () => AudioSourceManager.instance.dispose(),
-    );
-    await _safeStep(
-      'metadataSourceManager',
-      () => MetadataSourceManager.instance.dispose(),
-    );
-    await _safeStep(
-      'lyricsSourceManager',
-      () => LyricsSourceManager.instance.dispose(),
-    );
-    await _safeStep('sharedJsRuntime', () => SharedJsRuntime.instance.dispose());
-    await _safeStep(
-      'wasmCipherWorkers',
-      () => AudioStreamingProxy.instance.disposeWasmWorkers(),
-    );
-    await _safeStep(
-      'appHttpClient',
-      () => AppHttpClient.instance.close(force: true),
-    );
+    await Future.wait([
+      _safeStep('audioCache', () => AudioCacheManager.instance.dispose()),
+      _safeStep('connectivity', () => ConnectivityService.instance.dispose()),
+      _safeStep('appFocus', () => AppFocusService.instance.dispose()),
+      _safeStep(
+        'authSourceManager',
+        () => AuthSourceManager.instance.dispose(),
+      ),
+      _safeStep(
+        'audioSourceManager',
+        () => AudioSourceManager.instance.dispose(),
+      ),
+      _safeStep(
+        'metadataSourceManager',
+        () => MetadataSourceManager.instance.dispose(),
+      ),
+      _safeStep(
+        'lyricsSourceManager',
+        () => LyricsSourceManager.instance.dispose(),
+      ),
+    ]);
+
+    await Future.wait([
+      _safeStep('sharedJsRuntime', () => SharedJsRuntime.instance.dispose()),
+      _safeStep(
+        'wasmCipherWorkers',
+        () => AudioStreamingProxy.instance.disposeWasmWorkers(),
+      ),
+      _safeStep(
+        'appHttpClient',
+        () => AppHttpClient.instance.close(force: true),
+      ),
+    ]);
 
     logger.i('[Main] Shutdown completed in ${totalWatch.elapsedMilliseconds}ms');
     await _safeStep(
@@ -562,23 +604,42 @@ class _WispAppState extends State<WispApp> with WindowListener {
           ColorScheme? darkPalette,
           AppStyle style,
           ThemeMode themeMode,
-          int uiScalePercent,
         })
       >(
-        selector: (_, palette, preferences) => (
-          lightPalette: palette.lightPalette,
-          darkPalette: palette.darkPalette,
-          style: preferences.style,
-          themeMode: preferences.themeMode,
-          uiScalePercent: preferences.uiScalePercent,
-        ),
+        selector: (_, palette, preferences) {
+          final mode = preferences.themeMode;
+          return (
+            lightPalette: mode == ThemeMode.dark ? null : palette.lightPalette,
+            darkPalette: mode == ThemeMode.light ? null : palette.darkPalette,
+            style: preferences.style,
+            themeMode: mode,
+          );
+        },
         builder: (context, themeSlice, child) {
+          final lightKey = (themeSlice.lightPalette, themeSlice.style);
+          if (_lastLightThemeKey != lightKey || _cachedLightTheme == null) {
+            _lastLightThemeKey = lightKey;
+            _cachedLightTheme = AppTheme.light(
+              paletteOverride: themeSlice.lightPalette,
+              appStyle: themeSlice.style,
+            );
+          }
+          final darkKey = (themeSlice.darkPalette, themeSlice.style);
+          if (_lastDarkThemeKey != darkKey || _cachedDarkTheme == null) {
+            _lastDarkThemeKey = darkKey;
+            _cachedDarkTheme = AppTheme.dark(
+              paletteOverride: themeSlice.darkPalette,
+              appStyle: themeSlice.style,
+            );
+          }
+
           return MaterialApp.router(
             routerConfig: _router,
             title: 'wisp',
             scrollBehavior: const DesktopSmoothScrollBehavior(),
             builder: (context, child) {
-              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final currentTheme = Theme.of(context);
+              final isDark = currentTheme.brightness == Brightness.dark;
               final overlayStyle = SystemUiOverlayStyle(
                 statusBarColor: Colors.transparent,
                 statusBarIconBrightness:
@@ -589,13 +650,16 @@ class _WispAppState extends State<WispApp> with WindowListener {
                 systemNavigationBarIconBrightness:
                     isDark ? Brightness.light : Brightness.dark,
               );
+              final uiScalePercent = context.select<PreferencesProvider, int>(
+                (prefs) => prefs.uiScalePercent,
+              );
               final view = View.maybeOf(context);
               final autoScale = (isDesktopPlatform && view != null)
                   ? computeAutoScaleForDisplay(view.display)
                   : 1.0;
               final effectiveScale = computeEffectiveUiScale(
                 autoScale: autoScale,
-                userScalePercent: themeSlice.uiScalePercent,
+                userScalePercent: uiScalePercent,
                 enabled: isDesktopPlatform,
               );
               final rawMediaQuery = MediaQuery.of(context);
@@ -606,17 +670,23 @@ class _WispAppState extends State<WispApp> with WindowListener {
               final toastHost = WispToastHost(
                 child: child ?? const SizedBox.shrink(),
               );
-              final themedChild = themeSlice.style == AppStyle.Original
-                  ? M3EInheritedTheme(
-                      data: M3EThemeData.fromMaterial(Theme.of(context)),
-                      child: toastHost,
-                    )
-                  : toastHost;
+              Widget themedChild = toastHost;
+              if (themeSlice.style == AppStyle.Original) {
+                if (!identical(_lastM3eSourceTheme, currentTheme) ||
+                    _cachedM3eTheme == null) {
+                  _lastM3eSourceTheme = currentTheme;
+                  _cachedM3eTheme = M3EThemeData.fromMaterial(currentTheme);
+                }
+                themedChild = M3EInheritedTheme(
+                  data: _cachedM3eTheme!,
+                  child: toastHost,
+                );
+              }
 
               return WispUiScaleScope(
                 effectiveScale: effectiveScale,
                 autoScale: autoScale,
-                userScalePercent: themeSlice.uiScalePercent,
+                userScalePercent: uiScalePercent,
                 child: MediaQuery(
                   data: effectiveMediaQuery,
                   child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -626,14 +696,8 @@ class _WispAppState extends State<WispApp> with WindowListener {
                 ),
               );
             },
-            theme: AppTheme.light(
-              paletteOverride: themeSlice.lightPalette,
-              appStyle: themeSlice.style,
-            ),
-            darkTheme: AppTheme.dark(
-              paletteOverride: themeSlice.darkPalette,
-              appStyle: themeSlice.style,
-            ),
+            theme: _cachedLightTheme!,
+            darkTheme: _cachedDarkTheme!,
             themeMode: themeSlice.themeMode,
           );
         },

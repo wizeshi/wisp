@@ -280,7 +280,7 @@ class JsMetadataSource extends MetadataCartridge {
           'index.js',
         ),
       );
-      if (userFile.existsSync()) {
+      if (await userFile.exists()) {
         return await userFile.readAsString();
       }
     } catch (_) {}
@@ -532,15 +532,41 @@ class JsMetadataSource extends MetadataCartridge {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
     if (trackIds.isEmpty) return const [];
-    final results = <GenericSong>[];
-    const chunkSize = 50;
+    final resultsById = <String, GenericSong>{};
+    final orderedCleanIds = trackIds.map(_cleanId).toList(growable: false);
+    final missingIds = <String>[];
 
-    for (var i = 0; i < trackIds.length; i += chunkSize) {
-      final chunk = trackIds.sublist(
+    if (policy != MetadataFetchPolicy.refreshAlways) {
+      for (final cleanId in orderedCleanIds) {
+        final cached = await _cache.readEntry(
+          cartridge: cartridgeId,
+          type: 'track',
+          id: cleanId,
+        );
+        if (cached != null &&
+            (policy == MetadataFetchPolicy.cacheFirst || !cached.isExpired)) {
+          try {
+            final song = GenericSong.fromJson(cached.payload);
+            resultsById[cleanId] = song;
+            continue;
+          } catch (_) {}
+        }
+        if (!resultsById.containsKey(cleanId)) {
+          missingIds.add(cleanId);
+        }
+      }
+    } else {
+      missingIds.addAll(orderedCleanIds);
+    }
+
+    const chunkSize = 50;
+    const writeBatchSize = 6;
+
+    for (var i = 0; i < missingIds.length; i += chunkSize) {
+      final cleanChunk = missingIds.sublist(
         i,
-        i + chunkSize > trackIds.length ? trackIds.length : i + chunkSize,
+        i + chunkSize > missingIds.length ? missingIds.length : i + chunkSize,
       );
-      final cleanChunk = chunk.map(_cleanId).toList();
 
       List<GenericSong>? fetchedBatch;
       try {
@@ -551,34 +577,55 @@ class JsMetadataSource extends MetadataCartridge {
             if (item is Map) {
               final song = GenericSong.fromJson(item.cast<String, dynamic>());
               fetchedBatch.add(song);
-              _cache.writeEntry(
-                cartridge: cartridgeId,
-                type: 'track',
-                id: song.id,
-                payload: song.toJson(),
-              );
+              resultsById[_cleanId(song.id)] = song;
             }
+          }
+          for (var w = 0; w < fetchedBatch.length; w += writeBatchSize) {
+            final wEnd = w + writeBatchSize < fetchedBatch.length
+                ? w + writeBatchSize
+                : fetchedBatch.length;
+            await Future.wait(
+              fetchedBatch.sublist(w, wEnd).map(
+                (song) => _cache.writeEntry(
+                  cartridge: cartridgeId,
+                  type: 'track',
+                  id: _cleanId(song.id),
+                  payload: song.toJson(),
+                ),
+              ),
+            );
           }
         }
       } catch (e) {
         logger.d('[JsMetadataSource/$cartridgeId] getTracks batch invoke failed, falling back: $e');
       }
 
-      if (fetchedBatch != null && fetchedBatch.isNotEmpty) {
-        results.addAll(fetchedBatch);
-      } else {
-        final chunkFutures = cleanChunk.map((id) => getTrackInfo(id, policy: policy));
-        final chunkResults = await Future.wait(
-          chunkFutures.map((f) => f.then<GenericSong?>((s) => s).catchError((_) => null)),
-        );
-        for (final song in chunkResults) {
-          if (song != null) {
-            results.add(song);
+      if (fetchedBatch == null || fetchedBatch.isEmpty) {
+        for (var j = 0; j < cleanChunk.length; j += writeBatchSize) {
+          final jEnd = j + writeBatchSize < cleanChunk.length
+              ? j + writeBatchSize
+              : cleanChunk.length;
+          final sub = cleanChunk.sublist(j, jEnd);
+          final subResults = await Future.wait(
+            sub.map(
+              (id) => getTrackInfo(id, policy: policy)
+                  .then<GenericSong?>((s) => s)
+                  .catchError((_) => null),
+            ),
+          );
+          for (final song in subResults) {
+            if (song != null) {
+              resultsById[_cleanId(song.id)] = song;
+            }
           }
         }
       }
     }
-    return results;
+
+    return [
+      for (final cleanId in orderedCleanIds)
+        ?resultsById[cleanId],
+    ];
   }
 
   @override
@@ -788,11 +835,21 @@ class JsMetadataSource extends MetadataCartridge {
 
   final Map<String, String?> _canvasMemoryCache = {};
 
+  void _putCanvasMemoryCache(String cleanId, String? url) {
+    _canvasMemoryCache.remove(cleanId);
+    _canvasMemoryCache[cleanId] = url;
+    while (_canvasMemoryCache.length > 200) {
+      _canvasMemoryCache.remove(_canvasMemoryCache.keys.first);
+    }
+  }
+
   @override
   Future<String?> getCanvasUrl(String trackId) async {
     final cleanId = _cleanId(trackId);
     if (_canvasMemoryCache.containsKey(cleanId)) {
-      return _canvasMemoryCache[cleanId];
+      final hit = _canvasMemoryCache.remove(cleanId);
+      _canvasMemoryCache[cleanId] = hit;
+      return hit;
     }
 
     final cached = await _cache.readEntry(
@@ -803,7 +860,7 @@ class JsMetadataSource extends MetadataCartridge {
     if (cached != null && !cached.isExpired) {
       final raw = cached.payload['url'] as String?;
       final url = (raw != null && raw.isNotEmpty) ? raw : null;
-      _canvasMemoryCache[cleanId] = url;
+      _putCanvasMemoryCache(cleanId, url);
       return url;
     }
 
@@ -811,10 +868,7 @@ class JsMetadataSource extends MetadataCartridge {
       final res = await _invoke('getCanvasUrl', [cleanId]);
       final url = res as String?;
       final resolved = (url != null && url.isNotEmpty) ? url : null;
-      _canvasMemoryCache[cleanId] = resolved;
-      if (_canvasMemoryCache.length > 200) {
-        _canvasMemoryCache.remove(_canvasMemoryCache.keys.first);
-      }
+      _putCanvasMemoryCache(cleanId, resolved);
       await _cache.writeEntry(
         cartridge: cartridgeId,
         type: 'canvas',

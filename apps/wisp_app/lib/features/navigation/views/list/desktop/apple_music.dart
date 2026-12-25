@@ -235,7 +235,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
             left: 0,
             right: 0,
             top: 0,
-            child: _buildStickyBar(context),
+            child: RepaintBoundary(child: _buildStickyBar(context)),
           ),
         ],
       ),

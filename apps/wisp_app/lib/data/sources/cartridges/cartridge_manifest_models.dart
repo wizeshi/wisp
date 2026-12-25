@@ -10,6 +10,7 @@ class AppVersionUtils {
 
   static final RegExp _leadingPrefix = RegExp(r'^[^0-9]+');
   static final RegExp _separator = RegExp(r'[-+.]');
+  static final RegExp _leadingDigits = RegExp(r'^(\d+)');
 
   /// Extracts numeric version parts after stripping non-numeric prefixes (e.g. `pre-`, `v`).
   static List<int> parseNumericParts(String version) {
@@ -18,7 +19,7 @@ class AppVersionUtils {
     final rawParts = cleaned.split(_separator);
     final parts = <int>[];
     for (final part in rawParts) {
-      final match = RegExp(r'^(\d+)').firstMatch(part.trim());
+      final match = _leadingDigits.firstMatch(part.trim());
       if (match != null) {
         parts.add(int.tryParse(match.group(1)!) ?? 0);
       }

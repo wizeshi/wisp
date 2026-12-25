@@ -161,6 +161,15 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     if (isLikedSongsPlaylistId(widget.id)) {
       _likedTracksListener = () {
         if (!mounted) return;
+        final nextCount = _metadataManager.likedTracksTotalCount;
+        final nextLoaded = _metadataManager.hasLoadedLikedTracks;
+        if (nextCount == _lastLikedCount &&
+            nextLoaded == _lastLikedLoaded &&
+            _cachedItems.isNotEmpty) {
+          return;
+        }
+        _lastLikedCount = nextCount;
+        _lastLikedLoaded = nextLoaded;
         setState(_rebuildIndices);
       };
       _metadataManager.addListener(_likedTracksListener!);
@@ -330,6 +339,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
 
   @override
   void dispose() {
+    _searchDebounceTimer?.cancel();
     _revalidationToken.cancel();
     final scrollOffset = _isDesktop
         ? (_desktopScrollController.hasClients ? _desktopScrollController.offset : null)
@@ -562,7 +572,15 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
 
   List<_ListItem> get _items => _cachedItems;
 
+  int? _lastLikedCount;
+  bool? _lastLikedLoaded;
+  Timer? _searchDebounceTimer;
+
   void _rebuildIndices() {
+    _rebuildSourceCache();
+  }
+
+  void _rebuildSourceCache() {
     final items = _computeItems();
     _cachedItems = items;
     _cachedSongsList = List<GenericSong>.generate(
@@ -580,7 +598,11 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       totalSecs += _getDuration(items[i]);
     }
     _cachedTotalDurationSecs = totalSecs;
+    _rebuildSortedIndices();
+  }
 
+  void _rebuildSortedIndices() {
+    final items = _cachedItems;
     final indices = List<int>.generate(items.length, (i) => i);
 
     final query = _searchQuery.trim().toLowerCase();
@@ -588,6 +610,52 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       indices.removeWhere((i) => !_matchesQuery(items[i], query));
     }
 
+    // Schwartzian transform: precompute lowercase sort keys once in O(N).
+    List<String>? primaryKeys;
+    List<String>? secondaryKeys;
+    List<String>? tertiaryKeys;
+    switch (_sortMethod) {
+      case ListSortMethod.title:
+        primaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getTitle(items[i]).toLowerCase(),
+          growable: false,
+        );
+      case ListSortMethod.author:
+        primaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getAuthor(items[i]).toLowerCase(),
+          growable: false,
+        );
+        secondaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getAlbumTitle(items[i]).toLowerCase(),
+          growable: false,
+        );
+        tertiaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getTitle(items[i]).toLowerCase(),
+          growable: false,
+        );
+      case ListSortMethod.album:
+        primaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getAlbumTitle(items[i]).toLowerCase(),
+          growable: false,
+        );
+      case ListSortMethod.source:
+        primaryKeys = List<String>.generate(
+          items.length,
+          (i) => _getSource(items[i]).toLowerCase(),
+          growable: false,
+        );
+      case ListSortMethod.position:
+      case ListSortMethod.addedAt:
+      case ListSortMethod.duration:
+        break;
+    }
+
+    final datesAdded = _cachedDatesAdded;
     indices.sort((a, b) {
       int compare;
       switch (_sortMethod) {
@@ -595,33 +663,22 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           compare = a.compareTo(b);
           break;
         case ListSortMethod.title:
-          compare = _getTitle(
-            items[a],
-          ).toLowerCase().compareTo(_getTitle(items[b]).toLowerCase());
+        case ListSortMethod.album:
+        case ListSortMethod.source:
+          compare = primaryKeys![a].compareTo(primaryKeys[b]);
           break;
         case ListSortMethod.author:
-          final authorA = _getAuthor(items[a]).toLowerCase();
-          final authorB = _getAuthor(items[b]).toLowerCase();
-          compare = authorA.compareTo(authorB);
+          compare = primaryKeys![a].compareTo(primaryKeys[b]);
           if (compare == 0) {
-            final albumA = _getAlbumTitle(items[a]).toLowerCase();
-            final albumB = _getAlbumTitle(items[b]).toLowerCase();
-            compare = albumA.compareTo(albumB);
+            compare = secondaryKeys![a].compareTo(secondaryKeys[b]);
             if (compare == 0) {
-              compare = _getTitle(
-                items[a],
-              ).toLowerCase().compareTo(_getTitle(items[b]).toLowerCase());
+              compare = tertiaryKeys![a].compareTo(tertiaryKeys[b]);
             }
           }
           break;
-        case ListSortMethod.album:
-          compare = _getAlbumTitle(
-            items[a],
-          ).toLowerCase().compareTo(_getAlbumTitle(items[b]).toLowerCase());
-          break;
         case ListSortMethod.addedAt:
-          final addedA = _getAddedAt(items[a]);
-          final addedB = _getAddedAt(items[b]);
+          final addedA = datesAdded[a];
+          final addedB = datesAdded[b];
           if (addedA == null && addedB == null) {
             compare = 0;
           } else if (addedA == null) {
@@ -634,11 +691,6 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           break;
         case ListSortMethod.duration:
           compare = _getDuration(items[a]).compareTo(_getDuration(items[b]));
-          break;
-        case ListSortMethod.source:
-          compare = _getSource(
-            items[a],
-          ).toLowerCase().compareTo(_getSource(items[b]).toLowerCase());
           break;
       }
       return _ascending ? compare : -compare;
@@ -688,7 +740,7 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       _sortMethod = method;
       _ascending = true;
     }
-    setState(_rebuildIndices);
+    setState(_rebuildSortedIndices);
   }
 
   String _getTitle(_ListItem item) {
@@ -1776,9 +1828,20 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
   }
 
   void _handleSearchChanged(String query) {
+    _searchDebounceTimer?.cancel();
+    if (_cachedItems.length > 100 && query.isNotEmpty) {
+      _searchDebounceTimer = Timer(const Duration(milliseconds: 130), () {
+        if (!mounted) return;
+        setState(() {
+          _searchQuery = query;
+          _rebuildSortedIndices();
+        });
+      });
+      return;
+    }
     setState(() {
       _searchQuery = query;
-      _rebuildIndices();
+      _rebuildSortedIndices();
     });
   }
 

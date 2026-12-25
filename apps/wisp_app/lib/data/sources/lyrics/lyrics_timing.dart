@@ -103,7 +103,7 @@ List<LyricsLine> nonEmptyLyricsLines(List<LyricsLine> lines) {
     return a.index.compareTo(b.index);
   });
 
-  return filtered.map((entry) => entry.line).toList(growable: false);
+  return List<LyricsLine>.unmodifiable(filtered.map((entry) => entry.line));
 }
 
 LyricsWordTimingState resolveWordLyricsTiming(
@@ -329,12 +329,16 @@ class LyricsLineLayoutMetrics {
     required TextScaler textScaler,
     required double maxWidth,
   }) {
+    final widthMatches = (maxWidth.isInfinite && this.maxWidth.isInfinite) ||
+        (maxWidth.isFinite &&
+            this.maxWidth.isFinite &&
+            (this.maxWidth - maxWidth).abs() < 0.5);
     return this.lineContent == lineContent &&
         identical(this.words, words) &&
         this.style == style &&
         this.textAlign == textAlign &&
         this.textScaler == textScaler &&
-        this.maxWidth == maxWidth;
+        widthMatches;
   }
 
   static LyricsLineLayoutMetrics compute({
@@ -419,6 +423,47 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
     super.reclip,
   });
 
+  static final List<LyricsLineLayoutMetrics> _fallbackLayoutCache = [];
+  static const int _maxFallbackLayoutCacheSize = 16;
+
+  static LyricsLineLayoutMetrics _getOrComputeFallbackLayout({
+    required String lineContent,
+    required List<LyricsWord> words,
+    required List<TextSelection> wordRanges,
+    required TextStyle style,
+    required TextAlign textAlign,
+    required TextScaler textScaler,
+    required double maxWidth,
+  }) {
+    for (var i = _fallbackLayoutCache.length - 1; i >= 0; i--) {
+      final entry = _fallbackLayoutCache[i];
+      if (entry.matches(
+        lineContent: lineContent,
+        words: words,
+        style: style,
+        textAlign: textAlign,
+        textScaler: textScaler,
+        maxWidth: maxWidth,
+      )) {
+        return entry;
+      }
+    }
+    final computed = LyricsLineLayoutMetrics.compute(
+      lineContent: lineContent,
+      words: words,
+      wordRanges: wordRanges,
+      style: style,
+      textAlign: textAlign,
+      textScaler: textScaler,
+      maxWidth: maxWidth,
+    );
+    if (_fallbackLayoutCache.length >= _maxFallbackLayoutCacheSize) {
+      _fallbackLayoutCache.removeAt(0);
+    }
+    _fallbackLayoutCache.add(computed);
+    return computed;
+  }
+
   int get _effectivePositionMs => positionMsListenable?.value ?? positionMs;
 
   @override
@@ -477,25 +522,28 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
         : double.infinity;
 
     final effectiveScaler = textScaler ?? TextScaler.noScaling;
-    final layout = (cachedLayout != null &&
-            cachedLayout!.matches(
-              lineContent: lineContent,
-              words: words,
-              style: style,
-              textAlign: textAlign,
-              textScaler: effectiveScaler,
-              maxWidth: maxW,
-            ))
-        ? cachedLayout!
-        : LyricsLineLayoutMetrics.compute(
-            lineContent: lineContent,
-            words: words,
-            wordRanges: wordRanges,
-            style: style,
-            textAlign: textAlign,
-            textScaler: effectiveScaler,
-            maxWidth: maxW,
-          );
+    final LyricsLineLayoutMetrics layout;
+    if (cachedLayout != null &&
+        cachedLayout!.matches(
+          lineContent: lineContent,
+          words: words,
+          style: style,
+          textAlign: textAlign,
+          textScaler: effectiveScaler,
+          maxWidth: maxW,
+        )) {
+      layout = cachedLayout!;
+    } else {
+      layout = _getOrComputeFallbackLayout(
+        lineContent: lineContent,
+        words: words,
+        wordRanges: wordRanges,
+        style: style,
+        textAlign: textAlign,
+        textScaler: effectiveScaler,
+        maxWidth: maxW,
+      );
+    }
 
     final lineTops = layout.lineTops;
     final lineCount = lineTops.length;
@@ -678,18 +726,73 @@ bool _shouldKeepLyricsLine(LyricsLine line) {
   return true;
 }
 
-LyricsResult removeEmptyLyricsLines(LyricsResult lyrics) {
-  final cleanedLines = nonEmptyLyricsLines(lyrics.lines);
-  if (cleanedLines.length == lyrics.lines.length) {
-    return lyrics;
-  }
+final Expando<LyricsResult> _nonEmptyLyricsCache =
+    Expando<LyricsResult>('nonEmptyLyrics');
 
-  return LyricsResult(
-    cartridge: lyrics.cartridge,
-    customCartridgeName: lyrics.customCartridgeName,
-    syncMode: lyrics.syncMode,
-    lines: cleanedLines,
+LyricsResult removeEmptyLyricsLines(LyricsResult lyrics) {
+  final cached = _nonEmptyLyricsCache[lyrics];
+  if (cached != null) return cached;
+
+  final cleanedLines = nonEmptyLyricsLines(lyrics.lines);
+  final result = cleanedLines.length == lyrics.lines.length
+      ? lyrics
+      : LyricsResult(
+          cartridge: lyrics.cartridge,
+          customCartridgeName: lyrics.customCartridgeName,
+          syncMode: lyrics.syncMode,
+          lines: cleanedLines,
+        );
+  _nonEmptyLyricsCache[lyrics] = result;
+  return result;
+}
+
+class _LyricsTimingIndex {
+  final int length;
+  final List<int> lineEndTimes;
+  final List<int> prefixMaxEnd;
+  final bool isSorted;
+
+  const _LyricsTimingIndex({
+    required this.length,
+    required this.lineEndTimes,
+    required this.prefixMaxEnd,
+    required this.isSorted,
+  });
+}
+
+final Expando<_LyricsTimingIndex> _timingIndexCache =
+    Expando<_LyricsTimingIndex>('lyricsTimingIndex');
+
+_LyricsTimingIndex _getTimingIndex(List<LyricsLine> lines) {
+  final cached = _timingIndexCache[lines];
+  if (cached != null && cached.length == lines.length) {
+    return cached;
+  }
+  final n = lines.length;
+  final lineEndTimes = List<int>.filled(n, 0);
+  final prefixMaxEnd = List<int>.filled(n, 0);
+  var isSorted = true;
+  var runningMax = 0;
+  for (var i = 0; i < n; i++) {
+    if (i > 0 && lines[i].startTimeMs < lines[i - 1].startTimeMs) {
+      isSorted = false;
+    }
+    final nextStart = i + 1 < n ? lines[i + 1].startTimeMs : null;
+    final end = resolveLineEndTimeMs(lines[i], nextLineStartTimeMs: nextStart);
+    lineEndTimes[i] = end;
+    if (i == 0 || end > runningMax) {
+      runningMax = end;
+    }
+    prefixMaxEnd[i] = runningMax;
+  }
+  final index = _LyricsTimingIndex(
+    length: n,
+    lineEndTimes: lineEndTimes,
+    prefixMaxEnd: prefixMaxEnd,
+    isSorted: isSorted,
   );
+  _timingIndexCache[lines] = index;
+  return index;
 }
 
 LyricsTimingState resolveSyncedLyricsTiming(
@@ -710,27 +813,63 @@ LyricsTimingState resolveSyncedLyricsTiming(
     );
   }
 
-  final lineEndTimes = List<int>.generate(lines.length, (i) {
-    final nextStart = i + 1 < lines.length ? lines[i + 1].startTimeMs : null;
-    return resolveLineEndTimeMs(lines[i], nextLineStartTimeMs: nextStart);
-  });
+  final timingIndex = _getTimingIndex(lines);
+  final lineEndTimes = timingIndex.lineEndTimes;
 
-  final activeIndices = <int>{};
+  Set<int> activeIndices = const <int>{};
   int? previousIndex;
   int? nextIndex;
 
-  for (var i = 0; i < lines.length; i++) {
-    final start = lines[i].startTimeMs;
-    final end = lineEndTimes[i];
-
-    if (start <= safePositionMs && safePositionMs < end) {
-      activeIndices.add(i);
+  if (timingIndex.isSorted) {
+    // Upper bound: first index where lines[i].startTimeMs > safePositionMs
+    var lo = 0;
+    var hi = lines.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (lines[mid].startTimeMs <= safePositionMs) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
     }
+    final ub = lo;
+    previousIndex = ub > 0 ? ub - 1 : null;
+    nextIndex = ub < lines.length ? ub : null;
 
-    if (start <= safePositionMs) {
-      previousIndex = i;
-    } else {
-      nextIndex ??= i;
+    if (previousIndex != null) {
+      List<int>? matches;
+      for (var i = previousIndex; i >= 0; i--) {
+        if (timingIndex.prefixMaxEnd[i] <= safePositionMs) {
+          break;
+        }
+        if (safePositionMs < lineEndTimes[i]) {
+          (matches ??= <int>[]).add(i);
+        }
+      }
+      if (matches != null) {
+        final set = <int>{};
+        for (var k = matches.length - 1; k >= 0; k--) {
+          set.add(matches[k]);
+        }
+        activeIndices = set;
+      }
+    }
+  } else {
+    Set<int>? matches;
+    for (var i = 0; i < lines.length; i++) {
+      final start = lines[i].startTimeMs;
+      final end = lineEndTimes[i];
+      if (start <= safePositionMs && safePositionMs < end) {
+        (matches ??= <int>{}).add(i);
+      }
+      if (start <= safePositionMs) {
+        previousIndex = i;
+      } else {
+        nextIndex ??= i;
+      }
+    }
+    if (matches != null) {
+      activeIndices = matches;
     }
   }
 

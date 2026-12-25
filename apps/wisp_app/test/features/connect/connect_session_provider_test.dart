@@ -242,9 +242,12 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
   void setIsHandoffHost(bool isHost) {}
 
   @override
-  ConnectPlaybackSnapshot buildConnectSnapshot() => ConnectPlaybackSnapshot(
+  ConnectPlaybackSnapshot buildConnectSnapshot({
+    bool includeOriginalQueue = true,
+    bool includeResolvedYoutubeIds = true,
+  }) => ConnectPlaybackSnapshot(
         queue: queueTracks,
-        originalQueue: queueTracks,
+        originalQueue: includeOriginalQueue ? queueTracks : const [],
         currentIndex: currentIndex,
         positionMs: position.inMilliseconds,
         durationMs: duration.inMilliseconds,

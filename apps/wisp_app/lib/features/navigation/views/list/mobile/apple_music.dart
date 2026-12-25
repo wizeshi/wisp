@@ -130,7 +130,7 @@ class MobileAppleMusicListView extends StatefulWidget {
 }
 
 class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
-  bool _showTitle = false;
+  final ValueNotifier<bool> _showTitleNotifier = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -150,16 +150,15 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _showTitleNotifier.dispose();
     super.dispose();
   }
 
   void _onScroll() {
     if (!widget.scrollController.hasClients) return;
     final shouldShow = widget.scrollController.offset > 200;
-    if (shouldShow != _showTitle) {
-      setState(() {
-        _showTitle = shouldShow;
-      });
+    if (shouldShow != _showTitleNotifier.value) {
+      _showTitleNotifier.value = shouldShow;
     }
   }
 
@@ -177,9 +176,13 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
           icon: Icon(CupertinoIcons.back, color: colors.textPrimary),
           onPressed: () => NavigationHistory.instance.goBack(),
         ),
-        title: AnimatedOpacity(
-          opacity: _showTitle ? 1.0 : 0.0,
-          duration: const Duration(milliseconds: 200),
+        title: ValueListenableBuilder<bool>(
+          valueListenable: _showTitleNotifier,
+          builder: (context, showTitle, child) => AnimatedOpacity(
+            opacity: showTitle ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 200),
+            child: child,
+          ),
           child: Text(
             widget.title,
             style: TextStyle(
@@ -193,7 +196,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
         ),
         centerTitle: true,
         backgroundColor: colors.canvas,
-        elevation: _showTitle ? 1 : 0,
+        elevation: 0,
       ),
       body: CustomScrollView(
         key: PageStorageKey('apple_mobile_${widget.type}_${widget.id}'),

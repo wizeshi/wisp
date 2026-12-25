@@ -74,119 +74,149 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
             builder: (builderContext, swipe) {
               return ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => FullScreenPlayer.show(builderContext),
-                      child: Container(
-                        width: MediaQuery.sizeOf(builderContext).width - 32,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          color: bgColor.withValues(alpha: isDark ? 0.80 : 0.92),
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.12)
-                                : colors.borderSubtle,
-                            width: 0.8,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: isDark
-                                  ? Colors.black.withValues(alpha: 0.32)
-                                  : colors.shadow,
-                              blurRadius: isDark ? 14 : 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
+                child: SizedBox(
+                  width: MediaQuery.sizeOf(builderContext).width - 32,
+                  height: 60,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          child: const SizedBox.expand(),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                                child: Row(
-                                  children: [
-                                    MobileSwipeArtworkOverlay(
-                                      swipe: swipe,
-                                      size: 44,
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: _buildMobileAlbumArt(
-                                        builderContext,
-                                        widget.currentTrack,
-                                      ),
+                      ),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => FullScreenPlayer.show(builderContext),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: bgColor.withValues(
+                                alpha: isDark ? 0.80 : 0.92,
+                              ),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.12)
+                                    : colors.borderSubtle,
+                                width: 0.8,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: isDark
+                                      ? Colors.black.withValues(alpha: 0.32)
+                                      : colors.shadow,
+                                  blurRadius: isDark ? 14 : 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      4,
+                                      8,
+                                      0,
                                     ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: MobileSwipeTrackInfoStack(
-                                        swipe: swipe,
-                                        accentColor: btnColor,
-                                        secondaryColor: fgSecondary,
-                                        currentChild: _buildMobileTrackInfo(
-                                          builderContext,
-                                          widget.currentTrack,
-                                          quality: quality,
+                                    child: Row(
+                                      children: [
+                                        MobileSwipeArtworkOverlay(
+                                          swipe: swipe,
+                                          size: 44,
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          child: _buildMobileAlbumArt(
+                                            builderContext,
+                                            widget.currentTrack,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: MobileSwipeTrackInfoStack(
+                                            swipe: swipe,
+                                            accentColor: btnColor,
+                                            secondaryColor: fgSecondary,
+                                            currentChild: _buildMobileTrackInfo(
+                                              builderContext,
+                                              widget.currentTrack,
+                                              quality: quality,
+                                              fgPrimary: fgPrimary,
+                                              fgSecondary: fgSecondary,
+                                            ),
+                                            previewChild:
+                                                swipe.previewTrack == null
+                                                ? null
+                                                : _buildMobileTrackInfo(
+                                                    builderContext,
+                                                    swipe.previewTrack,
+                                                    quality: quality,
+                                                    fgPrimary: fgPrimary,
+                                                    fgSecondary: fgSecondary,
+                                                  ),
+                                          ),
+                                        ),
+                                        _buildMobileConnectButton(
+                                          widget.appStyle,
                                           fgPrimary: fgPrimary,
                                           fgSecondary: fgSecondary,
                                         ),
-                                        previewChild: swipe.previewTrack == null
-                                            ? null
-                                            : _buildMobileTrackInfo(
-                                                builderContext,
-                                                swipe.previewTrack,
-                                                quality: quality,
-                                                fgPrimary: fgPrimary,
-                                                fgSecondary: fgSecondary,
-                                              ),
-                                      ),
+                                        LikeButton(
+                                          track: widget.currentTrack,
+                                          iconSize: 24,
+                                          padding: const EdgeInsets.all(2),
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
+                                          ),
+                                          color: btnColor,
+                                        ),
+                                        _buildMobilePlayPauseButton(
+                                          widget.appStyle,
+                                          fgPrimary: fgPrimary,
+                                        ),
+                                      ],
                                     ),
-                                    _buildMobileConnectButton(
-                                      widget.appStyle,
-                                      fgPrimary: fgPrimary,
-                                      fgSecondary: fgSecondary,
-                                    ),
-                                    LikeButton(
-                                      track: widget.currentTrack,
-                                      iconSize: 24,
-                                      padding: const EdgeInsets.all(2),
-                                      constraints: const BoxConstraints(
-                                        minWidth: 28,
-                                        minHeight: 28,
-                                      ),
-                                      color: btnColor,
-                                    ),
-                                    _buildMobilePlayPauseButton(
-                                      widget.appStyle,
-                                      fgPrimary: fgPrimary,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 2),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: _buildMiniProgressBar(
-                                  progressColor:
-                                      isDark ? Colors.white : primary,
-                                  trackBg: isDark
-                                      ? Colors.grey[850]!.withValues(alpha: 0.4)
-                                      : colors.borderSubtle,
-                                  bufferedColor: fgPrimary.withValues(
-                                    alpha: 0.25,
                                   ),
                                 ),
-                              ),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    0,
+                                    10,
+                                    2,
+                                  ),
+                                  child: RepaintBoundary(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(2),
+                                      child: _buildMiniProgressBar(
+                                        progressColor: isDark
+                                            ? Colors.white
+                                            : primary,
+                                        trackBg: isDark
+                                            ? Colors.grey[850]!.withValues(
+                                                alpha: 0.4,
+                                              )
+                                            : colors.borderSubtle,
+                                        bufferedColor: fgPrimary.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               );
@@ -362,13 +392,15 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
           (coordinator) => coordinator.effectiveIsPlaying,
         );
         if (data.isLoading || data.isBuffering || data.isTransitioning) {
-          return SizedBox(
-            width: 40,
-            height: 40,
-            child: Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(fgPrimary),
+          return RepaintBoundary(
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(fgPrimary),
+                ),
               ),
             ),
           );
@@ -551,20 +583,15 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
   }) {
     return SizedBox(
       height: 3,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          LinearProgressIndicator(
-            value: bufferedProgress,
-            backgroundColor: trackBg,
-            valueColor: AlwaysStoppedAnimation<Color>(bufferedColor),
-          ),
-          LinearProgressIndicator(
-            value: progress,
-            backgroundColor: Colors.transparent,
-            valueColor: AlwaysStoppedAnimation<Color>(progressColor),
-          ),
-        ],
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _MiniProgressBarPainter(
+          progress: progress,
+          bufferedProgress: bufferedProgress,
+          trackColor: trackBg,
+          bufferedColor: bufferedColor,
+          progressColor: progressColor,
+        ),
       ),
     );
   }

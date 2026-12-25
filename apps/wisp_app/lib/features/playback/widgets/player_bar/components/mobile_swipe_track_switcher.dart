@@ -230,56 +230,58 @@ class MobileSwipeTrackInfoStack extends StatelessWidget {
         : (1.0 - swipe.dragProgress * 0.2).clamp(0.75, 1.0);
     final iconColor = swipe.crossedThreshold ? accentColor : secondaryColor;
 
-    return ClipRect(
-      clipBehavior: Clip.hardEdge,
-      child: Stack(
-        alignment: Alignment.centerLeft,
-        children: [
-          Transform.translate(
-            offset: Offset(swipe.dragOffset * 0.65, 0),
-            child: Opacity(opacity: currentOpacity, child: currentChild),
-          ),
-          if (hasPreview)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Opacity(
-                  opacity: Curves.easeOut.transform(swipe.dragProgress).clamp(
-                    0.0,
-                    1.0,
-                  ),
-                  child: Transform.translate(
-                    offset: Offset(
-                      swipe.isSwipingLeft
-                          ? (1.0 - swipe.dragProgress) * 44
-                          : -(1.0 - swipe.dragProgress) * 44,
-                      0,
+    return RepaintBoundary(
+      child: ClipRect(
+        clipBehavior: Clip.hardEdge,
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            Transform.translate(
+              offset: Offset(swipe.dragOffset * 0.65, 0),
+              child: Opacity(opacity: currentOpacity, child: currentChild),
+            ),
+            if (hasPreview)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: Curves.easeOut.transform(swipe.dragProgress).clamp(
+                      0.0,
+                      1.0,
                     ),
-                    child: Row(
-                      children: [
-                        if (!swipe.isSwipingLeft) ...[
-                          Icon(
-                            Icons.skip_previous_rounded,
-                            size: 18,
-                            color: iconColor,
-                          ),
-                          const SizedBox(width: 6),
+                    child: Transform.translate(
+                      offset: Offset(
+                        swipe.isSwipingLeft
+                            ? (1.0 - swipe.dragProgress) * 44
+                            : -(1.0 - swipe.dragProgress) * 44,
+                        0,
+                      ),
+                      child: Row(
+                        children: [
+                          if (!swipe.isSwipingLeft) ...[
+                            Icon(
+                              Icons.skip_previous_rounded,
+                              size: 18,
+                              color: iconColor,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(child: previewChild!),
+                          if (swipe.isSwipingLeft) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.skip_next_rounded,
+                              size: 18,
+                              color: iconColor,
+                            ),
+                          ],
                         ],
-                        Expanded(child: previewChild!),
-                        if (swipe.isSwipingLeft) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.skip_next_rounded,
-                            size: 18,
-                            color: iconColor,
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -307,27 +309,29 @@ class MobileSwipeArtworkOverlay extends StatelessWidget {
     final showPreview = previewTrack != null && swipe.dragProgress > 0.05;
     final scale = showPreview ? (1.0 - swipe.dragProgress * 0.05) : 1.0;
 
-    return Transform.scale(
-      scale: scale,
-      child: Stack(
-        children: [
-          child,
-          if (showPreview)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Opacity(
-                  opacity: swipe.dragProgress.clamp(0.0, 0.96),
-                  child: ArtworkThumbnail(
-                    source: ArtworkSource.fromUrl(previewTrack.thumbnailUrl),
-                    size: ArtworkSize.small,
-                    sizeOverride: size,
-                    borderRadius: borderRadius,
-                    fallbackIcon: Icons.music_note,
+    return RepaintBoundary(
+      child: Transform.scale(
+        scale: scale,
+        child: Stack(
+          children: [
+            child,
+            if (showPreview)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: swipe.dragProgress.clamp(0.0, 0.96),
+                    child: ArtworkThumbnail(
+                      source: ArtworkSource.fromUrl(previewTrack.thumbnailUrl),
+                      size: ArtworkSize.small,
+                      sizeOverride: size,
+                      borderRadius: borderRadius,
+                      fallbackIcon: Icons.music_note,
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

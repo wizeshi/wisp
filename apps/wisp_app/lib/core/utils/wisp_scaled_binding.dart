@@ -26,6 +26,7 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
   }
 
   int _userScalePercent = kDefaultUiScalePercent;
+  final Map<int, double> _cachedScaleByViewId = {};
 
   int get userScalePercent => _userScalePercent;
 
@@ -35,9 +36,16 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
     final normalized = normalizeUiScalePercent(percent);
     if (normalized == _userScalePercent) return;
     _userScalePercent = normalized;
+    _cachedScaleByViewId.clear();
     if (renderViews.isNotEmpty) {
       handleMetricsChanged();
     }
+  }
+
+  @override
+  void handleMetricsChanged() {
+    _cachedScaleByViewId.clear();
+    super.handleMetricsChanged();
   }
 
   /// Automatic monitor-resolution scale factor for [view].
@@ -57,9 +65,13 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
 
   /// Combined effective UI scale for the view matching [viewId].
   double effectiveScaleForViewId(int viewId) {
+    final cached = _cachedScaleByViewId[viewId];
+    if (cached != null) return cached;
     final view = platformDispatcher.view(id: viewId);
     if (view == null) return 1.0;
-    return effectiveScaleForView(view);
+    final computed = effectiveScaleForView(view);
+    _cachedScaleByViewId[viewId] = computed;
+    return computed;
   }
 
   @override
@@ -87,7 +99,18 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
       return packet;
     }
 
-    var changed = false;
+    var needsScaling = false;
+    for (final data in packet.data) {
+      final scale = effectiveScaleForViewId(data.viewId);
+      if ((scale - 1.0).abs() >= 1e-6) {
+        needsScaling = true;
+        break;
+      }
+    }
+    if (!needsScaling) {
+      return packet;
+    }
+
     final scaledData = <ui.PointerData>[];
     for (final data in packet.data) {
       final scale = effectiveScaleForViewId(data.viewId);
@@ -95,7 +118,6 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
         scaledData.add(data);
         continue;
       }
-      changed = true;
       scaledData.add(
         ui.PointerData(
           viewId: data.viewId,
@@ -140,7 +162,7 @@ class WispScaledWidgetsBinding extends WidgetsFlutterBinding {
       );
     }
 
-    return changed ? ui.PointerDataPacket(data: scaledData) : packet;
+    return ui.PointerDataPacket(data: scaledData);
   }
 
   ui.HitTestRequest _scaleHitTestRequest(ui.HitTestRequest request) {

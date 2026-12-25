@@ -448,10 +448,21 @@ class ConnectSessionProvider extends ChangeNotifier
   /// changes. That's fine: _updateAvailableOutputDevices() is cheap and
   /// only notifies our own listeners when something it cares about
   /// actually changed, so unrelated handler updates are a no-op here.
+  List<AudioOutputDevice>? _lastAudioOutputDevices;
+  String? _lastActiveOutputDeviceId;
+
   void _onAudioHandlerChanged() {
     final audio = _audioHandler;
     if (audio == null) return;
-    _updateAvailableOutputDevices(audio.outputDevices.toSet());
+    final devices = audio.outputDevices;
+    final activeId = audio.activeOutputDevice?.id;
+    if (identical(devices, _lastAudioOutputDevices) &&
+        activeId == _lastActiveOutputDeviceId) {
+      return;
+    }
+    _lastAudioOutputDevices = devices;
+    _lastActiveOutputDeviceId = activeId;
+    _updateAvailableOutputDevices(devices.toSet());
   }
 
   void bindPlaybackCoordinator(PlaybackCoordinator playbackCoordinator) {
@@ -994,10 +1005,26 @@ class ConnectSessionProvider extends ChangeNotifier
   }
 
   void upsertDiscoveredDevice(ConnectDevice device) {
+    final previous = _discoveredById[device.id];
     _discoveredById[device.id] = device;
+    var linkedChanged = false;
     if (_linkedDeviceId == device.id) {
-      _linkedPeerName = device.name;
-      _linkedPeerAddress = device.address ?? _linkedPeerAddress;
+      if (_linkedPeerName != device.name) {
+        _linkedPeerName = device.name;
+        linkedChanged = true;
+      }
+      final nextAddress = device.address ?? _linkedPeerAddress;
+      if (_linkedPeerAddress != nextAddress) {
+        _linkedPeerAddress = nextAddress;
+        linkedChanged = true;
+      }
+    }
+    if (previous != null &&
+        !linkedChanged &&
+        previous.name == device.name &&
+        previous.address == device.address &&
+        previous.platform == device.platform) {
+      return;
     }
     notifyListeners();
   }
@@ -1272,6 +1299,7 @@ class ConnectSessionProvider extends ChangeNotifier
       '[Handoff] Unlink localResumed=$localResumed resumePositionMs=${resumePosition.inMilliseconds} resumePlaying=$resumePlaying',
     );
     _audioHandler?.setIsHandoffHost(false);
+    _sessionResolvedYoutubeIds.clear();
     _setPhase(ConnectPhase.unlinking);
     _linkedDeviceId = null;
     _linkedPeerName = null;
@@ -2196,8 +2224,7 @@ class ConnectSessionProvider extends ChangeNotifier
     final now = DateTime.now();
     final shouldSendSnapshot =
         queueSignature != _lastTargetQueueSignature ||
-        _lastTargetSnapshotSentAt == null ||
-        now.difference(_lastTargetSnapshotSentAt!).inSeconds >= 30;
+        _lastTargetSnapshotSentAt == null;
     if (shouldSendSnapshot) {
       _lastTargetQueueSignature = queueSignature;
       _lastTargetStateSignature = stateSignature;
@@ -2235,7 +2262,9 @@ class ConnectSessionProvider extends ChangeNotifier
       return;
     }
 
-    final snapshot = audioHandler.buildConnectSnapshot();
+    final snapshot = audioHandler.buildConnectSnapshot(
+      includeOriginalQueue: false,
+    );
     logger.d(
       '[Handoff] Sending snapshot to target=$address queue=${snapshot.queue.length} index=${snapshot.currentIndex} playing=${snapshot.isPlaying}',
     );
@@ -2392,9 +2421,29 @@ class ConnectSessionProvider extends ChangeNotifier
       }
 
       markCommandApplied(apply.sequence);
-      final snapshot = audio.buildConnectSnapshot();
+      const lightweightCommands = <String>{
+        'play',
+        'pause',
+        'toggle',
+        'toggle_play_pause',
+        'seek',
+        'set_volume',
+        'volume',
+        'set_shuffle',
+        'shuffle',
+        'set_repeat',
+        'repeat',
+        'next',
+        'skip_next',
+        'previous',
+        'skip_previous',
+      };
+      final sendFullSnapshot = !lightweightCommands.contains(apply.command);
+      final snapshot = sendFullSnapshot ? audio.buildConnectSnapshot() : null;
+      final isPlayingNow = snapshot?.isPlaying ?? audio.isPlaying;
+      final positionMsNow = snapshot?.positionMs ?? audio.position.inMilliseconds;
       logger.d(
-        '[Handoff] Target ack seq=${apply.sequence} applied=${!applyFailed} playing=${snapshot.isPlaying} posMs=${snapshot.positionMs} to=${apply.fromAddress}',
+        '[Handoff] Target ack seq=${apply.sequence} applied=${!applyFailed} playing=$isPlayingNow posMs=$positionMsNow fullSnapshot=$sendFullSnapshot to=${apply.fromAddress}',
       );
       // Resolve a safe target address to reply to. Prefer the packet's
       // source address, but fall back to our linked peer or discovered
@@ -2424,14 +2473,14 @@ class ConnectSessionProvider extends ChangeNotifier
           targetAddress: targetAddr,
           fromDeviceId: _localDeviceId,
           sequence: apply.sequence,
-          isPlaying: snapshot.isPlaying,
-          positionMs: snapshot.positionMs,
+          isPlaying: isPlayingNow,
+          positionMs: positionMsNow,
           snapshot: snapshot,
         );
       }
       markLinkedPlaying(
-        isPlaying: snapshot.isPlaying,
-        position: Duration(milliseconds: snapshot.positionMs),
+        isPlaying: isPlayingNow,
+        position: Duration(milliseconds: positionMsNow),
       );
       _sendTargetPlaybackPulse();
     } catch (e, st) {
@@ -2491,7 +2540,9 @@ class ConnectSessionProvider extends ChangeNotifier
     if (audioHandler == null) {
       return;
     }
-    final snapshot = audioHandler.buildConnectSnapshot();
+    final snapshot = audioHandler.buildConnectSnapshot(
+      includeOriginalQueue: false,
+    );
     try {
       logger.d(
         '[Handoff] Sending snapshot to host target=$targetAddress queue=${snapshot.queue.length} index=${snapshot.currentIndex} playing=${snapshot.isPlaying}',

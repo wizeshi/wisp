@@ -2,6 +2,8 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:convert';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,7 +55,23 @@ class PlaybackSession {
     }
 
     List<GenericSong> origQ = [];
-    if (json['originalQueue'] is List) {
+    if (json['originalQueueOrder'] is List && q.isNotEmpty) {
+      final order = json['originalQueueOrder'] as List;
+      origQ = <GenericSong>[];
+      var valid = true;
+      for (final rawIdx in order) {
+        if (rawIdx is int && rawIdx >= 0 && rawIdx < q.length) {
+          origQ.add(q[rawIdx]);
+        } else {
+          valid = false;
+          break;
+        }
+      }
+      if (!valid) {
+        origQ = [];
+      }
+    }
+    if (origQ.isEmpty && json['originalQueue'] is List) {
       origQ = (json['originalQueue'] as List)
           .whereType<Map<String, dynamic>>()
           .map((item) => GenericSong.fromJson(item))
@@ -88,41 +106,141 @@ class PlaybackSession {
   }
 }
 
+/// Top-level helper for encoding heavy queue payloads inside an isolate so
+/// `GenericSong.toJson()` itself runs off the main isolate without copying an
+/// intermediate nested `Map`/`List` tree across the isolate boundary.
+String _encodeQueuePayloadInIsolate(
+  int queueVersion,
+  List<GenericSong> queue,
+  List<GenericSong> originalQueue,
+) {
+  return _encodeQueuePayload(queueVersion, queue, originalQueue);
+}
+
+String _encodeQueuePayload(
+  int queueVersion,
+  List<GenericSong> queue,
+  List<GenericSong> originalQueue,
+) {
+  final payload = <String, dynamic>{
+    'queueVersion': queueVersion,
+    'queue': queue.map((s) => s.toJson()).toList(growable: false),
+  };
+
+  if (originalQueue.isNotEmpty) {
+    // Store compact index mapping into `queue` (preserving duplicate IDs) so
+    // shuffled sessions do not serialize the full song list twice.
+    final indicesById = <String, List<int>>{};
+    for (var i = 0; i < queue.length; i++) {
+      final id = queue[i].id;
+      (indicesById[id] ??= <int>[]).add(i);
+    }
+    final nextCursorById = <String, int>{};
+    final order = List<int>.filled(originalQueue.length, -1);
+    var allMatched = true;
+    for (var i = 0; i < originalQueue.length; i++) {
+      final id = originalQueue[i].id;
+      final list = indicesById[id];
+      final cursor = nextCursorById[id] ?? 0;
+      if (list == null || cursor >= list.length) {
+        allMatched = false;
+        break;
+      }
+      order[i] = list[cursor];
+      nextCursorById[id] = cursor + 1;
+    }
+
+    if (allMatched && originalQueue.length == queue.length) {
+      payload['originalQueueOrder'] = order;
+    } else if (allMatched) {
+      payload['originalQueueOrder'] = order;
+    } else {
+      payload['originalQueue'] = originalQueue
+          .map((s) => s.toJson())
+          .toList(growable: false);
+    }
+  } else {
+    payload['originalQueueOrder'] = const <int>[];
+  }
+
+  return jsonEncode(payload);
+}
+
 /// Standalone persistent store for player queue and session state.
 ///
-/// Replaces the legacy 9-key SharedPreferences storage with a single
-/// atomic file (`playback_session.json`) in [getApplicationSupportDirectory],
-/// equipped with write debouncing to eliminate IO stutters during queue changes.
+/// Splits tiny volatile playback metadata (`playback_state.json`) from the
+/// potentially large track queue (`playback_queue.json`) so periodic position
+/// updates and pause/track switches never re-serialize or fsync the full queue.
+/// Still reads legacy `playback_session.json` and SharedPreferences transparently.
 class PlaybackSessionStore {
   static final PlaybackSessionStore instance = PlaybackSessionStore._();
   PlaybackSessionStore._();
 
   static const Duration _debounceDuration = Duration(milliseconds: 500);
+  static const int _isolateQueueThreshold = 200;
 
-  File? _file;
+  File? _stateFile;
+  File? _queueFile;
+  File? _legacyFile;
   bool _initialized = false;
-  bool _dirty = false;
+  bool _stateDirty = false;
+  bool _queueDirty = false;
+  bool _forceSyncFlush = false;
+  int _queueVersion = 0;
   Future<void>? _activeFlush;
   PlaybackSession? _currentSession;
+  List<GenericSong> _snapshotQueue = const [];
+  List<GenericSong> _snapshotOriginalQueue = const [];
   Timer? _debounceTimer;
 
   bool get isInitialized => _initialized;
   PlaybackSession? get currentSession => _currentSession;
 
-  /// Loads the persisted playback session, migrating legacy SharedPreferences if needed.
+  /// Loads the persisted playback session, falling back to legacy single-file
+  /// `playback_session.json` or SharedPreferences if needed.
   Future<PlaybackSession?> loadSession({Directory? supportDirectory}) async {
     try {
       await _activeFlush;
       final dir = supportDirectory ?? await getApplicationSupportDirectory();
-      _file = File('${dir.path}/playback_session.json');
+      _stateFile = File('${dir.path}/playback_state.json');
+      _queueFile = File('${dir.path}/playback_queue.json');
+      _legacyFile = File('${dir.path}/playback_session.json');
 
-      if (await _file!.exists()) {
+      if (await _stateFile!.exists()) {
         try {
-          final content = await _file!.readAsString();
-          if (content.trim().isNotEmpty) {
-            final jsonMap =
-                (await JsonUtils.decode(content)) as Map<String, dynamic>;
-            _currentSession = PlaybackSession.fromJson(jsonMap);
+          final stateContent = await _stateFile!.readAsString();
+          if (stateContent.trim().isNotEmpty) {
+            final stateMap =
+                (await JsonUtils.decode(stateContent)) as Map<String, dynamic>;
+            final merged = <String, dynamic>{...stateMap};
+            final version = stateMap['queueVersion'];
+            if (version is int && version > _queueVersion) {
+              _queueVersion = version;
+            }
+            if (await _queueFile!.exists()) {
+              final queueContent = await _queueFile!.readAsString();
+              if (queueContent.trim().isNotEmpty) {
+                final queueMap =
+                    (await JsonUtils.decode(queueContent))
+                        as Map<String, dynamic>;
+                if (queueMap['queue'] != null) {
+                  merged['queue'] = queueMap['queue'];
+                }
+                if (queueMap['originalQueueOrder'] != null) {
+                  merged['originalQueueOrder'] = queueMap['originalQueueOrder'];
+                }
+                if (queueMap['originalQueue'] != null) {
+                  merged['originalQueue'] = queueMap['originalQueue'];
+                }
+              }
+            }
+            _currentSession = PlaybackSession.fromJson(merged);
+            _snapshotQueue = List<GenericSong>.unmodifiable(
+              _currentSession!.queue,
+            );
+            _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
+              _currentSession!.originalQueue,
+            );
             _initialized = true;
             logger.i(
               '[PlaybackSessionStore] Loaded session with ${_currentSession!.queue.length} tracks (index ${_currentSession!.currentIndex})',
@@ -130,7 +248,37 @@ class PlaybackSessionStore {
             return _currentSession;
           }
         } catch (e) {
-          logger.e('[PlaybackSessionStore] Failed parsing session file', error: e);
+          logger.e(
+            '[PlaybackSessionStore] Failed parsing split session files',
+            error: e,
+          );
+        }
+      }
+
+      if (await _legacyFile!.exists()) {
+        try {
+          final content = await _legacyFile!.readAsString();
+          if (content.trim().isNotEmpty) {
+            final jsonMap =
+                (await JsonUtils.decode(content)) as Map<String, dynamic>;
+            _currentSession = PlaybackSession.fromJson(jsonMap);
+            _snapshotQueue = List<GenericSong>.unmodifiable(
+              _currentSession!.queue,
+            );
+            _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
+              _currentSession!.originalQueue,
+            );
+            _initialized = true;
+            logger.i(
+              '[PlaybackSessionStore] Loaded legacy session with ${_currentSession!.queue.length} tracks (index ${_currentSession!.currentIndex})',
+            );
+            return _currentSession;
+          }
+        } catch (e) {
+          logger.e(
+            '[PlaybackSessionStore] Failed parsing session file',
+            error: e,
+          );
         }
       }
 
@@ -145,7 +293,10 @@ class PlaybackSessionStore {
       _initialized = true;
       return null;
     } catch (e) {
-      logger.e('[PlaybackSessionStore] Error initializing session store', error: e);
+      logger.e(
+        '[PlaybackSessionStore] Error initializing session store',
+        error: e,
+      );
       _initialized = true;
       return null;
     }
@@ -225,9 +376,9 @@ class PlaybackSessionStore {
       await prefs.remove('playback_context_id');
       await prefs.remove('playback_context_source');
 
-      saveSession(session, immediate: true);
+      saveSession(session, immediate: true, queueChanged: true);
       logger.i(
-        '[PlaybackSessionStore] Migrated legacy player state (${queue.length} tracks) to playback_session.json and cleaned SharedPreferences',
+        '[PlaybackSessionStore] Migrated legacy player state (${queue.length} tracks) to split session files and cleaned SharedPreferences',
       );
       return session;
     } catch (e) {
@@ -238,34 +389,64 @@ class PlaybackSessionStore {
 
   /// Saves the playback session.
   ///
-  /// If [immediate] is false, writes are debounced by 500ms to avoid disk thrashing
-  /// during rapid skipping or reordering.
-  void saveSession(PlaybackSession session, {bool immediate = false}) {
-    _currentSession = session;
-    _dirty = true;
+  /// When [queueChanged] is `false`, only the tiny volatile state file
+  /// (`playback_state.json`) is rewritten, skipping queue serialization entirely.
+  /// When [immediate] is `false`, writes are debounced by 500ms.
+  void saveSession(
+    PlaybackSession session, {
+    bool immediate = false,
+    bool queueChanged = true,
+  }) {
+    if (queueChanged) {
+      _queueVersion++;
+      _snapshotQueue = List<GenericSong>.unmodifiable(session.queue);
+      _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
+        session.originalQueue,
+      );
+      _queueDirty = true;
+    }
+    _currentSession = PlaybackSession(
+      queue: _snapshotQueue,
+      originalQueue: _snapshotOriginalQueue,
+      currentIndex: session.currentIndex,
+      positionMs: session.positionMs,
+      shuffleEnabled: session.shuffleEnabled,
+      repeatMode: session.repeatMode,
+      playbackContext: session.playbackContext,
+      savedAt: session.savedAt,
+    );
+    _stateDirty = true;
     if (immediate) {
       _debounceTimer?.cancel();
-      unawaited(flush());
+      unawaited(flush(syncToDisk: true));
     } else {
       _debounceTimer?.cancel();
       _debounceTimer = Timer(_debounceDuration, () {
-        unawaited(flush());
+        unawaited(flush(syncToDisk: false));
       });
     }
   }
 
-  /// Flushes current session to disk atomically.
-  Future<void> flush() {
+  /// Flushes dirty session files to disk atomically.
+  Future<void> flush({bool syncToDisk = true}) {
     _debounceTimer?.cancel();
-    if (!_dirty && _activeFlush == null) return Future<void>.value();
+    if (syncToDisk) {
+      _forceSyncFlush = true;
+    }
+    if (!_stateDirty && !_queueDirty && _activeFlush == null) {
+      _forceSyncFlush = false;
+      return Future<void>.value();
+    }
     final existing = _activeFlush;
     if (existing != null) return existing;
 
     late final Future<void> run;
     run = () async {
       try {
-        while (_dirty) {
-          await _flushToDisk();
+        while (_stateDirty || _queueDirty) {
+          final shouldSync = _forceSyncFlush;
+          _forceSyncFlush = false;
+          await _flushToDisk(syncToDisk: shouldSync);
         }
       } finally {
         if (identical(_activeFlush, run)) {
@@ -277,35 +458,78 @@ class PlaybackSessionStore {
     return run;
   }
 
-  Future<void> _flushToDisk() async {
-    _dirty = false;
-    if (_file == null || _currentSession == null) return;
+  Future<void> _flushToDisk({required bool syncToDisk}) async {
+    final writeQueue = _queueDirty;
+    final writeState = _stateDirty;
+    _queueDirty = false;
+    _stateDirty = false;
 
-    try {
-      final jsonString = await JsonUtils.encode(
-        _currentSession!.toJson(),
-        itemCountHint:
-            _currentSession!.queue.length + _currentSession!.originalQueue.length,
-      );
-      final tempFile = File('${_file!.path}.tmp');
-      await tempFile.writeAsString(jsonString, flush: true);
-      await tempFile.rename(_file!.path);
-    } catch (e) {
-      logger.e('[PlaybackSessionStore] Error writing session to disk', error: e);
+    final session = _currentSession;
+    final stateFile = _stateFile;
+    final queueFile = _queueFile;
+    if (session == null || stateFile == null || queueFile == null) return;
+
+    final version = _queueVersion;
+
+    if (writeQueue) {
+      try {
+        final q = _snapshotQueue;
+        final origQ = _snapshotOriginalQueue;
+        final totalCount = q.length + origQ.length;
+        final queueJson = totalCount >= _isolateQueueThreshold
+            ? await Isolate.run(
+                () => _encodeQueuePayloadInIsolate(version, q, origQ),
+              )
+            : _encodeQueuePayload(version, q, origQ);
+        final tempQueue = File('${queueFile.path}.tmp');
+        await tempQueue.writeAsString(queueJson, flush: syncToDisk);
+        await tempQueue.rename(queueFile.path);
+      } catch (e) {
+        logger.e('[PlaybackSessionStore] Error writing queue to disk', error: e);
+      }
+    }
+
+    if (writeState) {
+      try {
+        final statePayload = <String, dynamic>{
+          'queueVersion': version,
+          'currentIndex': session.currentIndex,
+          'positionMs': session.positionMs,
+          'shuffleEnabled': session.shuffleEnabled,
+          'repeatMode': session.repeatMode.toString(),
+          'playbackContext': session.playbackContext?.toJson(),
+          'savedAt': session.savedAt.toIso8601String(),
+        };
+        final stateJson = jsonEncode(statePayload);
+        final tempState = File('${stateFile.path}.tmp');
+        await tempState.writeAsString(stateJson, flush: syncToDisk);
+        await tempState.rename(stateFile.path);
+      } catch (e) {
+        logger.e('[PlaybackSessionStore] Error writing state to disk', error: e);
+      }
     }
   }
 
-  /// Clears the session file.
+  /// Clears all persisted session files.
   Future<void> clearSession() async {
     _debounceTimer?.cancel();
-    _dirty = false;
+    _stateDirty = false;
+    _queueDirty = false;
+    _forceSyncFlush = false;
     _currentSession = null;
-    try {
-      if (_file != null && await _file!.exists()) {
-        await _file!.delete();
+    _snapshotQueue = const [];
+    _snapshotOriginalQueue = const [];
+    for (final file in [_stateFile, _queueFile, _legacyFile]) {
+      try {
+        if (file != null && await file.exists()) {
+          await file.delete();
+        }
+      } catch (e) {
+        logger.e(
+          '[PlaybackSessionStore] Error deleting session file ${file?.path}',
+          error: e,
+        );
       }
-    } catch (e) {
-      logger.e('[PlaybackSessionStore] Error deleting session file', error: e);
     }
   }
 }

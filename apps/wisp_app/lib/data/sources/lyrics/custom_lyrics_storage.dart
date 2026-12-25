@@ -60,36 +60,39 @@ class CustomLyricsStorage {
 
   static final CustomLyricsStorage instance = CustomLyricsStorage._();
 
+  static final RegExp _nonWordWhitespaceRegex = RegExp(r'[^\w\s]');
+  static final RegExp _unsafeFileNameRegex = RegExp(r'[^\w\-_.]');
+
   Directory? _storageDir;
   bool _initialized = false;
-  bool _initializing = false;
+  Future<void>? _initFuture;
 
   final Map<String, _CustomLyricsMeta> _byTrackId = {};
   final Map<String, _CustomLyricsMeta> _byTitleArtist = {};
 
   static String normalizeKey(String title, [String? artist]) {
     final cleanTitle =
-        title.trim().toLowerCase().replaceAll(RegExp(r'[^\w\s]'), '');
+        title.trim().toLowerCase().replaceAll(_nonWordWhitespaceRegex, '');
     final cleanArtist =
-        (artist ?? '').trim().toLowerCase().replaceAll(RegExp(r'[^\w\s]'), '');
+        (artist ?? '').trim().toLowerCase().replaceAll(_nonWordWhitespaceRegex, '');
     return '$cleanTitle|$cleanArtist';
   }
 
   static String sanitizeFileName(String id) {
-    return id.replaceAll(RegExp(r'[^\w\-_.]'), '_');
+    return id.replaceAll(_unsafeFileNameRegex, '_');
   }
 
   /// Ensures storage directory and index are loaded into memory.
-  Future<void> initialize() async {
-    if (_initialized) return;
-    if (_initializing) {
-      while (_initializing) {
-        await Future.delayed(const Duration(milliseconds: 20));
+  Future<void> initialize() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _doInitialize().whenComplete(() {
+      if (!_initialized) {
+        _initFuture = null;
       }
-      return;
-    }
+    });
+  }
 
-    _initializing = true;
+  Future<void> _doInitialize() async {
     try {
       final supportDir = await getApplicationSupportDirectory();
       final dir = Directory('${supportDir.path}/custom_lyrics');
@@ -130,8 +133,6 @@ class CustomLyricsStorage {
         error: e,
         stackTrace: stack,
       );
-    } finally {
-      _initializing = false;
     }
   }
 
@@ -164,7 +165,7 @@ class CustomLyricsStorage {
     }
 
     // Parse and validate TTML content first
-    final parsed = TtmlParser.parse(ttmlContent);
+    final parsed = await TtmlParser.parseAsync(ttmlContent);
 
     final primaryArtist =
         song.artists.isNotEmpty ? song.artists.first.name : '';
@@ -233,7 +234,7 @@ class CustomLyricsStorage {
       final ttmlFile = File('${dir.path}/${meta.ttmlFileName}');
       if (await ttmlFile.exists()) {
         final ttml = await ttmlFile.readAsString();
-        final parsed = TtmlParser.parse(ttml);
+        final parsed = await TtmlParser.parseAsync(ttml);
         // Resave JSON cache
         await jsonFile.writeAsString(jsonEncode(parsed.toWlfJson()));
         return parsed;

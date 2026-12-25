@@ -28,6 +28,21 @@ class TrackDownloadProgress {
 
   bool get isDownloading => status == TrackDownloadStatus.downloading;
   bool get isQueued => status == TrackDownloadStatus.queued;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is TrackDownloadProgress &&
+        other.trackId == trackId &&
+        other.status == status &&
+        other.progress == progress &&
+        other.isCached == isCached &&
+        other.errorMessage == errorMessage;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(trackId, status, progress, isCached, errorMessage);
 }
 
 /// Dedicated [ValueNotifier] that exposes [hasActiveListeners] for pruning.
@@ -57,28 +72,31 @@ class TrackDownloadStateCoordinator {
     String trackId, {
     bool isCached = false,
   }) {
+    final existing = _notifiers[trackId];
+    if (existing != null) return existing;
     if (_notifiers.length > 80) {
       pruneInactiveNotifiers();
     }
-    return _notifiers.putIfAbsent(
-      trackId,
-      () => TrackProgressNotifier(
-        TrackDownloadProgress(
-          trackId: trackId,
-          status: isCached ? TrackDownloadStatus.downloaded : TrackDownloadStatus.idle,
-          progress: isCached ? 1.0 : 0.0,
-          isCached: isCached,
-        ),
+    final created = TrackProgressNotifier(
+      TrackDownloadProgress(
+        trackId: trackId,
+        status: isCached ? TrackDownloadStatus.downloaded : TrackDownloadStatus.idle,
+        progress: isCached ? 1.0 : 0.0,
+        isCached: isCached,
       ),
     );
+    _notifiers[trackId] = created;
+    return created;
   }
 
   /// Prunes notifiers that have no active widget listeners and are in a terminal/idle state.
   void pruneInactiveNotifiers() {
     _notifiers.removeWhere((trackId, notifier) {
+      final status = notifier.value.status;
       if (!notifier.hasActiveListeners &&
-          (notifier.value.status == TrackDownloadStatus.idle ||
-              notifier.value.status == TrackDownloadStatus.downloaded)) {
+          (status == TrackDownloadStatus.idle ||
+              status == TrackDownloadStatus.downloaded ||
+              status == TrackDownloadStatus.failed)) {
         notifier.dispose();
         return true;
       }
@@ -99,15 +117,19 @@ class TrackDownloadStateCoordinator {
   }
 
   void setProgress(String trackId, double progress) {
-    final notifier = _notifiers[trackId];
-    final current = notifier?.value;
-    final isCached = current?.isCached ?? false;
-    _getOrCreateNotifier(trackId).value = TrackDownloadProgress(
+    final existing = _notifiers[trackId];
+    final isCached = existing?.value.isCached ?? false;
+    final next = TrackDownloadProgress(
       trackId: trackId,
       status: TrackDownloadStatus.downloading,
       progress: progress.clamp(0.0, 1.0),
       isCached: isCached,
     );
+    if (existing != null) {
+      existing.value = next;
+    } else {
+      _getOrCreateNotifier(trackId).value = next;
+    }
   }
 
   void setCompleted(String trackId) {

@@ -1175,6 +1175,8 @@ class LyricsResult {
     'lines': lines.map((l) => l.toJson()).toList(),
   };
 
+  static final RegExp _cartridgeNormRegex = RegExp(r'[\s\-_]');
+
   factory LyricsResult.fromWlfJson(
     Map<String, dynamic> json, {
     String? fallbackCartridge,
@@ -1185,7 +1187,7 @@ class LyricsResult {
         fallbackCartridge ??
         'custom';
     final normalizedCartridge =
-        rawCartridgeStr.toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
+        rawCartridgeStr.toLowerCase().replaceAll(_cartridgeNormRegex, '');
 
     final matchedType = LyricsCartridgeType.values.firstWhere(
       (t) => t.name.toLowerCase() == normalizedCartridge,

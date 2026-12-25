@@ -563,23 +563,50 @@ class LanConnectService implements ConnectTransport {
       '[Connect/LAN] STARTUP: Attaching socket.listen() to TCP socket from $peerAddress source=$source',
     );
 
-    // Buffer for incomplete messages
-    String buffer = '';
+    // Byte-level frame buffer to prevent split-UTF8 errors and O(N^2) string concat.
+    const maxFrameBytes = 16 * 1024 * 1024;
+    final frameBuffer = BytesBuilder(copy: false);
     Future<void> pendingLines = Future<void>.value();
 
     socket.listen(
       (List<int> data) {
         try {
-          final decodedChunk = utf8.decode(data);
-          buffer += decodedChunk;
-          final lines = buffer.split('\n');
-          // Keep last incomplete line in buffer
-          buffer = lines.isNotEmpty ? lines.last : '';
+          if (data.isEmpty) return;
+          frameBuffer.add(data);
+          if (frameBuffer.length > maxFrameBytes) {
+            logger.w(
+              '[Connect/LAN] Dropping oversized TCP buffer (>${maxFrameBytes}B) from $peerAddress',
+            );
+            frameBuffer.clear();
+            _closePeerConnectionForSocket(peerAddress, socket);
+            return;
+          }
 
-          final completedLines = <String>[
-            for (int i = 0; i < lines.length - 1; i++)
-              if (lines[i].trim().isNotEmpty) lines[i].trim(),
-          ];
+          final bytes = frameBuffer.takeBytes();
+          final completedLines = <String>[];
+          var start = 0;
+          for (var i = 0; i < bytes.length; i++) {
+            if (bytes[i] == 0x0A) {
+              if (i > start) {
+                final line = utf8
+                    .decode(
+                      Uint8List.sublistView(bytes, start, i),
+                      allowMalformed: true,
+                    )
+                    .trim();
+                if (line.isNotEmpty) {
+                  completedLines.add(line);
+                }
+              }
+              start = i + 1;
+            }
+          }
+          if (start < bytes.length) {
+            frameBuffer.add(
+              Uint8List.fromList(Uint8List.sublistView(bytes, start)),
+            );
+          }
+
           if (completedLines.isEmpty) return;
 
           pendingLines = pendingLines.then(
@@ -634,12 +661,6 @@ class LanConnectService implements ConnectTransport {
         );
       }
     }
-  }
-
-  void _sendViaTcp(String address, ConnectPacketEnvelope packet) {
-    final encoded = '${packet.encode()}\n';
-    final data = utf8.encode(encoded);
-    _sendViaTcpBytes(address, packet, data);
   }
 
   void _sendViaTcpBytes(
@@ -820,15 +841,18 @@ class LanConnectService implements ConnectTransport {
       },
       metadata: {'ts': DateTime.now().toIso8601String()},
     );
-    final encoded = packet.encode();
-    final byteLength = utf8.encode(encoded).length;
+    final rawBytes = utf8.encode(packet.encode());
+    final byteLength = rawBytes.length;
     if (command == 'set_queue') {
       logger.d(
         '[Handoff/LAN] command_intent using TCP target=$targetAddress cmd=$command size=${byteLength}B',
       );
-      _sendViaTcp(targetAddress, packet);
+      final framed = Uint8List(byteLength + 1)
+        ..setRange(0, byteLength, rawBytes)
+        ..[byteLength] = 0x0A;
+      _sendViaTcpBytes(targetAddress, packet, framed);
     } else {
-      _sendControlDatagram(targetAddress, packet);
+      _sendControlDatagramBytes(targetAddress, packet, rawBytes);
     }
     logger.d(
       '[Handoff/LAN] -> command_intent to=$targetAddress from=$fromDeviceId cmd=$command payload=$payload',
@@ -853,15 +877,18 @@ class LanConnectService implements ConnectTransport {
       },
       metadata: {'ts': DateTime.now().toIso8601String()},
     );
-    final encoded = packet.encode();
-    final byteLength = utf8.encode(encoded).length;
+    final rawBytes = utf8.encode(packet.encode());
+    final byteLength = rawBytes.length;
     if (command == 'set_queue') {
       logger.d(
         '[Handoff/LAN] command_apply using TCP target=$targetAddress seq=$sequence cmd=$command size=${byteLength}B',
       );
-      _sendViaTcp(targetAddress, packet);
+      final framed = Uint8List(byteLength + 1)
+        ..setRange(0, byteLength, rawBytes)
+        ..[byteLength] = 0x0A;
+      _sendViaTcpBytes(targetAddress, packet, framed);
     } else {
-      _sendControlDatagram(targetAddress, packet);
+      _sendControlDatagramBytes(targetAddress, packet, rawBytes);
     }
     logger.d(
       '[Handoff/LAN] -> command_apply to=$targetAddress from=$fromDeviceId seq=$sequence cmd=$command payload=$payload',
@@ -891,10 +918,10 @@ class LanConnectService implements ConnectTransport {
         },
         metadata: {'ts': DateTime.now().toIso8601String()},
       );
-      final encoded = packetWithSnapshot.encode();
-      final byteLength = utf8.encode(encoded).length;
+      final rawBytes = utf8.encode(packetWithSnapshot.encode());
+      final byteLength = rawBytes.length;
       if (byteLength <= safeUdpPayload) {
-        _sendControlDatagram(targetAddress, packetWithSnapshot);
+        _sendControlDatagramBytes(targetAddress, packetWithSnapshot, rawBytes);
         logger.d(
           '[Handoff/LAN] -> command_ack to=$targetAddress from=$fromDeviceId seq=$sequence playing=$isPlaying posMs=$positionMs size=${byteLength}B',
         );
@@ -1055,7 +1082,11 @@ class LanConnectService implements ConnectTransport {
         now.difference(lastReplyAt) < _discoveryReplyThrottle) {
       return;
     }
+    _lastDiscoveryReplyAt.remove(replyKey);
     _lastDiscoveryReplyAt[replyKey] = now;
+    while (_lastDiscoveryReplyAt.length > 128) {
+      _lastDiscoveryReplyAt.remove(_lastDiscoveryReplyAt.keys.first);
+    }
 
     final packet = ConnectPacketEnvelope(
       packetType: 'connect.hello_reply',
@@ -1105,8 +1136,17 @@ class LanConnectService implements ConnectTransport {
     final datagram = _controlSocket?.receive();
     if (datagram == null) return;
 
-    final message = utf8.decode(datagram.data);
     final sourceAddress = datagram.address.address;
+    final String message;
+    try {
+      message = utf8.decode(datagram.data, allowMalformed: true);
+    } catch (error) {
+      logger.w(
+        '[Connect/LAN] Failed to decode UDP control datagram from $sourceAddress',
+        error: error,
+      );
+      return;
+    }
     unawaited(_handleControlMessage(message, sourceAddress));
   }
 
@@ -1150,6 +1190,7 @@ class LanConnectService implements ConnectTransport {
   }
 
   void _sendHeartbeatsToKnownPeers() {
+    if (_peerAddressByDeviceId.isEmpty) return;
     final socket = _discoverySocket;
     final localDeviceId = _localDeviceId;
     final localDeviceName = _localDeviceName;

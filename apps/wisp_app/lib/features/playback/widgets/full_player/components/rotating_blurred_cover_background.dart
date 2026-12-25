@@ -194,9 +194,11 @@ class _RotatingBlurredCoverBackgroundState
     final stream = provider.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
       (ImageInfo info, bool synchronousCall) {
+        _detachImageListener();
         unawaited(_bakeImage(info, key, generation));
       },
       onError: (Object error, StackTrace? stackTrace) {
+        _detachImageListener();
         // Keep fallback or previous image cleanly on failure.
       },
     );

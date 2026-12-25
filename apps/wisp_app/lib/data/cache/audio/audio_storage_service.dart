@@ -65,6 +65,12 @@ class AudioStorageService extends ChangeNotifier {
   int _userDownloadsSizeBytes = 0;
   int _autoCacheSizeBytes = 0;
   int _cachedIndexSizeBytes = 0;
+  int _userDownloadCount = 0;
+  int _autoCacheCount = 0;
+  List<AudioCacheEntry>? _cachedUserDownloads;
+  List<AudioCacheEntry>? _cachedAutoCachedTracks;
+  Future<void>? _activeFlush;
+  bool _pendingFlush = false;
 
   // Getters
   bool get isInitialized => _initialized;
@@ -85,11 +91,9 @@ class AudioStorageService extends ChangeNotifier {
 
   int get cachedTrackCount => _cacheEntries.length;
 
-  int get userDownloadCount =>
-      _cacheEntries.values.where((e) => e.isUserDownload).length;
+  int get userDownloadCount => _userDownloadCount;
 
-  int get autoCacheCount =>
-      _cacheEntries.values.where((e) => !e.isUserDownload).length;
+  int get autoCacheCount => _autoCacheCount;
 
   Set<String> get cachedTrackIds => _cacheEntries.keys.toSet();
 
@@ -97,15 +101,17 @@ class AudioStorageService extends ChangeNotifier {
       List.unmodifiable(_cacheEntries.values.toList());
 
   List<AudioCacheEntry> get userDownloads {
-    final list = _cacheEntries.values.where((e) => e.isUserDownload).toList()
-      ..sort((a, b) => b.downloadDate.compareTo(a.downloadDate));
-    return List.unmodifiable(list);
+    return _cachedUserDownloads ??= List.unmodifiable(
+      _cacheEntries.values.where((e) => e.isUserDownload).toList()
+        ..sort((a, b) => b.downloadDate.compareTo(a.downloadDate)),
+    );
   }
 
   List<AudioCacheEntry> get autoCachedTracks {
-    final list = _cacheEntries.values.where((e) => !e.isUserDownload).toList()
-      ..sort((a, b) => b.lastPlayedDate.compareTo(a.lastPlayedDate));
-    return List.unmodifiable(list);
+    return _cachedAutoCachedTracks ??= List.unmodifiable(
+      _cacheEntries.values.where((e) => !e.isUserDownload).toList()
+        ..sort((a, b) => b.lastPlayedDate.compareTo(a.lastPlayedDate)),
+    );
   }
 
   StorageStatus get storageStatus {
@@ -369,14 +375,14 @@ class AudioStorageService extends ChangeNotifier {
     _cacheEntries[key] = entry;
     _indexEntry(key, entry);
     _recalculateSizes();
-    await _saveCacheEntries(immediate: true);
-    notifyListeners();
 
-    // Check if we pushed over quota with this download and prune auto-cache if needed
+    // Evict over-quota auto-cache BEFORE flushing once to disk
     if (totalCacheSizeBytes > _maxCacheSizeBytes) {
       await ensureCapacity(requiredBytes: 0, isUserDownload: isUserDownload);
     }
 
+    await _saveCacheEntries(immediate: true);
+    notifyListeners();
     return entry;
   }
 
@@ -460,15 +466,23 @@ class AudioStorageService extends ChangeNotifier {
   void _recalculateSizes() {
     int userSize = 0;
     int autoSize = 0;
+    int userCount = 0;
+    int autoCount = 0;
     for (final entry in _cacheEntries.values) {
       if (entry.isUserDownload) {
         userSize += entry.fileSize;
+        userCount++;
       } else {
         autoSize += entry.fileSize;
+        autoCount++;
       }
     }
     _userDownloadsSizeBytes = userSize;
     _autoCacheSizeBytes = autoSize;
+    _userDownloadCount = userCount;
+    _autoCacheCount = autoCount;
+    _cachedUserDownloads = null;
+    _cachedAutoCachedTracks = null;
   }
 
   Future<void> _deleteEntryFile(AudioCacheEntry entry) async {
@@ -703,6 +717,9 @@ class AudioStorageService extends ChangeNotifier {
     }
   }
 
+  /// Flushes any pending debounced index writes to disk.
+  Future<void> flush() => _saveCacheEntries(immediate: true);
+
   Future<void> _saveCacheEntries({bool immediate = false}) async {
     if (immediate) {
       _saveDebounceTimer?.cancel();
@@ -717,34 +734,54 @@ class AudioStorageService extends ChangeNotifier {
 
   Future<void> _flushEntriesToDisk() async {
     if (_indexFile == null) return;
+    _pendingFlush = true;
+    if (_activeFlush != null) {
+      await _activeFlush;
+      return;
+    }
 
-    try {
-      final entriesMap = <String, dynamic>{};
-      for (final entry in _cacheEntries.entries) {
-        entriesMap[entry.key] = entry.value.toJson();
-      }
-      final jsonString = await JsonUtils.encode(
-        entriesMap,
-        itemCountHint: entriesMap.length,
-      );
-
-      // 1. If primary index exists and has content, back it up
-      if (await _indexFile!.exists()) {
+    Future<void> runLoop() async {
+      while (_pendingFlush) {
+        _pendingFlush = false;
         try {
-          if (_backupIndexFile != null) {
-            await _indexFile!.copy(_backupIndexFile!.path);
+          final entriesMap = <String, dynamic>{};
+          for (final entry in _cacheEntries.entries) {
+            entriesMap[entry.key] = entry.value.toJson();
           }
-        } catch (_) {}
-      }
+          final jsonString = await JsonUtils.encode(
+            entriesMap,
+            itemCountHint: entriesMap.length,
+          );
 
-      // 2. Write directly with flush: true
-      await _indexFile!.writeAsString(jsonString, flush: true);
-      _cachedIndexSizeBytes = await _indexFile!.length();
-    } catch (e) {
-      logger.e(
-        '[AudioStorageService] Error saving cache entries to disk',
-        error: e,
-      );
+          // 1. If primary index exists and has content, back it up
+          if (await _indexFile!.exists()) {
+            try {
+              if (_backupIndexFile != null) {
+                await _indexFile!.copy(_backupIndexFile!.path);
+              }
+            } catch (_) {}
+          }
+
+          // 2. Write directly with flush: true
+          await _indexFile!.writeAsString(jsonString, flush: true);
+          _cachedIndexSizeBytes = await _indexFile!.length();
+        } catch (e) {
+          logger.e(
+            '[AudioStorageService] Error saving cache entries to disk',
+            error: e,
+          );
+        }
+      }
+    }
+
+    final future = runLoop();
+    _activeFlush = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_activeFlush, future)) {
+        _activeFlush = null;
+      }
     }
   }
 }

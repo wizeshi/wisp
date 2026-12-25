@@ -1014,20 +1014,21 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     final stickyBg = _stickyBarColor ?? colors.chrome;
     final stickyInk = colors.onColor(stickyBg);
 
-    return AnimatedSlide(
-      offset: _showStickyBar ? Offset.zero : const Offset(0, -1),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      child: AnimatedOpacity(
-        opacity: _showStickyBar ? 1 : 0,
-        duration: const Duration(milliseconds: 140),
-        child: Container(
-          height: 58,
-          decoration: BoxDecoration(
-            color: stickyBg.withValues(alpha: 0.96),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
+    return RepaintBoundary(
+      child: AnimatedSlide(
+        offset: _showStickyBar ? Offset.zero : const Offset(0, -1),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: _showStickyBar ? 1 : 0,
+          duration: const Duration(milliseconds: 140),
+          child: Container(
+            height: 58,
+            decoration: BoxDecoration(
+              color: stickyBg.withValues(alpha: 0.96),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
             children: [
               Selector<WispAudioHandler, bool>(
                 selector: (context, player) =>
@@ -1069,6 +1070,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           ),
         ),
       ),
+    ),
     );
   }
 }

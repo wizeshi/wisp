@@ -2,7 +2,7 @@
 
 import 'dart:async';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback, listEquals, setEquals;
 
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/core/utils/logger.dart';
@@ -58,8 +58,14 @@ class LightweightPlaylistTracks {
   bool containsTrack(String trackId) {
     if (trackId.isEmpty) return false;
     final clean = cleanTrackId(trackId);
-    return tracks.contains(clean) || tracks.contains(trackId);
+    return tracks.length > 16
+        ? _cachedTrackSet.contains(clean) || _cachedTrackSet.contains(trackId)
+        : tracks.contains(clean) || tracks.contains(trackId);
   }
+
+  static final Expando<Set<String>> _trackSetCache = Expando<Set<String>>();
+  Set<String> get _cachedTrackSet =>
+      _trackSetCache[tracks] ??= Set<String>.unmodifiable(tracks);
 
   String? uidForTrack(String trackId) {
     final clean = cleanTrackId(trackId);
@@ -84,6 +90,9 @@ class LibraryState extends ChangeNotifier {
   List<GenericSimpleArtist> _artists = [];
   List<dynamic>? _allOrganized;
   final Map<String, LightweightPlaylistTracks> _playlistTrackIndex = {};
+  List<GenericPlaylist>? _cachedMergedPlaylists;
+  Set<String>? _cachedFollowedArtistIds;
+  Set<String>? _cachedSavedAlbumIds;
 
   bool _isLoading = false;
   bool _isRefreshing = false;
@@ -95,12 +104,17 @@ class LibraryState extends ChangeNotifier {
   LibraryFolderState? _folderState;
   VoidCallback? _authListener;
 
-  List<GenericPlaylist> get playlists => _mergePlaylists();
+  List<GenericPlaylist> get playlists =>
+      _cachedMergedPlaylists ??= _mergePlaylists();
   List<GenericAlbum> get albums => _albums;
   List<GenericSimpleArtist> get artists => _artists;
   List<dynamic>? get allOrganized => _allOrganized;
   bool get isLoading => _isLoading;
   bool get isRefreshing => _isRefreshing;
+
+  void _invalidateMergedPlaylists() {
+    _cachedMergedPlaylists = null;
+  }
 
   void bind({
     required MetadataManager metadataManager,
@@ -108,8 +122,23 @@ class LibraryState extends ChangeNotifier {
     required LibraryFolderState folderState,
   }) {
     _folderState = folderState;
-    setLocalPlaylists(localPlaylistState.genericPlaylists);
-    setHiddenRemotePlaylistIds(localPlaylistState.hiddenCartridgePlaylistIds);
+    final nextLocal = localPlaylistState.genericPlaylists;
+    final nextHidden = localPlaylistState.hiddenCartridgePlaylistIds;
+    var changed = false;
+
+    if (!identical(_localPlaylists, nextLocal) &&
+        !listEquals(_localPlaylists, nextLocal)) {
+      _localPlaylists = nextLocal;
+      changed = true;
+    }
+    if (!setEquals(_hiddenRemotePlaylistIds, nextHidden)) {
+      _hiddenRemotePlaylistIds = Set<String>.from(nextHidden);
+      changed = true;
+    }
+    if (changed) {
+      _invalidateMergedPlaylists();
+      notifyListeners();
+    }
 
     if (_metadataManager != metadataManager) {
       if (_authListener != null) {
@@ -373,11 +402,15 @@ class LibraryState extends ChangeNotifier {
   }
 
   bool isArtistFollowed(String artistId) {
-    return _artists.any((artist) => artist.id == artistId);
+    final ids = _cachedFollowedArtistIds ??=
+        _artists.map((artist) => artist.id).toSet();
+    return ids.contains(artistId);
   }
 
   bool isAlbumSaved(String albumId) {
-    return _albums.any((album) => album.id == albumId);
+    final ids = _cachedSavedAlbumIds ??=
+        _albums.map((album) => album.id).toSet();
+    return ids.contains(albumId);
   }
 
   void setLibrary({
@@ -389,6 +422,9 @@ class LibraryState extends ChangeNotifier {
     _remotePlaylists = playlists.map(_indexAndStripSongs).toList();
     _albums = albums;
     _artists = artists;
+    _cachedFollowedArtistIds = null;
+    _cachedSavedAlbumIds = null;
+    _invalidateMergedPlaylists();
     if (allOrganized != null) {
       _allOrganized = allOrganized
           .map((item) => item is GenericPlaylist ? _indexAndStripSongs(item) : item)
@@ -408,18 +444,26 @@ class LibraryState extends ChangeNotifier {
   }
 
   void setLocalPlaylists(List<GenericPlaylist> playlists) {
+    if (identical(_localPlaylists, playlists) ||
+        listEquals(_localPlaylists, playlists)) {
+      return;
+    }
     _localPlaylists = playlists;
+    _invalidateMergedPlaylists();
     notifyListeners();
   }
 
   void setHiddenRemotePlaylistIds(Set<String> ids) {
-    _hiddenRemotePlaylistIds = ids;
+    if (setEquals(_hiddenRemotePlaylistIds, ids)) return;
+    _hiddenRemotePlaylistIds = Set<String>.from(ids);
+    _invalidateMergedPlaylists();
     notifyListeners();
   }
 
   void addArtist(GenericSimpleArtist artist) {
     if (isArtistFollowed(artist.id)) return;
     _artists = [..._artists, artist];
+    _cachedFollowedArtistIds?.add(artist.id);
     notifyListeners();
   }
 
@@ -427,12 +471,14 @@ class LibraryState extends ChangeNotifier {
     final next = _artists.where((artist) => artist.id != artistId).toList();
     if (next.length == _artists.length) return;
     _artists = next;
+    _cachedFollowedArtistIds?.remove(artistId);
     notifyListeners();
   }
 
   void addAlbum(GenericAlbum album) {
     if (isAlbumSaved(album.id)) return;
     _albums = [..._albums, album];
+    _cachedSavedAlbumIds?.add(album.id);
     notifyListeners();
   }
 
@@ -440,6 +486,7 @@ class LibraryState extends ChangeNotifier {
     final next = _albums.where((album) => album.id != albumId).toList();
     if (next.length == _albums.length) return;
     _albums = next;
+    _cachedSavedAlbumIds?.remove(albumId);
     notifyListeners();
   }
 
@@ -447,6 +494,7 @@ class LibraryState extends ChangeNotifier {
     _playlistTrackIndex.remove(playlistId);
     _remotePlaylists =
         _remotePlaylists.where((p) => p.id != playlistId).toList();
+    _invalidateMergedPlaylists();
     if (_allOrganized != null) {
       _allOrganized = _allOrganized!.where((item) {
         if (item is GenericPlaylist && item.id == playlistId) return false;
@@ -911,7 +959,18 @@ class LibraryState extends ChangeNotifier {
     _artists = [];
     _allOrganized = null;
     _playlistTrackIndex.clear();
+    _cachedMergedPlaylists = null;
+    _cachedFollowedArtistIds = null;
+    _cachedSavedAlbumIds = null;
     notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    _cachedMergedPlaylists = null;
+    _cachedFollowedArtistIds = null;
+    _cachedSavedAlbumIds = null;
+    super.notifyListeners();
   }
 
   @override

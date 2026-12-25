@@ -143,10 +143,12 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     );
     if (cached != null || imageUrl.isEmpty) {
       _paletteRequestId++;
-      _actionsColorsNotifier.value = _computeActionsColorsFromPalette(
-        cached,
-        colors,
-      );
+      final nextColors = _computeActionsColorsFromPalette(cached, colors);
+      if (_actionsColorsNotifier.value != nextColors) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _actionsColorsNotifier.value = nextColors;
+        });
+      }
       return;
     }
     final reqId = ++_paletteRequestId;

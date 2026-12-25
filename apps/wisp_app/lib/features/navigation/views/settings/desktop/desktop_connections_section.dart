@@ -1,6 +1,6 @@
 // Copyright © 2026 wizeshi
 
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -307,14 +307,13 @@ class _DesktopDiscordGroup extends StatelessWidget {
 
   Widget _buildAvatar(bool isLinked, String avatarUrl) {
     if (isLinked && avatarUrl.isNotEmpty) {
-      return ClipOval(
-        child: CachedNetworkImage(
-          imageUrl: avatarUrl,
-          width: 40,
-          height: 40,
-          fit: BoxFit.cover,
-          errorWidget: (_, _, _) => _discordBadge(),
-        ),
+      return ArtworkThumbnail(
+        source: ArtworkSource.fromUrl(avatarUrl),
+        size: ArtworkSize.small,
+        sizeOverride: 40,
+        shape: ArtworkShape.circle,
+        placeholder: _discordBadge(),
+        errorWidget: _discordBadge(),
       );
     }
     return _discordBadge();

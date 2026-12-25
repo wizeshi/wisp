@@ -8,9 +8,11 @@
 #include <mmdeviceapi.h>
 
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace wisp_audio_output_info {
 
@@ -30,10 +32,10 @@ class WispAudioOutputInfoPlugin : public flutter::Plugin {
           flutter::MethodResult<flutter::EncodableValue>> result);
 
   // Called by WispAudioNotificationClient.
-  void ScheduleDevicesUpdate();
-  void ScheduleDefaultUpdate();
-  void OnAudioDeviceNotification();
-  void OnDefaultOutputChanged();
+  void ScheduleDevicesUpdate(bool force_emit = false);
+  void ScheduleDefaultUpdate(bool force_emit = false);
+  void OnAudioDeviceNotification(bool force_emit);
+  void OnDefaultOutputChanged(bool force_emit);
 
  private:
   class OutputDevicesStreamHandler;
@@ -64,13 +66,21 @@ class WispAudioOutputInfoPlugin : public flutter::Plugin {
   std::condition_variable worker_cv_;
   bool worker_stop_ = false;
   bool devices_dirty_ = false;
+  bool devices_force_emit_ = false;
   bool default_dirty_ = false;
+  bool default_force_emit_ = false;
+  std::vector<std::function<void()>> pending_tasks_;
+  bool has_last_output_devices_ = false;
+  flutter::EncodableValue last_output_devices_;
+  bool has_last_active_output_ = false;
+  flutter::EncodableValue last_active_output_;
 
   void WorkerLoop();
+  void EnqueueWorkerTask(std::function<void()> task);
 
   // Emits the current state.
-  void EmitOutputDevices();
-  void EmitActiveOutputDevice();
+  void EmitOutputDevices(bool force_emit = false);
+  void EmitActiveOutputDevice(bool force_emit = false);
 
   bool InitializeAudioNotifications();
   void ShutdownAudioNotifications();

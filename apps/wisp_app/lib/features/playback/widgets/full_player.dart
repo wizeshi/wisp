@@ -30,8 +30,16 @@ export 'full_player/components/mobile_artist_info_card.dart';
 export 'full_player/components/player_hero.dart';
 export 'full_player/components/rotating_blurred_cover_background.dart';
 
+enum FullPlayerCoverMode { none, translucentSettled, opaqueSettled }
+
 class FullScreenPlayer extends StatelessWidget {
   const FullScreenPlayer({super.key});
+
+  /// Tracks whether the mobile full-screen player is currently settled over
+  /// the entire viewport so [AppShell] can pause background tickers (and skip
+  /// painting completely when covered by an opaque style or active CanvasVideo).
+  static final ValueNotifier<FullPlayerCoverMode> coverMode =
+      ValueNotifier<FullPlayerCoverMode>(FullPlayerCoverMode.none);
 
   bool get _isDesktop => isDesktopPlatform;
 
@@ -162,8 +170,14 @@ class FullScreenPlayer extends StatelessWidget {
         child: Scaffold(
           backgroundColor: Colors.transparent,
           body: _DismissibleFullPlayerSheet(
-            builder: (context, scrollController) =>
-                _buildSheet(context, scrollController, style),
+            style: style,
+            builder: (context, scrollController, onCanvasActiveChanged) =>
+                _buildSheet(
+                  context,
+                  scrollController,
+                  style,
+                  onCanvasActiveChanged: onCanvasActiveChanged,
+                ),
           ),
         ),
       );
@@ -202,8 +216,9 @@ class FullScreenPlayer extends StatelessWidget {
   Widget _buildSheet(
     BuildContext context,
     ScrollController scrollController,
-    AppStyle style,
-  ) {
+    AppStyle style, {
+    required ValueChanged<bool> onCanvasActiveChanged,
+  }) {
     switch (style) {
       case AppStyle.AppleMusic:
         return AppleMusicFullScreenPlayer(scrollController: scrollController);
@@ -214,16 +229,24 @@ class FullScreenPlayer extends StatelessWidget {
       case AppStyle.Spotify:
         return SpotifyMobileFullScreenPlayer(
           scrollController: scrollController,
+          onCanvasActiveChanged: onCanvasActiveChanged,
         );
     }
   }
 }
 
 class _DismissibleFullPlayerSheet extends StatefulWidget {
-  final Widget Function(BuildContext context, ScrollController scrollController)
-      builder;
+  final AppStyle style;
+  final Widget Function(
+    BuildContext context,
+    ScrollController scrollController,
+    ValueChanged<bool> onCanvasActiveChanged,
+  ) builder;
 
-  const _DismissibleFullPlayerSheet({required this.builder});
+  const _DismissibleFullPlayerSheet({
+    required this.style,
+    required this.builder,
+  });
 
   @override
   State<_DismissibleFullPlayerSheet> createState() =>
@@ -234,9 +257,65 @@ class _DismissibleFullPlayerSheetState
     extends State<_DismissibleFullPlayerSheet> {
   final ValueNotifier<double> _topRadiusNotifier = ValueNotifier<double>(0.0);
   bool _isDismissing = false;
+  double _extent = 1.0;
+  bool _hasOpaqueCanvas = false;
+  Animation<double>? _routeAnimation;
+  bool _routeSettled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final anim = ModalRoute.of(context)?.animation;
+    if (!identical(anim, _routeAnimation)) {
+      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+      _routeAnimation = anim;
+      _routeSettled = anim == null || anim.status == AnimationStatus.completed;
+      anim?.addStatusListener(_handleRouteAnimationStatus);
+      _updateCoverMode();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DismissibleFullPlayerSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.style != widget.style) {
+      _updateCoverMode();
+    }
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    final settled = status == AnimationStatus.completed;
+    if (settled != _routeSettled) {
+      _routeSettled = settled;
+      _updateCoverMode();
+    }
+  }
+
+  void _onCanvasActiveChanged(bool active) {
+    if (_hasOpaqueCanvas == active) return;
+    _hasOpaqueCanvas = active;
+    _updateCoverMode();
+  }
+
+  void _updateCoverMode() {
+    final nextMode =
+        (_routeSettled && !_isDismissing && _extent >= 0.999)
+            ? ((widget.style != AppStyle.Spotify || _hasOpaqueCanvas)
+                ? FullPlayerCoverMode.opaqueSettled
+                : FullPlayerCoverMode.translucentSettled)
+            : FullPlayerCoverMode.none;
+    if (FullScreenPlayer.coverMode.value != nextMode) {
+      FullScreenPlayer.coverMode.value = nextMode;
+    }
+  }
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+    _routeAnimation = null;
+    if (FullScreenPlayer.coverMode.value != FullPlayerCoverMode.none) {
+      FullScreenPlayer.coverMode.value = FullPlayerCoverMode.none;
+    }
     _topRadiusNotifier.dispose();
     super.dispose();
   }
@@ -244,6 +323,7 @@ class _DismissibleFullPlayerSheetState
   void _triggerDismiss() {
     if (_isDismissing || !mounted) return;
     _isDismissing = true;
+    _updateCoverMode();
     unawaited(Navigator.of(context).maybePop());
   }
 
@@ -251,6 +331,8 @@ class _DismissibleFullPlayerSheetState
   Widget build(BuildContext context) {
     return NotificationListener<DraggableScrollableNotification>(
       onNotification: (notification) {
+        _extent = notification.extent;
+        _updateCoverMode();
         final nextRadius = ((1.0 - notification.extent) * 60.0).clamp(0.0, 24.0);
         if ((nextRadius - _topRadiusNotifier.value).abs() > 0.25 ||
             (nextRadius == 0.0 && _topRadiusNotifier.value != 0.0)) {
@@ -269,7 +351,11 @@ class _DismissibleFullPlayerSheetState
         snapSizes: const [0.45, 1.0],
         builder: (context, scrollController) => ValueListenableBuilder<double>(
           valueListenable: _topRadiusNotifier,
-          child: widget.builder(context, scrollController),
+          child: widget.builder(
+            context,
+            scrollController,
+            _onCanvasActiveChanged,
+          ),
           builder: (context, topRadius, child) => ClipRRect(
             clipBehavior: topRadius <= 0.0 ? Clip.none : Clip.antiAlias,
             borderRadius: topRadius <= 0.0

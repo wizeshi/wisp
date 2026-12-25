@@ -282,6 +282,8 @@ abstract class MetadataCartridge extends ChangeNotifier {
     return null;
   }
 
+  static final RegExp _bracketsRegex = RegExp(r'[\(\[\{].*?[\)\]\}]');
+
   /// Match or find equivalent track on this cartridge using ISRC, title, artist, and duration
   Future<GenericSong?> matchTrack({
     required String title,
@@ -297,20 +299,20 @@ abstract class MetadataCartridge extends ChangeNotifier {
     }
 
     try {
-      final cleanTitle = title.replaceAll(RegExp(r'[\(\[\{].*?[\)\]\}]'), '').trim();
+      final cleanTitle = title.replaceAll(_bracketsRegex, '').trim();
       final query = '$cleanTitle $artist';
       final results = await search(query, limit: 10, policy: policy);
       if (results.tracks.isEmpty) return null;
 
       GenericSong? bestMatch;
       int bestScore = -1;
+      final targetTitle = title.toLowerCase();
+      final targetArtist = artist.toLowerCase();
 
       for (final candidate in results.tracks) {
         var score = 0;
         final cTitle = candidate.title.toLowerCase();
         final cArtist = candidate.artists.map((a) => a.name).join(', ').toLowerCase();
-        final targetTitle = title.toLowerCase();
-        final targetArtist = artist.toLowerCase();
 
         if (cTitle == targetTitle) {
           score += 50;

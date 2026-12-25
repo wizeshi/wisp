@@ -132,29 +132,46 @@ class _DJViewState extends State<DJView> {
     });
   }
 
+  static bool _isAsciiAlnum(int codeUnit) {
+    return (codeUnit >= 48 && codeUnit <= 57) ||
+        (codeUnit >= 65 && codeUnit <= 90) ||
+        (codeUnit >= 97 && codeUnit <= 122);
+  }
+
+  static bool _containsWordBounded(String haystackLower, String needleLower) {
+    if (needleLower.isEmpty) return false;
+    var start = 0;
+    final nLen = needleLower.length;
+    final hLen = haystackLower.length;
+    while (true) {
+      final idx = haystackLower.indexOf(needleLower, start);
+      if (idx < 0) return false;
+      final beforeOk = idx == 0 || !_isAsciiAlnum(haystackLower.codeUnitAt(idx - 1));
+      final afterIdx = idx + nLen;
+      final afterOk =
+          afterIdx >= hLen || !_isAsciiAlnum(haystackLower.codeUnitAt(afterIdx));
+      if (beforeOk && afterOk) return true;
+      start = idx + 1;
+    }
+  }
+
   String? _detectArtist(String query) {
     final clean = query.trim().toLowerCase();
     if (clean.isEmpty) return null;
 
-    final artists = ListeningHabitsService.instance.allUniqueArtists.toList();
+    final artists = ListeningHabitsService.instance.allUniqueArtists
+        .map((a) => (raw: a, lower: a.toLowerCase(), words: a.split(' ').length))
+        .toList();
     artists.sort((a, b) {
-      final aWords = a.split(' ').length;
-      final bWords = b.split(' ').length;
-      if (aWords != bWords) {
-        return bWords.compareTo(aWords);
+      if (a.words != b.words) {
+        return b.words.compareTo(a.words);
       }
-      return b.length.compareTo(a.length);
+      return b.raw.length.compareTo(a.raw.length);
     });
 
     for (final artist in artists) {
-      final pattern = RegExp(
-        r'(?:^|[^a-zA-Z0-9])' +
-            RegExp.escape(artist.toLowerCase()) +
-            r'(?:$|[^a-zA-Z0-9])',
-        caseSensitive: false,
-      );
-      if (pattern.hasMatch(clean)) {
-        return artist;
+      if (_containsWordBounded(clean, artist.lower)) {
+        return artist.raw;
       }
     }
 
@@ -185,14 +202,14 @@ class _DJViewState extends State<DJView> {
     // 3. Specific & generic candidate matching sorted by specificity
     // Multi-word phrases (e.g. 'rap tuga', 'hip hop tuga') MUST be checked before
     // single-word genres (e.g. 'rap') to ensure specific queries are honored.
-    final candidates = <(String keyword, String tag)>[];
+    final candidates = <({String keyword, String tag, int words})>[];
 
     // Add all specific keywords from djTagKeywords (e.g. 'rap tuga', 'bossa nova', 'tuga')
     for (final entry in djTagKeywords.entries) {
       for (final kw in entry.value) {
         final k = kw.trim().toLowerCase();
         if (k.isNotEmpty) {
-          candidates.add((k, entry.key));
+          candidates.add((keyword: k, tag: entry.key, words: k.split(' ').length));
         }
       }
     }
@@ -205,7 +222,11 @@ class _DJViewState extends State<DJView> {
     for (final g in allKnownGenres) {
       final gLower = g.trim().toLowerCase();
       if (gLower.isNotEmpty) {
-        candidates.add((gLower, gLower));
+        candidates.add((
+          keyword: gLower,
+          tag: gLower,
+          words: gLower.split(' ').length,
+        ));
       }
     }
 
@@ -213,24 +234,15 @@ class _DJViewState extends State<DJView> {
     // Multi-word and longer phrases come first so that "rap tuga" (2 words, 8 chars)
     // always matches before "rap" (1 word, 3 chars).
     candidates.sort((a, b) {
-      final aWords = a.$1.split(' ').length;
-      final bWords = b.$1.split(' ').length;
-      if (aWords != bWords) {
-        return bWords.compareTo(aWords);
+      if (a.words != b.words) {
+        return b.words.compareTo(a.words);
       }
-      return b.$1.length.compareTo(a.$1.length);
+      return b.keyword.length.compareTo(a.keyword.length);
     });
 
     for (final candidate in candidates) {
-      final kw = candidate.$1;
-      final tag = candidate.$2;
-      // ignore: prefer_interpolation_to_compose_strings
-      final pattern = RegExp(
-        r'(?:^|[^a-zA-Z0-9])' + RegExp.escape(kw) + r'(?:$|[^a-zA-Z0-9])',
-        caseSensitive: false,
-      );
-      if (pattern.hasMatch(clean)) {
-        return tag;
+      if (_containsWordBounded(clean, candidate.keyword)) {
+        return candidate.tag;
       }
     }
 

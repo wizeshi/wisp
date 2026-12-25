@@ -187,7 +187,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
         ],
       ),
     );
-    final surface = widget.liquidGlass && widget.visible
+    final surface = widget.liquidGlass
         ? LiquidGlassLens(
             style: LiquidGlassStyle(
               shape: LiquidGlassShape.continuousRoundedRectangle(
@@ -197,12 +197,20 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
             ),
             child: editor,
           )
-        : editor;
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: editor,
+          );
 
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 240),
-      opacity: widget.visible ? 1.0 : 0.0,
-      child: IgnorePointer(ignoring: !widget.visible, child: surface),
+    return RepaintBoundary(
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 240),
+        opacity: widget.visible ? 1.0 : 0.0,
+        child: IgnorePointer(ignoring: !widget.visible, child: surface),
+      ),
     );
   }
 }

@@ -794,13 +794,15 @@ class _DeviceCard extends StatelessWidget {
                   return Stack(
                     alignment: Alignment.center,
                     children: [
-                      SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            colors.textSecondary,
+                      RepaintBoundary(
+                        child: SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              colors.textSecondary,
+                            ),
                           ),
                         ),
                       ),

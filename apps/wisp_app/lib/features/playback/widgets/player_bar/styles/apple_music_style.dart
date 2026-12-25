@@ -592,13 +592,23 @@ class _AppleMusicMobilePlayerBarState
 
               return ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => FullScreenPlayer.show(builderContext),
-                    child: _AppleGlassLens(cornerRadius: 16, child: cardBody),
-                  ),
+                child: Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: _AppleGlassLens(
+                        cornerRadius: 16,
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => FullScreenPlayer.show(builderContext),
+                        child: cardBody,
+                      ),
+                    ),
+                  ],
                 ),
               );
             },

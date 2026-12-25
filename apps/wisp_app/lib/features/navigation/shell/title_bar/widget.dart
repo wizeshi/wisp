@@ -150,113 +150,105 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
       (prefs) => prefs.debugModeEnabled,
     );
 
-    return ValueListenableBuilder<Route<dynamic>?>(
-      valueListenable: NavigationHistory.instance.currentRoute,
-      builder: (context, route, child) {
-        final canGoBack = NavigationHistory.instance.canGoBack;
-        final canGoForward = NavigationHistory.instance.canGoForward;
-        final isMac = Platform.isMacOS;
-        final leadingReserved = isMac ? 84.0 : 204.0;
-        final trailingReserved = isMac
-            ? (debugModeEnabled ? 204.0 : 172.0)
-            : (debugModeEnabled ? 224.0 : 192.0);
-
-        return Container(
-          height: 32,
-          decoration: BoxDecoration(
-            color: colors.chrome,
-            border: Border(
-              bottom: BorderSide(color: colors.borderSubtle, width: 1),
-            ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final barWidth = constraints.maxWidth;
-              final canCenterGlobally =
-                  (barWidth - 400.0) / 2.0 >=
-                  math.max(leadingReserved, trailingReserved) + 12.0;
-              final responsivePillWidth =
-                  (barWidth - leadingReserved - trailingReserved - 16.0)
-                      .clamp(120.0, 400.0);
-              final searchWidget = _TitleBarSearchHistory(
-                controller: searchController,
-                focusNode: searchFocusNode,
-                onSearchChanged: onSearchChanged,
-                onSearchSubmitted: onSearchSubmitted,
-                onSearchCleared: onSearchCleared,
-                availableSources: availableSources,
-                selectedSource: selectedSource,
-                onSourceChanged: onSourceChanged,
-                pillWidth: canCenterGlobally ? 400.0 : responsivePillWidth,
+    return Container(
+      height: 32,
+      decoration: BoxDecoration(
+        color: colors.chrome,
+        border: Border(
+          bottom: BorderSide(color: colors.borderSubtle, width: 1),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMac = Platform.isMacOS;
+          final leadingReserved = isMac ? 84.0 : 204.0;
+          final trailingReserved = isMac
+              ? (debugModeEnabled ? 204.0 : 172.0)
+              : (debugModeEnabled ? 224.0 : 192.0);
+          final barWidth = constraints.maxWidth;
+          final canCenterGlobally =
+              (barWidth - 400.0) / 2.0 >=
+              math.max(leadingReserved, trailingReserved) + 12.0;
+          final responsivePillWidth =
+              (barWidth - leadingReserved - trailingReserved - 16.0).clamp(
+                120.0,
+                400.0,
               );
+          final searchWidget = _TitleBarSearchHistory(
+            controller: searchController,
+            focusNode: searchFocusNode,
+            onSearchChanged: onSearchChanged,
+            onSearchSubmitted: onSearchSubmitted,
+            onSearchCleared: onSearchCleared,
+            availableSources: availableSources,
+            selectedSource: selectedSource,
+            onSourceChanged: onSourceChanged,
+            pillWidth: canCenterGlobally ? 400.0 : responsivePillWidth,
+          );
+          final navButtons = ValueListenableBuilder<Route<dynamic>?>(
+            valueListenable: NavigationHistory.instance.currentRoute,
+            builder: (context, route, _) => buildNavButtons(
+              context,
+              NavigationHistory.instance.canGoBack,
+              NavigationHistory.instance.canGoForward,
+              route,
+            ),
+          );
 
-              return Stack(
-                children: [
-                  Positioned.fill(child: _buildDragArea()),
+          return Stack(
+            children: [
+              Positioned.fill(child: _buildDragArea()),
 
-                  if (!isMac)
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: Row(
-                        spacing: 16,
-                        children: [
-                          buildBrandedArea(context),
-                          buildNavButtons(
-                            context,
-                            canGoBack,
-                            canGoForward,
-                            route,
-                          ),
-                        ],
-                      ),
+              if (!isMac)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Row(
+                    spacing: 16,
+                    children: [buildBrandedArea(context), navButtons],
+                  ),
+                ),
+
+              if (canCenterGlobally)
+                Center(child: searchWidget)
+              else
+                Positioned(
+                  left: leadingReserved + 8.0,
+                  right: trailingReserved + 8.0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(child: searchWidget),
+                ),
+
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildNotificationButton(context),
+
+                    if (debugModeEnabled) ...[
+                      const SizedBox(width: 8),
+                      _buildDebugButton(context),
+                    ],
+
+                    const SizedBox(width: 8),
+
+                    _buildActionButton(
+                      context,
+                      context.tokens.settingsIcon,
+                      () {
+                        if (onSettingsTap != null) {
+                          onSettingsTap!();
+                        }
+                      },
                     ),
 
-                  if (canCenterGlobally)
-                    Center(child: searchWidget)
-                  else
-                    Positioned(
-                      left: leadingReserved + 8.0,
-                      right: trailingReserved + 8.0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(child: searchWidget),
-                    ),
-
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildNotificationButton(context),
-
-                        if (debugModeEnabled) ...[
-                          const SizedBox(width: 8),
-                          _buildDebugButton(context),
-                        ],
-
-                        const SizedBox(width: 8),
-
-                        _buildActionButton(
-                          context,
-                          context.tokens.settingsIcon,
-                          () {
-                            if (onSettingsTap != null) {
-                              onSettingsTap!();
-                            }
-                          },
-                        ),
-
-                        if (isMac) ...[
-                          buildNavButtons(
-                            context,
-                            canGoBack,
-                            canGoForward,
-                            route,
-                          ),
+                    if (isMac) ...[
+                      navButtons,
                         ],
                         if (!isMac) ...[
                           const SizedBox(width: 8),
@@ -271,8 +263,6 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
             },
           ),
         );
-      },
-    );
   }
 
   Widget _buildDragArea() {
@@ -728,10 +718,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
       link: _layerLink,
       child: _controller == null
           ? _buildPillNoController(context)
-          : ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _controller!,
-              builder: (_, value, _) => _buildPill(context, value),
-            ),
+          : _buildPill(context),
     );
   }
 
@@ -764,9 +751,8 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
     );
   }
 
-  Widget _buildPill(BuildContext context, TextEditingValue value) {
+  Widget _buildPill(BuildContext context) {
     final controller = _controller!;
-    final showClear = value.text.isNotEmpty;
     final showSourcePicker = widget.availableSources.isNotEmpty;
     final colors = context.colors;
 
@@ -809,7 +795,12 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
               onSubmitted: (_) => widget.onSearchSubmitted?.call(),
             ),
           ),
-          if (showClear) _buildClearButton(context, controller),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) => value.text.isNotEmpty
+                ? _buildClearButton(context, controller)
+                : const SizedBox.shrink(),
+          ),
           if (showSourcePicker) _buildSourcePicker(context),
           const SizedBox(width: 6),
         ],

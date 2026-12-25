@@ -22,6 +22,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
@@ -64,7 +65,6 @@ class _OriginalMobileFullScreenPlayerState
       <String, Future<String?>>{};
 
   OriginalMobilePlayerMode _mode = OriginalMobilePlayerMode.player;
-  double? _dragProgress;
   LyricsResult? _cachedLyricsForNonEmpty;
   List<LyricsLine> _cachedNonEmptyLines = const [];
 
@@ -103,6 +103,14 @@ class _OriginalMobileFullScreenPlayerState
       source: currentTrack.source,
     );
     _canvasUrlFutureCache[currentTrack.id] = future;
+    future.then(
+      (_) {},
+      onError: (_) {
+        if (identical(_canvasUrlFutureCache[currentTrack.id], future)) {
+          _canvasUrlFutureCache.remove(currentTrack.id);
+        }
+      },
+    );
     return future;
   }
 
@@ -334,7 +342,7 @@ class _OriginalMobileFullScreenPlayerState
       ),
       child: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(imageUrl),
-        size: ArtworkSize.full,
+        size: isLarge ? ArtworkSize.full : ArtworkSize.small,
         width: double.infinity,
         height: double.infinity,
         borderRadius: BorderRadius.circular(radius),
@@ -480,7 +488,7 @@ class _OriginalMobileFullScreenPlayerState
                             lyricsCartridge: lyricsCartridge,
                             trackId: currentTrack.id,
                             visible: true,
-                            liquidGlass: true,
+                            liquidGlass: false,
                           ),
                         ),
                       LikeButton(
@@ -697,219 +705,78 @@ class _OriginalMobileFullScreenPlayerState
     );
     final primaryColor = Theme.of(context).colorScheme.primary;
 
-    final freezeProgress = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.playerProgressBar,
-      ),
-    );
-    return Selector<
-      global_audio_player.WispAudioHandler,
+    final prefState = context.select<
+      PreferencesProvider,
       ({
-        Duration duration,
-        bool isLoading,
-        bool isBuffering,
-        bool isTrackTransitioning,
-        bool hasTrack,
-        bool isPlaying,
+        bool freezeProgress,
+        BackgroundWidgetBehavior behavior,
+        bool throttleFocused,
+        int fps,
       })
     >(
-      selector: (context, p) => (
-        duration: p.duration,
-        isLoading: p.isLoading,
-        isBuffering: p.isBuffering,
-        isTrackTransitioning: p.isTrackTransitioning,
-        hasTrack: p.currentTrack != null,
-        isPlaying: p.isPlaying,
+      (prefs) => (
+        freezeProgress: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.playerProgressBar,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
       ),
-      builder: (context, playbackState, _) {
-        final duration = playbackState.duration;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: coordinator.effectivePositionListenable,
-          builder: (context, position, _) {
-            Widget buildContent(Duration displayPos) {
-              final isLoading = _isUiLoading(
-                player,
-                useHandoffState,
-                displayPos,
-              );
-              final bufferedPosition = coordinator.effectiveBufferedPosition;
-              final clampedPosition = displayPos > duration
-                  ? duration
-                  : displayPos;
-              final progress = duration.inMilliseconds > 0
-                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
-                      0.0,
-                      1.0,
-                    )
-                  : 0.0;
-              final bufferedProgress = duration.inMilliseconds > 0
-                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
-                        .clamp(0.0, 1.0)
-                  : 0.0;
-
-              if (isLoading) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: SizedBox(
-                          height: 4,
-                          child: LinearProgressIndicator(
-                            backgroundColor: Colors.white.withValues(
-                              alpha: 0.18,
-                            ),
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              primaryColor,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    _buildDurationRow(
-                      context,
-                      elapsed: clampedPosition,
-                      duration: duration,
-                      primaryColor: primaryColor,
-                    ),
-                  ],
-                );
-              }
-
-              final displayedProgress = (_dragProgress ?? progress).clamp(
-                0.0,
-                1.0,
-              );
-              final displayedElapsed = _dragProgress != null
-                  ? Duration(
-                      milliseconds: (displayedProgress * duration.inMilliseconds)
-                          .toInt(),
-                    )
-                  : clampedPosition;
-
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: GenericSlider(
-                      padding: EdgeInsets.zero,
-                      value: displayedProgress,
-                      secondaryTrackValue: bufferedProgress,
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 12,
-                      ),
-                      activeTrackColor: primaryColor,
-                      secondaryActiveTrackColor: Colors.white.withValues(
-                        alpha: 0.32,
-                      ),
-                      inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
-                      thumbColor: Colors.white,
-                      overlayColor: primaryColor.withValues(alpha: 0.2),
-                      onChanged: (value) {
-                        setState(() => _dragProgress = value);
-                      },
-                      onChangeEnd: (value) {
-                        setState(() => _dragProgress = null);
-                        final newPosition = Duration(
-                          milliseconds: (value * duration.inMilliseconds)
-                              .toInt(),
-                        );
-                        context.read<PlaybackCoordinator>().seek(newPosition);
-                      },
-                    ),
-                  ),
-                  _buildDurationRow(
-                    context,
-                    elapsed: displayedElapsed,
-                    duration: duration,
-                    primaryColor: primaryColor,
-                  ),
-                ],
-              );
-            }
-
-            final prefState = context.select<
-              PreferencesProvider,
-              ({
-                BackgroundWidgetBehavior behavior,
-                bool throttleFocused,
-                int fps,
-              })
-            >(
-              (prefs) => (
-                behavior: prefs.backgroundWidgetBehavior,
-                throttleFocused: prefs.throttleFocusedPlaybackAnimations,
-                fps: prefs.throttledAnimationFps,
-              ),
-            );
-            if ((freezeProgress || prefState.throttleFocused) &&
-                _dragProgress == null) {
-              return FocusFreezeBuilder<Duration>(
-                value: position,
-                freezeWhenUnfocused: freezeProgress,
-                throttledFps:
-                    prefState.behavior == BackgroundWidgetBehavior.throttle
-                    ? prefState.fps
-                    : null,
-                throttleWhenFocused: prefState.throttleFocused,
-                focusedThrottledFps: prefState.throttleFocused
-                    ? prefState.fps
-                    : null,
-                builder: (context, frozenPos) => buildContent(frozenPos),
-              );
-            }
-            return buildContent(position);
-          },
-        );
-      },
     );
-  }
+    final qualityBadge = AudioQualityBadge(
+      preferredColor: Colors.white,
+      child: AudioQualityPill(
+        foregroundColor: Colors.white,
+        backgroundColor: primaryColor.withValues(alpha: 0.2),
+        borderColor: primaryColor.withValues(alpha: 0.4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        highQualityIcon: Symbols.check_circle_filled,
+        highQualityIconFill: 1,
+      ),
+    );
 
-  Widget _buildDurationRow(
-    BuildContext context, {
-    required Duration elapsed,
-    required Duration duration,
-    required Color primaryColor,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          _formatDuration(elapsed),
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.72),
-            fontSize: 12,
-          ),
+    return RepaintBoundary(
+      child: Selector<
+        global_audio_player.WispAudioHandler,
+        ({
+          Duration duration,
+          bool isLoading,
+          bool isBuffering,
+          bool isTrackTransitioning,
+          bool hasTrack,
+          bool isPlaying,
+        })
+      >(
+        selector: (context, p) => (
+          duration: p.duration,
+          isLoading: p.isLoading,
+          isBuffering: p.isBuffering,
+          isTrackTransitioning: p.isTrackTransitioning,
+          hasTrack: p.currentTrack != null,
+          isPlaying: p.isPlaying,
         ),
-        AudioQualityBadge(
-          preferredColor: Colors.white,
-          child: AudioQualityPill(
-            foregroundColor: Colors.white,
-            backgroundColor: primaryColor.withValues(alpha: 0.2),
-            borderColor: primaryColor.withValues(alpha: 0.4),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            borderRadius: 999,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            highQualityIcon: Symbols.check_circle_filled,
-            highQualityIconFill: 1,
-          ),
-        ),
-        Text(
-          _formatDuration(duration),
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.72),
-            fontSize: 12,
-          ),
-        ),
-      ],
+        child: qualityBadge,
+        builder: (context, playbackState, qualityChild) {
+          final duration = playbackState.duration;
+          return _OriginalMobileProgressScrubber(
+            player: player,
+            coordinator: coordinator,
+            useHandoffState: useHandoffState,
+            duration: duration,
+            primaryColor: primaryColor,
+            qualityChild: qualityChild!,
+            freezeProgress: prefState.freezeProgress,
+            behavior: prefState.behavior,
+            throttleFocused: prefState.throttleFocused,
+            fps: prefState.fps,
+            isUiLoading: _isUiLoading,
+            formatDuration: _formatDuration,
+          );
+        },
+      ),
     );
   }
 
@@ -1543,6 +1410,7 @@ class _OriginalSingleLineLyricsGateState
     _current = _evaluate();
     _currentKey = _keyFor(_current);
     widget.positionListenable.addListener(_onPositionChanged);
+    AppFocusService.instance.isFocused.addListener(_onFocusChanged);
   }
 
   @override
@@ -1558,11 +1426,26 @@ class _OriginalSingleLineLyricsGateState
 
   @override
   void dispose() {
+    AppFocusService.instance.isFocused.removeListener(_onFocusChanged);
     widget.positionListenable.removeListener(_onPositionChanged);
     super.dispose();
   }
 
+  void _onFocusChanged() {
+    if (AppFocusService.instance.isFocused.value && mounted) {
+      _syncNow();
+    }
+  }
+
   void _onPositionChanged() {
+    if (widget.pauseLyricsWhenUnfocused &&
+        !AppFocusService.instance.isFocused.value) {
+      return;
+    }
+    _syncNow();
+  }
+
+  void _syncNow() {
     final next = _evaluate();
     final nextKey = _keyFor(next);
     if (nextKey != _currentKey && mounted) {
@@ -1581,25 +1464,202 @@ class _OriginalSingleLineLyricsGateState
     }
     final effectivePosition = _current.effectivePosition;
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 280),
-      child: WordFillLyricsLine(
-        key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
-        line: line,
-        positionMs: effectivePosition,
-        isActive: effectivePosition >= line.startTimeMs,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textStyle: const TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
+    return RepaintBoundary(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        child: WordFillLyricsLine(
+          key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
+          line: line,
+          positionMs: effectivePosition,
+          isActive: effectivePosition >= line.startTimeMs,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+          activeColor: Colors.white,
+          inactiveColor: Colors.white.withValues(alpha: 0.45),
+          enableTicker: true,
+          pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
         ),
-        activeColor: Colors.white,
-        inactiveColor: Colors.white.withValues(alpha: 0.45),
-        enableTicker: true,
-        pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
       ),
+    );
+  }
+}
+
+class _OriginalMobileProgressScrubber extends StatefulWidget {
+  final global_audio_player.WispAudioHandler player;
+  final PlaybackCoordinator coordinator;
+  final bool useHandoffState;
+  final Duration duration;
+  final Color primaryColor;
+  final Widget qualityChild;
+  final bool freezeProgress;
+  final BackgroundWidgetBehavior behavior;
+  final bool throttleFocused;
+  final int fps;
+  final bool Function(
+    global_audio_player.WispAudioHandler player,
+    bool useHandoffState,
+    Duration displayPos,
+  ) isUiLoading;
+  final String Function(Duration) formatDuration;
+
+  const _OriginalMobileProgressScrubber({
+    required this.player,
+    required this.coordinator,
+    required this.useHandoffState,
+    required this.duration,
+    required this.primaryColor,
+    required this.qualityChild,
+    required this.freezeProgress,
+    required this.behavior,
+    required this.throttleFocused,
+    required this.fps,
+    required this.isUiLoading,
+    required this.formatDuration,
+  });
+
+  @override
+  State<_OriginalMobileProgressScrubber> createState() =>
+      _OriginalMobileProgressScrubberState();
+}
+
+class _OriginalMobileProgressScrubberState
+    extends State<_OriginalMobileProgressScrubber> {
+  double? _dragProgress;
+
+  Widget _buildDurationRow(Duration elapsed, Duration duration) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          widget.formatDuration(elapsed),
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.72),
+            fontSize: 12,
+          ),
+        ),
+        widget.qualityChild,
+        Text(
+          widget.formatDuration(duration),
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.72),
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContent(Duration displayPos) {
+    final duration = widget.duration;
+    final isLoading = widget.isUiLoading(
+      widget.player,
+      widget.useHandoffState,
+      displayPos,
+    );
+    final bufferedPosition = widget.coordinator.effectiveBufferedPosition;
+    final clampedPosition = displayPos > duration ? duration : displayPos;
+    final progress = duration.inMilliseconds > 0
+        ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    final bufferedProgress = duration.inMilliseconds > 0
+        ? (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
+            0.0,
+            1.0,
+          )
+        : 0.0;
+
+    if (isLoading) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: RepaintBoundary(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: SizedBox(
+                  height: 4,
+                  child: LinearProgressIndicator(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      widget.primaryColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          _buildDurationRow(clampedPosition, duration),
+        ],
+      );
+    }
+
+    final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
+    final displayedElapsed = _dragProgress != null
+        ? Duration(
+            milliseconds: (displayedProgress * duration.inMilliseconds).toInt(),
+          )
+        : clampedPosition;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: GenericSlider(
+            padding: EdgeInsets.zero,
+            value: displayedProgress,
+            secondaryTrackValue: bufferedProgress,
+            trackHeight: 4,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            activeTrackColor: widget.primaryColor,
+            secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.32),
+            inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
+            thumbColor: Colors.white,
+            overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+            onChanged: (value) {
+              setState(() => _dragProgress = value);
+            },
+            onChangeEnd: (value) {
+              setState(() => _dragProgress = null);
+              final newPosition = Duration(
+                milliseconds: (value * duration.inMilliseconds).toInt(),
+              );
+              widget.coordinator.seek(newPosition);
+            },
+          ),
+        ),
+        _buildDurationRow(displayedElapsed, duration),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Duration>(
+      valueListenable: widget.coordinator.effectivePositionListenable,
+      builder: (context, position, _) {
+        if ((widget.freezeProgress || widget.throttleFocused) &&
+            _dragProgress == null) {
+          return FocusFreezeBuilder<Duration>(
+            value: position,
+            freezeWhenUnfocused: widget.freezeProgress,
+            throttledFps: widget.behavior == BackgroundWidgetBehavior.throttle
+                ? widget.fps
+                : null,
+            throttleWhenFocused: widget.throttleFocused,
+            focusedThrottledFps: widget.throttleFocused ? widget.fps : null,
+            builder: (context, frozenPos) => _buildContent(frozenPos),
+          );
+        }
+        return _buildContent(position);
+      },
     );
   }
 }

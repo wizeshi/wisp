@@ -45,9 +45,11 @@ import '../../components/player_hero.dart';
 
 class SpotifyMobileFullScreenPlayer extends StatefulWidget {
   final ScrollController scrollController;
+  final ValueChanged<bool>? onCanvasActiveChanged;
 
   const SpotifyMobileFullScreenPlayer({
     required this.scrollController,
+    this.onCanvasActiveChanged,
     super.key,
   });
 
@@ -59,9 +61,70 @@ class SpotifyMobileFullScreenPlayer extends StatefulWidget {
 class _SpotifyMobileFullScreenPlayerState
     extends State<SpotifyMobileFullScreenPlayer> {
   final Map<String, Future<String?>> _canvasUrlFutureCache = {};
-  double? _dragProgress;
+  final ValueNotifier<double> _canvasBlurNotifier = ValueNotifier<double>(0.0);
+  ScrollController? _attachedScrollController;
   LyricsResult? _cachedLyricsForNonEmpty;
   List<LyricsLine> _cachedNonEmptyLines = const [];
+  bool _lastReportedCanvasActive = false;
+
+  void _syncCanvasBlur() {
+    final ctrl = _attachedScrollController;
+    final offset = (ctrl != null && ctrl.hasClients) ? ctrl.offset : 0.0;
+    final raw = (offset * 0.2).clamp(0.0, 25.0);
+    final quantized = (raw * 2.0).round() / 2.0;
+    if (_canvasBlurNotifier.value != quantized) {
+      _canvasBlurNotifier.value = quantized;
+    }
+  }
+
+  void _attachScrollController(ScrollController ctrl) {
+    if (identical(_attachedScrollController, ctrl)) return;
+    _attachedScrollController?.removeListener(_syncCanvasBlur);
+    _attachedScrollController = ctrl;
+    ctrl.addListener(_syncCanvasBlur);
+    _syncCanvasBlur();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachScrollController(widget.scrollController);
+  }
+
+  @override
+  void didUpdateWidget(covariant SpotifyMobileFullScreenPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.scrollController, widget.scrollController)) {
+      _attachScrollController(widget.scrollController);
+    }
+  }
+
+  void _reportCanvasActive(bool active) {
+    if (_lastReportedCanvasActive == active) return;
+    _lastReportedCanvasActive = active;
+    final callback = widget.onCanvasActiveChanged;
+    if (callback == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      callback(_lastReportedCanvasActive);
+    });
+  }
+
+  @override
+  void dispose() {
+    _attachedScrollController?.removeListener(_syncCanvasBlur);
+    _canvasBlurNotifier.dispose();
+    if (_lastReportedCanvasActive) {
+      final callback = widget.onCanvasActiveChanged;
+      _lastReportedCanvasActive = false;
+      if (callback != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          callback(false);
+        });
+      }
+    }
+    super.dispose();
+  }
 
   List<LyricsLine> _nonEmptyLines(LyricsResult lyrics) {
     if (!identical(_cachedLyricsForNonEmpty, lyrics)) {
@@ -93,6 +156,14 @@ class _SpotifyMobileFullScreenPlayerState
       source: currentTrack.source,
     );
     _canvasUrlFutureCache[trackId] = future;
+    future.then(
+      (_) {},
+      onError: (_) {
+        if (identical(_canvasUrlFutureCache[trackId], future)) {
+          _canvasUrlFutureCache.remove(trackId);
+        }
+      },
+    );
     return future;
   }
 
@@ -440,7 +511,7 @@ class _SpotifyMobileFullScreenPlayerState
               height: 56,
               child: ArtworkThumbnail(
                 source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl),
-                size: ArtworkSize.full,
+                size: ArtworkSize.small,
                 width: double.infinity,
                 height: double.infinity,
                 borderRadius: BorderRadius.circular(6),
@@ -760,206 +831,64 @@ class _SpotifyMobileFullScreenPlayerState
     final useHandoffState = context.select<PlaybackCoordinator, bool>(
       (c) => c.useLinkedPlaybackState,
     );
-    final freezeProgress = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.playerProgressBar,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({
+        bool freezeProgress,
+        BackgroundWidgetBehavior behavior,
+        bool throttleFocused,
+        int fps,
+      })
+    >(
+      (prefs) => (
+        freezeProgress: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.playerProgressBar,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
       ),
     );
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Selector<
-      global_audio_player.WispAudioHandler,
-      ({
-        Duration duration,
-        bool isLoading,
-        bool isBuffering,
-        bool isTrackTransitioning,
-        bool hasTrack,
-        bool isPlaying,
-      })
-    >(
-      selector: (context, p) => (
-        duration: p.duration,
-        isLoading: p.isLoading,
-        isBuffering: p.isBuffering,
-        isTrackTransitioning: p.isTrackTransitioning,
-        hasTrack: p.currentTrack != null,
-        isPlaying: p.isPlaying,
+    return RepaintBoundary(
+      child: Selector<
+        global_audio_player.WispAudioHandler,
+        ({
+          Duration duration,
+          bool isLoading,
+          bool isBuffering,
+          bool isTrackTransitioning,
+          bool hasTrack,
+          bool isPlaying,
+        })
+      >(
+        selector: (context, p) => (
+          duration: p.duration,
+          isLoading: p.isLoading,
+          isBuffering: p.isBuffering,
+          isTrackTransitioning: p.isTrackTransitioning,
+          hasTrack: p.currentTrack != null,
+          isPlaying: p.isPlaying,
+        ),
+        builder: (context, playbackState, _) {
+          final duration = playbackState.duration;
+          return _SpotifyMobileProgressScrubber(
+            player: player,
+            coordinator: coordinator,
+            useHandoffState: useHandoffState,
+            duration: duration,
+            bgColor: bgColor,
+            overlayColor: colorScheme.primary.withValues(alpha: 0.2),
+            freezeProgress: prefState.freezeProgress,
+            behavior: prefState.behavior,
+            throttleFocused: prefState.throttleFocused,
+            fps: prefState.fps,
+            isUiLoading: _isUiLoading,
+            formatDuration: _formatDuration,
+          );
+        },
       ),
-      builder: (context, playbackState, _) {
-        final duration = playbackState.duration;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: coordinator.effectivePositionListenable,
-          builder: (context, position, _) {
-            Widget buildContent(Duration displayPos) {
-              final isLoading = _isUiLoading(
-                player,
-                useHandoffState,
-                displayPos,
-              );
-              final bufferedPosition = coordinator.effectiveBufferedPosition;
-              final clampedPosition = displayPos > duration
-                  ? duration
-                  : displayPos;
-              final progress = duration.inMilliseconds > 0
-                  ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(
-                      0.0,
-                      1.0,
-                    )
-                  : 0.0;
-              final bufferedProgress = duration.inMilliseconds > 0
-                  ? (bufferedPosition.inMilliseconds / duration.inMilliseconds)
-                        .clamp(0.0, 1.0)
-                  : 0.0;
-
-              if (isLoading) {
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: SizedBox(
-                          height: 4,
-                          child: LinearProgressIndicator(
-                            backgroundColor: Colors.grey[800],
-                            valueColor: AlwaysStoppedAnimation<Color>(bgColor),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            _formatDuration(clampedPosition),
-                            style: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 11,
-                            ),
-                          ),
-                          Text(
-                            _formatDuration(duration),
-                            style: TextStyle(
-                              color: Colors.grey[400],
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }
-
-              final displayedProgress = (_dragProgress ?? progress).clamp(
-                0.0,
-                1.0,
-              );
-              final displayedElapsed = _dragProgress != null
-                  ? Duration(
-                      milliseconds: (displayedProgress * duration.inMilliseconds)
-                          .toInt(),
-                    )
-                  : clampedPosition;
-
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: GenericSlider(
-                      padding: EdgeInsets.zero,
-                      value: displayedProgress,
-                      secondaryTrackValue: bufferedProgress,
-                      trackHeight: 4,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 5,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 6,
-                      ),
-                      activeTrackColor: bgColor,
-                      secondaryActiveTrackColor: Colors.white.withValues(
-                        alpha: 0.28,
-                      ),
-                      inactiveTrackColor: Colors.grey[800],
-                      thumbColor: Colors.white,
-                      overlayColor: colorScheme.primary.withValues(alpha: 0.2),
-                      onChanged: (value) {
-                        setState(() => _dragProgress = value);
-                      },
-                      onChangeEnd: (value) {
-                        setState(() => _dragProgress = null);
-                        final newPosition = Duration(
-                          milliseconds: (value * duration.inMilliseconds)
-                              .toInt(),
-                        );
-                        context.read<PlaybackCoordinator>().seek(newPosition);
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          _formatDuration(displayedElapsed),
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11,
-                          ),
-                        ),
-                        Text(
-                          _formatDuration(duration),
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            final prefState = context.select<
-              PreferencesProvider,
-              ({
-                BackgroundWidgetBehavior behavior,
-                bool throttleFocused,
-                int fps,
-              })
-            >(
-              (prefs) => (
-                behavior: prefs.backgroundWidgetBehavior,
-                throttleFocused: prefs.throttleFocusedPlaybackAnimations,
-                fps: prefs.throttledAnimationFps,
-              ),
-            );
-            if ((freezeProgress || prefState.throttleFocused) &&
-                _dragProgress == null) {
-              return FocusFreezeBuilder<Duration>(
-                value: position,
-                freezeWhenUnfocused: freezeProgress,
-                throttledFps:
-                    prefState.behavior == BackgroundWidgetBehavior.throttle
-                    ? prefState.fps
-                    : null,
-                throttleWhenFocused: prefState.throttleFocused,
-                focusedThrottledFps: prefState.throttleFocused
-                    ? prefState.fps
-                    : null,
-                builder: (context, frozenPos) => buildContent(frozenPos),
-              );
-            }
-            return buildContent(position);
-          },
-        );
-      },
     );
   }
 
@@ -1202,15 +1131,10 @@ class _SpotifyMobileFullScreenPlayerState
         child: Stack(
           fit: StackFit.expand,
           children: [
-            AnimatedBuilder(
-              animation: scrollController,
-              builder: (context, child) {
-                final scrollOffset = scrollController.hasClients
-                    ? scrollController.offset
-                    : 0.0;
-                // Apply blur when scrolling down into cards area
-                final blurAmount = (scrollOffset * 0.2).clamp(0.0, 25.0);
-
+            ValueListenableBuilder<double>(
+              valueListenable: _canvasBlurNotifier,
+              child: canvas,
+              builder: (context, blurAmount, child) {
                 // Always wrap in ImageFiltered to prevent widget tree changes that cause flicker
                 return ImageFiltered(
                   enabled: blurAmount > 0.01,
@@ -1221,7 +1145,6 @@ class _SpotifyMobileFullScreenPlayerState
                   child: child,
                 );
               },
-              child: canvas,
             ),
             Container(color: Colors.black.withValues(alpha: 0.08)),
           ],
@@ -1286,165 +1209,196 @@ class _SpotifyMobileFullScreenPlayerState
                   child: Column(
                     children: [
                       Expanded(
-                        child: WispSingleChildScrollView(
+                        child: WispCustomScrollView(
                           controller: scrollController,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24.0,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SizedBox(
-                                  height: mainAreaHeight,
-                                  child: Column(
-                                    children: [
-                                      _buildHeader(ctx),
-                                      Expanded(
-                                        child: LayoutBuilder(
-                                          builder: (ctx, constraints) {
-                                            final availableForCover = math.max(
-                                              160.0,
-                                              constraints.maxHeight - 124.0,
-                                            );
-                                            final coverSize = math.min(
-                                              constraints.maxWidth,
-                                              availableForCover,
-                                            );
-                                            final topSpacerHeight = math.max(
-                                              0.0,
-                                              (availableForCover - coverSize) /
-                                                  2.0,
-                                            );
+                          cacheExtent: 0,
+                          slivers: [
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24.0,
+                              ),
+                              sliver: SliverList.builder(
+                                itemCount: 3,
+                                addAutomaticKeepAlives: false,
+                                itemBuilder: (ctx, index) {
+                                  if (index == 0) {
+                                    return SizedBox(
+                                      height: mainAreaHeight,
+                                      child: Column(
+                                        children: [
+                                          _buildHeader(ctx),
+                                          Expanded(
+                                            child: LayoutBuilder(
+                                              builder: (ctx, constraints) {
+                                                final availableForCover =
+                                                    math.max(
+                                                      160.0,
+                                                      constraints.maxHeight -
+                                                          124.0,
+                                                    );
+                                                final coverSize = math.min(
+                                                  constraints.maxWidth,
+                                                  availableForCover,
+                                                );
+                                                final topSpacerHeight =
+                                                    math.max(
+                                                      0.0,
+                                                      (availableForCover -
+                                                              coverSize) /
+                                                          2.0,
+                                                    );
 
-                                            return Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                SizedBox(
-                                                  height: topSpacerHeight,
-                                                ),
-                                                SizedBox(
-                                                  width: constraints.maxWidth,
-                                                  height: coverSize,
-                                                  child: Center(
-                                                    child: hasCanvas
-                                                        ? _buildHiddenArtworkPlaceholder(
-                                                            ctx,
-                                                          )
-                                                        : _buildAlbumArt(
-                                                            ctx,
-                                                            imageUrl,
-                                                          ),
-                                                  ),
-                                                ),
-                                                const Spacer(),
-                                                Selector<
-                                                  LyricsCartridge,
-                                                  (
-                                                    LyricsFetchState,
-                                                    LyricsFetchState,
-                                                    double,
-                                                  )
-                                                >(
-                                                  selector: (_, c) =>
-                                                      currentTrack == null
-                                                      ? (
-                                                          const LyricsFetchState.idle(),
-                                                          const LyricsFetchState.idle(),
-                                                          0.0,
-                                                        )
-                                                      : (
-                                                          c.getState(
-                                                            currentTrack,
-                                                            LyricsSyncMode.word,
-                                                          ),
-                                                          c.getState(
-                                                            currentTrack,
-                                                            LyricsSyncMode.line,
-                                                          ),
-                                                          c.getDelaySecondsCached(
-                                                            currentTrack.id,
-                                                          ),
-                                                        ),
-                                                  builder: (ctx, _, _) =>
-                                                      _buildSingleLyricsLine(
-                                                        ctx,
-                                                        player,
-                                                        ctx.read<
-                                                          LyricsCartridge
-                                                        >(),
+                                                return Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    SizedBox(
+                                                      height: topSpacerHeight,
+                                                    ),
+                                                    SizedBox(
+                                                      width:
+                                                          constraints.maxWidth,
+                                                      height: coverSize,
+                                                      child: Center(
+                                                        child: hasCanvas
+                                                            ? _buildHiddenArtworkPlaceholder(
+                                                                ctx,
+                                                              )
+                                                            : _buildAlbumArt(
+                                                                ctx,
+                                                                imageUrl,
+                                                              ),
                                                       ),
-                                                ),
-                                                const Spacer(),
-                                                _buildTrackInfo(
-                                                  ctx,
-                                                  currentTrack,
+                                                    ),
+                                                    const Spacer(),
+                                                    Selector<
+                                                      LyricsCartridge,
+                                                      (
+                                                        LyricsFetchState,
+                                                        LyricsFetchState,
+                                                        double,
+                                                      )
+                                                    >(
+                                                      selector: (_, c) =>
+                                                          currentTrack == null
+                                                          ? (
+                                                              const LyricsFetchState.idle(),
+                                                              const LyricsFetchState.idle(),
+                                                              0.0,
+                                                            )
+                                                          : (
+                                                              c.getState(
+                                                                currentTrack,
+                                                                LyricsSyncMode
+                                                                    .word,
+                                                              ),
+                                                              c.getState(
+                                                                currentTrack,
+                                                                LyricsSyncMode
+                                                                    .line,
+                                                              ),
+                                                              c.getDelaySecondsCached(
+                                                                currentTrack.id,
+                                                              ),
+                                                            ),
+                                                      builder: (ctx, _, _) =>
+                                                          _buildSingleLyricsLine(
+                                                            ctx,
+                                                            player,
+                                                            ctx.read<
+                                                              LyricsCartridge
+                                                            >(),
+                                                          ),
+                                                    ),
+                                                    const Spacer(),
+                                                    _buildTrackInfo(
+                                                      ctx,
+                                                      currentTrack,
+                                                      btnColor,
+                                                      (currentTrack
+                                                                  ?.thumbnailUrl
+                                                                  .isNotEmpty ==
+                                                              true &&
+                                                          hasCanvas &&
+                                                          useCanvas),
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                          Builder(
+                                            builder: (controlsCtx) =>
+                                                _buildPlayerControls(
+                                                  controlsCtx,
+                                                  player,
                                                   btnColor,
-                                                  (currentTrack
-                                                              ?.thumbnailUrl
-                                                              .isNotEmpty ==
-                                                          true &&
-                                                      hasCanvas &&
-                                                      useCanvas),
                                                 ),
-                                                const SizedBox(height: 10),
-                                              ],
-                                            );
-                                          },
-                                        ),
+                                          ),
+                                        ],
                                       ),
-                                      _buildPlayerControls(
-                                        ctx,
-                                        player,
-                                        btnColor,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                Selector<
-                                  LyricsCartridge,
-                                  (LyricsFetchState, LyricsFetchState, double)
-                                >(
-                                  selector: (_, c) => currentTrack == null
-                                      ? (
-                                          const LyricsFetchState.idle(),
-                                          const LyricsFetchState.idle(),
-                                          0.0,
+                                    );
+                                  }
+                                  if (index == 1) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 16),
+                                      child: Selector<
+                                        LyricsCartridge,
+                                        (
+                                          LyricsFetchState,
+                                          LyricsFetchState,
+                                          double,
                                         )
-                                      : (
-                                          c.getState(
-                                            currentTrack,
-                                            LyricsSyncMode.word,
-                                          ),
-                                          c.getState(
-                                            currentTrack,
-                                            LyricsSyncMode.line,
-                                          ),
-                                          c.getDelaySecondsCached(
-                                            currentTrack.id,
-                                          ),
-                                        ),
-                                  builder: (ctx, _, _) => _buildLyricsPreview(
-                                    ctx,
-                                    player,
-                                    ctx.read<LyricsCartridge>(),
-                                    bgColor,
-                                    btnColor,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                _buildArtistInfoSection(currentTrack),
-                              ],
+                                      >(
+                                        selector: (_, c) => currentTrack == null
+                                            ? (
+                                                const LyricsFetchState.idle(),
+                                                const LyricsFetchState.idle(),
+                                                0.0,
+                                              )
+                                            : (
+                                                c.getState(
+                                                  currentTrack,
+                                                  LyricsSyncMode.word,
+                                                ),
+                                                c.getState(
+                                                  currentTrack,
+                                                  LyricsSyncMode.line,
+                                                ),
+                                                c.getDelaySecondsCached(
+                                                  currentTrack.id,
+                                                ),
+                                              ),
+                                        builder: (ctx, _, _) =>
+                                            _buildLyricsPreview(
+                                              ctx,
+                                              player,
+                                              ctx.read<LyricsCartridge>(),
+                                              bgColor,
+                                              btnColor,
+                                            ),
+                                      ),
+                                    );
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 16),
+                                    child: _buildArtistInfoSection(
+                                      currentTrack,
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
               );
+
+              _reportCanvasActive(hasCanvas);
 
               final foreground = hasCanvas
                   ? CoverGradientContainer(
@@ -1456,6 +1410,13 @@ class _SpotifyMobileFullScreenPlayerState
                       child: content,
                     )
                   : CoverGradientContainer(child: content);
+
+              // When CanvasVideo opaquely covers the viewport, AppShell is
+              // hidden (Offstage) by CPU-01, so skip the occluded behind-canvas
+              // BackdropFilter (CanvasVideo's own scroll blur stays intact).
+              if (hasCanvas) {
+                return foreground;
+              }
 
               return Stack(
                 fit: StackFit.expand,
@@ -1617,6 +1578,7 @@ class _SpotifySingleLineLyricsGateState
     _current = _evaluate();
     _currentKey = _keyFor(_current);
     widget.positionListenable.addListener(_onPositionChanged);
+    AppFocusService.instance.isFocused.addListener(_onFocusChanged);
   }
 
   @override
@@ -1632,11 +1594,26 @@ class _SpotifySingleLineLyricsGateState
 
   @override
   void dispose() {
+    AppFocusService.instance.isFocused.removeListener(_onFocusChanged);
     widget.positionListenable.removeListener(_onPositionChanged);
     super.dispose();
   }
 
+  void _onFocusChanged() {
+    if (AppFocusService.instance.isFocused.value && mounted) {
+      _syncNow();
+    }
+  }
+
   void _onPositionChanged() {
+    if (widget.pauseLyricsWhenUnfocused &&
+        !AppFocusService.instance.isFocused.value) {
+      return;
+    }
+    _syncNow();
+  }
+
+  void _syncNow() {
     final next = _evaluate();
     final nextKey = _keyFor(next);
     if (nextKey != _currentKey && mounted) {
@@ -1657,7 +1634,8 @@ class _SpotifySingleLineLyricsGateState
       return const SizedBox.shrink();
     }
 
-    return AnimatedSwitcher(
+    return RepaintBoundary(
+      child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 320),
       switchInCurve: const Interval(0.5, 1.0, curve: Curves.easeOut),
       switchOutCurve: const Interval(0.0, 0.5, curve: Curves.easeIn),
@@ -1712,6 +1690,179 @@ class _SpotifySingleLineLyricsGateState
               enableTicker: true,
               pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
             ),
+      ),
+    );
+  }
+}
+
+class _SpotifyMobileProgressScrubber extends StatefulWidget {
+  final global_audio_player.WispAudioHandler player;
+  final PlaybackCoordinator coordinator;
+  final bool useHandoffState;
+  final Duration duration;
+  final Color bgColor;
+  final Color overlayColor;
+  final bool freezeProgress;
+  final BackgroundWidgetBehavior behavior;
+  final bool throttleFocused;
+  final int fps;
+  final bool Function(
+    global_audio_player.WispAudioHandler player,
+    bool useHandoffState,
+    Duration displayPos,
+  ) isUiLoading;
+  final String Function(Duration) formatDuration;
+
+  const _SpotifyMobileProgressScrubber({
+    required this.player,
+    required this.coordinator,
+    required this.useHandoffState,
+    required this.duration,
+    required this.bgColor,
+    required this.overlayColor,
+    required this.freezeProgress,
+    required this.behavior,
+    required this.throttleFocused,
+    required this.fps,
+    required this.isUiLoading,
+    required this.formatDuration,
+  });
+
+  @override
+  State<_SpotifyMobileProgressScrubber> createState() =>
+      _SpotifyMobileProgressScrubberState();
+}
+
+class _SpotifyMobileProgressScrubberState
+    extends State<_SpotifyMobileProgressScrubber> {
+  double? _dragProgress;
+
+  Widget _buildContent(Duration displayPos) {
+    final duration = widget.duration;
+    final isLoading = widget.isUiLoading(
+      widget.player,
+      widget.useHandoffState,
+      displayPos,
+    );
+    final bufferedPosition = widget.coordinator.effectiveBufferedPosition;
+    final clampedPosition = displayPos > duration ? duration : displayPos;
+    final progress = duration.inMilliseconds > 0
+        ? (displayPos.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    final bufferedProgress = duration.inMilliseconds > 0
+        ? (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
+            0.0,
+            1.0,
+          )
+        : 0.0;
+
+    if (isLoading) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: RepaintBoundary(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: SizedBox(
+                  height: 4,
+                  child: LinearProgressIndicator(
+                    backgroundColor: Colors.grey[800],
+                    valueColor: AlwaysStoppedAnimation<Color>(widget.bgColor),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                widget.formatDuration(clampedPosition),
+                style: TextStyle(color: Colors.grey[400], fontSize: 11),
+              ),
+              Text(
+                widget.formatDuration(duration),
+                style: TextStyle(color: Colors.grey[400], fontSize: 11),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    final displayedProgress = (_dragProgress ?? progress).clamp(0.0, 1.0);
+    final displayedElapsed = _dragProgress != null
+        ? Duration(
+            milliseconds: (displayedProgress * duration.inMilliseconds).toInt(),
+          )
+        : clampedPosition;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: GenericSlider(
+            padding: EdgeInsets.zero,
+            value: displayedProgress,
+            secondaryTrackValue: bufferedProgress,
+            trackHeight: 4,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
+            activeTrackColor: widget.bgColor,
+            secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.28),
+            inactiveTrackColor: Colors.grey[800],
+            thumbColor: Colors.white,
+            overlayColor: widget.overlayColor,
+            onChanged: (value) {
+              setState(() => _dragProgress = value);
+            },
+            onChangeEnd: (value) {
+              setState(() => _dragProgress = null);
+              final newPosition = Duration(
+                milliseconds: (value * duration.inMilliseconds).toInt(),
+              );
+              widget.coordinator.seek(newPosition);
+            },
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              widget.formatDuration(displayedElapsed),
+              style: TextStyle(color: Colors.grey[400], fontSize: 11),
+            ),
+            Text(
+              widget.formatDuration(duration),
+              style: TextStyle(color: Colors.grey[400], fontSize: 11),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Duration>(
+      valueListenable: widget.coordinator.effectivePositionListenable,
+      builder: (context, position, _) {
+        if ((widget.freezeProgress || widget.throttleFocused) &&
+            _dragProgress == null) {
+          return FocusFreezeBuilder<Duration>(
+            value: position,
+            freezeWhenUnfocused: widget.freezeProgress,
+            throttledFps: widget.behavior == BackgroundWidgetBehavior.throttle
+                ? widget.fps
+                : null,
+            throttleWhenFocused: widget.throttleFocused,
+            focusedThrottledFps: widget.throttleFocused ? widget.fps : null,
+            builder: (context, frozenPos) => _buildContent(frozenPos),
+          );
+        }
+        return _buildContent(position);
+      },
     );
   }
 }
@@ -1820,69 +1971,71 @@ class _SpotifyPreviewPositionGateState
       return const SizedBox.shrink();
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: widget.bgColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8.0),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Lyrics Preview',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          color: widget.bgColor,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8.0),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Lyrics Preview',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                GenericIconButton(
-                  style: AppStyle.Spotify,
-                  tooltip: 'Open lyrics',
-                  onPressed: lyrics == null ? null : widget.openLyrics,
-                  icon: const Icon(Icons.lyrics_outlined),
-                  iconSize: 20,
-                  color: Colors.white,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                  GenericIconButton(
+                    style: AppStyle.Spotify,
+                    tooltip: 'Open lyrics',
+                    onPressed: lyrics == null ? null : widget.openLyrics,
+                    icon: const Icon(Icons.lyrics_outlined),
+                    iconSize: 20,
+                    color: Colors.white,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    splashRadius: 18,
                   ),
-                  visualDensity: VisualDensity.compact,
-                  splashRadius: 18,
-                ),
-              ],
-            ),
-          ),
-          if (widget.isLoading && lyrics == null)
-            const Text(
-              'Loading lyrics…',
-              style: TextStyle(color: Colors.white, fontSize: 13),
-            )
-          else
-            AnimatedLyricsPreviewList(
-              lines: previewLines,
-              resetKey: widget.trackId,
-              textStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+                ],
               ),
             ),
-          Text(
-            lyrics == null
-                ? ''
-                : 'Lyrics provided by ${lyrics.cartridgeLabel}',
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-          ),
-        ],
+            if (widget.isLoading && lyrics == null)
+              const Text(
+                'Loading lyrics…',
+                style: TextStyle(color: Colors.white, fontSize: 13),
+              )
+            else
+              AnimatedLyricsPreviewList(
+                lines: previewLines,
+                resetKey: widget.trackId,
+                textStyle: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            Text(
+              lyrics == null
+                  ? ''
+                  : 'Lyrics provided by ${lyrics.cartridgeLabel}',
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

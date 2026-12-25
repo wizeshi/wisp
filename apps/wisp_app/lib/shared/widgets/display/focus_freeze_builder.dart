@@ -49,9 +49,14 @@ class FocusFreezeBuilder<T> extends StatefulWidget {
 }
 
 class _FocusFreezeBuilderState<T> extends State<FocusFreezeBuilder<T>> {
+  // Never-stopped monotonic clock so throttle cadence stays accurate even when
+  // ThrottledAnimationClock is stopped between idle intervals.
+  static final Stopwatch _monotonicClock = Stopwatch()..start();
+
   Widget? _cached;
   bool _hasPending = false;
-  late T _pendingValue;
+  T? _lastEmittedValue;
+  bool _hasEmitted = false;
   int _lastEmitUs = 0;
   bool _listeningToClock = false;
 
@@ -76,7 +81,6 @@ class _FocusFreezeBuilderState<T> extends State<FocusFreezeBuilder<T>> {
   @override
   void initState() {
     super.initState();
-    _pendingValue = widget.value;
     AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
   }
 
@@ -105,8 +109,10 @@ class _FocusFreezeBuilderState<T> extends State<FocusFreezeBuilder<T>> {
       if (_activeThrottleFps == null) {
         _detachClock();
       }
-      // Regained focus: rebuild immediately so we catch up to the latest value.
-      setState(() {});
+      // Regained focus: rebuild only if updates were deferred while unfocused.
+      if (_hasPending) {
+        setState(() {});
+      }
     } else if (_isFullyFrozen) {
       _detachClock();
     }
@@ -124,7 +130,7 @@ class _FocusFreezeBuilderState<T> extends State<FocusFreezeBuilder<T>> {
       setState(() {});
       return;
     }
-    final nowUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    final nowUs = _monotonicClock.elapsedMicroseconds;
     final intervalUs = (1000000 / fps).round();
     if (fps == ThrottledAnimationClock.instance.fps ||
         nowUs - _lastEmitUs >= intervalUs) {
@@ -137,34 +143,39 @@ class _FocusFreezeBuilderState<T> extends State<FocusFreezeBuilder<T>> {
   Widget build(BuildContext context) {
     final cached = _cached;
     if (cached != null) {
+      final valueChanged = !_hasEmitted || _lastEmittedValue != widget.value;
       if (_isFullyFrozen) {
-        _pendingValue = widget.value;
-        _hasPending = true;
+        if (valueChanged) {
+          _hasPending = true;
+        }
         _detachClock();
         return cached;
       }
 
       final throttleFps = _activeThrottleFps;
       if (throttleFps != null) {
-        final nowUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+        final nowUs = _monotonicClock.elapsedMicroseconds;
         final intervalUs = (1000000 / throttleFps).round();
-        final valueChanged = !_hasPending || _pendingValue != widget.value;
         if (nowUs - _lastEmitUs < intervalUs) {
-          _pendingValue = widget.value;
-          _hasPending = valueChanged || _hasPending;
+          _hasPending = _hasPending || valueChanged;
           if (_hasPending) {
             _attachClock();
           }
+          return cached;
+        }
+        if (!valueChanged && !_hasPending) {
+          _detachClock();
           return cached;
         }
       }
     }
 
     _hasPending = false;
-    _pendingValue = widget.value;
+    _hasEmitted = true;
+    _lastEmittedValue = widget.value;
     _detachClock();
-    _lastEmitUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
-    final built = widget.builder(context, widget.value);
+    _lastEmitUs = _monotonicClock.elapsedMicroseconds;
+    final built = RepaintBoundary(child: widget.builder(context, widget.value));
     _cached = built;
     return built;
   }

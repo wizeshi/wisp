@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -36,6 +37,7 @@ class _DesktopLyricsPreviewWidgetState
     extends State<DesktopLyricsPreviewWidget> {
   LyricsResult? _cachedLyricsRef;
   List<LyricsLine> _cachedNonEmptyLines = const [];
+  String? _lastDelayLoadedTrackId;
 
   List<LyricsLine> _getNonEmptyLines(LyricsResult lyrics) {
     if (!identical(_cachedLyricsRef, lyrics)) {
@@ -43,6 +45,24 @@ class _DesktopLyricsPreviewWidgetState
       _cachedNonEmptyLines = nonEmptyLyricsLines(lyrics.lines);
     }
     return _cachedNonEmptyLines;
+  }
+
+  void _ensureDelayLoadedForTrack(GenericSong? track) {
+    if (track == null || track.id == _lastDelayLoadedTrackId) return;
+    _lastDelayLoadedTrackId = track.id;
+    widget.lyricsCartridge.ensureDelayLoaded(track.id);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureDelayLoadedForTrack(widget.player.currentTrack);
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopLyricsPreviewWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureDelayLoadedForTrack(widget.player.currentTrack);
   }
 
   int _resolveStartIndex(
@@ -67,17 +87,35 @@ class _DesktopLyricsPreviewWidgetState
   Widget build(BuildContext context) {
     final currentTrack = widget.player.currentTrack;
     if (currentTrack == null) return const SizedBox.shrink();
+    _ensureDelayLoadedForTrack(currentTrack);
 
-    final lyricsCartridge = context.watch<LyricsCartridge>();
-    final wordState = lyricsCartridge.getState(currentTrack, LyricsSyncMode.word);
-    final lineState = lyricsCartridge.getState(currentTrack, LyricsSyncMode.line);
-    if (!wordState.isLoading && wordState.lyrics == null && wordState.error == null) {
+    final lyricsSlice = context.select<
+      LyricsCartridge,
+      ({
+        LyricsFetchState wordState,
+        LyricsFetchState lineState,
+        double delaySeconds,
+      })
+    >(
+      (cartridge) => (
+        wordState: cartridge.getState(currentTrack, LyricsSyncMode.word),
+        lineState: cartridge.getState(currentTrack, LyricsSyncMode.line),
+        delaySeconds: cartridge.getDelaySecondsCached(currentTrack.id),
+      ),
+    );
+    final wordState = lyricsSlice.wordState;
+    final lineState = lyricsSlice.lineState;
+    final delaySeconds = lyricsSlice.delaySeconds;
+    final lyricsCartridge = context.read<LyricsCartridge>();
+
+    if (!wordState.isLoading &&
+        wordState.lyrics == null &&
+        wordState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.word);
       });
     }
-
-    lyricsCartridge.ensureDelayLoaded(currentTrack.id);
 
     final wordLyrics = wordState.lyrics;
     final lyrics = wordLyrics?.isWordSynced == true
@@ -91,22 +129,34 @@ class _DesktopLyricsPreviewWidgetState
         lineState.lyrics == null &&
         lineState.error == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         lyricsCartridge.ensureLyrics(currentTrack, LyricsSyncMode.line);
       });
     }
 
-    final delaySeconds = context.select<LyricsCartridge, double>(
-      (cartridge) => cartridge.getDelaySecondsCached(currentTrack.id),
-    );
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.lyricsPreview,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({
+        bool freezeWhenUnfocused,
+        BackgroundWidgetBehavior behavior,
+        bool throttleFocused,
+        int fps,
+      })
+    >(
+      (prefs) => (
+        freezeWhenUnfocused: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.lyricsPreview,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
       ),
     );
 
     final isLoading =
         wordState.isLoading || (wordState.lyrics == null && lineState.isLoading);
-    final nonEmptyLines = lyrics == null ? const <LyricsLine>[] : _getNonEmptyLines(lyrics);
+    final nonEmptyLines =
+        lyrics == null ? const <LyricsLine>[] : _getNonEmptyLines(lyrics);
 
     if (!isLoading && (lyrics == null || nonEmptyLines.isEmpty)) {
       return const SizedBox.shrink();
@@ -123,63 +173,17 @@ class _DesktopLyricsPreviewWidgetState
             style: TextStyle(color: Colors.white, fontSize: 13),
           )
         else
-          ValueListenableBuilder<Duration>(
-            valueListenable: coordinator.effectivePositionListenable,
-            builder: (context, basePosition, _) {
-              final startIndex = _resolveStartIndex(
-                lyrics!,
-                nonEmptyLines,
-                basePosition,
-                delaySeconds,
-              );
-
-              Widget buildPreview(int index) {
-                final previewLines = lyrics.syncMode == LyricsSyncMode.unsynced
-                    ? nonEmptyLines.take(5).toList()
-                    : nonEmptyLines.skip(index).take(5).toList();
-                return AnimatedLyricsPreviewList(
-                  lines: previewLines,
-                  resetKey: currentTrack.id,
-                  textStyle: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  pauseWhenUnfocused: freezeWhenUnfocused,
-                );
-              }
-
-              final prefState = context.select<
-                PreferencesProvider,
-                ({
-                  BackgroundWidgetBehavior behavior,
-                  bool throttleFocused,
-                  int fps,
-                })
-              >(
-                (prefs) => (
-                  behavior: prefs.backgroundWidgetBehavior,
-                  throttleFocused: prefs.throttleFocusedPlaybackAnimations,
-                  fps: prefs.throttledAnimationFps,
-                ),
-              );
-              if (freezeWhenUnfocused || prefState.throttleFocused) {
-                return FocusFreezeBuilder<int>(
-                  value: startIndex,
-                  freezeWhenUnfocused: freezeWhenUnfocused,
-                  throttledFps:
-                      prefState.behavior == BackgroundWidgetBehavior.throttle
-                      ? prefState.fps
-                      : null,
-                  throttleWhenFocused: prefState.throttleFocused,
-                  focusedThrottledFps: prefState.throttleFocused
-                      ? prefState.fps
-                      : null,
-                  builder: (context, frozenIndex) => buildPreview(frozenIndex),
-                );
-              }
-              return buildPreview(startIndex);
-            },
+          _DesktopLyricsPreviewGate(
+            positionListenable: coordinator.effectivePositionListenable,
+            lyrics: lyrics!,
+            nonEmptyLines: nonEmptyLines,
+            trackId: currentTrack.id,
+            delaySeconds: delaySeconds,
+            resolveStartIndex: _resolveStartIndex,
+            freezeWhenUnfocused: prefState.freezeWhenUnfocused,
+            behavior: prefState.behavior,
+            throttleFocused: prefState.throttleFocused,
+            fps: prefState.fps,
           ),
         const SizedBox(height: 6),
         Text(
@@ -189,18 +193,123 @@ class _DesktopLyricsPreviewWidgetState
       ],
     );
 
-    if (widget.inCard) return content;
+    if (widget.inCard) {
+      return RepaintBoundary(child: content);
+    }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: widget.bgColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: (widget.btnColor ?? Colors.white).withValues(alpha: 0.12),
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          color: widget.bgColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: (widget.btnColor ?? Colors.white).withValues(alpha: 0.12),
+          ),
         ),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        child: content,
       ),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      child: content,
+    );
+  }
+}
+
+class _DesktopLyricsPreviewGate extends StatefulWidget {
+  final ValueListenable<Duration> positionListenable;
+  final LyricsResult lyrics;
+  final List<LyricsLine> nonEmptyLines;
+  final String trackId;
+  final double delaySeconds;
+  final int Function(
+    LyricsResult lyrics,
+    List<LyricsLine> lines,
+    Duration basePosition,
+    double delaySeconds,
+  ) resolveStartIndex;
+  final bool freezeWhenUnfocused;
+  final BackgroundWidgetBehavior behavior;
+  final bool throttleFocused;
+  final int fps;
+
+  const _DesktopLyricsPreviewGate({
+    required this.positionListenable,
+    required this.lyrics,
+    required this.nonEmptyLines,
+    required this.trackId,
+    required this.delaySeconds,
+    required this.resolveStartIndex,
+    required this.freezeWhenUnfocused,
+    required this.behavior,
+    required this.throttleFocused,
+    required this.fps,
+  });
+
+  @override
+  State<_DesktopLyricsPreviewGate> createState() =>
+      _DesktopLyricsPreviewGateState();
+}
+
+class _DesktopLyricsPreviewGateState extends State<_DesktopLyricsPreviewGate> {
+  int _lastStartIndex = -1;
+  Widget? _cachedPreview;
+
+  @override
+  void didUpdateWidget(covariant _DesktopLyricsPreviewGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trackId != widget.trackId ||
+        !identical(oldWidget.lyrics, widget.lyrics) ||
+        oldWidget.freezeWhenUnfocused != widget.freezeWhenUnfocused) {
+      _lastStartIndex = -1;
+      _cachedPreview = null;
+    }
+  }
+
+  Widget _buildForIndex(int index) {
+    if (index == _lastStartIndex && _cachedPreview != null) {
+      return _cachedPreview!;
+    }
+    _lastStartIndex = index;
+    final previewLines = widget.lyrics.syncMode == LyricsSyncMode.unsynced
+        ? widget.nonEmptyLines.take(5).toList()
+        : widget.nonEmptyLines.skip(index).take(5).toList();
+    final built = AnimatedLyricsPreviewList(
+      lines: previewLines,
+      resetKey: widget.trackId,
+      textStyle: const TextStyle(
+        color: Colors.white,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      pauseWhenUnfocused: widget.freezeWhenUnfocused,
+    );
+    _cachedPreview = built;
+    return built;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Duration>(
+      valueListenable: widget.positionListenable,
+      builder: (context, basePosition, _) {
+        final startIndex = widget.resolveStartIndex(
+          widget.lyrics,
+          widget.nonEmptyLines,
+          basePosition,
+          widget.delaySeconds,
+        );
+        if (widget.freezeWhenUnfocused || widget.throttleFocused) {
+          return FocusFreezeBuilder<int>(
+            value: startIndex,
+            freezeWhenUnfocused: widget.freezeWhenUnfocused,
+            throttledFps: widget.behavior == BackgroundWidgetBehavior.throttle
+                ? widget.fps
+                : null,
+            throttleWhenFocused: widget.throttleFocused,
+            focusedThrottledFps: widget.throttleFocused ? widget.fps : null,
+            builder: (context, frozenIndex) => _buildForIndex(frozenIndex),
+          );
+        }
+        return _buildForIndex(startIndex);
+      },
     );
   }
 }

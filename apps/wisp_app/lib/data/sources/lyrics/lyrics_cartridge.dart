@@ -281,7 +281,11 @@ class LyricsCartridge extends ChangeNotifier {
             hasFetched: true,
           ),
         );
+        _lastErrorAt.remove(key);
         _lastErrorAt[key] = DateTime.now();
+        while (_lastErrorAt.length > 100) {
+          _lastErrorAt.remove(_lastErrorAt.keys.first);
+        }
       }
 
       notifyListeners();

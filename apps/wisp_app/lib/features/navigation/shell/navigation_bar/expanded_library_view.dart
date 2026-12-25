@@ -51,8 +51,55 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
   String? _activeFolderId;
   String _searchQuery = '';
 
+  List<LibraryDisplayEntry>? _cachedEntries;
+  LibraryView? _lastSelectedView;
+  String? _lastEffectiveFolderId;
+  String? _lastSearchQuery;
+
+  LibraryState? _libraryStateRef;
+  LibraryFolderState? _folderStateRef;
+  LocalPlaylistState? _localPlaylistStateRef;
+
+  void _invalidateEntriesCache() {
+    _cachedEntries = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final lib = context.read<LibraryState>();
+    if (!identical(_libraryStateRef, lib)) {
+      _libraryStateRef?.removeListener(_invalidateEntriesCache);
+      _libraryStateRef = lib;
+      lib.addListener(_invalidateEntriesCache);
+      _cachedEntries = null;
+    }
+    final folders = context.read<LibraryFolderState>();
+    if (!identical(_folderStateRef, folders)) {
+      _folderStateRef?.removeListener(_invalidateEntriesCache);
+      _folderStateRef = folders;
+      folders.addListener(_invalidateEntriesCache);
+      _cachedEntries = null;
+    }
+    LocalPlaylistState? local;
+    try {
+      local = context.read<LocalPlaylistState>();
+    } catch (_) {
+      local = null;
+    }
+    if (!identical(_localPlaylistStateRef, local)) {
+      _localPlaylistStateRef?.removeListener(_invalidateEntriesCache);
+      _localPlaylistStateRef = local;
+      local?.addListener(_invalidateEntriesCache);
+      _cachedEntries = null;
+    }
+  }
+
   @override
   void dispose() {
+    _libraryStateRef?.removeListener(_invalidateEntriesCache);
+    _folderStateRef?.removeListener(_invalidateEntriesCache);
+    _localPlaylistStateRef?.removeListener(_invalidateEntriesCache);
     _searchController.dispose();
     _gridController.dispose();
     super.dispose();
@@ -211,14 +258,26 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
         : null;
     final effectiveFolderId = activeFolder?.id;
 
-    final entries = buildExpandedLibraryEntries(
-      library: libraryState,
-      folderState: folderState,
-      localPlaylistState: localPlaylistState,
-      view: widget.selectedView,
-      activeFolderId: effectiveFolderId,
-      searchQuery: _searchQuery,
-    );
+    final List<LibraryDisplayEntry> entries;
+    if (_cachedEntries != null &&
+        _lastSelectedView == widget.selectedView &&
+        _lastEffectiveFolderId == effectiveFolderId &&
+        _lastSearchQuery == _searchQuery) {
+      entries = _cachedEntries!;
+    } else {
+      entries = buildExpandedLibraryEntries(
+        library: libraryState,
+        folderState: folderState,
+        localPlaylistState: localPlaylistState,
+        view: widget.selectedView,
+        activeFolderId: effectiveFolderId,
+        searchQuery: _searchQuery,
+      );
+      _cachedEntries = entries;
+      _lastSelectedView = widget.selectedView;
+      _lastEffectiveFolderId = effectiveFolderId;
+      _lastSearchQuery = _searchQuery;
+    }
 
     final searchScope = activeFolder?.title ?? 'Your Library';
 

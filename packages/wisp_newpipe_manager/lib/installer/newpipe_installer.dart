@@ -80,6 +80,7 @@ class NewPipeInstaller {
 
       yield const EngineInstallProgress('Installing NewPipeStreamExtractor...');
       await EngineFileUtils.atomicReplaceFile(tempFile, newPipeFile);
+      final stat = await newPipeFile.stat();
 
       await EngineInstallMetadata.writeSidecar(
         newPipeFile,
@@ -90,6 +91,8 @@ class NewPipeInstaller {
           source: 'github',
           fileName: assetName,
           manifestVersion: inspection.detectedVersion,
+          fileSize: stat.size,
+          fileModifiedMs: stat.modified.millisecondsSinceEpoch,
         ),
       );
 
@@ -123,6 +126,7 @@ class NewPipeInstaller {
       await sourceFile.copy(tempFile.path);
       final digest = await EngineFileUtils.computeFileSha256(tempFile);
       await EngineFileUtils.atomicReplaceFile(tempFile, jarFile);
+      final stat = await jarFile.stat();
 
       final meta = EngineInstallMetadata(
         version: inspection.detectedVersion,
@@ -131,6 +135,8 @@ class NewPipeInstaller {
         source: 'manual',
         fileName: p.basename(sourceFile.path),
         manifestVersion: inspection.detectedVersion,
+        fileSize: stat.size,
+        fileModifiedMs: stat.modified.millisecondsSinceEpoch,
       );
       await EngineInstallMetadata.writeSidecar(jarFile, meta);
       return meta;
@@ -151,8 +157,13 @@ class NewPipeInstaller {
       final exists = await jarFile.exists();
       var sidecar = exists ? await EngineInstallMetadata.readSidecar(jarFile) : null;
       String? localSha256;
+      FileStat? jarStat;
       if (exists) {
-        localSha256 = await EngineFileUtils.computeFileSha256(jarFile);
+        jarStat = await jarFile.stat();
+        localSha256 = await EngineFileUtils.computeFileSha256Cached(
+          jarFile,
+          sidecar,
+        );
       }
 
       final release = await GitHubReleaseChecker.fetchLatestRelease(
@@ -169,12 +180,16 @@ class NewPipeInstaller {
           localSha256 == expectedSha) {
         if (sidecar == null ||
             sidecar.version == null ||
-            sidecar.sha256 != localSha256) {
+            sidecar.sha256 != localSha256 ||
+            sidecar.fileSize != jarStat?.size ||
+            sidecar.fileModifiedMs != jarStat?.modified.millisecondsSinceEpoch) {
           final updated = (sidecar ?? const EngineInstallMetadata()).copyWith(
             version: latestVersion,
             sha256: localSha256,
             source: sidecar?.source ?? 'github',
             fileName: sidecar?.fileName ?? assetName,
+            fileSize: jarStat?.size,
+            fileModifiedMs: jarStat?.modified.millisecondsSinceEpoch,
           );
           await EngineInstallMetadata.writeSidecar(jarFile, updated);
           sidecar = updated;

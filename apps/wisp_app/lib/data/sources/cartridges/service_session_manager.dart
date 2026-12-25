@@ -15,6 +15,7 @@ class ServiceSessionManager {
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   final Map<String, Map<String, dynamic>> _inMemorySessions = {};
+  final Map<String, Future<Map<String, dynamic>?>> _inFlightReads = {};
   final Map<String, Completer<Map<String, dynamic>?>> _activeRefreshLocks = {};
   final Map<String, Set<void Function(Map<String, dynamic>?)>> _listeners = {};
 
@@ -27,6 +28,25 @@ class ServiceSessionManager {
       return _inMemorySessions[serviceId];
     }
 
+    final inFlight = _inFlightReads[serviceId];
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _readSessionFromStorage(serviceId);
+    _inFlightReads[serviceId] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightReads[serviceId], future)) {
+        _inFlightReads.remove(serviceId);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readSessionFromStorage(
+    String serviceId,
+  ) async {
     // 2. Read from secure storage
     try {
       final str = await _storage.read(key: '$_storagePrefix$serviceId');

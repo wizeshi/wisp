@@ -20,6 +20,7 @@ class LyricsLineItem extends StatefulWidget {
   final Color backgroundColor;
   final WispAudioHandler player;
   final ValueListenable<LyricsFrame> frameListenable;
+  final ValueListenable<int>? positionMsListenable;
   final Future<void> Function(Duration) onSeek;
   final bool pauseWhenUnfocused;
 
@@ -32,6 +33,7 @@ class LyricsLineItem extends StatefulWidget {
     required this.backgroundColor,
     required this.player,
     required this.frameListenable,
+    this.positionMsListenable,
     required this.onSeek,
     this.pauseWhenUnfocused = true,
   });
@@ -43,6 +45,7 @@ class LyricsLineItem extends StatefulWidget {
 class _LyricsLineItemState extends State<LyricsLineItem> {
   bool _hovered = false;
   late List<List<TextSelection>> _bgWordRanges;
+  late List<LyricsLine> _cachedBgLines;
 
   @override
   void initState() {
@@ -70,6 +73,22 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
     _bgWordRanges = widget.line.background
         .map((bg) => resolveWordRanges(_formatBgContent(bg.content), bg.words))
         .toList();
+    _cachedBgLines = widget.line.background.map((bg) {
+      final bgStart = bg.startTimeMs;
+      int? resolvedBgEnd = bg.endTimeMs;
+      if (resolvedBgEnd == null && bg.words.isNotEmpty) {
+        final lastWord = bg.words.last;
+        resolvedBgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
+      }
+      resolvedBgEnd ??= (widget.line.endTimeMs ?? (bgStart + 2000));
+      return LyricsLine(
+        content: _formatBgContent(bg.content),
+        startTimeMs: bgStart,
+        endTimeMs: resolvedBgEnd,
+        words: bg.words,
+        speaker: widget.line.speaker,
+      );
+    }).toList(growable: false);
   }
 
   @override
@@ -160,7 +179,9 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
             widget.line.hasWordTiming) {
           textContent = WordFillLyricsLine(
             line: widget.line,
-            positionMs: frame.positionMs,
+            positionMs:
+                widget.positionMsListenable == null ? frame.positionMs : null,
+            positionMsListenable: widget.positionMsListenable,
             textStyle: effectiveBaseStyle,
             activeColor: activeWordColor,
             inactiveColor: inactiveWordColor,
@@ -180,10 +201,12 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
             ? LyricsBackgroundVocals(
                 line: widget.line,
                 bgWordRanges: _bgWordRanges,
+                cachedBgLines: _cachedBgLines,
                 formatContent: _formatBgContent,
                 isSynced: isSynced,
                 isLineActive: isLineActive,
                 positionMs: frame.positionMs,
+                positionMsListenable: widget.positionMsListenable,
                 baseOpacity: opacity,
                 effectiveBaseStyle: effectiveBaseStyle,
                 fontSize: effectiveBaseStyle.fontSize ?? 24,

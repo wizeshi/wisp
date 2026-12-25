@@ -12,6 +12,8 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,6 +27,7 @@ class WispYtdlpManagerPlugin :
     MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     companion object {
         private const val TAG = "YT-DLP"
@@ -80,7 +83,7 @@ class WispYtdlpManagerPlugin :
                     return
                 }
 
-                CoroutineScope(Dispatchers.Main).launch {
+                scope.launch {
                     try {
                         val url = getStreamUrl(videoId)
                         result.success(url)
@@ -91,7 +94,7 @@ class WispYtdlpManagerPlugin :
             }
 
             "updateYtDlp" -> {
-                CoroutineScope(Dispatchers.Main).launch {
+                scope.launch {
                     try {
                         val updateResult = updateYtDlp()
                         result.success(updateResult)
@@ -102,7 +105,7 @@ class WispYtdlpManagerPlugin :
             }
 
             "getEngineInfo" -> {
-                CoroutineScope(Dispatchers.Main).launch {
+                scope.launch {
                     try {
                         val info = getEngineInfo()
                         result.success(info)
@@ -117,6 +120,7 @@ class WispYtdlpManagerPlugin :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        scope.cancel()
         channel.setMethodCallHandler(null)
     }
 

@@ -18,9 +18,13 @@ class JsAuthSource extends ChangeNotifier {
   final String? scriptPath;
   bool _isAuthenticated = false;
 
+  static final RegExp _authSuffixRegex = RegExp(
+    r'\s+Auth$',
+    caseSensitive: false,
+  );
+
   bool get isAuthenticated => _isAuthenticated;
-  String get displayName =>
-      name.replaceAll(RegExp(r'\s+Auth$', caseSensitive: false), '');
+  String get displayName => name.replaceAll(_authSuffixRegex, '');
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;

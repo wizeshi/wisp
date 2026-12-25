@@ -74,8 +74,8 @@ dynamic _decryptEcdhAesGcmWorker(Map<String, dynamic> params) {
     cleanB64 += '=';
   }
   final bodyBytes = base64Decode(cleanB64);
-  final iv = bodyBytes.sublist(0, 12);
-  final ciphertext = bodyBytes.sublist(12);
+  final iv = Uint8List.sublistView(bodyBytes, 0, 12);
+  final ciphertext = Uint8List.sublistView(bodyBytes, 12);
   final aad = Uint8List.fromList(utf8.encode(aadStr));
 
   final decrypted = JumoCryptoUtils.decryptAesGcm(
@@ -388,7 +388,9 @@ class JsCartridgeBridge {
           final request = http.Request(method, uri);
           request.headers.addAll(headers);
           if (bodyBase64 != null && bodyBase64.isNotEmpty) {
-            request.bodyBytes = base64Decode(bodyBase64);
+            request.bodyBytes = bodyBase64.length > 32768
+                ? await Isolate.run(() => base64Decode(bodyBase64))
+                : base64Decode(bodyBase64);
           } else if (body != null) {
             request.body = body;
           }
@@ -408,14 +410,18 @@ class JsCartridgeBridge {
             responseType: responseType,
             headers: response.headers,
           );
-          final onlyBinary = responseType?.trim().toLowerCase() == 'bytes' ||
-              responseType?.trim().toLowerCase() == 'base64' ||
-              responseType?.trim().toLowerCase() == 'arraybuffer';
+          String? encodedBodyBase64;
+          if (includeBase64) {
+            final bytes = response.bodyBytes;
+            encodedBodyBase64 = bytes.length > 32768
+                ? await Isolate.run(() => base64Encode(bytes))
+                : base64Encode(bytes);
+          }
 
           resolveJsCallback(runtime, cbId, {
             'status': response.statusCode,
-            'body': onlyBinary ? '' : response.body,
-            if (includeBase64) 'bodyBase64': base64Encode(response.bodyBytes),
+            'body': includeBase64 ? '' : response.body,
+            'bodyBase64': ?encodedBodyBase64,
             'headers': response.headers,
           });
         } catch (e) {
@@ -624,11 +630,21 @@ class JsCartridgeBridge {
           interval: interval,
         );
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'otp': otp});
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'otp': otp}),
+          );
         }
       } catch (e) {
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'otp': '', 'error': e.toString()});
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'otp': '',
+              'error': err,
+            }),
+          );
         }
       }
       return '';
@@ -644,11 +660,21 @@ class JsCartridgeBridge {
         final text = map['text'] as String? ?? '';
         final hash = CryptoBridgeUtils.md5Hex(text);
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': hash});
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'hash': hash}),
+          );
         }
       } catch (e) {
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': '', 'error': e.toString()});
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'hash': '',
+              'error': err,
+            }),
+          );
         }
       }
       return '';
@@ -664,11 +690,21 @@ class JsCartridgeBridge {
         final text = map['text'] as String? ?? '';
         final hash = CryptoBridgeUtils.sha1Hex(text);
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': hash});
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'hash': hash}),
+          );
         }
       } catch (e) {
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': '', 'error': e.toString()});
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'hash': '',
+              'error': err,
+            }),
+          );
         }
       }
       return '';
@@ -684,11 +720,21 @@ class JsCartridgeBridge {
         final text = map['text'] as String? ?? '';
         final hash = CryptoBridgeUtils.sha256Hex(text);
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': hash});
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'hash': hash}),
+          );
         }
       } catch (e) {
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': '', 'error': e.toString()});
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'hash': '',
+              'error': err,
+            }),
+          );
         }
       }
       return '';
@@ -705,11 +751,21 @@ class JsCartridgeBridge {
         final data = map['data'] as String? ?? '';
         final hash = CryptoBridgeUtils.hmacSha1Hex(key, data);
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': hash});
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'hash': hash}),
+          );
         }
       } catch (e) {
         if (cbId != null) {
-          resolveJsCallback(runtime, cbId, {'hash': '', 'error': e.toString()});
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'hash': '',
+              'error': err,
+            }),
+          );
         }
       }
       return '';
@@ -1031,6 +1087,11 @@ class JsCartridgeBridge {
             final prefs = await SharedPreferences.getInstance();
             final val = prefs.getString('wisp_storage_${pId}_$key');
             resolveJsCallback(runtime, cbId, {'value': val});
+          } else if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {
+              'value': null,
+              'error': 'Invalid storage key',
+            });
           }
         } catch (e) {
           if (cbId != null) {
@@ -1067,6 +1128,11 @@ class JsCartridgeBridge {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString('wisp_storage_${pId}_$key', value);
             resolveJsCallback(runtime, cbId, {'success': true});
+          } else if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {
+              'success': false,
+              'error': 'Invalid storage key or value',
+            });
           }
         } catch (e) {
           if (cbId != null) {
@@ -1102,6 +1168,11 @@ class JsCartridgeBridge {
             final prefs = await SharedPreferences.getInstance();
             await prefs.remove('wisp_storage_${pId}_$key');
             resolveJsCallback(runtime, cbId, {'success': true});
+          } else if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {
+              'success': false,
+              'error': 'Invalid storage key',
+            });
           }
         } catch (e) {
           if (cbId != null) {
@@ -1244,13 +1315,14 @@ class JsCartridgeBridge {
     });
 
     // 9. Inject standard global environment and polyfills
-    runtime.evaluate('''
+    final initEvalRes = runtime.evaluate('''
       globalThis.__wisp_pending_callbacks = {};
       globalThis.__wisp_pending_refresh_fns = {};
       globalThis.__wisp_callback_counter = 0;
 
       globalThis.__wisp_resolve_callback = function(cbId, dataStr) {
         try {
+          delete globalThis.__wisp_pending_refresh_fns[cbId];
           var cb = globalThis.__wisp_pending_callbacks[cbId];
           if (cb) {
             delete globalThis.__wisp_pending_callbacks[cbId];
@@ -1286,29 +1358,71 @@ class JsCartridgeBridge {
       };
 
       if (typeof atob === 'undefined') {
-        globalThis.atob = function(b64) {
-          var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-          var str = String(b64).replace(/=+\$/, '');
-          var output = '';
-          for (var bc = 0, bs, buffer, idx = 0; buffer = str.charAt(idx++); ~buffer && (bs = bc % 4 ? bs * 64 + buffer : buffer, bc++ % 4) ? output += String.fromCharCode(255 & bs >> (-2 * bc & 6)) : 0) {
-            buffer = chars.indexOf(buffer);
-          }
-          return output;
-        };
+        globalThis.atob = (function() {
+          var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+          var lookup = new Int16Array(128);
+          for (var i = 0; i < 128; i++) lookup[i] = -1;
+          for (var j = 0; j < chars.length; j++) lookup[chars.charCodeAt(j)] = j;
+          return function(b64) {
+            var str = String(b64).replace(/[\\s=]+\$/g, '');
+            var parts = [];
+            var chunk = [];
+            var bc = 0, bs = 0;
+            for (var idx = 0; idx < str.length; idx++) {
+              var code = str.charCodeAt(idx);
+              var buffer = code < 128 ? lookup[code] : -1;
+              if (buffer === -1) continue;
+              bs = (bc % 4) ? (bs * 64 + buffer) : buffer;
+              if (bc++ % 4) {
+                chunk.push(255 & (bs >> ((-2 * bc) & 6)));
+                if (chunk.length >= 4096) {
+                  parts.push(String.fromCharCode.apply(null, chunk));
+                  chunk.length = 0;
+                }
+              }
+            }
+            if (chunk.length > 0) {
+              parts.push(String.fromCharCode.apply(null, chunk));
+            }
+            return parts.join('');
+          };
+        })();
       }
 
       if (typeof btoa === 'undefined') {
-        globalThis.btoa = function(bin) {
-          var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-          var str = String(bin);
-          var output = '';
-          for (var block, charCode, idx = 0, map = chars; str.charAt(idx | 0) || (map = '=', idx % 1); output += map.charAt(63 & block >> 8 - idx % 1 * 8)) {
-            charCode = str.charCodeAt(idx += 3/4);
-            if (charCode > 0xFF) throw new Error('btoa failed: character outside Latin1');
-            block = block << 8 | charCode;
-          }
-          return output;
-        };
+        globalThis.btoa = (function() {
+          var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+          return function(bin) {
+            var str = String(bin);
+            var len = str.length;
+            var parts = [];
+            var chunk = [];
+            for (var i = 0; i < len; i += 3) {
+              var c1 = str.charCodeAt(i);
+              if (c1 > 0xFF) throw new Error('btoa failed: character outside Latin1');
+              var has2 = i + 1 < len;
+              var has3 = i + 2 < len;
+              var c2 = has2 ? str.charCodeAt(i + 1) : 0;
+              var c3 = has3 ? str.charCodeAt(i + 2) : 0;
+              if (c2 > 0xFF || c3 > 0xFF) throw new Error('btoa failed: character outside Latin1');
+              var n = (c1 << 16) | (c2 << 8) | c3;
+              chunk.push(
+                chars.charAt((n >> 18) & 63),
+                chars.charAt((n >> 12) & 63),
+                has2 ? chars.charAt((n >> 6) & 63) : '=',
+                has3 ? chars.charAt(n & 63) : '='
+              );
+              if (chunk.length >= 4096) {
+                parts.push(chunk.join(''));
+                chunk.length = 0;
+              }
+            }
+            if (chunk.length > 0) {
+              parts.push(chunk.join(''));
+            }
+            return parts.join('');
+          };
+        })();
       }
 
       if (typeof Intl === 'undefined') {
@@ -1414,9 +1528,13 @@ class JsCartridgeBridge {
             var body = (options && options.body) || null;
             var bodyBase64 = (options && options.bodyBase64) || null;
             if (body && typeof Uint8Array !== 'undefined' && body instanceof Uint8Array) {
-              var binStr = '';
-              for (var i = 0; i < body.length; i++) binStr += String.fromCharCode(body[i]);
-              bodyBase64 = btoa(binStr);
+              var bParts = [];
+              var bLen = body.length;
+              for (var i = 0; i < bLen; i += 4096) {
+                var end = i + 4096 < bLen ? i + 4096 : bLen;
+                bParts.push(String.fromCharCode.apply(null, body.subarray(i, end)));
+              }
+              bodyBase64 = btoa(bParts.join(''));
               body = null;
             }
             var payload = {
@@ -1868,6 +1986,9 @@ class JsCartridgeBridge {
         }
       };
     ''');
+    if (runtime is QuickJsRuntime2) {
+      JSRef.freeRecursive(initEvalRes.rawResult);
+    }
     runtime.executePendingJob();
   }
 }

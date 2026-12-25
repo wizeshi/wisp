@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:collection';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -389,6 +391,24 @@ class TrackRow extends StatelessWidget {
       );
     }
 
+    if (track.artists.length == 1) {
+      final artist = track.artists.first;
+      return HoverUnderline(
+        onTap: () => onArtistTap!(artist),
+        onSecondaryTapDown: onArtistSecondaryTapDown == null
+            ? null
+            : (details) => onArtistSecondaryTapDown!(artist, details),
+        builder: (hovering) => Text(
+          artist.name,
+          style: hovering
+              ? textStyle.copyWith(decoration: TextDecoration.underline)
+              : textStyle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
@@ -466,12 +486,23 @@ class TrackRow extends StatelessWidget {
     );
   }
 
+  static final LinkedHashMap<String, double> _widthCache =
+      LinkedHashMap<String, double>();
+  static const int _maxWidthCacheEntries = 1000;
+
   static double _measureSingleLineWidth(
     String text,
     TextStyle style,
     TextDirection textDirection,
     TextScaler textScaler,
   ) {
+    final key =
+        '$text|${style.fontSize}|${style.fontWeight?.value}|${style.fontFamily}|${textScaler.scale(1.0)}|${textDirection.index}';
+    final cached = _widthCache.remove(key);
+    if (cached != null) {
+      _widthCache[key] = cached;
+      return cached;
+    }
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       maxLines: 1,
@@ -480,7 +511,12 @@ class TrackRow extends StatelessWidget {
     );
     try {
       painter.layout();
-      return painter.width;
+      final width = painter.width;
+      if (_widthCache.length >= _maxWidthCacheEntries) {
+        _widthCache.remove(_widthCache.keys.first);
+      }
+      _widthCache[key] = width;
+      return width;
     } finally {
       painter.dispose();
     }

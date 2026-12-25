@@ -2,6 +2,8 @@
 
 library;
 
+import 'dart:isolate';
+
 import 'package:xml/xml.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 
@@ -12,6 +14,21 @@ class TtmlParser {
 
   static final RegExp _trailingPunctuationRegex = RegExp(r'^[.,!?:;)\]]+$');
   static final RegExp _whitespaceRegex = RegExp(r'\s+');
+
+  /// Offloads TTML parsing to a background isolate for large documents.
+  static Future<LyricsResult> parseAsync(
+    String xmlContent, {
+    String? defaultCartridgeName = 'Imported',
+  }) {
+    if (xmlContent.length < 16 * 1024) {
+      return Future.sync(
+        () => parse(xmlContent, defaultCartridgeName: defaultCartridgeName),
+      );
+    }
+    return Isolate.run(
+      () => parse(xmlContent, defaultCartridgeName: defaultCartridgeName),
+    );
+  }
 
   /// Parses the given [xmlContent] into a [LyricsResult].
   ///
@@ -188,25 +205,17 @@ class TtmlParser {
     String lineContent;
     if (leadWords.isNotEmpty) {
       final buffer = StringBuffer();
+      var needsSpace = false;
       for (var i = 0; i < leadWords.length; i++) {
         final w = leadWords[i];
         final wordText = w.content;
 
         // If this word is standalone trailing punctuation, attach to previous word
-        if (i > 0 &&
-            _trailingPunctuationRegex.hasMatch(wordText) &&
-            buffer.isNotEmpty &&
-            buffer.toString().endsWith(' ')) {
-          final str = buffer.toString();
-          buffer.clear();
-          buffer.write(str.substring(0, str.length - 1));
-        }
-
-        buffer.write(wordText);
-
-        if (i < leadWords.length - 1 && !w.partOfWord) {
+        if (needsSpace && !(i > 0 && _trailingPunctuationRegex.hasMatch(wordText))) {
           buffer.write(' ');
         }
+        buffer.write(wordText);
+        needsSpace = i < leadWords.length - 1 && !w.partOfWord;
       }
       lineContent = _cleanWhitespace(buffer.toString());
     } else {
@@ -302,24 +311,16 @@ class TtmlParser {
     final String cleanContent;
     if (bgWords.isNotEmpty) {
       final buffer = StringBuffer();
+      var needsSpace = false;
       for (var i = 0; i < bgWords.length; i++) {
         final w = bgWords[i];
         final wordText = w.content;
 
-        if (i > 0 &&
-            _trailingPunctuationRegex.hasMatch(wordText) &&
-            buffer.isNotEmpty &&
-            buffer.toString().endsWith(' ')) {
-          final str = buffer.toString();
-          buffer.clear();
-          buffer.write(str.substring(0, str.length - 1));
-        }
-
-        buffer.write(wordText);
-
-        if (i < bgWords.length - 1 && !w.partOfWord) {
+        if (needsSpace && !(i > 0 && _trailingPunctuationRegex.hasMatch(wordText))) {
           buffer.write(' ');
         }
+        buffer.write(wordText);
+        needsSpace = i < bgWords.length - 1 && !w.partOfWord;
       }
       cleanContent = _cleanWhitespace(buffer.toString());
     } else {

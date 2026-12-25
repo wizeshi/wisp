@@ -3,6 +3,7 @@
 /// Generic metadata cache store with in-memory L1 cache and disk-backed JSON entries
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -62,6 +63,48 @@ class MetadataCacheEntry {
   }
 }
 
+class _MetadataIndexEntry {
+  final String key;
+  final String cartridge;
+  final String type;
+  final String id;
+  final String hash;
+  int fetchedAtMs;
+  int expiresAtMs;
+
+  _MetadataIndexEntry({
+    required this.key,
+    required this.cartridge,
+    required this.type,
+    required this.id,
+    required this.hash,
+    required this.fetchedAtMs,
+    required this.expiresAtMs,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'k': key,
+    'c': cartridge,
+    't': type,
+    'i': id,
+    'h': hash,
+    'f': fetchedAtMs,
+    'e': expiresAtMs,
+  };
+
+  factory _MetadataIndexEntry.fromJson(Map<String, dynamic> json) {
+    return _MetadataIndexEntry(
+      key: json['k'] as String,
+      cartridge: json['c'] as String,
+      type: json['t'] as String,
+      id: json['i'] as String,
+      hash: json['h'] as String,
+      fetchedAtMs: (json['f'] as num).toInt(),
+      expiresAtMs: (json['e'] as num).toInt(),
+    );
+  }
+}
+
 class MetadataCacheStore {
   MetadataCacheStore._();
 
@@ -69,6 +112,7 @@ class MetadataCacheStore {
 
   static const Duration _defaultTtl = Duration(days: 7);
   static const int _maxL1Entries = 40;
+  static const String _indexFileName = '_index.json';
 
   /// Entry types whose raw JSON payloads are too large or redundant with
   /// in-memory state models to keep duplicated in L1 RAM.
@@ -86,6 +130,10 @@ class MetadataCacheStore {
   };
 
   final Map<String, MetadataCacheEntry> _l1MemoryCache = {};
+  final Map<String, _MetadataIndexEntry> _index = {};
+  final Set<String> _knownDirs = {};
+  Timer? _indexSaveTimer;
+  bool _indexDirty = false;
   Directory? _baseDir;
   Future<void>? _initFuture;
 
@@ -115,12 +163,120 @@ class MetadataCacheStore {
 
       // Migrate legacy support directory files if they exist
       await _migrateLegacySupportDirectory(metadataDir);
+      await _loadOrBootstrapIndex(metadataDir);
 
       logger.d('[Services/MetadataCache] Initialized at ${metadataDir.path}');
     } catch (e) {
       logger.e('[Services/MetadataCache] Initialization error', error: e);
     }
   }
+
+  Future<void> _loadOrBootstrapIndex(Directory metadataDir) async {
+    final indexFile = File('${metadataDir.path}/$_indexFileName');
+    if (await indexFile.exists()) {
+      try {
+        final content = await indexFile.readAsString();
+        if (content.trim().isNotEmpty) {
+          final decoded = await JsonUtils.decode(content);
+          if (decoded is List) {
+            _index.clear();
+            for (final item in decoded) {
+              if (item is Map) {
+                try {
+                  final entry = _MetadataIndexEntry.fromJson(
+                    item.cast<String, dynamic>(),
+                  );
+                  _index[entry.key] = entry;
+                } catch (_) {}
+              }
+            }
+            return;
+          }
+        }
+      } catch (e) {
+        logger.w('[Services/MetadataCache] Index read failed, rebuilding', error: e);
+      }
+    }
+
+    // One-time bootstrap scan for pre-index caches
+    _index.clear();
+    try {
+      await for (final entity in metadataDir.list(recursive: true, followLinks: false)) {
+        if (entity is File && entity.path.endsWith('.json')) {
+          if (entity.path.endsWith('/$_indexFileName') ||
+              entity.path.endsWith('\\$_indexFileName')) {
+            continue;
+          }
+          try {
+            final content = await entity.readAsString();
+            final json = (await JsonUtils.decode(content)) as Map<String, dynamic>;
+            final key = json['key'] as String?;
+            final cartridge = json['cartridge'] as String?;
+            final type = json['type'] as String?;
+            final id = json['id'] as String?;
+            final fetchedAtStr = json['fetchedAt'] as String?;
+            final expiresAtStr = json['expiresAt'] as String?;
+            if (key == null ||
+                cartridge == null ||
+                type == null ||
+                id == null ||
+                fetchedAtStr == null ||
+                expiresAtStr == null) {
+              continue;
+            }
+            final hash = _hashKey(key);
+            _index[key] = _MetadataIndexEntry(
+              key: key,
+              cartridge: cartridge,
+              type: type,
+              id: id,
+              hash: hash,
+              fetchedAtMs: DateTime.parse(fetchedAtStr).millisecondsSinceEpoch,
+              expiresAtMs: DateTime.parse(expiresAtStr).millisecondsSinceEpoch,
+            );
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    await _flushIndexNow();
+  }
+
+  /// Flushes any pending debounced index changes to disk.
+  Future<void> flushIndex() async {
+    _indexSaveTimer?.cancel();
+    _indexSaveTimer = null;
+    if (_indexDirty) {
+      await _flushIndexNow();
+    }
+  }
+
+  void _scheduleIndexSave() {
+    _indexDirty = true;
+    _indexSaveTimer?.cancel();
+    _indexSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      _indexSaveTimer = null;
+      unawaited(_flushIndexNow());
+    });
+  }
+
+  Future<void> _flushIndexNow() async {
+    final baseDir = _baseDir;
+    if (baseDir == null) return;
+    _indexDirty = false;
+    try {
+      final list = _index.values.map((e) => e.toJson()).toList();
+      final encoded = await JsonUtils.encode(
+        list,
+        itemCountHint: list.length,
+      );
+      final indexFile = File('${baseDir.path}/$_indexFileName');
+      await indexFile.writeAsString(encoded);
+    } catch (e) {
+      logger.w('[Services/MetadataCache] Failed to save index', error: e);
+    }
+  }
+
+  String _hashKey(String key) => sha1.convert(utf8.encode(key)).toString();
 
   Future<void> _migrateLegacySupportDirectory(Directory targetDir) async {
     try {
@@ -148,17 +304,22 @@ class MetadataCacheStore {
     required String cartridge,
     required String type,
     required String key,
+    bool createDir = true,
   }) async {
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null) return null;
 
-    final dir = Directory('${baseDir.path}/$cartridge/$type');
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
+    final dirPath = '${baseDir.path}/$cartridge/$type';
+    if (createDir && !_knownDirs.contains(dirPath)) {
+      final dir = Directory(dirPath);
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      _knownDirs.add(dirPath);
     }
-    final hashed = sha1.convert(utf8.encode(key)).toString();
-    return File('${dir.path}/$hashed.json');
+    final hashed = _hashKey(key);
+    return File('$dirPath/$hashed.json');
   }
 
   /// Synchronous in-memory L1 cache lookup.
@@ -199,13 +360,49 @@ class MetadataCacheStore {
 
     // 2. Fall back to L2 disk cache
     try {
-      final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
-      if (file == null || !await file.exists()) return null;
+      final file = await _fileForKey(
+        cartridge: cartridge,
+        type: type,
+        key: key,
+        createDir: false,
+      );
+      if (file == null || !await file.exists()) {
+        if (_index.remove(key) != null) _scheduleIndexSave();
+        return null;
+      }
       final content = await file.readAsString();
       if (content.trim().isEmpty) return null;
       final jsonData =
           (await JsonUtils.decode(content)) as Map<String, dynamic>;
-      final entry = MetadataCacheEntry.fromJson(jsonData);
+      var entry = MetadataCacheEntry.fromJson(jsonData);
+
+      final idx = _index[key];
+      if (idx != null) {
+        if (idx.expiresAtMs > entry.expiresAt.millisecondsSinceEpoch ||
+            idx.fetchedAtMs > entry.fetchedAt.millisecondsSinceEpoch) {
+          entry = MetadataCacheEntry(
+            key: entry.key,
+            cartridge: entry.cartridge,
+            type: entry.type,
+            id: entry.id,
+            pageKey: entry.pageKey,
+            fetchedAt: DateTime.fromMillisecondsSinceEpoch(idx.fetchedAtMs),
+            expiresAt: DateTime.fromMillisecondsSinceEpoch(idx.expiresAtMs),
+            payload: entry.payload,
+          );
+        }
+      } else {
+        _index[key] = _MetadataIndexEntry(
+          key: key,
+          cartridge: entry.cartridge,
+          type: entry.type,
+          id: entry.id,
+          hash: _hashKey(key),
+          fetchedAtMs: entry.fetchedAt.millisecondsSinceEpoch,
+          expiresAtMs: entry.expiresAt.millisecondsSinceEpoch,
+        );
+        _scheduleIndexSave();
+      }
 
       // Populate L1 cache
       _putInL1Cache(key, entry);
@@ -217,7 +414,7 @@ class MetadataCacheStore {
   }
 
   /// Refreshes expiration date for an existing cache entry when revalidated
-  /// and confirmed unchanged.
+  /// and confirmed unchanged without reading or rewriting the payload file.
   Future<void> touchEntry({
     required String cartridge,
     required String type,
@@ -231,39 +428,50 @@ class MetadataCacheStore {
       id: id,
       pageKey: pageKey,
     );
-    final existing = _l1MemoryCache[key] ??
-        await readEntry(
-          cartridge: cartridge,
-          type: type,
-          id: id,
-          pageKey: pageKey,
-        );
-    if (existing == null) return;
-
+    await _ensureInitialized();
     final now = DateTime.now();
-    final updated = MetadataCacheEntry(
-      key: existing.key,
-      cartridge: existing.cartridge,
-      type: existing.type,
-      id: existing.id,
-      pageKey: existing.pageKey,
-      fetchedAt: now,
-      expiresAt: now.add(ttl ?? _defaultTtl),
-      payload: existing.payload,
-    );
+    final nextExpires = now.add(ttl ?? _defaultTtl);
 
-    _putInL1Cache(key, updated);
-    final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
+    final existingL1 = _l1MemoryCache[key];
+    if (existingL1 != null) {
+      final updated = MetadataCacheEntry(
+        key: existingL1.key,
+        cartridge: existingL1.cartridge,
+        type: existingL1.type,
+        id: existingL1.id,
+        pageKey: existingL1.pageKey,
+        fetchedAt: now,
+        expiresAt: nextExpires,
+        payload: existingL1.payload,
+      );
+      _putInL1Cache(key, updated);
+    }
+
+    final idx = _index[key];
+    if (idx != null) {
+      idx.fetchedAtMs = now.millisecondsSinceEpoch;
+      idx.expiresAtMs = nextExpires.millisecondsSinceEpoch;
+      _scheduleIndexSave();
+      return;
+    }
+
+    final file = await _fileForKey(
+      cartridge: cartridge,
+      type: type,
+      key: key,
+      createDir: false,
+    );
     if (file != null && await file.exists()) {
-      try {
-        final encoded = await JsonUtils.encode(
-          updated.toJson(),
-          itemCountHint: _l1BypassTypes.contains(type) ? 250 : 0,
-        );
-        await file.writeAsString(encoded);
-      } catch (e) {
-        logger.w('[Services/MetadataCache] Failed to touch entry', error: e);
-      }
+      _index[key] = _MetadataIndexEntry(
+        key: key,
+        cartridge: cartridge,
+        type: type,
+        id: id,
+        hash: _hashKey(key),
+        fetchedAtMs: now.millisecondsSinceEpoch,
+        expiresAtMs: nextExpires.millisecondsSinceEpoch,
+      );
+      _scheduleIndexSave();
     }
   }
 
@@ -281,8 +489,16 @@ class MetadataCacheStore {
       pageKey: pageKey,
     );
     _l1MemoryCache.remove(key);
+    if (_index.remove(key) != null) {
+      _scheduleIndexSave();
+    }
     try {
-      final file = await _fileForKey(cartridge: cartridge, type: type, key: key);
+      final file = await _fileForKey(
+        cartridge: cartridge,
+        type: type,
+        key: key,
+        createDir: false,
+      );
       if (file != null && await file.exists()) {
         await file.delete();
       }
@@ -303,23 +519,31 @@ class MetadataCacheStore {
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null) return;
-    final dir = Directory('${baseDir.path}/$cartridge/$type');
-    if (!await dir.exists()) return;
 
-    try {
-      await for (final entity in dir.list()) {
-        if (entity is File && entity.path.endsWith('.json')) {
-          try {
-            final content = await entity.readAsString();
-            final json = (await JsonUtils.decode(content)) as Map<String, dynamic>;
-            if (json['id'] == id) {
-              await entity.delete();
-            }
-          } catch (_) {}
+    final matches = _index.values
+        .where(
+          (entry) =>
+              entry.cartridge == cartridge &&
+              entry.type == type &&
+              entry.id == id,
+        )
+        .toList();
+
+    for (final entry in matches) {
+      _index.remove(entry.key);
+      try {
+        final file = File(
+          '${baseDir.path}/$cartridge/$type/${entry.hash}.json',
+        );
+        if (await file.exists()) {
+          await file.delete();
         }
+      } catch (e) {
+        logger.w('[Services/MetadataCache] Failed to invalidate entity $id', error: e);
       }
-    } catch (e) {
-      logger.w('[Services/MetadataCache] Failed to invalidate entity $id', error: e);
+    }
+    if (matches.isNotEmpty) {
+      _scheduleIndexSave();
     }
   }
 
@@ -361,6 +585,16 @@ class MetadataCacheStore {
         itemCountHint: _l1BypassTypes.contains(type) ? 250 : 0,
       );
       await file.writeAsString(encoded);
+      _index[key] = _MetadataIndexEntry(
+        key: key,
+        cartridge: cartridge,
+        type: type,
+        id: id,
+        hash: _hashKey(key),
+        fetchedAtMs: fetchedAt.millisecondsSinceEpoch,
+        expiresAtMs: expiresAt.millisecondsSinceEpoch,
+      );
+      _scheduleIndexSave();
     } catch (e) {
       logger.w('[Services/MetadataCache] Failed to write entry', error: e);
     }
@@ -415,7 +649,10 @@ class MetadataCacheStore {
         id: id,
         pageKey: pageKey,
       );
-      final hashed = sha1.convert(utf8.encode(key)).toString();
+      if (_index.remove(key) != null) {
+        _scheduleIndexSave();
+      }
+      final hashed = _hashKey(key);
       final file = File('${baseDir.path}/$cartridgeName/$type/$hashed.json');
       if (await file.exists()) {
         await file.delete();
@@ -456,32 +693,40 @@ class MetadataCacheStore {
     return totalBytes;
   }
 
-  /// Prune expired entries from memory and disk.
+  /// Prune expired entries from memory and disk using the compact index.
   Future<void> pruneExpired() async {
     _l1MemoryCache.removeWhere((_, entry) => entry.isExpired);
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null || !await baseDir.exists()) return;
 
-    final now = DateTime.now();
-    try {
-      await for (final entity in baseDir.list(recursive: true, followLinks: false)) {
-        if (entity is File && entity.path.endsWith('.json')) {
-          try {
-            final content = await entity.readAsString();
-            final json = (await JsonUtils.decode(content)) as Map<String, dynamic>;
-            final expiresAt = DateTime.parse(json['expiresAt'] as String);
-            if (now.isAfter(expiresAt)) {
-              await entity.delete();
-            }
-          } catch (_) {}
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final expired = _index.values
+        .where((entry) => nowMs > entry.expiresAtMs)
+        .toList();
+    if (expired.isEmpty) return;
+
+    for (final entry in expired) {
+      _index.remove(entry.key);
+      try {
+        final file = File(
+          '${baseDir.path}/${entry.cartridge}/${entry.type}/${entry.hash}.json',
+        );
+        if (await file.exists()) {
+          await file.delete();
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
+    _scheduleIndexSave();
   }
 
   Future<void> clearAll() async {
+    _indexSaveTimer?.cancel();
+    _indexSaveTimer = null;
+    _indexDirty = false;
     _l1MemoryCache.clear();
+    _index.clear();
+    _knownDirs.clear();
     await _ensureInitialized();
     final baseDir = _baseDir;
     if (baseDir == null || !await baseDir.exists()) return;
@@ -492,12 +737,21 @@ class MetadataCacheStore {
 
   Future<void> clearCartridge(String cartridge) async {
     _l1MemoryCache.removeWhere((key, _) => key.startsWith('$cartridge:'));
+    final before = _index.length;
+    _index.removeWhere((_, entry) => entry.cartridge == cartridge);
     await _ensureInitialized();
     final baseDir = _baseDir;
-    if (baseDir == null || !await baseDir.exists()) return;
-    final cartridgeDir = Directory('${baseDir.path}/$cartridge');
+    if (baseDir == null) return;
+    final prefix = '${baseDir.path}/$cartridge';
+    _knownDirs.removeWhere((dir) => dir == prefix || dir.startsWith('$prefix/'));
+    final cartridgeDir = Directory(prefix);
     if (await cartridgeDir.exists()) {
       await cartridgeDir.delete(recursive: true);
+    }
+    if (_index.length != before) {
+      _scheduleIndexSave();
+    } else if (_indexDirty) {
+      _scheduleIndexSave();
     }
   }
 }

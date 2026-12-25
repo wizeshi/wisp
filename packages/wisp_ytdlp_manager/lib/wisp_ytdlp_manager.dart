@@ -49,6 +49,22 @@ class WispYtdlpManager implements YoutubeEngine {
   YoutubeEngineState _state = YoutubeEngineState.uninitialized;
   late final StreamController<YoutubeEngineState> _stateController;
 
+  (String, int, int)? _cachedYtDlpVersionKey;
+  String? _cachedYtDlpVersion;
+  (String, int, int)? _cachedNodeVersionKey;
+  String? _cachedNodeVersion;
+  static final RegExp _lineBreakRegex = RegExp(r'\r?\n');
+
+  Future<(String, int, int)?> _fileCacheKey(File file) async {
+    try {
+      final stat = await file.stat();
+      if (stat.type == FileSystemEntityType.notFound) return null;
+      return (file.path, stat.size, stat.modified.millisecondsSinceEpoch);
+    } catch (_) {
+      return null;
+    }
+  }
+
   WispYtdlpManager._internal() {
     _stateController = StreamController<YoutubeEngineState>.broadcast();
   }
@@ -89,8 +105,13 @@ class WispYtdlpManager implements YoutubeEngine {
     try {
       final installer = YtDlpInstaller();
       final ytDlpFile = await installer.getYtDlpFile();
-      if (!await ytDlpFile.exists()) return null;
-      return await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path);
+      final key = await _fileCacheKey(ytDlpFile);
+      if (key == null) return null;
+      if (_cachedYtDlpVersionKey == key) return _cachedYtDlpVersion;
+      final version = await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path);
+      _cachedYtDlpVersionKey = key;
+      _cachedYtDlpVersion = version;
+      return version;
     } catch (_) {
       return null;
     }
@@ -101,7 +122,9 @@ class WispYtdlpManager implements YoutubeEngine {
     try {
       final installer = YtDlpInstaller();
       final nodeExec = await installer.getNodeExecutableFile();
-      if (!await nodeExec.exists()) return null;
+      final key = await _fileCacheKey(nodeExec);
+      if (key == null) return null;
+      if (_cachedNodeVersionKey == key) return _cachedNodeVersion;
       final process = await Process.start(nodeExec.path, const ['--version']);
       final stdoutFuture = process.stdout.transform(utf8.decoder).join();
       final stderrFuture = process.stderr.transform(utf8.decoder).join();
@@ -115,7 +138,10 @@ class WispYtdlpManager implements YoutubeEngine {
       await stderrFuture;
       if (exitCode != 0) return null;
       final out = (await stdoutFuture).trim();
-      return out.isEmpty ? null : out.split(RegExp(r'\r?\n')).first.trim();
+      final version = out.isEmpty ? null : out.split(_lineBreakRegex).first.trim();
+      _cachedNodeVersionKey = key;
+      _cachedNodeVersion = version;
+      return version;
     } catch (_) {
       return null;
     }
@@ -157,15 +183,38 @@ class WispYtdlpManager implements YoutubeEngine {
     int? sizeBytes;
     EngineInstallMetadata? meta;
     String? version;
-    if (ytDlpExists) {
-      try {
-        sizeBytes = await ytDlpFile.length();
-      } catch (_) {}
-      meta = await EngineInstallMetadata.readSidecar(ytDlpFile);
-      version = await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path) ??
-          meta?.version;
-    }
-    final nodeVersion = nodeExists ? await getNodeVersion() : null;
+    String? nodeVersion;
+    final versionFuture = ytDlpExists
+        ? () async {
+            final key = await _fileCacheKey(ytDlpFile);
+            if (key != null) {
+              sizeBytes = key.$2;
+              if (_cachedYtDlpVersionKey == key) {
+                return _cachedYtDlpVersion;
+              }
+            }
+            final probed = await YtDlpInstaller.probeYtDlpVersion(ytDlpFile.path);
+            if (key != null) {
+              _cachedYtDlpVersionKey = key;
+              _cachedYtDlpVersion = probed;
+            }
+            return probed;
+          }()
+        : Future<String?>.value(null);
+    final metaFuture = ytDlpExists
+        ? EngineInstallMetadata.readSidecar(ytDlpFile)
+        : Future<EngineInstallMetadata?>.value(null);
+    final nodeVersionFuture = nodeExists
+        ? getNodeVersion()
+        : Future<String?>.value(null);
+    final results = await Future.wait<Object?>([
+      versionFuture,
+      metaFuture,
+      nodeVersionFuture,
+    ]);
+    meta = results[1] as EngineInstallMetadata?;
+    version = (results[0] as String?) ?? meta?.version;
+    nodeVersion = results[2] as String?;
     return YtDlpEngineInfo(
       supported: true,
       installed: ytDlpExists && nodeExists,

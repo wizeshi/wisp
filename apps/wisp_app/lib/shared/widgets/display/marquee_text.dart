@@ -58,6 +58,14 @@ class _MarqueeTextState extends State<MarqueeText>
   bool _throttleFocused = false;
   bool _tickerEnabled = true;
 
+  String? _cachedText;
+  TextStyle? _cachedStyle;
+  TextDirection? _cachedDirection;
+  TextScaler? _cachedScaler;
+  TextHeightBehavior? _cachedHeightBehavior;
+  double _cachedMeasuredWidth = 0;
+  double _cachedMeasuredHeight = 0;
+
   bool get _canAnimate => _hasOverflow && mounted && _tickerEnabled;
 
   bool _resolvePauseWhenUnfocused() {
@@ -136,6 +144,7 @@ class _MarqueeTextState extends State<MarqueeText>
   }
 
   void _syncOffsetFromController() {
+    if (_listeningToClock) return;
     final singleWidth = _textWidth + widget.gap;
     _scrollOffsetNotifier.value = _controller.value * singleWidth;
   }
@@ -303,13 +312,16 @@ class _MarqueeTextState extends State<MarqueeText>
           _hasOverflow != _pendingHasOverflow;
       if (!changed) return;
 
+      final overflowChanged = _hasOverflow != _pendingHasOverflow;
       _viewportWidth = _pendingViewportWidth;
       _textWidth = _pendingTextWidth;
       _textHeight = _pendingTextHeight;
       _hasOverflow = _pendingHasOverflow;
 
       _resetAnimationState();
-      setState(() {});
+      if (overflowChanged) {
+        setState(() {});
+      }
       _startHoldPhase();
     });
   }
@@ -377,17 +389,40 @@ class _MarqueeTextState extends State<MarqueeText>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final textPainter = TextPainter(
-          text: TextSpan(text: widget.text, style: effectiveStyle),
-          maxLines: 1,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          textHeightBehavior: defaultTextStyle.textHeightBehavior,
-        )..layout();
+        final textDirection = Directionality.of(context);
+        final textScaler = MediaQuery.textScalerOf(context);
+        final heightBehavior = defaultTextStyle.textHeightBehavior;
 
-        final textWidth = textPainter.width;
-        final textHeight = textPainter.height;
-        textPainter.dispose();
+        final double textWidth;
+        final double textHeight;
+        if (_cachedText == widget.text &&
+            _cachedStyle == effectiveStyle &&
+            _cachedDirection == textDirection &&
+            _cachedScaler == textScaler &&
+            _cachedHeightBehavior == heightBehavior) {
+          textWidth = _cachedMeasuredWidth;
+          textHeight = _cachedMeasuredHeight;
+        } else {
+          final textPainter = TextPainter(
+            text: TextSpan(text: widget.text, style: effectiveStyle),
+            maxLines: 1,
+            textDirection: textDirection,
+            textScaler: textScaler,
+            textHeightBehavior: heightBehavior,
+          )..layout();
+
+          textWidth = textPainter.width;
+          textHeight = textPainter.height;
+          textPainter.dispose();
+
+          _cachedText = widget.text;
+          _cachedStyle = effectiveStyle;
+          _cachedDirection = textDirection;
+          _cachedScaler = textScaler;
+          _cachedHeightBehavior = heightBehavior;
+          _cachedMeasuredWidth = textWidth;
+          _cachedMeasuredHeight = textHeight;
+        }
 
         final viewportWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth

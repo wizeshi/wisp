@@ -70,32 +70,61 @@ class DownloadsSettingsPage extends StatelessWidget {
             );
           }
 
-          final downloadedSongs = downloadedTracks
-              .map(_songFromCacheEntry)
-              .toList(growable: false);
-
-          return WispListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-            children: [
+          return WispCustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
               if (activeDownloads.isNotEmpty) ...[
-                _buildSectionHeader(context, 'DOWNLOADING'),
-                const SizedBox(height: 10),
-                ...activeDownloads.map(
-                  (task) => _buildActiveTile(context, task),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _buildSectionHeader(context, 'DOWNLOADING'),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 20),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverFixedExtentList(
+                    itemExtent: 64,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) =>
+                          _buildActiveTile(context, activeDownloads[index]),
+                      childCount: activeDownloads.length,
+                      addAutomaticKeepAlives: false,
+                    ),
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 20)),
               ],
               if (downloadedTracks.isNotEmpty) ...[
-                _buildSectionHeader(context, 'DOWNLOADED'),
-                const SizedBox(height: 10),
-                for (var i = 0; i < downloadedTracks.length; i++)
-                  _buildCompletedTile(
-                    context,
-                    downloadedTracks[i],
-                    downloadedSongs,
-                    i,
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _buildSectionHeader(context, 'DOWNLOADED'),
+                    ),
                   ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverFixedExtentList(
+                    itemExtent: 64,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => _buildCompletedTile(
+                        context,
+                        downloadedTracks[index],
+                        downloadedTracks,
+                        index,
+                      ),
+                      childCount: downloadedTracks.length,
+                      addAutomaticKeepAlives: false,
+                    ),
+                  ),
+                ),
               ],
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           );
         },
@@ -118,8 +147,6 @@ class DownloadsSettingsPage extends StatelessWidget {
   Widget _buildActiveTile(BuildContext context, DownloadTask task) {
     final colors = context.colors;
     final isDownloading = task.status == DownloadStatus.downloading;
-    final statusLabel = isDownloading ? 'Downloading' : 'Queued';
-    final progressPercent = (task.progress * 100).clamp(0, 100).toInt();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -146,9 +173,23 @@ class DownloadsSettingsPage extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '$statusLabel • $progressPercent%',
-              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ValueListenableBuilder<TrackDownloadProgress>(
+              valueListenable: AudioCacheManager.instance.watchTrack(
+                task.trackId,
+              ),
+              builder: (context, progressState, _) {
+                final active =
+                    progressState.status == TrackDownloadStatus.downloading ||
+                    isDownloading;
+                final statusLabel = active ? 'Downloading' : 'Queued';
+                final pct = (progressState.progress * 100)
+                    .clamp(0, 100)
+                    .toInt();
+                return Text(
+                  '$statusLabel • $pct%',
+                  style: TextStyle(color: colors.textMuted, fontSize: 12),
+                );
+              },
             ),
             const SizedBox(width: 4),
             GenericIconButton(
@@ -169,7 +210,7 @@ class DownloadsSettingsPage extends StatelessWidget {
   Widget _buildCompletedTile(
     BuildContext context,
     CacheEntry entry,
-    List<GenericSong> queueSongs,
+    List<CacheEntry> allEntries,
     int index,
   ) {
     final colors = context.colors;
@@ -211,6 +252,9 @@ class DownloadsSettingsPage extends StatelessWidget {
           },
         ),
         onTap: () {
+          final queueSongs = allEntries
+              .map(_songFromCacheEntry)
+              .toList(growable: false);
           unawaited(
             context.read<PlaybackCoordinator>().setQueue(
               queueSongs,
