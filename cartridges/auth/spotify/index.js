@@ -324,18 +324,31 @@ class SpotifyAuthCartridge {
         data = await res.json();
       } catch (_) {}
 
-      if (useDpop && res.status === 400 && data && data.error === 'use_dpop_nonce' && dpopNonce) {
-        console.log('[Spotify/Auth] Retrying DPoP token refresh with server dpop-nonce...');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!useDpop ||
+            (res.status !== 400 && res.status !== 401) ||
+            !data ||
+            data.error !== 'use_dpop_nonce' ||
+            !dpopNonce) {
+          break;
+        }
+        console.log('[Spotify/Auth] Retrying DPoP token refresh with server dpop-nonce (HTTP ' +
+          res.status + ', attempt ' + (attempt + 1) + ')...');
         res = await sendRefresh();
         headerNonce = _headerIgnoreCase(res.headers, 'dpop-nonce');
         if (headerNonce) dpopNonce = headerNonce;
         try {
           data = await res.json();
-        } catch (_) {}
+        } catch (_) {
+          data = null;
+        }
       }
 
       if (res.status !== 200) {
-        console.error('[Spotify/Auth] OAuth token refresh failed: HTTP ' + res.status);
+        const errCode = (data && data.error) ? String(data.error) : 'unknown';
+        const errDesc = (data && data.error_description) ? String(data.error_description) : '';
+        console.error('[Spotify/Auth] OAuth token refresh failed: HTTP ' + res.status +
+          ' (' + errCode + (errDesc ? ': ' + errDesc : '') + ')');
         return null;
       }
 

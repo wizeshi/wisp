@@ -21,9 +21,11 @@ class MobileAccountsSettingsPage extends StatelessWidget {
     try {
       await auth.login();
       if (!context.mounted) return;
-      context.showSuccessAlert(
-        'Successfully authenticated with ${auth.displayName}!',
-      );
+      if (auth.isAuthenticated) {
+        context.showSuccessAlert(
+          'Successfully authenticated with ${auth.displayName}!',
+        );
+      }
     } catch (e) {
       if (!context.mounted) return;
       context.showErrorAlert('Login failed: $e');

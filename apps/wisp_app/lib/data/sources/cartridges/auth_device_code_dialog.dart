@@ -49,6 +49,24 @@ class AuthDeviceCodeDialog extends StatefulWidget {
     this.dpopPublicKey,
   });
 
+  @visibleForTesting
+  static Future<String> createDpopProofInIsolate({
+    required String privateKeyHex,
+    required String publicKeyB64Url,
+    required String url,
+    String? nonce,
+  }) {
+    return Isolate.run(
+      () => JumoCryptoUtils.createDpopProof(
+        privateKeyHex: privateKeyHex,
+        publicKeyB64Url: publicKeyB64Url,
+        method: 'POST',
+        url: url,
+        nonce: nonce,
+      ),
+    );
+  }
+
   @override
   State<AuthDeviceCodeDialog> createState() => _AuthDeviceCodeDialogState();
 }
@@ -120,24 +138,22 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
     var useDpop = (widget.dpopPrivateKeyHex?.isNotEmpty ?? false) &&
         (widget.dpopPublicKey?.isNotEmpty ?? false);
 
+    logger.i(
+      '[AuthDeviceCodeDialog] Polling started '
+      '(interval=${_pollInterval.inSeconds}s, expiresIn=${widget.expiresInSecs}s, dpop=$useDpop)',
+    );
+
     Future<http.Response> sendTokenRequest() async {
       final req = http.Request('POST', Uri.parse(widget.tokenUrl))
         ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
         ..headers['User-Agent'] = widget.userAgent
         ..body = body;
       if (useDpop) {
-        final privKey = widget.dpopPrivateKeyHex!;
-        final pubKey = widget.dpopPublicKey!;
-        final url = widget.tokenUrl;
-        final nonce = dpopNonce;
-        req.headers['DPoP'] = await Isolate.run(
-          () => JumoCryptoUtils.createDpopProof(
-            privateKeyHex: privKey,
-            publicKeyB64Url: pubKey,
-            method: 'POST',
-            url: url,
-            nonce: nonce,
-          ),
+        req.headers['DPoP'] = await AuthDeviceCodeDialog.createDpopProofInIsolate(
+          privateKeyHex: widget.dpopPrivateKeyHex!,
+          publicKeyB64Url: widget.dpopPublicKey!,
+          url: widget.tokenUrl,
+          nonce: dpopNonce,
         );
       }
       final streamed = await AppHttpClient.instance.send(
@@ -176,11 +192,18 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
         var json = decodeBody(res.body);
         var errCode = json['error']?.toString() ?? '';
 
-        if (useDpop &&
-            res.statusCode == 400 &&
-            errCode == 'use_dpop_nonce' &&
-            dpopNonce != null &&
-            dpopNonce.isNotEmpty) {
+        for (var attempt = 0; attempt < 2; attempt++) {
+          if (!useDpop ||
+              (res.statusCode != 400 && res.statusCode != 401) ||
+              errCode != 'use_dpop_nonce' ||
+              dpopNonce == null ||
+              dpopNonce.isEmpty) {
+            break;
+          }
+          logger.d(
+            '[AuthDeviceCodeDialog] Retrying poll with server dpop-nonce '
+            '(status=${res.statusCode}, attempt=${attempt + 1})',
+          );
           res = await sendTokenRequest();
           if (_disposed || !mounted) return;
           headerNonce = res.headers['dpop-nonce'];
@@ -213,16 +236,19 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             });
             return;
           }
+          logger.e('[AuthDeviceCodeDialog] HTTP 200 missing access_token: ${res.body}');
           _setTerminal('Authorization response was missing an access token.');
           return;
         }
 
         if (useDpop &&
-            res.statusCode == 400 &&
-            (errCode == 'invalid_dpop_proof' || errCode == 'invalid_request')) {
+            (res.statusCode == 400 || res.statusCode == 401) &&
+            (errCode == 'invalid_dpop_proof' ||
+                errCode == 'invalid_request' ||
+                errCode == 'use_dpop_nonce')) {
           logger.w(
             '[AuthDeviceCodeDialog] DPoP rejected on device_code '
-            '(error=$errCode, desc=${json['error_description']}); '
+            '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']}); '
             'falling back to plain bearer',
           );
           useDpop = false;
@@ -235,24 +261,49 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             continue;
           case 'slow_down':
             _pollInterval += const Duration(seconds: 5);
+            logger.d(
+              '[AuthDeviceCodeDialog] Server requested slow_down; '
+              'new interval=${_pollInterval.inSeconds}s',
+            );
             continue;
           case 'expired_token':
+            logger.w(
+              '[AuthDeviceCodeDialog] Authorization failed '
+              '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']})',
+            );
             _setTerminal('The authorization code expired. Close and try again.');
             return;
           case 'access_denied':
+            logger.w(
+              '[AuthDeviceCodeDialog] Authorization failed '
+              '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']})',
+            );
             _setTerminal('Authorization was denied in the browser.');
             return;
           default:
             if (res.statusCode == 408 || res.statusCode == 429 || res.statusCode >= 500) {
+              logger.w(
+                '[AuthDeviceCodeDialog] Transient poll failure '
+                '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']}); retrying',
+              );
               continue;
             }
+            logger.w(
+              '[AuthDeviceCodeDialog] Terminal poll failure '
+              '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']})',
+            );
             _setTerminal(
               json['error_description']?.toString() ??
                   'Authorization failed (HTTP ${res.statusCode}).',
             );
             return;
         }
-      } catch (_) {
+      } catch (e, st) {
+        logger.w(
+          '[AuthDeviceCodeDialog] Poll request error: $e',
+          error: e,
+          stackTrace: st,
+        );
         // Retry transient network errors until the code expires.
         continue;
       }

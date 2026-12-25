@@ -491,7 +491,7 @@ class SharedJsRuntime {
 
   Future<dynamic> _invokeJs(
     String call, {
-    Duration timeout = const Duration(seconds: 25),
+    Duration? timeout = const Duration(seconds: 25),
   }) async {
     final rt = runtime;
     final reqId = ++_reqCounter;
@@ -508,6 +508,9 @@ class SharedJsRuntime {
     drainMicrotasks();
 
     try {
+      if (timeout == null) {
+        return await completer.future;
+      }
       return await completer.future.timeout(
         timeout,
         onTimeout: () {
@@ -563,7 +566,7 @@ class SharedJsRuntime {
   ) {
     return _invokeJs(
       'globalThis.__wisp_invoke_auth(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
-      timeout: const Duration(seconds: 30),
+      timeout: method == 'login' ? null : const Duration(seconds: 30),
     );
   }
 

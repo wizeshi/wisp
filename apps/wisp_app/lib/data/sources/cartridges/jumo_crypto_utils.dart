@@ -394,9 +394,11 @@ class JumoCryptoUtils {
       Uint8List.fromList(utf8.encode(signingInput)),
     ) as ECSignature;
 
+    final halfN = _p256Params.n >> 1;
+    final normalizedS = sig.s > halfN ? _p256Params.n - sig.s : sig.s;
     final raw = Uint8List(64)
       ..setRange(0, 32, _bigIntToFixedBytes(sig.r, 32))
-      ..setRange(32, 64, _bigIntToFixedBytes(sig.s, 32));
+      ..setRange(32, 64, _bigIntToFixedBytes(normalizedS, 32));
     return '$signingInput.${_bytesToBase64Url(raw)}';
   }
 

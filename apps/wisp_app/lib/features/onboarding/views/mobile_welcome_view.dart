@@ -191,7 +191,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
     });
     try {
       await auth.login();
-      if (mounted) {
+      if (mounted && auth.isAuthenticated) {
         context.showSuccessAlert('Connected to ${auth.displayName}!');
       }
     } catch (e) {

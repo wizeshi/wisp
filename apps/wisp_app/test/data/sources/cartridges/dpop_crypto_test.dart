@@ -1,7 +1,9 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wisp/data/sources/cartridges/auth_device_code_dialog.dart';
 import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 
 Map<String, dynamic> _decodeJwtPart(String part) {
@@ -83,4 +85,74 @@ void main() {
     expect((claims['jti'] as String).length, 32);
     expect(JumoCryptoUtils.verifyDpopProofSignature(jwt), isTrue);
   });
+
+  test('createDpopProof always normalizes ES256 signature s to low-S', () {
+    final curveOrderN = BigInt.parse(
+      'FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551',
+      radix: 16,
+    );
+    final halfN = curveOrderN >> 1;
+    final pair = JumoCryptoUtils.generateP256KeyPair();
+
+    for (var i = 0; i < 16; i++) {
+      final jwt = JumoCryptoUtils.createDpopProof(
+        privateKeyHex: pair['privateKeyHex']!,
+        publicKeyB64Url: pair['publicKey']!,
+        method: 'POST',
+        url: 'https://accounts.spotify.com/api/token',
+        jtiOverride: 'low-s-test-$i',
+      );
+      expect(JumoCryptoUtils.verifyDpopProofSignature(jwt), isTrue);
+
+      final sigBytes = _decodeB64UrlBytes(jwt.split('.')[2]);
+      expect(sigBytes.length, 64);
+      final sHex = sigBytes
+          .sublist(32, 64)
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+      final s = BigInt.parse(sHex, radix: 16);
+      expect(s.compareTo(BigInt.one) >= 0, isTrue);
+      expect(s.compareTo(halfN) <= 0, isTrue);
+    }
+  });
+
+  test('AuthDeviceCodeDialog.createDpopProofInIsolate works from instance holding a Timer', () async {
+    final holder = _TimerHolder();
+    try {
+      final pair = JumoCryptoUtils.generateP256KeyPair();
+      final jwt = await holder.mintProof(
+        privateKeyHex: pair['privateKeyHex']!,
+        publicKeyB64Url: pair['publicKey']!,
+        url: 'https://accounts.spotify.com/api/token',
+        nonce: 'nonce-123',
+      );
+      expect(JumoCryptoUtils.verifyDpopProofSignature(jwt), isTrue);
+    } finally {
+      holder.dispose();
+    }
+  });
+}
+
+class _TimerHolder {
+  final Timer _timer = Timer.periodic(const Duration(seconds: 60), (_) {});
+
+  Future<String> mintProof({
+    required String privateKeyHex,
+    required String publicKeyB64Url,
+    required String url,
+    String? nonce,
+  }) async {
+    Future<String> nested() async {
+      return AuthDeviceCodeDialog.createDpopProofInIsolate(
+        privateKeyHex: privateKeyHex,
+        publicKeyB64Url: publicKeyB64Url,
+        url: url,
+        nonce: nonce,
+      );
+    }
+
+    return nested();
+  }
+
+  void dispose() => _timer.cancel();
 }
