@@ -13,6 +13,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'package:wisp/features/dj/data/dj_constants.dart';
@@ -38,7 +39,6 @@ class _DJViewState extends State<DJView> {
   final ScrollController _scrollController = ScrollController();
 
   bool _isBlocked = false;
-  double _lastViewInsetsBottom = 0;
 
   late final Map<String, String> _randomSuggestions;
   late final String _randomTitle;
@@ -778,28 +778,11 @@ class _DJViewState extends State<DJView> {
       context.read<MetadataManager>(),
     );
 
-    final viewInsetsBottom =
-        isDesktop ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
-    final bottomPadding = isDesktop
-        ? 16.0
-        : (viewInsetsBottom > 0
-            ? viewInsetsBottom + 12.0
-            : mobileBottomBarPadding(context, extra: 16.0));
-
-    if (!isDesktop && viewInsetsBottom > _lastViewInsetsBottom) {
-      _scrollToBottom();
-    }
-    _lastViewInsetsBottom = viewInsetsBottom;
-
     return SafeArea(
       bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          16.0,
-          isDesktop ? 16.0 : 8.0,
-          16.0,
-          bottomPadding,
-        ),
+      child: _DJKeyboardInsetPadding(
+        isDesktop: isDesktop,
+        onKeyboardExpanded: _scrollToBottom,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -995,12 +978,9 @@ class _DJViewState extends State<DJView> {
                             suffixIcon: _isBlocked
                                 ? const Padding(
                                     padding: EdgeInsets.all(12.0),
-                                    child: SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                    child: WispSpinner(
+                                      size: 20,
+                                      strokeWidth: 2,
                                     ),
                                   )
                                 : GenericIconButton(
@@ -1056,6 +1036,53 @@ class _DJViewState extends State<DJView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DJKeyboardInsetPadding extends StatefulWidget {
+  final bool isDesktop;
+  final VoidCallback onKeyboardExpanded;
+  final Widget child;
+
+  const _DJKeyboardInsetPadding({
+    required this.isDesktop,
+    required this.onKeyboardExpanded,
+    required this.child,
+  });
+
+  @override
+  State<_DJKeyboardInsetPadding> createState() =>
+      _DJKeyboardInsetPaddingState();
+}
+
+class _DJKeyboardInsetPaddingState extends State<_DJKeyboardInsetPadding> {
+  double _lastViewInsetsBottom = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewInsetsBottom = widget.isDesktop
+        ? 0.0
+        : MediaQuery.viewInsetsOf(context).bottom;
+    final bottomPadding = widget.isDesktop
+        ? 16.0
+        : (viewInsetsBottom > 0
+              ? viewInsetsBottom + 12.0
+              : mobileBottomBarPadding(context, extra: 16.0));
+
+    if (!widget.isDesktop && viewInsetsBottom > _lastViewInsetsBottom) {
+      widget.onKeyboardExpanded();
+    }
+    _lastViewInsetsBottom = viewInsetsBottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16.0,
+        widget.isDesktop ? 16.0 : 8.0,
+        16.0,
+        bottomPadding,
+      ),
+      child: widget.child,
     );
   }
 }

@@ -219,8 +219,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
 
     final isMobile = isMobilePlatform;
     final padding = isMobile ? 20.0 : 16.0;
-    final folderState = context.watch<LibraryFolderState>();
-    final library = context.watch<LibraryState>();
+    final folderState = context.read<LibraryFolderState>();
+    final library = context.read<LibraryState>();
     final style = context.select<PreferencesProvider, AppStyle>(
       (p) => p.style,
     );
@@ -358,12 +358,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
-                      buildSortMenuButton(
-                        folderState,
-                        library,
-                        isMobile: false,
-                      ),
-                      buildRefreshButton(library),
+                      buildReactiveSortMenuButton(isMobile: false),
+                      buildReactiveRefreshButton(),
                       buildCreateMenuButton(isMobile: false),
                     ],
                   ),
@@ -373,21 +369,74 @@ class LibraryTabViewState extends State<LibraryTabView> {
               ],
             ),
           ),
-          if (library.isRefreshing)
-            const SizedBox(
-              height: 2,
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
+          buildRefreshingIndicator(),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: buildLibraryContent(padding),
+            child: buildReactiveEntriesBody(
+              (ctx, lib, folders, entries) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: buildLibraryContent(
+                  padding,
+                  libraryOverride: lib,
+                  folderStateOverride: folders,
+                  entriesOverride: entries,
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget buildRefreshingIndicator() => Selector<LibraryState, bool>(
+    selector: (_, library) => library.isRefreshing,
+    builder: (_, isRefreshing, _) => isRefreshing
+        ? const RepaintBoundary(
+            child: SizedBox(
+              height: 2,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          )
+        : const SizedBox.shrink(),
+  );
+
+  Widget buildReactiveRefreshButton() => Builder(
+    builder: (ctx) {
+      ctx.select<LibraryState, bool>((l) => l.isLoading || l.isRefreshing);
+      return _buildRefreshButton(ctx.read<LibraryState>());
+    },
+  );
+
+  Widget buildReactiveSortMenuButton({required bool isMobile}) => Builder(
+    builder: (ctx) => _buildSortMenuButton(
+      ctx.watch<LibraryFolderState>(),
+      ctx.read<LibraryState>(),
+      isMobile: isMobile,
+    ),
+  );
+
+  Widget buildReactiveEntriesBody(
+    Widget Function(
+      BuildContext context,
+      LibraryState library,
+      LibraryFolderState folderState,
+      List<LibraryDisplayEntry> entries,
+    )
+    builder,
+  ) => Builder(
+    builder: (ctx) {
+      final library = ctx.watch<LibraryState>();
+      final folderState = ctx.watch<LibraryFolderState>();
+      final localState = _maybeWatchLocalPlaylists(ctx);
+      final entries = buildLibraryDisplayEntries(
+        library: library,
+        folderState: folderState,
+        localPlaylistState: localState,
+        view: _selectedTab,
+      );
+      return builder(ctx, library, folderState, entries);
+    },
+  );
 
   Widget buildTabChips() => _buildTabChips();
   Widget buildRefreshButton(LibraryState library) => _buildRefreshButton(library);
@@ -656,16 +705,22 @@ class LibraryTabViewState extends State<LibraryTabView> {
     );
   }
 
-  Widget buildLibraryContent(double padding) {
-    final library = context.read<LibraryState>();
-    final folderState = context.read<LibraryFolderState>();
-    final localState = _maybeWatchLocalPlaylists(context);
-    final entries = buildLibraryDisplayEntries(
-      library: library,
-      folderState: folderState,
-      localPlaylistState: localState,
-      view: _selectedTab,
-    );
+  Widget buildLibraryContent(
+    double padding, {
+    LibraryState? libraryOverride,
+    LibraryFolderState? folderStateOverride,
+    List<LibraryDisplayEntry>? entriesOverride,
+  }) {
+    final library = libraryOverride ?? context.read<LibraryState>();
+    final folderState = folderStateOverride ?? context.read<LibraryFolderState>();
+    final entries =
+        entriesOverride ??
+        buildLibraryDisplayEntries(
+          library: library,
+          folderState: folderState,
+          localPlaylistState: _maybeWatchLocalPlaylists(context),
+          view: _selectedTab,
+        );
 
     if (_error != null && entries.isEmpty) {
       return _buildErrorWidget(_error!, () => forceRefresh());

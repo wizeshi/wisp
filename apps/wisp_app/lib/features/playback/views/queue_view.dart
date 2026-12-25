@@ -131,15 +131,14 @@ class _QueueViewState extends State<QueueView> {
   }
 
   Widget _buildQueueContent() {
-    return Selector<WispAudioHandler, (String, List<GenericSong>, int, bool)>(
+    return Selector<WispAudioHandler, (String, List<GenericSong>, int)>(
       selector: (context, player) => (
         player.playbackContext?.name ?? '',
         player.queueTracks,
         player.currentIndex,
-        player.isPlaying,
       ),
       builder: (context, data, child) {
-        final (contextName, queue, currentIndex, isPlaying) = data;
+        final (contextName, queue, currentIndex) = data;
         final player = context.read<WispAudioHandler>();
 
         return Container(
@@ -154,7 +153,7 @@ class _QueueViewState extends State<QueueView> {
               Expanded(
                 child: queue.isEmpty
                     ? _buildEmptyState()
-                    : _buildQueueList(player, queue, currentIndex, isPlaying),
+                    : _buildQueueList(player, queue, currentIndex),
               ),
             ],
           ),
@@ -257,7 +256,6 @@ class _QueueViewState extends State<QueueView> {
     WispAudioHandler player,
     List<GenericSong> queue,
     int currentIndex,
-    bool isPlaying,
   ) {
     final libraryState = context.read<LibraryState>();
     final visibleQueueIndices = _buildWrappedQueueIndices(
@@ -277,64 +275,65 @@ class _QueueViewState extends State<QueueView> {
       return _buildEmptyState();
     }
 
-    return WispReorderableListView.builder(
-      scrollController: widget.scrollController,
-      padding: widget.listPadding ?? const EdgeInsets.symmetric(horizontal: 24),
-      itemCount: visibleQueueIndices.length,
-      buildDefaultDragHandles: false,
-      onReorder: (oldIndex, newIndex) {
-        if (visibleQueueIndices.length <= 1 || oldIndex == newIndex) return;
-        final targetListIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
-        final hasValidCurrent =
-            currentIndex >= 0 && currentIndex < queue.length;
-        final effectiveTarget = widget.includeCurrentTrack
-            ? (hasValidCurrent
-                  ? targetListIndex.clamp(1, queue.length - 1)
-                  : targetListIndex)
-            : (hasValidCurrent ? targetListIndex + 1 : targetListIndex);
-        if (widget.includeCurrentTrack && oldIndex == effectiveTarget) return;
+    return RepaintBoundary(
+      child: WispReorderableListView.builder(
+        scrollController: widget.scrollController,
+        padding: widget.listPadding ?? const EdgeInsets.symmetric(horizontal: 24),
+        itemCount: visibleQueueIndices.length,
+        buildDefaultDragHandles: false,
+        onReorder: (oldIndex, newIndex) {
+          if (visibleQueueIndices.length <= 1 || oldIndex == newIndex) return;
+          final targetListIndex = newIndex > oldIndex ? newIndex - 1 : newIndex;
+          final hasValidCurrent =
+              currentIndex >= 0 && currentIndex < queue.length;
+          final effectiveTarget = widget.includeCurrentTrack
+              ? (hasValidCurrent
+                    ? targetListIndex.clamp(1, queue.length - 1)
+                    : targetListIndex)
+              : (hasValidCurrent ? targetListIndex + 1 : targetListIndex);
+          if (widget.includeCurrentTrack && oldIndex == effectiveTarget) return;
 
-        final queueOldIndex = visibleQueueIndices[oldIndex];
-        if (queueOldIndex == currentIndex) return;
-        final queueNewIndex = WispAudioHandler.computeWrappedReorderTargetIndex(
-          queueLength: queue.length,
-          currentIndex: currentIndex,
-          oldQueueIndex: queueOldIndex,
-          targetVisualOffset: effectiveTarget,
-        );
-        context.read<PlaybackCoordinator>().reorderQueue(
-          queueOldIndex,
-          queueNewIndex,
-        );
-      },
-      proxyDecorator: (child, index, animation) {
-        final colors = context.colors;
-        return Material(
-          color: Colors.transparent,
-          elevation: 4,
-          shadowColor: colors.shadow.withValues(
-            alpha: colors.isDark ? 0.5 : 0.18,
-          ),
-          borderRadius: BorderRadius.circular(8),
-          child: child,
-        );
-      },
-      itemBuilder: (context, listIndex) {
-        final queueIndex = visibleQueueIndices[listIndex];
-        final track = queue[queueIndex];
-        final isCurrentTrack = queueIndex == currentIndex;
+          final queueOldIndex = visibleQueueIndices[oldIndex];
+          if (queueOldIndex == currentIndex) return;
+          final queueNewIndex = WispAudioHandler.computeWrappedReorderTargetIndex(
+            queueLength: queue.length,
+            currentIndex: currentIndex,
+            oldQueueIndex: queueOldIndex,
+            targetVisualOffset: effectiveTarget,
+          );
+          context.read<PlaybackCoordinator>().reorderQueue(
+            queueOldIndex,
+            queueNewIndex,
+          );
+        },
+        proxyDecorator: (child, index, animation) {
+          final colors = context.colors;
+          return Material(
+            color: Colors.transparent,
+            elevation: 4,
+            shadowColor: colors.shadow.withValues(
+              alpha: colors.isDark ? 0.5 : 0.18,
+            ),
+            borderRadius: BorderRadius.circular(8),
+            child: child,
+          );
+        },
+        itemBuilder: (context, listIndex) {
+          final queueIndex = visibleQueueIndices[listIndex];
+          final track = queue[queueIndex];
+          final isCurrentTrack = queueIndex == currentIndex;
 
-        return _buildQueueItem(
-          key: ValueKey('${track.id}_$queueIndex'),
-          track: track,
-          queueIndex: queueIndex,
-          listIndex: listIndex,
-          isCurrentTrack: isCurrentTrack,
-          isPlaying: isPlaying,
-          player: player,
-          libraryState: libraryState,
-        );
-      },
+          return _buildQueueItem(
+            key: ValueKey('${track.id}_$queueIndex'),
+            track: track,
+            queueIndex: queueIndex,
+            listIndex: listIndex,
+            isCurrentTrack: isCurrentTrack,
+            player: player,
+            libraryState: libraryState,
+          );
+        },
+      ),
     );
   }
 
@@ -344,7 +343,6 @@ class _QueueViewState extends State<QueueView> {
     required int queueIndex,
     required int listIndex,
     required bool isCurrentTrack,
-    required bool isPlaying,
     required WispAudioHandler player,
     required LibraryState libraryState,
   }) {
@@ -370,24 +368,11 @@ class _QueueViewState extends State<QueueView> {
       );
     }
 
-    final Widget itemContent = Container(
-      decoration: BoxDecoration(
-        color: isCurrentTrack
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        border: isCurrentTrack
-            ? Border.all(
-                color: Theme.of(
-                  context,
-                ).colorScheme.primary.withValues(alpha: 0.3),
-              )
-            : null,
-      ),
-      child: TrackRow(
+    Widget buildTrackRow(bool rowIsPlaying) {
+      return TrackRow(
         track: track,
         isCurrentOverride: isCurrentTrack,
-        isPlayingOverride: isCurrentTrack && isPlaying,
+        isPlayingOverride: isCurrentTrack && rowIsPlaying,
         playIconLocation: PlayIconLocation.art,
         showAlbumName:
             widget.showAlbumNameOverride ?? (_isDesktop && album != null),
@@ -479,7 +464,29 @@ class _QueueViewState extends State<QueueView> {
                       ),
                     )
                   : const SizedBox(width: 32)),
+      );
+    }
+
+    final Widget itemContent = Container(
+      decoration: BoxDecoration(
+        color: isCurrentTrack
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: isCurrentTrack
+            ? Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: 0.3),
+              )
+            : null,
       ),
+      child: isCurrentTrack
+          ? Selector<WispAudioHandler, bool>(
+              selector: (_, p) => p.isPlaying,
+              builder: (context, isPlaying, _) => buildTrackRow(isPlaying),
+            )
+          : buildTrackRow(false),
     );
 
     if (widget.showDragHandle) {

@@ -8,6 +8,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 
 import 'mobile_settings_components.dart';
@@ -155,11 +156,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
 
     switch (_status) {
       case _UpdateCheckStatus.loading:
-        trailing = const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        );
+        trailing = const WispSpinner(size: 18, strokeWidth: 2);
       case _UpdateCheckStatus.upToDate:
         final label = isPreRelease ? 'Pre-Release' : 'Up to date';
         subtitle = 'Version $cleanVersion · $label';

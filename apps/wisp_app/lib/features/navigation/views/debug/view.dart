@@ -2714,7 +2714,7 @@ class SimpleTrackRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         color: colors.surface,
       ),
-      clipBehavior: Clip.antiAliasWithSaveLayer,
+      clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [

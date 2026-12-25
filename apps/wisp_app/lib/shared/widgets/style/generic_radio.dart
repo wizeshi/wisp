@@ -45,52 +45,50 @@ class GenericRadio<T> extends StatelessWidget {
         activeColor ?? Theme.of(context).colorScheme.primary;
     final cursor = enabled ? SystemMouseCursors.click : SystemMouseCursors.basic;
 
-    switch (effectiveStyle) {
-      case AppStyle.AppleMusic:
-        return CupertinoRadio<T>(
-          value: value,
-          enabled: enabled,
-          activeColor: effectiveActiveColor,
-          mouseCursor: cursor,
-        );
-      case AppStyle.Original:
-        Widget radio = M3ERadio<T>(
-          value: value,
-          groupValue: groupValue,
-          onChanged: enabled ? onChanged : null,
-        );
-        return Builder(
-          builder: (innerContext) {
-            final m3eTheme = M3ETheme.of(innerContext);
-            final overridden = activeColor != null
-                ? M3EColorScheme.fromColorScheme(
-                    Theme.of(innerContext).colorScheme.copyWith(
-                      primary: activeColor,
-                    ),
-                  )
-                : m3eTheme.colorScheme;
-            return M3ETheme(
-              data: m3eTheme.copyWith(
-                colorScheme: overridden,
-                radioTheme: m3eTheme.radioTheme.copyWith(
-                  targetSize: 32,
-                  hitSize: 28,
-                ),
+    final Widget result = switch (effectiveStyle) {
+      AppStyle.AppleMusic => CupertinoRadio<T>(
+        value: value,
+        enabled: enabled,
+        activeColor: effectiveActiveColor,
+        mouseCursor: cursor,
+      ),
+      AppStyle.Original => Builder(
+        builder: (innerContext) {
+          final m3eTheme = M3ETheme.of(innerContext);
+          final overridden = activeColor != null
+              ? M3EColorScheme.fromColorScheme(
+                  Theme.of(innerContext).colorScheme.copyWith(
+                    primary: activeColor,
+                  ),
+                )
+              : m3eTheme.colorScheme;
+          return M3ETheme(
+            data: m3eTheme.copyWith(
+              colorScheme: overridden,
+              radioTheme: m3eTheme.radioTheme.copyWith(
+                targetSize: 32,
+                hitSize: 28,
               ),
-              child: radio,
-            );
-          },
-        );
-      case AppStyle.Spotify:
-        return Radio<T>(
-          value: value,
-          enabled: enabled,
-          activeColor: effectiveActiveColor,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.compact,
-          mouseCursor: cursor,
-        );
-    }
+            ),
+            child: M3ERadio<T>(
+              value: value,
+              groupValue: groupValue,
+              onChanged: enabled ? onChanged : null,
+            ),
+          );
+        },
+      ),
+      AppStyle.Spotify => Radio<T>(
+        value: value,
+        enabled: enabled,
+        activeColor: effectiveActiveColor,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        mouseCursor: cursor,
+      ),
+    };
+
+    return RepaintBoundary(child: result);
   }
 }
 
@@ -131,12 +129,14 @@ class GenericHorizontalRadioGroup<T> extends StatelessWidget {
             right: 0,
             height: _radioSlotHeight,
             child: IgnorePointer(
-              child: CustomPaint(
-                key: const ValueKey('generic-horizontal-radio-connector'),
-                painter: _HorizontalRadioDottedConnectorPainter(
-                  count: options.length,
-                  color: colors.border,
-                  radioClearance: radioClearance,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: const ValueKey('generic-horizontal-radio-connector'),
+                  painter: _HorizontalRadioDottedConnectorPainter(
+                    count: options.length,
+                    color: colors.border,
+                    radioClearance: radioClearance,
+                  ),
                 ),
               ),
             ),

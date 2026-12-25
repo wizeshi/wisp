@@ -14,6 +14,7 @@ import 'package:wisp/shared/widgets/artwork/liked_songs_art.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
 import 'package:wisp/shared/widgets/display/hover_underline.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import '../view.dart'
@@ -963,11 +964,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                     ? null
                     : widget.onRefreshRecommendations,
                 icon: widget.isLoadingRecommendations
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const WispSpinner(size: 14, strokeWidth: 2)
                     : const Icon(Icons.refresh, size: 16),
                 label: const Text('Refresh'),
               ),
@@ -985,40 +982,38 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
               song.id,
             );
 
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: TrackRow(
-                track: song,
-                style: AppStyle.Original,
-                viewContext: widget.recommendationsViewContext ?? widget.viewContext,
-                index: null,
-                playIconLocation: PlayIconLocation.art,
-                showAlbumName: true,
-                showDuration: false,
-                trailing: GenericFilledButton(
-                  onPressed: (isAdding || isAdded)
-                      ? null
-                      : () => widget.onAddRecommendedTrack(song),
-                  child: isAdding
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(isAdded ? 'Added' : 'Add'),
-                ),
-                onTap: widget.onPlayRecommendedTrack != null
-                    ? () => widget.onPlayRecommendedTrack!(song)
-                    : null,
-                onPlayPause: widget.onPlayRecommendedTrack != null
-                    ? () => widget.onPlayRecommendedTrack!(song)
-                    : null,
-                onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-                onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-                onSecondaryTapDown: (details) => widget.onTrackContextMenu(
-                  context,
-                  song,
-                  details.globalPosition,
+            return RepaintBoundary(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: TrackRow(
+                  track: song,
+                  style: AppStyle.Original,
+                  viewContext: widget.recommendationsViewContext ?? widget.viewContext,
+                  index: null,
+                  playIconLocation: PlayIconLocation.art,
+                  showAlbumName: true,
+                  showDuration: false,
+                  trailing: GenericFilledButton(
+                    onPressed: (isAdding || isAdded)
+                        ? null
+                        : () => widget.onAddRecommendedTrack(song),
+                    child: isAdding
+                        ? const WispSpinner(size: 14, strokeWidth: 2)
+                        : Text(isAdded ? 'Added' : 'Add'),
+                  ),
+                  onTap: widget.onPlayRecommendedTrack != null
+                      ? () => widget.onPlayRecommendedTrack!(song)
+                      : null,
+                  onPlayPause: widget.onPlayRecommendedTrack != null
+                      ? () => widget.onPlayRecommendedTrack!(song)
+                      : null,
+                  onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                  onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
+                  onSecondaryTapDown: (details) => widget.onTrackContextMenu(
+                    context,
+                    song,
+                    details.globalPosition,
+                  ),
                 ),
               ),
             );

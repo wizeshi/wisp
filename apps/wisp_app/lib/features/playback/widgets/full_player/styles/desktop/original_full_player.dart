@@ -62,6 +62,8 @@ class _OriginalDesktopFullScreenPlayerState
   final ValueNotifier<bool> _controlsVisibleNotifier = ValueNotifier<bool>(true);
   DateTime? _lastHoverResetAt;
   final Map<String, Future<String?>> _canvasUrlFutureCache = {};
+  PlaybackCoordinator? _coordinatorRef;
+  PreferencesProvider? _prefsRef;
 
   Future<String?>? _getCanvasUrlFuture(
     MetadataManager metadataManager,
@@ -129,8 +131,32 @@ class _OriginalDesktopFullScreenPlayerState
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    try {
+      final coordinator = context.read<PlaybackCoordinator>();
+      if (!identical(_coordinatorRef, coordinator)) {
+        _coordinatorRef?.removeListener(_syncRotationWithPlayback);
+        _coordinatorRef = coordinator;
+        _coordinatorRef?.addListener(_syncRotationWithPlayback);
+      }
+    } catch (_) {}
+    try {
+      final prefs = context.read<PreferencesProvider>();
+      if (!identical(_prefsRef, prefs)) {
+        _prefsRef?.removeListener(_syncRotationWithPlayback);
+        _prefsRef = prefs;
+        _prefsRef?.addListener(_syncRotationWithPlayback);
+      }
+    } catch (_) {}
+    _syncRotationWithPlayback();
+  }
+
+  @override
   void dispose() {
     _inactivityTimer?.cancel();
+    _coordinatorRef?.removeListener(_syncRotationWithPlayback);
+    _prefsRef?.removeListener(_syncRotationWithPlayback);
     AppNavigation.instance.fullPlayerDesktopMode.removeListener(
       _handleNavigationModeChanged,
     );
@@ -185,6 +211,7 @@ class _OriginalDesktopFullScreenPlayerState
         _currentMode = targetMode;
         _lastSessionMode = targetMode;
       });
+      _syncRotationWithPlayback();
       _resetInactivityTimer();
     }
   }
@@ -196,6 +223,7 @@ class _OriginalDesktopFullScreenPlayerState
       _currentMode = mode;
       _lastSessionMode = mode;
     });
+    _syncRotationWithPlayback();
 
     final targetNavMode = switch (mode) {
       OriginalDesktopMode.lyrics => FullPlayerDesktopMode.lyrics,
@@ -256,43 +284,6 @@ class _OriginalDesktopFullScreenPlayerState
     final currentTrack = context.select<global_audio_player.WispAudioHandler, GenericSong?>(
       (p) => p.currentTrack,
     );
-    final isPlaying = context.select<PlaybackCoordinator, bool>(
-      (c) => c.effectiveIsPlaying,
-    );
-
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.rotatingAlbumArtFullScreen,
-      ),
-    );
-    final shouldRotate = _shouldRotateVinyl(
-      isPlaying: isPlaying,
-      freezeWhenUnfocused: freezeWhenUnfocused,
-    );
-
-    // Reactively start or pause vinyl rotation
-    if (shouldRotate) {
-      if (!_vinylRotationController.isAnimating) {
-        _vinylRotationController.repeat();
-      }
-    } else {
-      if (_vinylRotationController.isAnimating) {
-        _vinylRotationController.stop(canceled: false);
-      }
-    }
-
-    // Reactively move tonearm
-    if (isPlaying) {
-      if (_tonearmController.status != AnimationStatus.forward &&
-          _tonearmController.status != AnimationStatus.completed) {
-        _tonearmController.forward();
-      }
-    } else {
-      if (_tonearmController.status != AnimationStatus.reverse &&
-          _tonearmController.status != AnimationStatus.dismissed) {
-        _tonearmController.reverse();
-      }
-    }
 
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     final useCanvas = context.select<PreferencesProvider, bool>(
@@ -469,24 +460,26 @@ class _OriginalDesktopFullScreenPlayerState
       ),
     );
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: _controlsVisibleNotifier,
-      child: topBarContent,
-      builder: (context, visible, child) {
-        return IgnorePointer(
-          ignoring: !visible,
-          child: AnimatedSlide(
-            offset: visible ? Offset.zero : const Offset(0, -1),
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: AnimatedOpacity(
-              opacity: visible ? 1 : 0,
-              duration: const Duration(milliseconds: 220),
-              child: child,
+    return RepaintBoundary(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _controlsVisibleNotifier,
+        child: topBarContent,
+        builder: (context, visible, child) {
+          return IgnorePointer(
+            ignoring: !visible,
+            child: AnimatedSlide(
+              offset: visible ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: visible ? 1 : 0,
+                duration: const Duration(milliseconds: 220),
+                child: child,
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 

@@ -35,7 +35,7 @@ class _HoverUnderlineState extends State<HoverUnderline> {
       child: GestureDetector(
         onTap: widget.onTap,
         onSecondaryTapDown: widget.onSecondaryTapDown,
-        child: widget.builder(_isHovering),
+        child: RepaintBoundary(child: widget.builder(_isHovering)),
       ),
     );
   }

@@ -181,25 +181,23 @@ class _HoverPlayOverlayState extends State<CardHoverPlayOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final parentHovering = HoverRegion.of(context) ?? false;
+    final parentHovering = HoverRegion.of(context);
+    final hasParentRegion = parentHovering != null;
     final visible =
         widget.showOnMobile ||
-        (isDesktopPlatform && (_isHovering || parentHovering));
+        (isDesktopPlatform && (hasParentRegion ? parentHovering : _isHovering));
 
-    return MouseRegion(
-      opaque: false,
-      onEnter: (_) => _setHovering(true),
-      onExit: (_) => _setHovering(false),
-      child: Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        alignment: widget.alignment,
-        children: [
-          widget.child,
-          Align(
-            alignment: widget.alignment,
-            child: Padding(
-              padding: widget.padding,
+    final stack = Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      alignment: widget.alignment,
+      children: [
+        widget.child,
+        Align(
+          alignment: widget.alignment,
+          child: Padding(
+            padding: widget.padding,
+            child: RepaintBoundary(
               child: AnimatedOpacity(
                 opacity: visible ? 1 : 0,
                 duration: const Duration(milliseconds: 120),
@@ -219,8 +217,19 @@ class _HoverPlayOverlayState extends State<CardHoverPlayOverlay> {
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+
+    if (hasParentRegion) {
+      return stack;
+    }
+
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => _setHovering(true),
+      onExit: (_) => _setHovering(false),
+      child: stack,
     );
   }
 }
@@ -293,10 +302,12 @@ class HoverVisible extends StatelessWidget {
       }
       return builder!(context);
     }
-    return AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 120),
-      child: IgnorePointer(ignoring: !visible, child: child),
+    return RepaintBoundary(
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 120),
+        child: IgnorePointer(ignoring: !visible, child: child),
+      ),
     );
   }
 }

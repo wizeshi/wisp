@@ -437,74 +437,66 @@ class EntityContextMenus {
       ),
       customTrailingBuilder: (tileCtx) {
         final mutedColor = tileCtx.colors.textMuted;
-        final localState = tileCtx.read<LocalPlaylistState>();
-        final isLocal = localState.isLocalPlaylistId(playlist.id);
-        if (isLocal) {
-          final inPlaylist = localState.hasTrack(playlist.id, track.id);
-          return Icon(
-            inPlaylist ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: inPlaylist ? activeIconColor : mutedColor,
-            size: 20,
-          );
-        }
-
-        final libraryState = tileCtx.watch<LibraryState>();
-        final current = libraryState.playlists.firstWhere(
-          (p) => p.id == playlist.id,
-          orElse: () => playlist,
+        final isLocal = tileCtx.read<LocalPlaylistState>().isLocalPlaylistId(
+          playlist.id,
         );
-
-        final trackIndex = libraryState.getPlaylistTrackIndex(current.id);
-        final songs = current.songs;
-        final clean =
-            track.id.contains(':') ? track.id.split(':').last : track.id;
-
-        if (trackIndex != null && trackIndex.tracks.isNotEmpty) {
-          if (trackIndex.containsTrack(track.id)) {
-            return Icon(Icons.check_circle, color: activeIconColor, size: 20);
-          }
-          final total = current.total ?? trackIndex.tracks.length;
-          if (total <= trackIndex.tracks.length) {
-            return Icon(
-              Icons.radio_button_unchecked,
-              color: mutedColor,
+        if (isLocal) {
+          return Selector<LocalPlaylistState, bool>(
+            selector: (_, local) => local.hasTrack(playlist.id, track.id),
+            builder: (_, inPlaylist, _) => Icon(
+              inPlaylist ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: inPlaylist ? activeIconColor : mutedColor,
               size: 20,
-            );
-          }
-          return Icon(
-            Icons.remove_circle_outline,
-            color: mutedColor,
-            size: 20,
+            ),
           );
         }
 
-        if (songs != null && songs.isNotEmpty) {
-          final inPlaylist = songs.any((s) {
-            final sClean = s.id.contains(':') ? s.id.split(':').last : s.id;
-            return s.id == track.id || sClean == clean;
-          });
-          if (inPlaylist) {
-            return Icon(Icons.check_circle, color: activeIconColor, size: 20);
-          }
-          final total = current.total ?? songs.length;
-          if (total <= songs.length) {
-            return Icon(
+        return Selector<LibraryState, int>(
+          selector: (_, libraryState) {
+            final current = libraryState.playlists.firstWhere(
+              (p) => p.id == playlist.id,
+              orElse: () => playlist,
+            );
+
+            final trackIndex = libraryState.getPlaylistTrackIndex(current.id);
+            final songs = current.songs;
+            final clean = track.id.contains(':')
+                ? track.id.split(':').last
+                : track.id;
+
+            if (trackIndex != null && trackIndex.tracks.isNotEmpty) {
+              if (trackIndex.containsTrack(track.id)) return 1;
+              final total = current.total ?? trackIndex.tracks.length;
+              return total <= trackIndex.tracks.length ? 0 : 2;
+            }
+
+            if (songs != null && songs.isNotEmpty) {
+              final inPlaylist = songs.any((s) {
+                final sClean = s.id.contains(':')
+                    ? s.id.split(':').last
+                    : s.id;
+                return s.id == track.id || sClean == clean;
+              });
+              if (inPlaylist) return 1;
+              final total = current.total ?? songs.length;
+              return total <= songs.length ? 0 : 2;
+            }
+
+            return 0;
+          },
+          builder: (_, status, _) => switch (status) {
+            1 => Icon(Icons.check_circle, color: activeIconColor, size: 20),
+            2 => Icon(
+              Icons.remove_circle_outline,
+              color: mutedColor,
+              size: 20,
+            ),
+            _ => Icon(
               Icons.radio_button_unchecked,
               color: mutedColor,
               size: 20,
-            );
-          }
-          return Icon(
-            Icons.remove_circle_outline,
-            color: mutedColor,
-            size: 20,
-          );
-        }
-
-        return Icon(
-          Icons.radio_button_unchecked,
-          color: mutedColor,
-          size: 20,
+            ),
+          },
         );
       },
       onSelected: (ctx) async {

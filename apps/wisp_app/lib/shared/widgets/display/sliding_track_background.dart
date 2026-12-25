@@ -40,7 +40,8 @@ class _SlidingTrackBackgroundState extends State<SlidingTrackBackground> {
   Widget build(BuildContext context) {
     final slideDirection = _slideDirection;
 
-    return AnimatedSwitcher(
+    return RepaintBoundary(
+      child: AnimatedSwitcher(
       duration: widget.duration,
       switchInCurve: Curves.easeInOutCubic,
       switchOutCurve: Curves.easeInOutCubic,
@@ -77,8 +78,9 @@ class _SlidingTrackBackgroundState extends State<SlidingTrackBackground> {
         key: ValueKey<String>(
           '${widget.transitionToken}-${widget.trackId ?? 'null'}',
         ),
-        child: widget.child,
+        child: RepaintBoundary(child: widget.child),
       ),
+    ),
     );
   }
 }

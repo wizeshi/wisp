@@ -650,54 +650,57 @@ class _DesktopContextMenuDialogState extends State<_DesktopContextMenuDialog> {
               left: levelState.position.dx,
               top: levelState.position.dy,
               width: _menuWidth,
-              child: MouseRegion(
-                onEnter: (_) {
-                  _hoveredLevels.add(levelState.level);
-                  _closeSubmenuTimer?.cancel();
-                  _pendingHoverTimer?.cancel();
-                },
-                onExit: (_) {
-                  _hoveredLevels.remove(levelState.level);
-                },
-                child: Material(
-                  color: context.colors.surfaceElevated,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: context.colors.borderSubtle),
-                  ),
-                  elevation: 14,
-                  clipBehavior: Clip.antiAlias,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: levelState.maxHeight ?? double.infinity,
+              child: RepaintBoundary(
+                key: ValueKey('menu_level_${levelState.level}'),
+                child: MouseRegion(
+                  onEnter: (_) {
+                    _hoveredLevels.add(levelState.level);
+                    _closeSubmenuTimer?.cancel();
+                    _pendingHoverTimer?.cancel();
+                  },
+                  onExit: (_) {
+                    _hoveredLevels.remove(levelState.level);
+                  },
+                  child: Material(
+                    color: context.colors.surfaceElevated,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      side: BorderSide(color: context.colors.borderSubtle),
                     ),
-                    child: WispSingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: _menuVerticalPadding,
+                    elevation: 14,
+                    clipBehavior: Clip.antiAlias,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: levelState.maxHeight ?? double.infinity,
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final action in levelState.actions)
-                            _DesktopActionTile(
-                              action: action,
-                              onHovered: (rowRect) {
-                                _onActionHovered(
-                                  level: levelState.level,
-                                  action: action,
-                                  rowRect: rowRect,
-                                );
-                              },
-                              onExit: (rowRect) {
-                                if (!action.hasChildren) return;
-                                _scheduleSubmenuClose(
-                                  level: levelState.level,
-                                  parentRowRect: rowRect,
-                                );
-                              },
-                              onTap: () => _onActionSelected(action),
-                            ),
-                        ],
+                      child: WispSingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: _menuVerticalPadding,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final action in levelState.actions)
+                              _DesktopActionTile(
+                                action: action,
+                                onHovered: (rowRect) {
+                                  _onActionHovered(
+                                    level: levelState.level,
+                                    action: action,
+                                    rowRect: rowRect,
+                                  );
+                                },
+                                onExit: (rowRect) {
+                                  if (!action.hasChildren) return;
+                                  _scheduleSubmenuClose(
+                                    level: levelState.level,
+                                    parentRowRect: rowRect,
+                                  );
+                                },
+                                onTap: () => _onActionSelected(action),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

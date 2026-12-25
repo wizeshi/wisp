@@ -50,7 +50,7 @@ class DesktopSpotifyHome extends StatelessWidget {
                   children: List.generate(itemsPerRow, (col) {
                     final index = row * itemsPerRow + col;
                     final item = index < cards.length
-                        ? cards[index]
+                        ? RepaintBoundary(child: cards[index])
                         : const SizedBox.shrink();
                     if (col == itemsPerRow - 1) {
                       return Expanded(child: item);

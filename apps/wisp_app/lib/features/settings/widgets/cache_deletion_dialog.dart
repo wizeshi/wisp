@@ -12,6 +12,7 @@ import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class _CacheCategory {
@@ -354,13 +355,10 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
                     vertical: 10,
                   ),
                   child: _isDeleting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                      ? const WispSpinner(
+                          size: 16,
+                          strokeWidth: 2,
+                          color: Colors.white,
                         )
                       : Text(deleteLabel),
                 ),

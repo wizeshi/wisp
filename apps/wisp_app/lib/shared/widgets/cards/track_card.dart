@@ -27,7 +27,6 @@ class TrackCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingTrack(track.id);
     return GenericCard(
       title: track.title,
       subtitle: track.artists.map((artist) => artist.name).join(', '),
@@ -37,7 +36,7 @@ class TrackCard extends StatelessWidget {
         fallbackIcon: Icons.music_note,
         semanticLabel: 'Artwork for ${track.title}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingTrack(track.id),
       onTap: onTap,
       onPlay: onPlay,
       onLongPress: onLongPress,

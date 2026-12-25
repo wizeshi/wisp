@@ -1440,26 +1440,25 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     final wrappedContent = Stack(
       children: [
         content,
-        Positioned(
-          top: isDesktop ? 0.0 : MediaQuery.paddingOf(context).top,
-          left: 0,
-          right: 0,
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _isRefreshing && !showLoadingSpinner ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 200),
-              child: SizedBox(
-                height: 2,
-                child: LinearProgressIndicator(
-                  backgroundColor: Colors.transparent,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Theme.of(context).colorScheme.primary.withValues(alpha: 0.7),
+        if (_isRefreshing && !showLoadingSpinner)
+          Positioned(
+            top: isDesktop ? 0.0 : MediaQuery.paddingOf(context).top,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: SizedBox(
+                  height: 2,
+                  child: LinearProgressIndicator(
+                    backgroundColor: Colors.transparent,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      Theme.of(context).colorScheme.primary.withValues(alpha: 0.7),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
 

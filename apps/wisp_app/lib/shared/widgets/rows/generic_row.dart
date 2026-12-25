@@ -15,6 +15,8 @@ class GenericRow extends StatelessWidget {
 
   final bool isPlaying;
 
+  final bool Function(BuildContext)? isPlayingSelector;
+
   final VoidCallback onTap;
 
   final VoidCallback? onPlay;
@@ -42,6 +44,7 @@ class GenericRow extends StatelessWidget {
     this.subtitle,
     required this.artwork,
     this.isPlaying = false,
+    this.isPlayingSelector,
     required this.onTap,
     this.onPlay,
     this.onDoubleTap,
@@ -66,12 +69,14 @@ class GenericRow extends StatelessWidget {
       child: AspectRatio(
         aspectRatio: 1,
         child: playPosition == GenericRowPlayPosition.cover
-            ? CoverPlayOverlay(
-                isPlaying: isPlaying,
-                onPressed: onPlay,
-                iconSize: height * 0.42,
-                waveformSize: height * 0.32,
-                child: artwork,
+            ? Builder(
+                builder: (context) => CoverPlayOverlay(
+                  isPlaying: isPlayingSelector?.call(context) ?? isPlaying,
+                  onPressed: onPlay,
+                  iconSize: height * 0.42,
+                  waveformSize: height * 0.32,
+                  child: artwork,
+                ),
               )
             : artwork,
       ),
@@ -157,9 +162,11 @@ class GenericRow extends StatelessWidget {
                       Builder(
                         builder: (context) {
                           final visible = HoverRegion.of(context) ?? false;
+                          final effectiveIsPlaying =
+                              isPlayingSelector?.call(context) ?? isPlaying;
                           return PlaybackAffordance(
                             visible: visible,
-                            isPlaying: isPlaying,
+                            isPlaying: effectiveIsPlaying,
                             onPressed: onPlay,
                           );
                         },

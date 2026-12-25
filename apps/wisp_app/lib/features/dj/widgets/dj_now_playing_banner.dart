@@ -132,10 +132,9 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (widget.isPlaying) ...[
-                                  AnimatedBuilder(
-                                    animation: _pulseAnimation,
-                                    builder: (_, _) => Opacity(
-                                      opacity: _pulseAnimation.value,
+                                  RepaintBoundary(
+                                    child: FadeTransition(
+                                      opacity: _pulseAnimation,
                                       child: Container(
                                         width: 6,
                                         height: 6,

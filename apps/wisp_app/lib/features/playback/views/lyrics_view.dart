@@ -58,7 +58,10 @@ class _LyricsViewState extends State<LyricsView>
   List<ValueNotifier<LyricsFrame>> _lineTimingNotifiers = [];
 
   LyricsSyncMode _syncMode = LyricsSyncMode.word;
-  bool _autoScrollEnabled = true;
+  final ValueNotifier<bool> _autoScrollEnabledNotifier =
+      ValueNotifier<bool>(true);
+  bool get _autoScrollEnabled => _autoScrollEnabledNotifier.value;
+  set _autoScrollEnabled(bool value) => _autoScrollEnabledNotifier.value = value;
   bool _wasAutoScrollEnabledBeforeUnfocus = true;
   int _currentLineIndex = -1;
   int _lastAutoScrollIndex = -1;
@@ -111,6 +114,11 @@ class _LyricsViewState extends State<LyricsView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    if (tickerEnabled != _tickerEnabled) {
+      _tickerEnabled = tickerEnabled;
+      _syncPositionTickerState();
+    }
     try {
       final coordinator = context.read<PlaybackCoordinator>();
       if (!identical(_coordinatorRef, coordinator)) {
@@ -129,6 +137,7 @@ class _LyricsViewState extends State<LyricsView>
     _detachClock();
     _positionTicker?.dispose();
     _scrollController.dispose();
+    _autoScrollEnabledNotifier.dispose();
     _clearLineAllocations();
     _delayController.dispose();
     super.dispose();
@@ -142,7 +151,10 @@ class _LyricsViewState extends State<LyricsView>
     _lineKeys = [];
   }
 
+  bool _tickerEnabled = true;
+
   bool get _shouldRunPositionTicker {
+    if (!_tickerEnabled) return false;
     final lyrics = _activeLyrics;
     if (_playerRef == null ||
         lyrics == null ||
@@ -257,9 +269,9 @@ class _LyricsViewState extends State<LyricsView>
     if (_syncMode == LyricsSyncMode.unsynced) return;
     final visible = _isCurrentLineVisible();
     if (!visible && _autoScrollEnabled) {
-      setState(() => _autoScrollEnabled = false);
+      _autoScrollEnabled = false;
     } else if (visible && !_autoScrollEnabled) {
-      setState(() => _autoScrollEnabled = true);
+      _autoScrollEnabled = true;
     }
   }
 
@@ -674,17 +686,19 @@ class _LyricsViewState extends State<LyricsView>
   void _handleDelayChanged(String value) {
     final parsed = double.tryParse(value.trim());
     if (parsed == null) return;
-    setState(() {
-      _lyricsDelaySeconds = parsed;
-    });
+    _lyricsDelaySeconds = parsed;
+    if (_activeLyrics != null) {
+      _updateCurrentLine(_activeLyrics!, _effectivePositionMs());
+    }
     _saveLyricsDelay();
   }
 
   void _resetDelay() {
-    setState(() {
-      _lyricsDelaySeconds = 0.0;
-      _delayController.text = '0.0';
-    });
+    _lyricsDelaySeconds = 0.0;
+    _delayController.text = '0.0';
+    if (_activeLyrics != null) {
+      _updateCurrentLine(_activeLyrics!, _effectivePositionMs());
+    }
     _saveLyricsDelay();
   }
 
@@ -695,10 +709,11 @@ class _LyricsViewState extends State<LyricsView>
     try {
       final delay = await lyricsCartridge.getDelaySeconds(trackId);
       if (!mounted) return;
-      setState(() {
-        _lyricsDelaySeconds = delay;
-        _delayController.text = delay.toStringAsFixed(1);
-      });
+      _lyricsDelaySeconds = delay;
+      _delayController.text = delay.toStringAsFixed(1);
+      if (_activeLyrics != null) {
+        _updateCurrentLine(_activeLyrics!, _effectivePositionMs());
+      }
     } catch (e) {
       logger.e('[Views/Lyrics] Error loading lyrics delay', error: e);
     }
@@ -868,7 +883,13 @@ class _LyricsViewState extends State<LyricsView>
           );
         }
 
-        final content = _buildLyricsContent(track, player, backgroundColor, ink);
+        final content = _buildLyricsContent(
+          context,
+          track,
+          player,
+          backgroundColor,
+          ink,
+        );
 
         final backgroundLayer = widget.transparentBackground
             ? const SizedBox.shrink()
@@ -910,10 +931,18 @@ class _LyricsViewState extends State<LyricsView>
                           if (!widget.hideHeader)
                             Padding(
                               padding: const EdgeInsets.only(right: 12),
-                              child: Consumer<LyricsCartridge>(
-                                builder: (context, lyricsCartridge, _) =>
+                              child: Selector<
+                                LyricsCartridge,
+                                (LyricsFetchState, LyricsFetchState, bool)
+                              >(
+                                selector: (_, c) => (
+                                  c.getState(track, LyricsSyncMode.word),
+                                  c.getState(track, LyricsSyncMode.line),
+                                  c.hasCustomLyrics(track),
+                                ),
+                                builder: (context, _, _) =>
                                     _buildLyricsControls(
-                                  lyricsCartridge,
+                                  context.read<LyricsCartridge>(),
                                   track,
                                   isCompact: true,
                                   ink: appBarInk,
@@ -959,12 +988,21 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   Widget _buildLyricsContent(
+    BuildContext context,
     GenericSong track,
     WispAudioHandler player,
     Color backgroundColor,
     Color ink,
   ) {
-    final lyricsCartridge = context.watch<LyricsCartridge>();
+    final lyricsCartridge = context.read<LyricsCartridge>();
+    context.select<LyricsCartridge, (bool, bool, LyricsFetchState, double)>(
+      (c) => (
+        c.isInitialized,
+        c.hasSources,
+        c.getState(track, _syncMode),
+        c.getDelaySecondsCached(track.id),
+      ),
+    );
 
     if (_trackId != track.id) {
       _trackId = track.id;
@@ -1176,7 +1214,7 @@ class _LyricsViewState extends State<LyricsView>
                               _resumeAutoScrollTimer?.cancel();
                               if (_autoScrollEnabled &&
                                   _syncMode != LyricsSyncMode.unsynced) {
-                                setState(() => _autoScrollEnabled = false);
+                                _autoScrollEnabled = false;
                               }
                             }
                           } else if (notification is UserScrollNotification) {
@@ -1185,7 +1223,7 @@ class _LyricsViewState extends State<LyricsView>
                               _resumeAutoScrollTimer?.cancel();
                               if (_autoScrollEnabled &&
                                   _syncMode != LyricsSyncMode.unsynced) {
-                                setState(() => _autoScrollEnabled = false);
+                                _autoScrollEnabled = false;
                               }
                             } else {
                               _userInteracting = false;
@@ -1198,7 +1236,7 @@ class _LyricsViewState extends State<LyricsView>
                                         _syncMode == LyricsSyncMode.unsynced) {
                                       return;
                                     }
-                                    setState(() => _autoScrollEnabled = true);
+                                    _autoScrollEnabled = true;
                                     if (_currentLineIndex >= 0) {
                                       _scrollToLine(_currentLineIndex);
                                     }
@@ -1218,7 +1256,7 @@ class _LyricsViewState extends State<LyricsView>
                                         _syncMode == LyricsSyncMode.unsynced) {
                                       return;
                                     }
-                                    setState(() => _autoScrollEnabled = true);
+                                    _autoScrollEnabled = true;
                                     if (_currentLineIndex >= 0) {
                                       _scrollToLine(_currentLineIndex);
                                     }
@@ -1308,65 +1346,74 @@ class _LyricsViewState extends State<LyricsView>
                   );
                 },
               ),
-              if (!_autoScrollEnabled &&
-                  _currentLineIndex >= 0 &&
-                  _syncMode != LyricsSyncMode.unsynced)
-                Positioned(
-                  bottom: _isMobile ? 24 : 32,
-                  right: _isMobile ? 20 : 32,
-                  child: Material(
-                    elevation: 4,
-                    borderRadius: BorderRadius.circular(20),
-                    color: context.colors.isDark
-                        ? ink.withValues(alpha: 0.2)
-                        : context.colors.surfaceElevated.withValues(
-                            alpha: 0.92,
-                          ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () {
-                        _resumeAutoScrollTimer?.cancel();
-                        setState(() => _autoScrollEnabled = true);
-                        if (_currentLineIndex >= 0) {
-                          _scrollToLine(_currentLineIndex);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
+              Positioned(
+                bottom: _isMobile ? 24 : 32,
+                right: _isMobile ? 20 : 32,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _autoScrollEnabledNotifier,
+                  builder: (context, autoScrollEnabled, _) {
+                    if (autoScrollEnabled ||
+                        _currentLineIndex < 0 ||
+                        _syncMode == LyricsSyncMode.unsynced) {
+                      return const SizedBox.shrink();
+                    }
+                    return RepaintBoundary(
+                      child: Material(
+                        elevation: 4,
+                        borderRadius: BorderRadius.circular(20),
+                        color: context.colors.isDark
+                            ? ink.withValues(alpha: 0.2)
+                            : context.colors.surfaceElevated.withValues(
+                                alpha: 0.92,
+                              ),
+                        child: InkWell(
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: ink.withValues(alpha: 0.22),
-                            width: 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.keyboard_arrow_down,
-                              size: 16,
-                              color: ink,
+                          onTap: () {
+                            _resumeAutoScrollTimer?.cancel();
+                            _autoScrollEnabled = true;
+                            if (_currentLineIndex >= 0) {
+                              _scrollToLine(_currentLineIndex);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Sync',
-                              style: TextStyle(
-                                color: ink,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.2,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: ink.withValues(alpha: 0.22),
+                                width: 1,
                               ),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.keyboard_arrow_down,
+                                  size: 16,
+                                  color: ink,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Sync',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
+              ),
               if (_isDesktop)
                 Positioned(
                   left: 32,

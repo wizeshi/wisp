@@ -19,7 +19,6 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
   ) {
     final colors = context.colors;
     final primary = Theme.of(context).colorScheme.primary;
-    final entries = buildLibraryEntries(context);
 
     Widget buildCategoryRow(LibraryView tab, String label, IconData icon) {
       final isSelected = selectedTab == tab;
@@ -80,19 +79,13 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                         ),
                       ),
                     ),
-                    buildSortMenuButton(folderState, library, isMobile: true),
+                    buildReactiveSortMenuButton(isMobile: true),
                     buildCreateMenuButton(isMobile: true),
                   ],
                 ),
               ),
             ),
-            if (library.isRefreshing)
-              const SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 2,
-                  child: LinearProgressIndicator(minHeight: 2),
-                ),
-              ),
+            SliverToBoxAdapter(child: buildRefreshingIndicator()),
             SliverToBoxAdapter(
               child: Column(
                 children: [
@@ -124,23 +117,26 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                 ],
               ),
             ),
-            if (errorMessage != null && entries.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: buildErrorWidget(errorMessage!, () => forceRefresh()),
-              )
-            else if (library.isLoading && entries.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (entries.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: buildEmptyState(emptyMessageFor(selectedTab)),
-              )
-            else
-              SliverPadding(
+            buildReactiveEntriesBody((ctx, lib, folders, entries) {
+              if (errorMessage != null && entries.isEmpty) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: buildErrorWidget(errorMessage!, () => forceRefresh()),
+                );
+              }
+              if (lib.isLoading && entries.isEmpty) {
+                return const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (entries.isEmpty) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: buildEmptyState(emptyMessageFor(selectedTab)),
+                );
+              }
+              return SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 sliver: SliverGrid(
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -155,7 +151,8 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                     childCount: entries.length,
                   ),
                 ),
-              ),
+              );
+            }),
             const MobileBottomPaddingSliver(extra: 16),
           ],
         ),

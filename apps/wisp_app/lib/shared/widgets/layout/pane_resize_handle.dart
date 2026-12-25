@@ -24,28 +24,30 @@ class _PaneResizeHandleState extends State<PaneResizeHandle> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) {
-        if (!_hovering) setState(() => _hovering = true);
-      },
-      onExit: (_) {
-        if (_hovering) setState(() => _hovering = false);
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragUpdate: (details) => widget.onResize(details.delta.dx),
-        child: SizedBox(
-          width: 8,
-          child: widget.drawSeparator
-              ? Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    width: _hovering ? 2 : 1,
-                    color: _hovering ? colors.border : colors.borderSubtle,
-                  ),
-                )
-              : null,
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) {
+          if (!_hovering) setState(() => _hovering = true);
+        },
+        onExit: (_) {
+          if (_hovering) setState(() => _hovering = false);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragUpdate: (details) => widget.onResize(details.delta.dx),
+          child: SizedBox(
+            width: 8,
+            child: widget.drawSeparator
+                ? Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      width: _hovering ? 2 : 1,
+                      color: _hovering ? colors.border : colors.borderSubtle,
+                    ),
+                  )
+                : null,
+          ),
         ),
       ),
     );

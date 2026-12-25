@@ -434,14 +434,16 @@ class _OriginalDesktopPlayPauseButton extends StatelessWidget {
             : tokens.playIcon;
 
         if (isLoading) {
-          return SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: M3EProgressIndicator.circularWavy(
-                size: 26,
-                strokeWidth: 2.5,
-                color: primaryColor,
+          return RepaintBoundary(
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: M3EProgressIndicator.circularWavy(
+                  size: 26,
+                  strokeWidth: 2.5,
+                  color: primaryColor,
+                ),
               ),
             ),
           );

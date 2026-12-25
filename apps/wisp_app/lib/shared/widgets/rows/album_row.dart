@@ -122,10 +122,6 @@ class AlbumRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingAlbum(
-      albumId: album.id,
-      albumTitle: album.title,
-    );
     return GenericRow(
       width: width,
       height: height,
@@ -144,7 +140,10 @@ class AlbumRow extends StatelessWidget {
         fallbackIcon: Icons.album,
         semanticLabel: 'Artwork for ${album.title}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingAlbum(
+        albumId: album.id,
+        albumTitle: album.title,
+      ),
       onTap: () => AppNavigation.instance.openSharedList(
         context,
         id: album.id,

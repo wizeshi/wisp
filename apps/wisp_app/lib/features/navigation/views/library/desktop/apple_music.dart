@@ -17,7 +17,6 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
   ) {
     final colors = context.colors;
     final primary = Theme.of(context).colorScheme.primary;
-    final entries = buildLibraryEntries(context);
 
     Widget buildSegment(LibraryView view, String label) {
       final selected = selectedTab == view;
@@ -47,30 +46,6 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
       );
     }
 
-    Widget body;
-    if (errorMessage != null && entries.isEmpty) {
-      body = buildErrorWidget(errorMessage!, () => forceRefresh());
-    } else if (library.isLoading && entries.isEmpty) {
-      body = const Center(child: CircularProgressIndicator());
-    } else if (entries.isEmpty) {
-      body = buildEmptyState(emptyMessageFor(selectedTab));
-    } else {
-      body = GridView.builder(
-        key: ValueKey('library-apple-desktop-${selectedTab.name}'),
-        controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(28, 16, 28, 28),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 200,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-          childAspectRatio: 0.78,
-        ),
-        itemCount: entries.length,
-        itemBuilder: (context, index) =>
-            buildGridCardForEntry(context, entries[index]),
-      );
-    }
-
     return SafeArea(
       bottom: false,
       child: Column(
@@ -94,8 +69,8 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
                         ),
                       ),
                     ),
-                    buildSortMenuButton(folderState, library, isMobile: false),
-                    buildRefreshButton(library),
+                    buildReactiveSortMenuButton(isMobile: false),
+                    buildReactiveRefreshButton(),
                     buildCreateMenuButton(isMobile: false),
                   ],
                 ),
@@ -118,16 +93,38 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
             ),
           ),
           Divider(height: 1, color: colors.borderSubtle),
-          if (library.isRefreshing)
-            const SizedBox(
-              height: 2,
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
+          buildRefreshingIndicator(),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: body,
-            ),
+            child: buildReactiveEntriesBody((ctx, lib, folders, entries) {
+              Widget body;
+              if (errorMessage != null && entries.isEmpty) {
+                body = buildErrorWidget(errorMessage!, () => forceRefresh());
+              } else if (lib.isLoading && entries.isEmpty) {
+                body = const Center(child: CircularProgressIndicator());
+              } else if (entries.isEmpty) {
+                body = buildEmptyState(emptyMessageFor(selectedTab));
+              } else {
+                body = GridView.builder(
+                  key: ValueKey('library-apple-desktop-${selectedTab.name}'),
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(28, 16, 28, 28),
+                  gridDelegate:
+                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 200,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        childAspectRatio: 0.78,
+                      ),
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) =>
+                      buildGridCardForEntry(context, entries[index]),
+                );
+              }
+              return AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: body,
+              );
+            }),
           ),
         ],
       ),

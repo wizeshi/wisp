@@ -18,6 +18,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart'
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
 
@@ -55,7 +56,19 @@ class FullPlayerLyricsSection extends StatelessWidget {
       );
     }
 
-    final lyricsCartridge = context.watch<LyricsCartridge>();
+    final lyricsCartridge = context.read<LyricsCartridge>();
+    context.select<
+      LyricsCartridge,
+      (bool, bool, LyricsFetchState, LyricsFetchState, LyricsFetchState)
+    >(
+      (c) => (
+        c.isInitialized,
+        c.hasSources,
+        c.getState(currentTrack, LyricsSyncMode.word),
+        c.getState(currentTrack, LyricsSyncMode.line),
+        c.getState(currentTrack, LyricsSyncMode.unsynced),
+      ),
+    );
     final syncedState = lyricsCartridge.getState(
       currentTrack,
       LyricsSyncMode.word,
@@ -119,7 +132,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
     }
 
     if (isLoading) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      return const Center(child: WispSpinner(strokeWidth: 2));
     }
     if (lyrics == null || lyrics.lines.isEmpty) {
       final noCartridges = !lyricsCartridge.hasSources;
@@ -211,6 +224,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   bool _freezeWhenUnfocused = false;
   BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
   bool _throttleFocused = false;
+  bool _tickerEnabled = true;
   int _currentLineIndex = -1;
   Set<int> _currentActiveIndices = {};
   int? _previousWaitingDotsIndex;
@@ -241,6 +255,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
     try {
       final coordinator = context.read<PlaybackCoordinator>();
       if (!identical(_coordinatorRef, coordinator)) {
@@ -282,7 +297,8 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
 
   void _onClockTick() {
     if (!mounted) return;
-    if (!(_coordinatorRef?.effectiveIsPlaying ?? false) ||
+    if (!_tickerEnabled ||
+        !(_coordinatorRef?.effectiveIsPlaying ?? false) ||
         widget.lyricsRenderMode == LyricsSyncMode.unsynced ||
         (_freezeWhenUnfocused &&
             _backgroundBehavior == BackgroundWidgetBehavior.pause &&
@@ -300,6 +316,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
         _backgroundBehavior == BackgroundWidgetBehavior.pause &&
         !AppFocusService.instance.isFocused.value;
     final canTick =
+        _tickerEnabled &&
         isPlaying &&
         widget.lyricsRenderMode != LyricsSyncMode.unsynced &&
         !pausedForFocus;

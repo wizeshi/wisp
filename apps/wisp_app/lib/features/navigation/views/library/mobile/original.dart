@@ -16,47 +16,6 @@ extension MobileOriginalLibraryStyle on LibraryTabViewState {
     double padding,
   ) {
     final colors = context.colors;
-    final entries = buildLibraryEntries(context);
-
-    Widget body;
-    if (errorMessage != null && entries.isEmpty) {
-      body = buildErrorWidget(errorMessage!, () => forceRefresh());
-    } else if (library.isLoading && entries.isEmpty) {
-      body = const Center(child: CircularProgressIndicator());
-    } else if (entries.isEmpty) {
-      body = buildEmptyState(emptyMessageFor(selectedTab));
-    } else {
-      body = RefreshIndicator(
-        onRefresh: () => forceRefresh(),
-        child: WispListView.builder(
-          key: ValueKey('library-original-mobile-${selectedTab.name}'),
-          controller: scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            16,
-            4,
-            16,
-            mobileBottomBarPadding(context, extra: 16),
-          ),
-          itemCount: entries.length,
-          itemBuilder: (context, index) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Material(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: buildEntryTile(
-                context,
-                entries[index],
-                padding: 12,
-                folderState: folderState,
-                enableDesktopDrag: false,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
     return SafeArea(
       bottom: false,
@@ -87,7 +46,7 @@ extension MobileOriginalLibraryStyle on LibraryTabViewState {
                           ),
                         ),
                       ),
-                      buildSortMenuButton(folderState, library, isMobile: true),
+                      buildReactiveSortMenuButton(isMobile: true),
                       buildCreateMenuButton(isMobile: true),
                     ],
                   ),
@@ -97,16 +56,53 @@ extension MobileOriginalLibraryStyle on LibraryTabViewState {
               ),
             ),
           ),
-          if (library.isRefreshing)
-            const SizedBox(
-              height: 2,
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
+          buildRefreshingIndicator(),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: body,
-            ),
+            child: buildReactiveEntriesBody((ctx, lib, folders, entries) {
+              Widget body;
+              if (errorMessage != null && entries.isEmpty) {
+                body = buildErrorWidget(errorMessage!, () => forceRefresh());
+              } else if (lib.isLoading && entries.isEmpty) {
+                body = const Center(child: CircularProgressIndicator());
+              } else if (entries.isEmpty) {
+                body = buildEmptyState(emptyMessageFor(selectedTab));
+              } else {
+                body = RefreshIndicator(
+                  onRefresh: () => forceRefresh(),
+                  child: WispListView.builder(
+                    key: ValueKey('library-original-mobile-${selectedTab.name}'),
+                    controller: scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      4,
+                      16,
+                      mobileBottomBarPadding(context, extra: 16),
+                    ),
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: buildEntryTile(
+                          context,
+                          entries[index],
+                          padding: 12,
+                          folderState: folders,
+                          enableDesktopDrag: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: body,
+              );
+            }),
           ),
         ],
       ),

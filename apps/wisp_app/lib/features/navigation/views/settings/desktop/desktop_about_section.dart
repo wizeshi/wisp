@@ -9,6 +9,7 @@ import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 
 import 'desktop_settings_components.dart';
@@ -195,11 +196,7 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
               subtitleColor: isUpdateAvailable ? orange : colors.textSecondary,
               showChevron: isUpdateAvailable,
               trailing: _status == _UpdateCheckStatus.loading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const WispSpinner(size: 16, strokeWidth: 2)
                   : null,
               onTap: isUpdateAvailable
                   ? () => launchExternalSettingsUrl(

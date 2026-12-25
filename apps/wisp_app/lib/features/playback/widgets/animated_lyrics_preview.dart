@@ -58,11 +58,9 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
   void didUpdateWidget(covariant AnimatedLyricsPreviewList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.resetKey != _currentResetKey) {
-      setState(() {
-        _currentResetKey = widget.resetKey;
-        _items = List<LyricsLine>.from(widget.lines);
-        _listKey = GlobalKey<AnimatedListState>();
-      });
+      _currentResetKey = widget.resetKey;
+      _items = List<LyricsLine>.from(widget.lines);
+      _listKey = GlobalKey<AnimatedListState>();
       return;
     }
 
@@ -100,7 +98,7 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
     if (_isShiftForward(_items, newLines)) {
       final listState = _listKey.currentState;
       if (listState == null) {
-        setState(() => _items = List<LyricsLine>.from(newLines));
+        _items = List<LyricsLine>.from(newLines);
         return;
       }
 
@@ -108,19 +106,16 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
       final previousLength = _items.length;
       final newTailLine = newLines.last;
 
-      setState(() {
-        _items.removeAt(0);
-        for (var i = 0; i < _items.length; i++) {
-          _items[i] = newLines[i];
-        }
-        _items.add(newTailLine);
-      });
+      _items.removeAt(0);
+      for (var i = 0; i < _items.length; i++) {
+        _items[i] = newLines[i];
+      }
+      _items.add(newTailLine);
 
       listState.removeItem(
         0,
-        (context, animation) => RepaintBoundary(
-          child: _buildAnimatedItem(removedLine, animation, isRemoving: true),
-        ),
+        (context, animation) =>
+            _buildAnimatedItem(removedLine, animation, isRemoving: true),
         duration: widget.duration,
       );
 
@@ -132,10 +127,8 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
       return;
     }
 
-    setState(() {
-      _items = List<LyricsLine>.from(newLines);
-      _listKey = GlobalKey<AnimatedListState>();
-    });
+    _items = List<LyricsLine>.from(newLines);
+    _listKey = GlobalKey<AnimatedListState>();
   }
 
   Widget _buildAnimatedItem(
@@ -237,13 +230,11 @@ class _AnimatedLyricsPreviewListState extends State<AnimatedLyricsPreviewList> {
       physics: const NeverScrollableScrollPhysics(),
       initialItemCount: _items.length,
       itemBuilder: (context, index, animation) {
-        return RepaintBoundary(
-          child: _buildAnimatedItem(
-            _items[index],
-            animation,
-            isRemoving: false,
-            isFirst: index == 0,
-          ),
+        return _buildAnimatedItem(
+          _items[index],
+          animation,
+          isRemoving: false,
+          isFirst: index == 0,
         );
       },
     );

@@ -438,7 +438,7 @@ class GenericIconButton extends StatelessWidget {
         child: m3eButton,
       );
 
-      return m3eButton;
+      return RepaintBoundary(child: m3eButton);
     }
 
     // Material mode (Spotify)
@@ -606,6 +606,10 @@ class _HoverableCupertinoIconButtonState
         onLongPress: widget.onLongPress,
         child: button,
       );
+    }
+
+    if (widget.hoverColor != null) {
+      return RepaintBoundary(child: button);
     }
 
     return button;
@@ -957,7 +961,7 @@ class GenericFilledButton extends StatelessWidget {
           child: circularButton,
         );
 
-        return circularButton;
+        return RepaintBoundary(child: circularButton);
       }
 
       final extractedRadius = switch (shape) {
@@ -1012,7 +1016,7 @@ class GenericFilledButton extends StatelessWidget {
         );
       }
 
-      return button;
+      return RepaintBoundary(child: button);
     }
 
     // Material mode (Spotify)
@@ -1928,7 +1932,7 @@ class GenericButton extends StatelessWidget {
         );
       }
 
-      return button;
+      return RepaintBoundary(child: button);
     }
 
     // Material mode (Spotify)

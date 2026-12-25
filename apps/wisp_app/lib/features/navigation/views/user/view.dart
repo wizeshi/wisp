@@ -358,29 +358,28 @@ class UserDetailViewState extends State<UserDetailView> {
       final wrappedContent = Stack(
         children: [
           content,
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _isRefreshing && user != null ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                child: SizedBox(
-                  height: 2,
-                  child: LinearProgressIndicator(
-                    backgroundColor: Colors.transparent,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withValues(alpha: 0.7),
+          if (_isRefreshing && user != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: SizedBox(
+                    height: 2,
+                    child: LinearProgressIndicator(
+                      backgroundColor: Colors.transparent,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.7),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       );
 

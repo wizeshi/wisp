@@ -251,9 +251,11 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
             ),
           ),
           if (libraryState.isRefreshing && entries.isNotEmpty)
-            const SizedBox(
-              height: 2,
-              child: LinearProgressIndicator(minHeight: 2),
+            const RepaintBoundary(
+              child: SizedBox(
+                height: 2,
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
             ),
           Expanded(
             child: _buildGridContent(

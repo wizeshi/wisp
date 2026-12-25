@@ -88,10 +88,6 @@ class ArtistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingArtist(
-      artistId: artist.id,
-      artistName: artist.name,
-    );
     return GenericCard(
       title: artist.name,
       subtitle: subtitle ?? 'Artist',
@@ -102,7 +98,10 @@ class ArtistCard extends StatelessWidget {
         fallbackIcon: Icons.person,
         semanticLabel: 'Photo of ${artist.name}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingArtist(
+        artistId: artist.id,
+        artistName: artist.name,
+      ),
       isPinned: artist.isPinned,
       onTap: () => AppNavigation.instance.openArtist(
         context,

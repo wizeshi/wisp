@@ -95,6 +95,28 @@ dynamic _decryptEcdhAesGcmWorker(Map<String, dynamic> params) {
   return parseJson ? jsonDecode(decryptedText) : decryptedText;
 }
 
+Future<String> _runCreateDpopProofIsolate({
+  required String privateKeyHex,
+  required String publicKeyB64Url,
+  required String method,
+  required String url,
+  String? nonce,
+}) {
+  return Isolate.run(
+    () => JumoCryptoUtils.createDpopProof(
+      privateKeyHex: privateKeyHex,
+      publicKeyB64Url: publicKeyB64Url,
+      method: method,
+      url: url,
+      nonce: nonce,
+    ),
+  );
+}
+
+Future<dynamic> _runDecryptEcdhAesGcmIsolate(Map<String, dynamic> params) {
+  return Isolate.run(() => _decryptEcdhAesGcmWorker(params));
+}
+
 /// Configures and installs the standardized `wisp.*` host bridges into a JavaScript runtime.
 class JsCartridgeBridge {
   JsCartridgeBridge._();
@@ -747,14 +769,12 @@ class JsCartridgeBridge {
           final method = (map['method'] as String?) ?? 'POST';
           final url = map['url'] as String;
           final nonce = map['nonce'] as String?;
-          final proof = await Isolate.run(
-            () => JumoCryptoUtils.createDpopProof(
-              privateKeyHex: privateKeyHex,
-              publicKeyB64Url: publicKey,
-              method: method,
-              url: url,
-              nonce: nonce,
-            ),
+          final proof = await _runCreateDpopProofIsolate(
+            privateKeyHex: privateKeyHex,
+            publicKeyB64Url: publicKey,
+            method: method,
+            url: url,
+            nonce: nonce,
           );
           if (cbId != null) {
             resolveJsCallback(runtime, cbId, {'proof': proof});
@@ -787,9 +807,7 @@ class JsCartridgeBridge {
             'parseJson': map['parseJson'] as bool? ?? true,
           };
 
-          final result = await Isolate.run(
-            () => _decryptEcdhAesGcmWorker(params),
-          );
+          final result = await _runDecryptEcdhAesGcmIsolate(params);
 
           if (cbId != null) {
             resolveJsCallback(runtime, cbId, {'result': result});

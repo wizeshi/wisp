@@ -18,6 +18,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
 import 'package:wisp_shared/wisp_shared.dart';
@@ -264,11 +265,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                   onPressed:
                       _service.isCheckingAllUpdates ? null : _handleCheckAll,
                   icon: _service.isCheckingAllUpdates
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const WispSpinner(size: 18, strokeWidth: 2)
                       : const Icon(Icons.system_update_alt_rounded),
                 );
               },
@@ -279,142 +276,150 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
               tooltip: 'Refresh status',
               onPressed: _service.isRefreshing ? null : _service.refreshAll,
               icon: _service.isRefreshing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const WispSpinner(size: 18, strokeWidth: 2)
                   : const Icon(Icons.refresh_rounded),
             ),
           ),
           const SizedBox(width: 8),
         ],
       ),
-      body: Consumer<PreferencesProvider>(
-        builder: (context, prefs, _) {
-          return ListenableBuilder(
-            listenable: _service,
-            builder: (context, _) {
-              final allOrdered = YouTubeCartridge.resolveEngineOrder(
-                prefs.youtubeEngineOrder,
-                prefs.disabledYouTubeEngines,
-                filterDisabled: false,
-              );
-              final supportedEngines = allOrdered
-                  .where(YouTubeCartridge.isEngineSupportedOnCurrentPlatform)
-                  .toList();
-              final unsupportedEngines = allOrdered
-                  .where((e) => !YouTubeCartridge.isEngineSupportedOnCurrentPlatform(e))
-                  .toList();
+      body: Selector<PreferencesProvider, (List<String>, List<String>)>(
+        selector: (_, prefs) => (
+          prefs.youtubeEngineOrder,
+          prefs.disabledYouTubeEngines,
+        ),
+        builder: (context, _, _) {
+          final prefs = context.read<PreferencesProvider>();
+          final allOrdered = YouTubeCartridge.resolveEngineOrder(
+            prefs.youtubeEngineOrder,
+            prefs.disabledYouTubeEngines,
+            filterDisabled: false,
+          );
+          final supportedEngines = allOrdered
+              .where(YouTubeCartridge.isEngineSupportedOnCurrentPlatform)
+              .toList();
+          final unsupportedEngines = allOrdered
+              .where(
+                (e) => !YouTubeCartridge.isEngineSupportedOnCurrentPlatform(e),
+              )
+              .toList();
 
-              final hasCustomConfig = prefs.youtubeEngineOrder.isNotEmpty ||
-                  prefs.disabledYouTubeEngines.isNotEmpty;
-              final enabledCount = supportedEngines
-                  .where((e) => prefs.isYouTubeEngineEnabled(e.name))
-                  .length;
+          final hasCustomConfig = prefs.youtubeEngineOrder.isNotEmpty ||
+              prefs.disabledYouTubeEngines.isNotEmpty;
+          final enabledCount = supportedEngines
+              .where((e) => prefs.isYouTubeEngineEnabled(e.name))
+              .length;
 
-              final checkableCount = supportedEngines
-                  .where((e) => _service.snapshotFor(e).canCheckUpdates)
-                  .length;
+          if (isMobileLayout) {
+            return _buildMobileBody(
+              context,
+              prefs: prefs,
+              supportedEngines: supportedEngines,
+              unsupportedEngines: unsupportedEngines,
+              hasCustomConfig: hasCustomConfig,
+              enabledCount: enabledCount,
+            );
+          }
 
-              if (isMobileLayout) {
-                return _buildMobileBody(
-                  context,
-                  prefs: prefs,
-                  supportedEngines: supportedEngines,
-                  unsupportedEngines: unsupportedEngines,
-                  hasCustomConfig: hasCustomConfig,
-                  enabledCount: enabledCount,
-                );
-              }
-
-              return WispSingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  8,
-                  24,
-                  MediaQuery.paddingOf(context).bottom + 24,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeaderActions(
+          return WispSingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              24,
+              8,
+              24,
+              MediaQuery.paddingOf(context).bottom + 24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListenableBuilder(
+                  listenable: _service,
+                  builder: (context, _) {
+                    final checkableCount = supportedEngines
+                        .where((e) => _service.snapshotFor(e).canCheckUpdates)
+                        .length;
+                    return _buildHeaderActions(
                       context,
                       hasCustomConfig: hasCustomConfig,
                       hasCheckable: checkableCount > 0,
                       prefs: prefs,
-                    ),
-                    const SizedBox(height: 14),
-                    _buildSectionLabel(context, 'PRIORITY & ENGINES'),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Drag engines to change fallback order. Wisp tries enabled engines from top to bottom until a valid audio stream is returned.',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ReorderableListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: false,
-                      itemCount: supportedEngines.length,
-                      onReorderItem: (oldIndex, newIndex) {
-                        final nextSupported =
-                            List<YouTubeEngine>.from(supportedEngines);
-                        final moved = nextSupported.removeAt(oldIndex);
-                        nextSupported.insert(newIndex, moved);
-                        final nextFull = [
-                          ...nextSupported,
-                          ...unsupportedEngines,
-                        ].map((e) => e.name).toList();
-                        prefs.setYouTubeEngineOrder(nextFull);
-                        _invalidatePrefetch();
-                      },
-                      itemBuilder: (context, index) {
-                        final engine = supportedEngines[index];
-                        final snapshot = _service.snapshotFor(engine);
-                        final enabled = prefs.isYouTubeEngineEnabled(engine.name);
-                        return Padding(
-                          key: ValueKey('yt_engine_${engine.name}'),
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _buildEngineCard(
-                            context,
-                            index: index,
-                            snapshot: snapshot,
-                            enabled: enabled,
-                            onToggle: (nextValue) {
-                              if (!nextValue && enabled && enabledCount <= 1) {
-                                context.showWarningAlert(
-                                  'At least one YouTube engine must remain enabled.',
-                                );
-                                return;
-                              }
-                              prefs.setYouTubeEngineEnabled(
-                                engine.name,
-                                nextValue,
-                              );
-                              _invalidatePrefetch();
-                            },
-                          ),
-                        );
-                      },
-                    ),
-                    if (isDesktopPlatform) ...[
-                      const SizedBox(height: 14),
-                      _buildSectionLabel(context, 'SHARED RUNTIMES'),
-                      const SizedBox(height: 8),
-                      _buildSharedRuntimesCard(context),
-                    ],
-                    if (unsupportedEngines.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      _buildUnsupportedSection(context, unsupportedEngines),
-                    ],
-                  ],
+                    );
+                  },
                 ),
-              );
-            },
+                const SizedBox(height: 14),
+                _buildSectionLabel(context, 'PRIORITY & ENGINES'),
+                const SizedBox(height: 4),
+                Text(
+                  'Drag engines to change fallback order. Wisp tries enabled engines from top to bottom until a valid audio stream is returned.',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ReorderableListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  itemCount: supportedEngines.length,
+                  onReorderItem: (oldIndex, newIndex) {
+                    final nextSupported =
+                        List<YouTubeEngine>.from(supportedEngines);
+                    final moved = nextSupported.removeAt(oldIndex);
+                    nextSupported.insert(newIndex, moved);
+                    final nextFull = [
+                      ...nextSupported,
+                      ...unsupportedEngines,
+                    ].map((e) => e.name).toList();
+                    prefs.setYouTubeEngineOrder(nextFull);
+                    _invalidatePrefetch();
+                  },
+                  itemBuilder: (context, index) {
+                    final engine = supportedEngines[index];
+                    final enabled = prefs.isYouTubeEngineEnabled(engine.name);
+                    return _EngineSnapshotBuilder(
+                      key: ValueKey('yt_engine_${engine.name}'),
+                      service: _service,
+                      engine: engine,
+                      builder: (context, snapshot) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _buildEngineCard(
+                          context,
+                          index: index,
+                          snapshot: snapshot,
+                          enabled: enabled,
+                          onToggle: (nextValue) {
+                            if (!nextValue && enabled && enabledCount <= 1) {
+                              context.showWarningAlert(
+                                'At least one YouTube engine must remain enabled.',
+                              );
+                              return;
+                            }
+                            prefs.setYouTubeEngineEnabled(
+                              engine.name,
+                              nextValue,
+                            );
+                            _invalidatePrefetch();
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                if (isDesktopPlatform) ...[
+                  const SizedBox(height: 14),
+                  _buildSectionLabel(context, 'SHARED RUNTIMES'),
+                  const SizedBox(height: 8),
+                  ListenableBuilder(
+                    listenable: _service,
+                    builder: (context, _) => _buildSharedRuntimesCard(context),
+                  ),
+                ],
+                if (unsupportedEngines.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _buildUnsupportedSection(context, unsupportedEngines),
+                ],
+              ],
+            ),
           );
         },
       ),
@@ -431,10 +436,6 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
   }) {
     final colors = context.colors;
     final amber = colors.isDark ? Colors.amber : Colors.amber[800]!;
-    final updates = supportedEngines
-        .map(_service.snapshotFor)
-        .where((s) => s.hasUpdate && s.canUpdate)
-        .toList();
 
     return WispSingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -446,60 +447,69 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (updates.isNotEmpty)
-            Material(
-              color: amber.withValues(alpha: 0.12),
-              child: InkWell(
-                onTap: updates.length == 1
-                    ? () {
-                        final target = updates.first.engine;
-                        final idx = supportedEngines.indexOf(target);
-                        if (idx >= 0) {
-                          _showMobileEngineSheet(context, target, idx);
+          ListenableBuilder(
+            listenable: _service,
+            builder: (context, _) {
+              final updates = supportedEngines
+                  .map(_service.snapshotFor)
+                  .where((s) => s.hasUpdate && s.canUpdate)
+                  .toList();
+              if (updates.isEmpty) return const SizedBox.shrink();
+              return Material(
+                color: amber.withValues(alpha: 0.12),
+                child: InkWell(
+                  onTap: updates.length == 1
+                      ? () {
+                          final target = updates.first.engine;
+                          final idx = supportedEngines.indexOf(target);
+                          if (idx >= 0) {
+                            _showMobileEngineSheet(context, target, idx);
+                          }
                         }
-                      }
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.arrow_circle_up_rounded,
-                        size: 18,
-                        color: amber,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          updates.length == 1
-                              ? '${updates.first.displayName} update available'
-                              : '${updates.length} engine updates available',
-                          style: TextStyle(
-                            color: colors.isDark
-                                ? Colors.amber[200]
-                                : Colors.amber[900],
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.arrow_circle_up_rounded,
+                          size: 18,
+                          color: amber,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            updates.length == 1
+                                ? '${updates.first.displayName} update available'
+                                : '${updates.length} engine updates available',
+                            style: TextStyle(
+                              color: colors.isDark
+                                  ? Colors.amber[200]
+                                  : Colors.amber[900],
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                      if (updates.length == 1)
-                        Text(
-                          'View',
-                          style: TextStyle(
-                            color: amber,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                        if (updates.length == 1)
+                          Text(
+                            'View',
+                            style: TextStyle(
+                              color: amber,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
+          ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -557,39 +567,43 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
             },
             itemBuilder: (context, index) {
               final engine = supportedEngines[index];
-              final snapshot = _service.snapshotFor(engine);
               final enabled = prefs.isYouTubeEngineEnabled(engine.name);
               final showDivider = index < supportedEngines.length - 1;
-              return Column(
+              return _EngineSnapshotBuilder(
                 key: ValueKey('yt_engine_${engine.name}'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildMobileEngineRow(
-                    context,
-                    index: index,
-                    snapshot: snapshot,
-                    enabled: enabled,
-                    onTap: () => _showMobileEngineSheet(context, engine, index),
-                    onToggle: (nextValue) {
-                      if (!nextValue && enabled && enabledCount <= 1) {
-                        context.showWarningAlert(
-                          'At least one YouTube engine must remain enabled.',
-                        );
-                        return;
-                      }
-                      prefs.setYouTubeEngineEnabled(engine.name, nextValue);
-                      _invalidatePrefetch();
-                    },
-                  ),
-                  if (showDivider)
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      indent: 46,
-                      endIndent: 20,
-                      color: colors.borderSubtle,
+                service: _service,
+                engine: engine,
+                builder: (context, snapshot) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildMobileEngineRow(
+                      context,
+                      index: index,
+                      snapshot: snapshot,
+                      enabled: enabled,
+                      onTap: () =>
+                          _showMobileEngineSheet(context, engine, index),
+                      onToggle: (nextValue) {
+                        if (!nextValue && enabled && enabledCount <= 1) {
+                          context.showWarningAlert(
+                            'At least one YouTube engine must remain enabled.',
+                          );
+                          return;
+                        }
+                        prefs.setYouTubeEngineEnabled(engine.name, nextValue);
+                        _invalidatePrefetch();
+                      },
                     ),
-                ],
+                    if (showDivider)
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 46,
+                        endIndent: 20,
+                        color: colors.borderSubtle,
+                      ),
+                  ],
+                ),
               );
             },
           ),
@@ -598,7 +612,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
             const MobileSettingsSectionHeader('Shared Runtimes'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: _buildSharedRuntimesCard(context),
+              child: ListenableBuilder(
+                listenable: _service,
+                builder: (context, _) => _buildSharedRuntimesCard(context),
+              ),
             ),
           ],
           if (unsupportedEngines.isNotEmpty) ...[
@@ -1151,11 +1168,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         GenericButton.tonalIcon(
           onPressed: _service.isCheckingAllUpdates ? null : _handleCheckAll,
           icon: _service.isCheckingAllUpdates
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const WispSpinner(size: 14, strokeWidth: 2)
               : const Icon(Icons.system_update_alt_rounded, size: 16),
           label: Text(
             _service.isCheckingAllUpdates
@@ -1789,7 +1802,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           ],
         ),
         const SizedBox(height: 6),
-        LinearProgressIndicator(value: fraction),
+        RepaintBoundary(child: LinearProgressIndicator(value: fraction)),
       ],
     );
   }
@@ -1867,4 +1880,87 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         (label: 'Checking...', color: colors.textMuted),
     };
   }
+}
+
+class _EngineSnapshotBuilder extends StatefulWidget {
+  final YouTubeEnginesService service;
+  final YouTubeEngine engine;
+  final Widget Function(
+    BuildContext context,
+    YouTubeEngineSnapshot snapshot,
+  )
+  builder;
+
+  const _EngineSnapshotBuilder({
+    super.key,
+    required this.service,
+    required this.engine,
+    required this.builder,
+  });
+
+  @override
+  State<_EngineSnapshotBuilder> createState() => _EngineSnapshotBuilderState();
+}
+
+class _EngineSnapshotBuilderState extends State<_EngineSnapshotBuilder> {
+  late YouTubeEngineSnapshot _snapshot;
+  late Object _signature;
+
+  Object _sigOf(YouTubeEngineSnapshot s) => (
+    s.status,
+    s.installedVersion,
+    s.updateResult?.latestVersion,
+    s.hasUpdate,
+    s.canUpdate,
+    s.canCheckUpdates,
+    s.lastError,
+    s.lastTestResult,
+    s.lastTestSucceeded,
+    s.busyAction,
+    s.progress?.stage,
+    s.progress?.bytesReceived,
+    s.progress?.totalBytes,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _snapshot = widget.service.snapshotFor(widget.engine);
+    _signature = _sigOf(_snapshot);
+    widget.service.addListener(_onServiceChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EngineSnapshotBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) {
+      oldWidget.service.removeListener(_onServiceChanged);
+      widget.service.addListener(_onServiceChanged);
+    }
+    if (oldWidget.service != widget.service ||
+        oldWidget.engine != widget.engine) {
+      _snapshot = widget.service.snapshotFor(widget.engine);
+      _signature = _sigOf(_snapshot);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.service.removeListener(_onServiceChanged);
+    super.dispose();
+  }
+
+  void _onServiceChanged() {
+    final next = widget.service.snapshotFor(widget.engine);
+    final nextSig = _sigOf(next);
+    if (nextSig != _signature) {
+      setState(() {
+        _snapshot = next;
+        _signature = nextSig;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _snapshot);
 }

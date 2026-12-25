@@ -16,6 +16,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -975,27 +976,23 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                   ? null
                                                   : () => _handleLogin(auth),
                                               icon: isLoggingIn
-                                                  ? SizedBox(
-                                                      width: 16,
-                                                      height: 16,
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        color: auth.id ==
-                                                                'spotify'
-                                                            ? colors.onColor(
-                                                                colors.isDark
-                                                                    ? const Color(
-                                                                        0xFF1DB954,
-                                                                      )
-                                                                    : const Color(
-                                                                        0xFF159A43,
-                                                                      ),
-                                                              )
-                                                            : Theme.of(context)
-                                                                  .colorScheme
-                                                                  .onPrimary,
-                                                      ),
+                                                  ? WispSpinner(
+                                                      size: 16,
+                                                      strokeWidth: 2,
+                                                      color: auth.id ==
+                                                              'spotify'
+                                                          ? colors.onColor(
+                                                              colors.isDark
+                                                                  ? const Color(
+                                                                      0xFF1DB954,
+                                                                    )
+                                                                  : const Color(
+                                                                      0xFF159A43,
+                                                                    ),
+                                                            )
+                                                          : Theme.of(context)
+                                                                .colorScheme
+                                                                .onPrimary,
                                                     )
                                                   : const Icon(
                                                       Icons.login,

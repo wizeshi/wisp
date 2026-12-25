@@ -1795,7 +1795,9 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     String fallbackUrl,
     double topInset,
   ) {
-    return CanvasVideo(url: url, fallbackUrl: fallbackUrl);
+    return RepaintBoundary(
+      child: CanvasVideo(url: url, fallbackUrl: fallbackUrl),
+    );
   }
 
   Widget _buildFallbackBackground(
@@ -1983,12 +1985,39 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                                         ),
                                         if (isNowPlaying) ...[
                                           const Spacer(),
-                                          Consumer<LyricsCartridge>(
-                                            builder: (ctx, lyricsCartridge, _) =>
+                                          Selector<
+                                            LyricsCartridge,
+                                            (
+                                              LyricsFetchState,
+                                              LyricsFetchState,
+                                              double,
+                                            )
+                                          >(
+                                            selector: (_, c) =>
+                                                currentTrack == null
+                                                ? (
+                                                    const LyricsFetchState.idle(),
+                                                    const LyricsFetchState.idle(),
+                                                    0.0,
+                                                  )
+                                                : (
+                                                    c.getState(
+                                                      currentTrack,
+                                                      LyricsSyncMode.word,
+                                                    ),
+                                                    c.getState(
+                                                      currentTrack,
+                                                      LyricsSyncMode.line,
+                                                    ),
+                                                    c.getDelaySecondsCached(
+                                                      currentTrack.id,
+                                                    ),
+                                                  ),
+                                            builder: (ctx, _, _) =>
                                                 _buildSingleLyricsLine(
                                                   ctx,
                                                   player,
-                                                  lyricsCartridge,
+                                                  ctx.read<LyricsCartridge>(),
                                                 ),
                                           ),
                                           const Spacer(),

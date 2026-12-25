@@ -60,7 +60,7 @@ import 'package:wisp/features/navigation/router/navigation_service.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 
 void main() async {
-  debugRepaintRainbowEnabled = false;
+  debugRepaintRainbowEnabled = true;
 
   final binding = WispScaledWidgetsBinding.ensureInitialized();
 

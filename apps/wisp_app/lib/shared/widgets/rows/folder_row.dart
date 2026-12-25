@@ -38,58 +38,70 @@ class FolderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final customArtwork = folder.thumbnailPath != null
+        ? ArtworkThumbnail(
+            source: ArtworkSource.fromUrl(folder.thumbnailPath),
+            size: ArtworkSize.small,
+            fallbackIcon: Icons.folder,
+          )
+        : null;
+
     return Selector2<
       LibraryState,
       LibraryFolderState,
       ({int count, bool collapsed})
     >(
-      selector: (context, libraryState, folderState) => (
-        count: libraryState.playlists
-            .where((p) => folderState.folderIdForPlaylist(p.id) == folder.id)
-            .length,
-        collapsed: folderState.isFolderCollapsed(folder.id),
-      ),
+      selector: (context, libraryState, folderState) {
+        var count = 0;
+        for (final p in libraryState.playlists) {
+          if (folderState.folderIdForPlaylist(p.id) == folder.id) count++;
+        }
+        return (
+          count: count,
+          collapsed: folderState.isFolderCollapsed(folder.id),
+        );
+      },
+      child: customArtwork,
       builder: (context, data, child) {
         final count = data.count;
         final collapsed = data.collapsed;
 
-            return GenericRow(
-              width: width,
-              height: height,
-              padding: padding,
-              playPosition: playPosition,
-              isCollapsed: isCollapsed,
-              isPinned: folder.isPinned,
-              trailing: trailing ??
-                  Icon(
-                    collapsed ? Icons.chevron_right : Icons.expand_more,
-                    color: context.colors.textMuted,
-                  ),
-              title: folder.title,
-              subtitle: '$count playlist${count == 1 ? '' : 's'}',
-              artwork: ArtworkThumbnail(
-                source: folder.thumbnailPath != null
-                    ? ArtworkSource.fromUrl(folder.thumbnailPath)
-                    : const ArtworkSource.none(),
+        return GenericRow(
+          width: width,
+          height: height,
+          padding: padding,
+          playPosition: playPosition,
+          isCollapsed: isCollapsed,
+          isPinned: folder.isPinned,
+          trailing: trailing ??
+              Icon(
+                collapsed ? Icons.chevron_right : Icons.expand_more,
+                color: context.colors.textMuted,
+              ),
+          title: folder.title,
+          subtitle: '$count playlist${count == 1 ? '' : 's'}',
+          artwork: child ??
+              ArtworkThumbnail(
+                source: const ArtworkSource.none(),
                 size: ArtworkSize.small,
                 fallbackIcon: collapsed ? Icons.folder : Icons.folder_open,
               ),
-              // If isPlaying is false, we hide the play button overlay, which is what we want for folders.
-              isPlaying: false,
-              onTap: onTap ?? () => _toggleFolderState(context),
-              onPlay: null,
-              onSecondaryTapDown: (details) {
-                EntityContextMenus.showFolderMenu(
-                  context,
-                  folder: folder,
-                  globalPosition: details.globalPosition,
-                );
-              },
-              onLongPress: () {
-                EntityContextMenus.showFolderMenu(context, folder: folder);
-              },
+          // If isPlaying is false, we hide the play button overlay, which is what we want for folders.
+          isPlaying: false,
+          onTap: onTap ?? () => _toggleFolderState(context),
+          onPlay: null,
+          onSecondaryTapDown: (details) {
+            EntityContextMenus.showFolderMenu(
+              context,
+              folder: folder,
+              globalPosition: details.globalPosition,
             );
           },
+          onLongPress: () {
+            EntityContextMenus.showFolderMenu(context, folder: folder);
+          },
+        );
+      },
     );
   }
 }

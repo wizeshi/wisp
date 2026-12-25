@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -58,9 +59,10 @@ class TrustedDevicesDialog extends StatelessWidget {
     final colors = context.colors;
     final destructiveRed = colors.isDark ? Colors.red[300]! : Colors.red[700]!;
 
-    return Consumer<PreferencesProvider>(
-      builder: (context, prefs, child) {
-        final devices = prefs.trustedDevices;
+    return Selector<PreferencesProvider, List<TrustedDevice>>(
+      selector: (_, prefs) => prefs.trustedDevices,
+      builder: (context, devices, child) {
+        final prefs = context.read<PreferencesProvider>();
         if (devices.isEmpty) {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),

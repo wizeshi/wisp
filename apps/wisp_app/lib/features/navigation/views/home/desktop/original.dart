@@ -49,9 +49,11 @@ class DesktopOriginalHome extends StatelessWidget {
                   children: List.generate(itemsPerRow, (col) {
                     final index = row * itemsPerRow + col;
                     final tile = index < tiles.length
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: tiles[index],
+                        ? RepaintBoundary(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: tiles[index],
+                            ),
                           )
                         : const SizedBox.shrink();
                     if (col == itemsPerRow - 1) {

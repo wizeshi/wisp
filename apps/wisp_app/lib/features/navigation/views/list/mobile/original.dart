@@ -12,6 +12,7 @@ import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/artwork/liked_songs_art.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -592,11 +593,7 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
                     ? null
                     : widget.onRefreshRecommendations,
                 icon: widget.isLoadingRecommendations
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const WispSpinner(size: 14, strokeWidth: 2)
                     : const Icon(Icons.refresh, size: 16),
                 backgroundColor: context.colors.surfaceElevated,
               ),
@@ -610,54 +607,52 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
           );
           final isAdded = widget.addedRecommendationTrackIDs.contains(song.id);
 
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-            child: TrackRow(
-              track: song,
-              style: AppStyle.Original,
-              viewContext: widget.recommendationsViewContext ?? widget.viewContext,
-              index: null,
-              playIconLocation: PlayIconLocation.art,
-              showAlbumName: false,
-              showDuration: false,
-              trailing: SizedBox(
-                width: 36,
-                child: Center(
-                  child: GenericIconButton(
-                    padding: EdgeInsets.zero,
-                    onPressed: (isAdding || isAdded)
-                        ? null
-                        : () => widget.onAddRecommendedTrack(song),
-                    icon: isAdding
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            isAdded
-                                ? Icons.check_circle
-                                : Icons.add_circle_outline,
-                            color: isAdded
-                                ? colorScheme.primary
-                                : context.colors.textSecondary,
-                            size: 22,
-                          ),
+          return RepaintBoundary(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+              child: TrackRow(
+                track: song,
+                style: AppStyle.Original,
+                viewContext: widget.recommendationsViewContext ?? widget.viewContext,
+                index: null,
+                playIconLocation: PlayIconLocation.art,
+                showAlbumName: false,
+                showDuration: false,
+                trailing: SizedBox(
+                  width: 36,
+                  child: Center(
+                    child: GenericIconButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: (isAdding || isAdded)
+                          ? null
+                          : () => widget.onAddRecommendedTrack(song),
+                      icon: isAdding
+                          ? const WispSpinner(size: 14, strokeWidth: 2)
+                          : Icon(
+                              isAdded
+                                  ? Icons.check_circle
+                                  : Icons.add_circle_outline,
+                              color: isAdded
+                                  ? colorScheme.primary
+                                  : context.colors.textSecondary,
+                              size: 22,
+                            ),
+                    ),
                   ),
                 ),
-              ),
-              onTap: widget.onPlayRecommendedTrack != null
-                  ? () => widget.onPlayRecommendedTrack!(song)
-                  : null,
-              onPlayPause: widget.onPlayRecommendedTrack != null
-                  ? () => widget.onPlayRecommendedTrack!(song)
-                  : null,
-              onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
-              onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-              onLongPress: () => widget.onTrackContextMenu(
-                context,
-                song,
-                null,
+                onTap: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
+                onPlayPause: widget.onPlayRecommendedTrack != null
+                    ? () => widget.onPlayRecommendedTrack!(song)
+                    : null,
+                onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
+                onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
+                onLongPress: () => widget.onTrackContextMenu(
+                  context,
+                  song,
+                  null,
+                ),
               ),
             ),
           );

@@ -139,6 +139,26 @@ class BestMatchCard extends StatelessWidget {
     }
   }
 
+  bool _watchIsPlaying(BuildContext context) {
+    return switch (bestMatch.kind) {
+      SearchBestMatchKind.track => context.watchIsPlayingTrack(
+        bestMatch.track!.id,
+      ),
+      SearchBestMatchKind.artist => context.watchIsPlayingArtist(
+        artistId: bestMatch.artist!.id,
+        artistName: bestMatch.artist!.name,
+      ),
+      SearchBestMatchKind.album => context.watchIsPlayingAlbum(
+        albumId: bestMatch.album!.id,
+        albumTitle: bestMatch.album!.title,
+      ),
+      SearchBestMatchKind.playlist => context.watchIsPlayingPlaylist(
+        playlistId: bestMatch.playlist!.id,
+        playlistTitle: bestMatch.playlist!.title,
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens =
@@ -150,7 +170,6 @@ class BestMatchCard extends StatelessWidget {
     final String imageUrl;
     final String kindLabel;
     final bool isArtist = bestMatch.kind == SearchBestMatchKind.artist;
-    final bool isPlaying;
 
     switch (bestMatch.kind) {
       case SearchBestMatchKind.track:
@@ -159,37 +178,24 @@ class BestMatchCard extends StatelessWidget {
         subtitle = track.artists.map((a) => a.name).join(', ');
         imageUrl = track.thumbnailUrl;
         kindLabel = 'Song';
-        isPlaying = context.watchIsPlayingTrack(track.id);
       case SearchBestMatchKind.artist:
         final artist = bestMatch.artist!;
         title = artist.name;
         subtitle = 'Artist';
         imageUrl = artist.thumbnailUrl;
         kindLabel = 'Artist';
-        isPlaying = context.watchIsPlayingArtist(
-          artistId: artist.id,
-          artistName: artist.name,
-        );
       case SearchBestMatchKind.album:
         final album = bestMatch.album!;
         title = album.title;
         subtitle = album.artists.map((a) => a.name).join(', ');
         imageUrl = album.thumbnailUrl;
         kindLabel = 'Album';
-        isPlaying = context.watchIsPlayingAlbum(
-          albumId: album.id,
-          albumTitle: album.title,
-        );
       case SearchBestMatchKind.playlist:
         final playlist = bestMatch.playlist!;
         title = playlist.title;
         subtitle = playlist.author.displayName;
         imageUrl = playlist.thumbnailUrl;
         kindLabel = 'Playlist';
-        isPlaying = context.watchIsPlayingPlaylist(
-          playlistId: playlist.id,
-          playlistTitle: playlist.title,
-        );
     }
 
     final handleTap = onTap ?? () => _defaultTap(context);
@@ -207,7 +213,6 @@ class BestMatchCard extends StatelessWidget {
         subtitle: subtitle,
         imageUrl: imageUrl,
         isArtist: isArtist,
-        isPlaying: isPlaying,
         onTap: handleTap,
         onSecondaryTapDown: handleSecondaryTap,
         onLongPress: handleLongPress,
@@ -222,7 +227,6 @@ class BestMatchCard extends StatelessWidget {
       imageUrl: imageUrl,
       kindLabel: kindLabel,
       isArtist: isArtist,
-      isPlaying: isPlaying,
       isApple: isApple,
       onTap: handleTap,
       onSecondaryTapDown: handleSecondaryTap,
@@ -236,11 +240,18 @@ class BestMatchCard extends StatelessWidget {
     required String subtitle,
     required String imageUrl,
     required bool isArtist,
-    required bool isPlaying,
     required VoidCallback onTap,
     required GestureTapDownCallback onSecondaryTapDown,
     required VoidCallback onLongPress,
   }) {
+    final artwork = ArtworkThumbnail(
+      source: ArtworkSource.fromUrl(imageUrl),
+      size: ArtworkSize.medium,
+      shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
+      fallbackIcon: isArtist ? context.tokens.personIcon : Icons.music_note,
+      semanticLabel: 'Artwork for $title',
+    );
+
     return GestureDetector(
       onSecondaryTapDown: onSecondaryTapDown,
       onLongPress: onLongPress,
@@ -258,18 +269,12 @@ class BestMatchCard extends StatelessWidget {
               SizedBox(
                 width: 56,
                 height: 56,
-                child: CoverPlayOverlay(
-                  isPlaying: isPlaying,
-                  onPressed: onPlay,
-                  waveformSize: 18,
-                  child: ArtworkThumbnail(
-                    source: ArtworkSource.fromUrl(imageUrl),
-                    size: ArtworkSize.medium,
-                    shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
-                    fallbackIcon: isArtist
-                        ? context.tokens.personIcon
-                        : Icons.music_note,
-                    semanticLabel: 'Artwork for $title',
+                child: Builder(
+                  builder: (context) => CoverPlayOverlay(
+                    isPlaying: _watchIsPlaying(context),
+                    onPressed: onPlay,
+                    waveformSize: 18,
+                    child: artwork,
                   ),
                 ),
               ),
@@ -316,160 +321,184 @@ class BestMatchCard extends StatelessWidget {
     required String imageUrl,
     required String kindLabel,
     required bool isArtist,
-    required bool isPlaying,
     required bool isApple,
     required VoidCallback onTap,
     required GestureTapDownCallback onSecondaryTapDown,
     required VoidCallback onLongPress,
   }) {
-    final theme = Theme.of(context);
     final colors = context.colors;
     final isOriginal = tokens.style == AppStyle.Original;
+
+    final staticContent = Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: AspectRatio(
+                aspectRatio: 1.0,
+                child: ArtworkThumbnail(
+                  source: ArtworkSource.fromUrl(imageUrl),
+                  size: ArtworkSize.large,
+                  shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
+                  fallbackIcon: isArtist ? tokens.personIcon : Icons.music_note,
+                  semanticLabel: 'Artwork for $title',
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              height: 1.05,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.isDark
+                      ? Colors.black.withValues(alpha: 0.4)
+                      : colors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  kindLabel,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
 
     return HoverRegion(
       onTap: onTap,
       onSecondaryTapDown: onSecondaryTapDown,
-      onLongPress: isDesktopPlatform
-          ? null
-          : onLongPress,
+      onLongPress: isDesktopPlatform ? null : onLongPress,
       borderRadius: tokens.cardRadius,
-      child: Builder(
-        builder: (context) {
-          final isHovered = HoverRegion.of(context) ?? false;
-
-          return Container(
-            width: double.infinity,
-            height: height ?? double.infinity,
-            decoration: BoxDecoration(
-              color: isHovered
-                  ? colors.hoverOverlay
-                  : (isOriginal ? colors.surface : colors.surfaceSubtle),
-              borderRadius: tokens.cardRadius,
-              border: (isApple || isOriginal)
-                  ? Border.all(color: colors.borderSubtle)
-                  : null,
+      child: SizedBox(
+        width: double.infinity,
+        height: height ?? double.infinity,
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned.fill(
+              child: Builder(
+                builder: (context) {
+                  final isHovered = HoverRegion.of(context) ?? false;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: isHovered
+                          ? colors.hoverOverlay
+                          : (isOriginal ? colors.surface : colors.surfaceSubtle),
+                      borderRadius: tokens.cardRadius,
+                      border: (isApple || isOriginal)
+                          ? Border.all(color: colors.borderSubtle)
+                          : null,
+                    ),
+                  );
+                },
+              ),
             ),
-            child: Stack(
-              fit: StackFit.expand,
-              clipBehavior: Clip.hardEdge,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: AspectRatio(
-                            aspectRatio: 1.0,
-                            child: ArtworkThumbnail(
-                              source: ArtworkSource.fromUrl(imageUrl),
-                              size: ArtworkSize.large,
-                              shape: isArtist
-                                  ? ArtworkShape.circle
-                                  : ArtworkShape.rounded,
-                              fallbackIcon: isArtist
-                                  ? tokens.personIcon
-                                  : Icons.music_note,
-                              semanticLabel: 'Artwork for $title',
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          height: 1.05,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.isDark
-                                  ? Colors.black.withValues(alpha: 0.4)
-                                  : colors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Text(
-                              kindLabel,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+            staticContent,
+            if (onPlay != null)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: _BestMatchPlayButton(
+                  watchIsPlaying: _watchIsPlaying,
+                  tokens: tokens,
+                  onPlay: onPlay!,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BestMatchPlayButton extends StatelessWidget {
+  final bool Function(BuildContext) watchIsPlaying;
+  final WispStyleTokens tokens;
+  final VoidCallback onPlay;
+
+  const _BestMatchPlayButton({
+    required this.watchIsPlaying,
+    required this.tokens,
+    required this.onPlay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isHovered = HoverRegion.of(context) ?? false;
+    final isPlaying = watchIsPlaying(context);
+
+    return RepaintBoundary(
+      child: IgnorePointer(
+        ignoring: !isHovered && !isPlaying,
+        child: AnimatedSlide(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          offset: (isHovered || isPlaying)
+              ? Offset.zero
+              : const Offset(0, 0.4),
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 140),
+            opacity: (isHovered || isPlaying) ? 1 : 0,
+            child: Material(
+              elevation: 8,
+              shape: const CircleBorder(),
+              color: theme.colorScheme.primary,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onPlay,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    isPlaying ? tokens.pauseIcon : tokens.playIcon,
+                    color: theme.colorScheme.onPrimary,
+                    size: 28,
                   ),
                 ),
-                if (onPlay != null)
-                  Positioned(
-                    right: 8,
-                    bottom: 8,
-                    child: IgnorePointer(
-                      ignoring: !isHovered && !isPlaying,
-                      child: AnimatedSlide(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        offset: (isHovered || isPlaying)
-                            ? Offset.zero
-                            : const Offset(0, 0.4),
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 140),
-                          opacity: (isHovered || isPlaying) ? 1 : 0,
-                          child: Material(
-                            elevation: 8,
-                            shape: const CircleBorder(),
-                            color: theme.colorScheme.primary,
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              onTap: onPlay,
-                              child: SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: Icon(
-                                  isPlaying ? tokens.pauseIcon : tokens.playIcon,
-                                  color: theme.colorScheme.onPrimary,
-                                  size: 28,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+              ),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

@@ -158,13 +158,13 @@ class PreferencesProvider extends ChangeNotifier {
   HandoffSecurityLevel _handoffSecurityLevel = _defaultHandoffSecurityLevel;
   HandoffSecurityLevel get handoffSecurityLevel => _handoffSecurityLevel;
 
-  List<TrustedDevice> _trustedDevices = <TrustedDevice>[];
-  List<TrustedDevice> get trustedDevices => List.unmodifiable(_trustedDevices);
+  List<TrustedDevice> _trustedDevices = const <TrustedDevice>[];
+  List<TrustedDevice> get trustedDevices => _trustedDevices;
 
   List<PausedBackgroundWidget> _pausedBackgroundWidgetsEnabled =
-      _defaultPausedBackgroundWidgetsEnabled;
+      List.unmodifiable(_defaultPausedBackgroundWidgetsEnabled);
   List<PausedBackgroundWidget> get pausedBackgroundWidgetsEnabled =>
-      List.unmodifiable(_pausedBackgroundWidgetsEnabled);
+      _pausedBackgroundWidgetsEnabled;
 
   BackgroundWidgetBehavior _backgroundWidgetBehavior =
       _defaultBackgroundWidgetBehavior;
@@ -223,13 +223,23 @@ class PreferencesProvider extends ChangeNotifier {
   bool _firstBootCompleted = false;
   bool get isFirstBootCompleted => _firstBootCompleted;
 
-  List<String> _disabledCartridgeIds = <String>[];
-  List<String> get disabledCartridgeIds =>
-      List.unmodifiable(_disabledCartridgeIds);
+  List<String> _disabledCartridgeIds = const <String>[];
+  List<String> get disabledCartridgeIds => _disabledCartridgeIds;
 
-  List<CartridgeRepository> _customRepositories = <CartridgeRepository>[];
+  List<CartridgeRepository> _customRepositories = const <CartridgeRepository>[];
+  List<CartridgeRepository> _cachedCartridgeRepositories = List.unmodifiable(
+    const [CartridgeRepository.official],
+  );
   List<CartridgeRepository> get cartridgeRepositories =>
-      List.unmodifiable([CartridgeRepository.official, ..._customRepositories]);
+      _cachedCartridgeRepositories;
+
+  void _setCustomRepositories(List<CartridgeRepository> next) {
+    _customRepositories = List.unmodifiable(next);
+    _cachedCartridgeRepositories = List.unmodifiable([
+      CartridgeRepository.official,
+      ..._customRepositories,
+    ]);
+  }
 
   CartridgeRepository? getRepositoryById(String repoId) {
     if (repoId == CartridgeRepository.officialRepoId) {
@@ -296,15 +306,16 @@ class PreferencesProvider extends ChangeNotifier {
       _uiScalePercent = normalizeUiScalePercent(
         prefs.getInt(_keyUiScalePercent),
       );
-      _trustedDevices = _decodeTrustedDevices(
-        prefs.getString(_keyTrustedDevices),
+      _trustedDevices = List.unmodifiable(
+        _decodeTrustedDevices(prefs.getString(_keyTrustedDevices)),
       );
       final savedPausedWidgets = prefs.getStringList(
         _keyPausedBackgroundWidgetsEnabled,
       );
       if (savedPausedWidgets == null) {
-        _pausedBackgroundWidgetsEnabled =
-            _defaultPausedBackgroundWidgetsEnabled;
+        _pausedBackgroundWidgetsEnabled = List.unmodifiable(
+          _defaultPausedBackgroundWidgetsEnabled,
+        );
       } else {
         _pausedBackgroundWidgetsEnabled = savedPausedWidgets
             .expand(
@@ -329,11 +340,13 @@ class PreferencesProvider extends ChangeNotifier {
           : _defaultThrottledAnimationFps;
       ThrottledAnimationClock.instance.setFps(_throttledAnimationFps);
       _firstBootCompleted = prefs.getBool(_keyFirstBootCompleted) ?? false;
-      _disabledCartridgeIds = List<String>.from(
+      final loadedDisabledIds = List<String>.from(
         prefs.getStringList(_keyDisabledCartridgeIds) ?? <String>[],
       );
-      _customRepositories = _decodeCartridgeRepositories(
-        prefs.getString(_keyCartridgeRepositories),
+      _setCustomRepositories(
+        _decodeCartridgeRepositories(
+          prefs.getString(_keyCartridgeRepositories),
+        ),
       );
 
       bool needsSave = false;
@@ -347,13 +360,14 @@ class PreferencesProvider extends ChangeNotifier {
       for (final entry in legacyEnableKeys.entries) {
         if (prefs.containsKey(entry.key)) {
           if (prefs.getBool(entry.key) == false &&
-              !_disabledCartridgeIds.contains(entry.value)) {
-            _disabledCartridgeIds.add(entry.value);
+              !loadedDisabledIds.contains(entry.value)) {
+            loadedDisabledIds.add(entry.value);
           }
           await prefs.remove(entry.key);
           needsSave = true;
         }
       }
+      _disabledCartridgeIds = List.unmodifiable(loadedDisabledIds);
       if (needsSave) {
         await prefs.setStringList(
           _keyDisabledCartridgeIds,
@@ -528,7 +542,7 @@ class PreferencesProvider extends ChangeNotifier {
         _customRepositories.any((r) => r.id == repo.id)) {
       return false;
     }
-    _customRepositories = [..._customRepositories, repo];
+    _setCustomRepositories([..._customRepositories, repo]);
     notifyListeners();
     await _saveCartridgeRepositories();
     return true;
@@ -538,7 +552,7 @@ class PreferencesProvider extends ChangeNotifier {
     if (repoId == CartridgeRepository.officialRepoId) return false;
     final next = _customRepositories.where((r) => r.id != repoId).toList();
     if (next.length == _customRepositories.length) return false;
-    _customRepositories = next;
+    _setCustomRepositories(next);
     notifyListeners();
     await _saveCartridgeRepositories();
     return true;
@@ -549,10 +563,10 @@ class PreferencesProvider extends ChangeNotifier {
     bool enabled,
   ) async {
     if (repoId == CartridgeRepository.officialRepoId) return;
-    _customRepositories = [
+    _setCustomRepositories([
       for (final repo in _customRepositories)
         if (repo.id == repoId) repo.copyWith(isEnabled: enabled) else repo,
-    ];
+    ]);
     notifyListeners();
     await _saveCartridgeRepositories();
   }
@@ -562,10 +576,10 @@ class PreferencesProvider extends ChangeNotifier {
     bool trusted,
   ) async {
     if (repoId == CartridgeRepository.officialRepoId) return;
-    _customRepositories = [
+    _setCustomRepositories([
       for (final repo in _customRepositories)
         if (repo.id == repoId) repo.copyWith(isTrusted: trusted) else repo,
-    ];
+    ]);
     notifyListeners();
     await _saveCartridgeRepositories();
   }
@@ -597,7 +611,7 @@ class PreferencesProvider extends ChangeNotifier {
       }
     }
     if (!changed) return;
-    _customRepositories = updated;
+    _setCustomRepositories(updated);
     notifyListeners();
     await _saveCartridgeRepositories();
   }
@@ -823,9 +837,7 @@ class PreferencesProvider extends ChangeNotifier {
   Future<void> setPausedBackgroundWidgetsEnabled(
     List<PausedBackgroundWidget> widgets,
   ) async {
-    _pausedBackgroundWidgetsEnabled = List<PausedBackgroundWidget>.from(
-      widgets,
-    );
+    _pausedBackgroundWidgetsEnabled = List.unmodifiable(widgets);
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1028,7 +1040,7 @@ class PreferencesProvider extends ChangeNotifier {
         updated.add(keyToAdd);
       }
     }
-    _disabledCartridgeIds = updated;
+    _disabledCartridgeIds = List.unmodifiable(updated);
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1047,7 +1059,7 @@ class PreferencesProvider extends ChangeNotifier {
   }
 
   Future<void> setTrustedDevices(List<TrustedDevice> devices) async {
-    _trustedDevices = List<TrustedDevice>.from(devices);
+    _trustedDevices = List.unmodifiable(devices);
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();

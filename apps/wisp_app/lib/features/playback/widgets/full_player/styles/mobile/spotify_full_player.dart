@@ -1197,33 +1197,35 @@ class _SpotifyMobileFullScreenPlayerState
   ) {
     final canvas = _buildCanvasVideo(canvasUrl, fallbackUrl);
 
-    return SizedBox.expand(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedBuilder(
-            animation: scrollController,
-            builder: (context, child) {
-              final scrollOffset = scrollController.hasClients
-                  ? scrollController.offset
-                  : 0.0;
-              // Apply blur when scrolling down into cards area
-              final blurAmount = (scrollOffset * 0.2).clamp(0.0, 25.0);
+    return RepaintBoundary(
+      child: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: scrollController,
+              builder: (context, child) {
+                final scrollOffset = scrollController.hasClients
+                    ? scrollController.offset
+                    : 0.0;
+                // Apply blur when scrolling down into cards area
+                final blurAmount = (scrollOffset * 0.2).clamp(0.0, 25.0);
 
-              // Always wrap in ImageFiltered to prevent widget tree changes that cause flicker
-              return ImageFiltered(
-                enabled: blurAmount > 0.01,
-                imageFilter: ImageFilter.blur(
-                  sigmaX: blurAmount,
-                  sigmaY: blurAmount,
-                ),
-                child: child,
-              );
-            },
-            child: canvas,
-          ),
-          Container(color: Colors.black.withValues(alpha: 0.08)),
-        ],
+                // Always wrap in ImageFiltered to prevent widget tree changes that cause flicker
+                return ImageFiltered(
+                  enabled: blurAmount > 0.01,
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: blurAmount,
+                    sigmaY: blurAmount,
+                  ),
+                  child: child,
+                );
+              },
+              child: canvas,
+            ),
+            Container(color: Colors.black.withValues(alpha: 0.08)),
+          ],
+        ),
       ),
     );
   }
@@ -1337,14 +1339,42 @@ class _SpotifyMobileFullScreenPlayerState
                                                   ),
                                                 ),
                                                 const Spacer(),
-                                                Consumer<LyricsCartridge>(
-                                                  builder:
-                                                      (ctx, lyricsCartridge, _) =>
-                                                          _buildSingleLyricsLine(
-                                                            ctx,
-                                                            player,
-                                                            lyricsCartridge,
+                                                Selector<
+                                                  LyricsCartridge,
+                                                  (
+                                                    LyricsFetchState,
+                                                    LyricsFetchState,
+                                                    double,
+                                                  )
+                                                >(
+                                                  selector: (_, c) =>
+                                                      currentTrack == null
+                                                      ? (
+                                                          const LyricsFetchState.idle(),
+                                                          const LyricsFetchState.idle(),
+                                                          0.0,
+                                                        )
+                                                      : (
+                                                          c.getState(
+                                                            currentTrack,
+                                                            LyricsSyncMode.word,
                                                           ),
+                                                          c.getState(
+                                                            currentTrack,
+                                                            LyricsSyncMode.line,
+                                                          ),
+                                                          c.getDelaySecondsCached(
+                                                            currentTrack.id,
+                                                          ),
+                                                        ),
+                                                  builder: (ctx, _, _) =>
+                                                      _buildSingleLyricsLine(
+                                                        ctx,
+                                                        player,
+                                                        ctx.read<
+                                                          LyricsCartridge
+                                                        >(),
+                                                      ),
                                                 ),
                                                 const Spacer(),
                                                 _buildTrackInfo(
@@ -1373,14 +1403,36 @@ class _SpotifyMobileFullScreenPlayerState
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                Consumer<LyricsCartridge>(
-                                  builder: (ctx, lyricsCartridge, _) =>
-                                      _buildLyricsPreview(
-                                        ctx,
-                                        player, lyricsCartridge,
-                                        bgColor,
-                                        btnColor,
-                                      ),
+                                Selector<
+                                  LyricsCartridge,
+                                  (LyricsFetchState, LyricsFetchState, double)
+                                >(
+                                  selector: (_, c) => currentTrack == null
+                                      ? (
+                                          const LyricsFetchState.idle(),
+                                          const LyricsFetchState.idle(),
+                                          0.0,
+                                        )
+                                      : (
+                                          c.getState(
+                                            currentTrack,
+                                            LyricsSyncMode.word,
+                                          ),
+                                          c.getState(
+                                            currentTrack,
+                                            LyricsSyncMode.line,
+                                          ),
+                                          c.getDelaySecondsCached(
+                                            currentTrack.id,
+                                          ),
+                                        ),
+                                  builder: (ctx, _, _) => _buildLyricsPreview(
+                                    ctx,
+                                    player,
+                                    ctx.read<LyricsCartridge>(),
+                                    bgColor,
+                                    btnColor,
+                                  ),
                                 ),
                                 const SizedBox(height: 16),
                                 _buildArtistInfoSection(currentTrack),

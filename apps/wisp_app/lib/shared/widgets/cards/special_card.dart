@@ -257,7 +257,6 @@ class _SpecialCardState extends State<SpecialCard> {
     final colors = context.colors;
     final tokens = context.tokens;
     final colorScheme = Theme.of(context).colorScheme;
-    final isPlaying = _watchIsPlaying(context);
 
     _ensurePalette(_imageUrl, colors.brightness);
 
@@ -415,18 +414,28 @@ class _SpecialCardState extends State<SpecialCard> {
                       const SizedBox(height: 6),
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: GenericFilledButton.icon(
-                          icon: Icon(
-                            isPlaying ? tokens.pauseIcon : tokens.playIcon,
-                            size: widget.compact ? 16 : 18,
+                        child: RepaintBoundary(
+                          child: Builder(
+                            builder: (context) {
+                              final isPlaying = _watchIsPlaying(context);
+                              return GenericFilledButton.icon(
+                                icon: Icon(
+                                  isPlaying
+                                      ? tokens.pauseIcon
+                                      : tokens.playIcon,
+                                  size: widget.compact ? 16 : 18,
+                                ),
+                                label: Text(isPlaying ? 'Pause' : 'Play'),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: widget.compact ? 12 : 16,
+                                  vertical: widget.compact ? 6 : 8,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    unawaited(_togglePlayback(context)),
+                              );
+                            },
                           ),
-                          label: Text(isPlaying ? 'Pause' : 'Play'),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: widget.compact ? 12 : 16,
-                            vertical: widget.compact ? 6 : 8,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => unawaited(_togglePlayback(context)),
                         ),
                       ),
                     ],

@@ -11,6 +11,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'desktop_settings_components.dart';
@@ -41,7 +42,7 @@ class DesktopConnectionsSection extends StatelessWidget {
     final trustedSubtitle = state.trustedCount == 0
         ? 'No trusted devices yet'
         : '${state.trustedCount} trusted ${state.trustedCount == 1 ? 'device' : 'devices'}';
-    final discord = maybeWatchProvider<DiscordService>(context);
+    final hasDiscord = maybeReadProvider<DiscordService>(context) != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,9 +146,9 @@ class DesktopConnectionsSection extends StatelessWidget {
             ),
           ],
         ),
-        if (discord != null) ...[
+        if (hasDiscord) ...[
           const SizedBox(height: 24),
-          _DesktopDiscordGroup(discord: discord),
+          const _DesktopDiscordGroup(),
         ],
       ],
     );
@@ -155,11 +156,12 @@ class DesktopConnectionsSection extends StatelessWidget {
 }
 
 class _DesktopDiscordGroup extends StatelessWidget {
-  final DiscordService discord;
+  const _DesktopDiscordGroup();
 
-  const _DesktopDiscordGroup({required this.discord});
-
-  Future<void> _handleConnect(BuildContext context) async {
+  Future<void> _handleConnect(
+    BuildContext context,
+    DiscordService discord,
+  ) async {
     try {
       await discord.linkAccount();
       if (!context.mounted) return;
@@ -172,7 +174,10 @@ class _DesktopDiscordGroup extends StatelessWidget {
     }
   }
 
-  Future<void> _handleDisconnect(BuildContext context) async {
+  Future<void> _handleDisconnect(
+    BuildContext context,
+    DiscordService discord,
+  ) async {
     try {
       await discord.unlinkAccount();
       if (!context.mounted) return;
@@ -183,7 +188,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
     }
   }
 
-  (Color, String) _statusMeta(BuildContext context) {
+  (Color, String) _statusMeta(BuildContext context, DiscordService discord) {
     final colors = context.colors;
     if (!discord.isPresenceEnabled) {
       return (colors.textMuted, 'Paused');
@@ -206,6 +211,8 @@ class _DesktopDiscordGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final discord = maybeWatchProvider<DiscordService>(context);
+    if (discord == null) return const SizedBox.shrink();
     final colors = context.colors;
     final presenceEnabled = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.discordPresenceEnabled,
@@ -215,17 +222,13 @@ class _DesktopDiscordGroup extends StatelessWidget {
     final user = discord.currentUser;
     final avatarUrl = user?.avatarUrl ?? '';
     final amber = colors.isDark ? Colors.amber : Colors.amber[800]!;
-    final (badgeColor, badgeLabel) = _statusMeta(context);
+    final (badgeColor, badgeLabel) = _statusMeta(context, discord);
 
     final Widget trailingAction;
     if (isAuthorizing) {
       trailingAction = GenericButton.outlinedIcon(
         onPressed: discord.cancelLinking,
-        icon: const SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        icon: const WispSpinner(size: 14, strokeWidth: 2),
         label: const Text('Cancel'),
         foregroundColor: colors.textSecondary,
         side: BorderSide(color: colors.border),
@@ -233,7 +236,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
       );
     } else if (isLinked) {
       trailingAction = GenericButton.outlinedIcon(
-        onPressed: () => _handleDisconnect(context),
+        onPressed: () => _handleDisconnect(context, discord),
         icon: Icon(Icons.link_off_rounded, size: 16, color: colors.textSecondary),
         label: const Text('Disconnect'),
         foregroundColor: colors.textPrimary,
@@ -243,7 +246,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
     } else {
       trailingAction = GenericButton.filledIcon(
         onPressed: discord.isSupportedPlatform
-            ? () => _handleConnect(context)
+            ? () => _handleConnect(context, discord)
             : null,
         backgroundColor: DesktopConnectionsSection._discordBlurple,
         foregroundColor: Colors.white,

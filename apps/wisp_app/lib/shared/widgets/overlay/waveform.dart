@@ -34,6 +34,7 @@ class _PlayingWaveformState extends State<PlayingWaveform>
   BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
   bool _throttleFocused = false;
   bool _useThrottledClock = false;
+  bool _tickerEnabled = true;
 
   static const _minHeightFactor = 0.25;
   static const _maxHeightFactor = 0.875;
@@ -46,6 +47,17 @@ class _PlayingWaveformState extends State<PlayingWaveform>
       _controller.repeat();
     }
     AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    if (tickerEnabled != _tickerEnabled) {
+      _tickerEnabled = tickerEnabled;
+      _useThrottledClock = _computeUseThrottledClock();
+      _applyFocusState();
+    }
   }
 
   @override
@@ -73,7 +85,7 @@ class _PlayingWaveformState extends State<PlayingWaveform>
   }
 
   bool _computeUseThrottledClock() {
-    if (!widget.active) return false;
+    if (!_tickerEnabled || !widget.active) return false;
     final focused = AppFocusService.instance.isFocused.value;
     if (focused) return _throttleFocused;
     return _freezeWhenUnfocused &&
@@ -81,7 +93,7 @@ class _PlayingWaveformState extends State<PlayingWaveform>
   }
 
   bool _computeShouldAnimateVsync() {
-    if (!widget.active) return false;
+    if (!_tickerEnabled || !widget.active) return false;
     final focused = AppFocusService.instance.isFocused.value;
     if (focused) return !_throttleFocused;
     return !_freezeWhenUnfocused;

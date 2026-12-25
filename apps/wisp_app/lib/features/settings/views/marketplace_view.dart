@@ -19,6 +19,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
 
@@ -798,14 +799,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       icon: _isUpdatingAll
-          ? const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.black,
-              ),
-            )
+          ? const WispSpinner(size: 14, strokeWidth: 2, color: Colors.black)
           : const Icon(Icons.download, size: 16),
       label: const Text(
         'Update All',
@@ -1222,11 +1216,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
               if (!isMobile) ...[
                 const SizedBox(width: 12),
                 if (isBusy)
-                  const SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                  const WispSpinner(size: 28, strokeWidth: 2)
                 else if (!isInstalledHere)
                   buildActionButton(fullWidth: false)
                 else if (hasUpdate)
@@ -1296,11 +1286,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             if (isBusy)
               Row(
                 children: [
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  const WispSpinner(size: 18, strokeWidth: 2),
                   const SizedBox(width: 10),
                   Text(
                     hasUpdate ? 'Updating...' : 'Installing...',

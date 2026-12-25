@@ -796,15 +796,17 @@ class _DesktopPlayPauseButton extends StatelessWidget {
     );
 
     if (data.isLoading || data.isBuffering || data.isTransitioning) {
-      return Padding(
-        padding: EdgeInsets.all(8),
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.5,
-            valueColor: AlwaysStoppedAnimation<Color>(
-              Theme.of(context).colorScheme.primary,
+      return RepaintBoundary(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                Theme.of(context).colorScheme.primary,
+              ),
             ),
           ),
         ),
@@ -1503,24 +1505,26 @@ class _HoverVolumeSliderState extends State<_HoverVolumeSlider> {
     final colors = context.colors;
     final activeColor = _isHovering ? widget.primaryColor : colors.textMuted;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() => _isHovering = false),
-      cursor: SystemMouseCursors.click,
-      child: GenericSlider(
-        min: 0,
-        max: 1,
-        value: widget.value,
-        divisions: 100,
-        label: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
-        trackHeight: 4,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-        activeTrackColor: activeColor,
-        inactiveTrackColor: colors.trackInactive,
-        thumbColor: colors.textPrimary,
-        overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-        onChanged: widget.onChanged,
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _isHovering = true),
+        onExit: (_) => setState(() => _isHovering = false),
+        cursor: SystemMouseCursors.click,
+        child: GenericSlider(
+          min: 0,
+          max: 1,
+          value: widget.value,
+          divisions: 100,
+          label: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
+          trackHeight: 4,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+          activeTrackColor: activeColor,
+          inactiveTrackColor: colors.trackInactive,
+          thumbColor: colors.textPrimary,
+          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+          onChanged: widget.onChanged,
+        ),
       ),
     );
   }

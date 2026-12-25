@@ -44,10 +44,6 @@ class PlaylistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingPlaylist(
-      playlistId: playlist.id,
-      playlistTitle: playlist.title,
-    );
     return GenericRow(
       width: width,
       height: height,
@@ -72,7 +68,10 @@ class PlaylistRow extends StatelessWidget {
               fallbackIcon: Icons.playlist_play,
               semanticLabel: 'Artwork for ${playlist.title}',
             ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingPlaylist(
+        playlistId: playlist.id,
+        playlistTitle: playlist.title,
+      ),
       onTap: onTap ?? () {
         if (playlist.source.toLowerCase() == 'spotify' && playlist.title == "DJ" && playlist.author.displayName == "Spotify") {
           AppNavigation.instance.navigateToDJView(context);

@@ -58,10 +58,6 @@ class PlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingPlaylist(
-      playlistId: playlist.id,
-      playlistTitle: playlist.title,
-    );
     final isLiked =
         playlist.title == "Liked Songs" || isLikedSongsPlaylistId(playlist.id);
     return GenericCard(
@@ -78,7 +74,10 @@ class PlaylistCard extends StatelessWidget {
               fallbackIcon: Icons.playlist_play,
               semanticLabel: 'Artwork for ${playlist.title}',
             ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingPlaylist(
+        playlistId: playlist.id,
+        playlistTitle: playlist.title,
+      ),
       isPinned: playlist.isPinned,
       onTap: onTap ??
           () {

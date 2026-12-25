@@ -6,7 +6,6 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
-import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -324,11 +323,19 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
   }
 
   Widget? _buildDiscordExpiredDot(BuildContext context, Color amber) {
-    final discord = maybeWatchProvider<DiscordService>(context);
-    if (discord == null || discord.isLinked || !discord.sessionExpired) {
-      return null;
-    }
-    return _RailStatusDot(color: amber);
+    return Builder(
+      builder: (dotContext) {
+        try {
+          final showDot = dotContext.select<DiscordService, bool>(
+            (d) => !d.isLinked && d.sessionExpired,
+          );
+          if (!showDot) return const SizedBox.shrink();
+          return _RailStatusDot(color: amber);
+        } on ProviderNotFoundException {
+          return const SizedBox.shrink();
+        }
+      },
+    );
   }
 
   Widget _buildMarketplaceRailItem(BuildContext context) {

@@ -414,28 +414,27 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
         final wrappedContent = Stack(
           children: [
             content,
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: _isRefreshing && !showLoadingSpinner ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: SizedBox(
-                    height: 2,
-                    child: LinearProgressIndicator(
-                      backgroundColor: Colors.transparent,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.7),
+            if (_isRefreshing && !showLoadingSpinner)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: SizedBox(
+                      height: 2,
+                      child: LinearProgressIndicator(
+                        backgroundColor: Colors.transparent,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.7),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         );
 
@@ -706,55 +705,57 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     required GenericSong track,
     required int index,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: TrackRow(
-        track: track,
-        index: null,
-        viewContext: PlaybackContext(
-          type: PlaybackContextType.artist,
-          name: _artist?.name ?? '',
-          id: _artist?.id ?? '',
-          source: _effectiveSource,
-        ),
-        style: AppStyle.AppleMusic,
-        height: 52,
-        artworkSize: ArtworkSize.small,
-        foldAlbumIntoSubtitle: true,
-        showAlbumName: true,
-        showDuration: false,
-        onTap: () => _playTopTracks(index),
-        onPlayPause: () => _toggleTopTrackPlayback(index),
-        onSecondaryTapDown: (details) => EntityContextMenus.showTrackMenu(
-          context,
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: TrackRow(
           track: track,
-          globalPosition: details.globalPosition,
-        ),
-        onLongPress: () =>
-            EntityContextMenus.showTrackMenu(context, track: track),
-        onMoreTap: (buttonContext) =>
-            EntityContextMenus.showTrackMenu(buttonContext, track: track),
-        onArtistTap: (artist) => AppNavigation.instance.openArtist(
-          context,
-          artistId: artist.id,
-          initialArtist: artist,
-          fallbackName: artist.name,
-        ),
-        onArtistSecondaryTapDown: (artist, details) =>
-            EntityContextMenus.showArtistMenu(
-              context,
-              artist: artist,
-              globalPosition: details.globalPosition,
-            ),
-        onAlbumTap: track.album?.id.isNotEmpty == true
-            ? () => AppNavigation.instance.openSharedList(
+          index: null,
+          viewContext: PlaybackContext(
+            type: PlaybackContextType.artist,
+            name: _artist?.name ?? '',
+            id: _artist?.id ?? '',
+            source: _effectiveSource,
+          ),
+          style: AppStyle.AppleMusic,
+          height: 52,
+          artworkSize: ArtworkSize.small,
+          foldAlbumIntoSubtitle: true,
+          showAlbumName: true,
+          showDuration: false,
+          onTap: () => _playTopTracks(index),
+          onPlayPause: () => _toggleTopTrackPlayback(index),
+          onSecondaryTapDown: (details) => EntityContextMenus.showTrackMenu(
+            context,
+            track: track,
+            globalPosition: details.globalPosition,
+          ),
+          onLongPress: () =>
+              EntityContextMenus.showTrackMenu(context, track: track),
+          onMoreTap: (buttonContext) =>
+              EntityContextMenus.showTrackMenu(buttonContext, track: track),
+          onArtistTap: (artist) => AppNavigation.instance.openArtist(
+            context,
+            artistId: artist.id,
+            initialArtist: artist,
+            fallbackName: artist.name,
+          ),
+          onArtistSecondaryTapDown: (artist, details) =>
+              EntityContextMenus.showArtistMenu(
                 context,
-                id: track.album!.id,
-                type: SharedListType.album,
-                initialTitle: track.album!.title,
-                initialThumbnailUrl: track.album!.thumbnailUrl,
-              )
-            : null,
+                artist: artist,
+                globalPosition: details.globalPosition,
+              ),
+          onAlbumTap: track.album?.id.isNotEmpty == true
+              ? () => AppNavigation.instance.openSharedList(
+                  context,
+                  id: track.album!.id,
+                  type: SharedListType.album,
+                  initialTitle: track.album!.title,
+                  initialThumbnailUrl: track.album!.thumbnailUrl,
+                )
+              : null,
+        ),
       ),
     );
   }
@@ -1049,16 +1050,17 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     required GenericSong track,
     required int index,
   }) {
-    return TrackRow(
-      track: track,
-      index: null,
-      viewContext: PlaybackContext(
-        type: PlaybackContextType.artist,
-        name: _artist?.name ?? '',
-        id: _artist?.id ?? '',
-        source: _effectiveSource,
-      ),
-      style: AppStyle.AppleMusic,
+    return RepaintBoundary(
+      child: TrackRow(
+        track: track,
+        index: null,
+        viewContext: PlaybackContext(
+          type: PlaybackContextType.artist,
+          name: _artist?.name ?? '',
+          id: _artist?.id ?? '',
+          source: _effectiveSource,
+        ),
+        style: AppStyle.AppleMusic,
       height: 54,
       artworkSize: ArtworkSize.small,
       showAlbumName: false,
@@ -1086,6 +1088,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             artist: artist,
             globalPosition: details.globalPosition,
           ),
+      ),
     );
   }
 

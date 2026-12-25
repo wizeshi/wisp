@@ -328,11 +328,19 @@ class ArtworkThumbnail extends StatelessWidget {
       );
     }
 
-    return Semantics(
+    final result = Semantics(
       image: true,
       label: semanticLabel,
       child: sizedChild,
     );
+
+    if (source is _NetworkArtwork ||
+        size == ArtworkSize.large ||
+        size == ArtworkSize.full) {
+      return RepaintBoundary(child: result);
+    }
+
+    return result;
   }
 
   Widget _placeholder(BuildContext context) {

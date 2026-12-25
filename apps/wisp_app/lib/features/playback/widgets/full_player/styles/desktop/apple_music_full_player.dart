@@ -63,96 +63,89 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                 ? (canvasSnapshot.data ?? '')
                 : '';
             final hasCanvas = canvasUrl.isNotEmpty;
+            final useNowPlayingCanvas = hasCanvas;
 
-            return ValueListenableBuilder<_ApplePlayerViewMode>(
-              valueListenable: AppleMusicFullScreenPlayer._modeNotifier,
-              builder: (context, mode, _) {
-                final useNowPlayingCanvas = hasCanvas;
-
-                return Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    Positioned.fill(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 420),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        layoutBuilder: (currentChild, previousChildren) =>
-                            Stack(
-                          fit: StackFit.expand,
-                          alignment: Alignment.center,
-                          children: <Widget>[
-                            ...previousChildren,
-                            ?currentChild,
-                          ],
-                        ),
-                        transitionBuilder: (child, animation) {
-                          final moveAnimation = Tween<Offset>(
-                            begin: const Offset(0, 0.06),
-                            end: Offset.zero,
-                          ).animate(animation);
-                          return FadeTransition(
-                            opacity: animation,
-                            child: SlideTransition(
-                              position: moveAnimation,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: KeyedSubtree(
-                          key: ValueKey<bool>(useNowPlayingCanvas),
-                          child: useNowPlayingCanvas
-                              ? _buildDesktopCanvasBackground(
-                                  context,
-                                  canvasUrl,
-                                  imageUrl,
-                                  topInset,
-                                )
-                              : _buildFallbackBackground(
-                                  context,
-                                  imageUrl,
-                                  topInset,
-                                ),
-                        ),
-                      ),
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned.fill(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 420),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      fit: StackFit.expand,
+                      alignment: Alignment.center,
+                      children: <Widget>[
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(
-                          alpha: useNowPlayingCanvas ? 0.50 : 0.45,
+                    transitionBuilder: (child, animation) {
+                      final moveAnimation = Tween<Offset>(
+                        begin: const Offset(0, 0.06),
+                        end: Offset.zero,
+                      ).animate(animation);
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: moveAnimation,
+                          child: child,
                         ),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: bottomInset),
-                        child: Column(
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.only(top: topInset),
-                              child: _buildHeader(context),
+                      );
+                    },
+                    child: KeyedSubtree(
+                      key: ValueKey<bool>(useNowPlayingCanvas),
+                      child: useNowPlayingCanvas
+                          ? _buildDesktopCanvasBackground(
+                              context,
+                              canvasUrl,
+                              imageUrl,
+                              topInset,
+                            )
+                          : _buildFallbackBackground(
+                              context,
+                              imageUrl,
+                              topInset,
                             ),
-                            Flexible(
-                              fit: FlexFit.tight,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24.0,
-                                ),
-                                child: _buildDesktopBodyLayout(
-                                  context,
-                                  player, lyricsCartridge,
-                                  currentTrack,
-                                  imageUrl,
-                                  mode,
-                                  btnColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
-                  ],
-                );
-              },
+                  ),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(
+                      alpha: useNowPlayingCanvas ? 0.50 : 0.45,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: bottomInset),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(top: topInset),
+                          child: _buildHeader(context),
+                        ),
+                        Flexible(
+                          fit: FlexFit.tight,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24.0,
+                            ),
+                            child: _buildDesktopBodyLayout(
+                              context,
+                              player,
+                              lyricsCartridge,
+                              currentTrack,
+                              imageUrl,
+                              btnColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             );
           },
         );
@@ -221,11 +214,8 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
     LyricsCartridge lyricsCartridge,
     GenericSong? currentTrack,
     String imageUrl,
-    _ApplePlayerViewMode mode,
     Color btnColor,
   ) {
-    final isNowPlaying = mode == _ApplePlayerViewMode.nowPlaying;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final screenWidth = MediaQuery.sizeOf(context).width;
@@ -261,68 +251,13 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
               const SizedBox(height: 12),
               _buildTrackInfo(context, currentTrack, btnColor, true),
               const SizedBox(height: 8),
-              _buildPlayerControls(context, player, btnColor, mode),
+              ValueListenableBuilder<_ApplePlayerViewMode>(
+                valueListenable: AppleMusicFullScreenPlayer._modeNotifier,
+                builder: (context, mode, _) =>
+                    _buildPlayerControls(context, player, btnColor, mode),
+              ),
             ],
           ),
-        );
-        final modeContent = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final offset = Tween<Offset>(
-              begin: const Offset(0.08, 0),
-              end: Offset.zero,
-            ).animate(animation);
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(position: offset, child: child),
-            );
-          },
-          child: KeyedSubtree(
-            key: ValueKey<_ApplePlayerViewMode>(mode),
-            child: _buildModeContent(
-              context,
-              mode,
-              player, lyricsCartridge,
-              false,
-            ),
-          ),
-        );
-        Widget modePanel = _AppleDesktopModePanel(
-          showDelay:
-              mode == _ApplePlayerViewMode.lyrics && currentTrack != null,
-          lyricsCartridge: lyricsCartridge,
-          trackId: currentTrack?.id,
-          child: modeContent,
-        );
-        final modePanelSlot = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final offset = Tween<Offset>(
-              begin: const Offset(0.12, 0),
-              end: Offset.zero,
-            ).animate(animation);
-            return FadeTransition(
-              opacity: animation,
-              child: SizeTransition(
-                axis: Axis.horizontal,
-                alignment: Alignment.centerLeft,
-                sizeFactor: animation,
-                child: SlideTransition(position: offset, child: child),
-              ),
-            );
-          },
-          child: isNowPlaying
-              ? const SizedBox(key: ValueKey('hidden-mode-panel'))
-              : SizedBox(
-                  key: const ValueKey('visible-mode-panel'),
-                  width: modeWidth,
-                  height: modeHeight,
-                  child: modePanel,
-                ),
         );
 
         return Center(
@@ -336,17 +271,90 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                   width: nowPlayingWidth,
                   child: nowPlayingPanel,
                 ),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOutCubic,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isNowPlaying) SizedBox(width: panelGap),
-                      modePanelSlot,
-                    ],
-                  ),
+                ValueListenableBuilder<_ApplePlayerViewMode>(
+                  valueListenable: AppleMusicFullScreenPlayer._modeNotifier,
+                  builder: (context, mode, _) {
+                    final isNowPlaying = mode == _ApplePlayerViewMode.nowPlaying;
+                    final modeContent = AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) {
+                        final offset = Tween<Offset>(
+                          begin: const Offset(0.08, 0),
+                          end: Offset.zero,
+                        ).animate(animation);
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: offset,
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: KeyedSubtree(
+                        key: ValueKey<_ApplePlayerViewMode>(mode),
+                        child: _buildModeContent(
+                          context,
+                          mode,
+                          player,
+                          lyricsCartridge,
+                          false,
+                        ),
+                      ),
+                    );
+                    final modePanel = _AppleDesktopModePanel(
+                      showDelay:
+                          mode == _ApplePlayerViewMode.lyrics &&
+                          currentTrack != null,
+                      lyricsCartridge: lyricsCartridge,
+                      trackId: currentTrack?.id,
+                      child: modeContent,
+                    );
+                    final modePanelSlot = AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) {
+                        final offset = Tween<Offset>(
+                          begin: const Offset(0.12, 0),
+                          end: Offset.zero,
+                        ).animate(animation);
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SizeTransition(
+                            axis: Axis.horizontal,
+                            alignment: Alignment.centerLeft,
+                            sizeFactor: animation,
+                            child: SlideTransition(
+                              position: offset,
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                      child: isNowPlaying
+                          ? const SizedBox(key: ValueKey('hidden-mode-panel'))
+                          : SizedBox(
+                              key: const ValueKey('visible-mode-panel'),
+                              width: modeWidth,
+                              height: modeHeight,
+                              child: modePanel,
+                            ),
+                    );
+                    return AnimatedSize(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOutCubic,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!isNowPlaying) SizedBox(width: panelGap),
+                          modePanelSlot,
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

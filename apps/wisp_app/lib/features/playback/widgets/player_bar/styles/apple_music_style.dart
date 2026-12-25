@@ -347,16 +347,18 @@ class _AppleMusicDesktopPlayPauseButton extends StatelessWidget {
             : tokens.playIcon;
 
         if (isLoading) {
-          return SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(colors.textPrimary),
+          return RepaintBoundary(
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(colors.textPrimary),
+                  ),
                 ),
               ),
             ),

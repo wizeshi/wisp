@@ -102,10 +102,6 @@ class AlbumCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingAlbum(
-      albumId: album.id,
-      albumTitle: album.title,
-    );
     return GenericCard(
       title: album.title,
       subtitle:
@@ -116,7 +112,10 @@ class AlbumCard extends StatelessWidget {
         fallbackIcon: Icons.album,
         semanticLabel: 'Artwork for ${album.title}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingAlbum(
+        albumId: album.id,
+        albumTitle: album.title,
+      ),
       isPinned: album.isPinned,
       onTap: () => AppNavigation.instance.openSharedList(
         context,

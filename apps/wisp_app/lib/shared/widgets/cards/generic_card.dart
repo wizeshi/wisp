@@ -15,6 +15,8 @@ class GenericCard extends StatelessWidget {
 
   final bool isPlaying;
 
+  final bool Function(BuildContext)? isPlayingSelector;
+
   final VoidCallback onTap;
 
   final VoidCallback? onPlay;
@@ -32,6 +34,7 @@ class GenericCard extends StatelessWidget {
     this.subtitle,
     required this.artwork,
     this.isPlaying = false,
+    this.isPlayingSelector,
     required this.onTap,
     this.onPlay,
     this.onDoubleTap,
@@ -108,10 +111,12 @@ class GenericCard extends StatelessWidget {
               right: 12,
               child: AspectRatio(
                 aspectRatio: 1,
-                child: CardHoverPlayOverlay(
-                  isPlaying: isPlaying,
-                  onPressed: onPlay!,
-                  child: const SizedBox.shrink(),
+                child: Builder(
+                  builder: (context) => CardHoverPlayOverlay(
+                    isPlaying: isPlayingSelector?.call(context) ?? isPlaying,
+                    onPressed: onPlay!,
+                    child: const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),

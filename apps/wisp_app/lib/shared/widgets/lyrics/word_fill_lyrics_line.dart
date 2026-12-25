@@ -177,9 +177,12 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
   }
 
+  bool _tickerEnabled = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _updateRefs();
     _syncTickerState();
   }
@@ -343,7 +346,7 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
       _windowedNotifier.updatePosition(effectiveMs);
     }
 
-    if (!_shouldFreezeForFocus && isPlaying) {
+    if (_tickerEnabled && !_shouldFreezeForFocus && isPlaying) {
       if (_shouldThrottle) {
         _ticker?.stop();
         _attachClock();
@@ -362,7 +365,7 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
 
   void _onClockTick() {
     if (!mounted) return;
-    if (_shouldFreezeForFocus) {
+    if (!_tickerEnabled || _shouldFreezeForFocus) {
       _detachClock();
       return;
     }

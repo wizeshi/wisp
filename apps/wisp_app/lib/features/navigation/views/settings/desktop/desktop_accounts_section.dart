@@ -26,7 +26,7 @@ class DesktopAccountsSection extends StatelessWidget {
     final allowWriting = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.allowWriting,
     );
-    final yt = maybeWatchProvider<YouTubeMetadataCartridge?>(context);
+    final yt = maybeReadProvider<YouTubeMetadataCartridge?>(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,7 +54,11 @@ class DesktopAccountsSection extends StatelessWidget {
                 .toList(growable: false);
 
             final serviceRows = <Widget>[
-              if (yt != null && yt.supportsAuth) _buildYouTubeRow(context, yt),
+              if (yt != null && yt.supportsAuth)
+                ListenableBuilder(
+                  listenable: yt,
+                  builder: (context, _) => _buildYouTubeRow(context, yt),
+                ),
               for (final auth in authSources) _buildCartridgeRow(context, auth),
               if (authSources.isEmpty) _buildMarketplaceHintRow(context),
             ];

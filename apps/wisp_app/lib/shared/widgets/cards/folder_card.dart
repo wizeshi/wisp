@@ -23,23 +23,29 @@ class FolderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Selector2<LibraryState, LibraryFolderState, int>(
-      selector: (context, libraryState, folderState) => libraryState.playlists
-          .where((p) => folderState.folderIdForPlaylist(p.id) == folder.id)
-          .length,
-      builder: (context, count, child) {
+    final artwork = ArtworkThumbnail(
+      source: folder.thumbnailPath != null
+          ? ArtworkSource.fromUrl(folder.thumbnailPath)
+          : const ArtworkSource.none(),
+      size: ArtworkSize.large,
+      fallbackIcon: Icons.folder,
+      semanticLabel: 'Folder ${folder.title}',
+    );
 
+    return Selector2<LibraryState, LibraryFolderState, int>(
+      selector: (context, libraryState, folderState) {
+        var count = 0;
+        for (final p in libraryState.playlists) {
+          if (folderState.folderIdForPlaylist(p.id) == folder.id) count++;
+        }
+        return count;
+      },
+      child: artwork,
+      builder: (context, count, child) {
         return GenericCard(
           title: folder.title,
           subtitle: '$count playlist${count == 1 ? '' : 's'}',
-          artwork: ArtworkThumbnail(
-            source: folder.thumbnailPath != null
-                ? ArtworkSource.fromUrl(folder.thumbnailPath)
-                : const ArtworkSource.none(),
-            size: ArtworkSize.large,
-            fallbackIcon: Icons.folder,
-            semanticLabel: 'Folder ${folder.title}',
-          ),
+          artwork: child!,
           isPlaying: false,
           isPinned: folder.isPinned,
           onTap: onTap,

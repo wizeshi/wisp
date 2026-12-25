@@ -282,25 +282,43 @@ class TrackRow extends StatelessWidget {
 
   double get _fontScaling => height / 48.0;
 
+  bool _resolveIsCurrent(BuildContext context) =>
+      isCurrentOverride ??
+      context.watchIsCurrentTrackHere(
+        trackId: track.id,
+        viewContext: viewContext,
+      );
+
+  bool _resolveIsPlaying(BuildContext context) =>
+      isPlayingOverride ??
+      context.watchIsPlayingTrackHere(
+        trackId: track.id,
+        viewContext: viewContext,
+      );
+
   /// Explicit badge + cache/download indicator + artist names (individually
   /// tappable via [onArtistTap]), in that order — matching how the old
   /// per-screen "Spotify style" row built its subtitle line.
   Widget _buildTitle(
     BuildContext context, {
-    required bool isCurrentHere,
     required bool isApple,
   }) {
-    final titleWidget = Text(
-      track.title,
-      style: TextStyle(
-        fontWeight: FontWeight.bold,
-        fontSize: 14 * _fontScaling,
-        color: isCurrentHere
-            ? Theme.of(context).colorScheme.primary
-            : context.colors.textPrimary,
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final titleWidget = Builder(
+      builder: (context) {
+        final isCurrentHere = _resolveIsCurrent(context);
+        return Text(
+          track.title,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14 * _fontScaling,
+            color: isCurrentHere
+                ? Theme.of(context).colorScheme.primary
+                : context.colors.textPrimary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
     );
 
     if (!isApple) {
@@ -519,27 +537,7 @@ class TrackRow extends StatelessWidget {
     final effectiveDurationColumnWidth = durationColumnWidth ??
         (isDesktopPlatform ? tokens.trackRowDurationWidth : null);
 
-    final bool isCurrentHere;
-    final bool isPlayingHere;
-    if (isCurrentOverride == null && isPlayingOverride == null) {
-      final playbackState = context.watchTrackPlaybackHere(
-        trackId: track.id,
-        viewContext: viewContext,
-      );
-      isCurrentHere = playbackState.isCurrent;
-      isPlayingHere = playbackState.isPlaying;
-    } else {
-      isCurrentHere = isCurrentOverride ??
-          context.watchIsCurrentTrackHere(
-            trackId: track.id,
-            viewContext: viewContext,
-          );
-      isPlayingHere = isPlayingOverride ??
-          context.watchIsPlayingTrackHere(
-            trackId: track.id,
-            viewContext: viewContext,
-          );
-    }
+    final artwork = _artwork;
 
     return HoverRegion(
       onTap: onTap,
@@ -564,14 +562,16 @@ class TrackRow extends StatelessWidget {
                           aspectRatio: 1,
                           child:
                               effectivePlayIconLocation == PlayIconLocation.art
-                              ? CoverPlayOverlay(
-                                  isPlaying: isPlayingHere,
-                                  onPressed: onPlayPause,
-                                  iconSize: height * 0.42,
-                                  waveformSize: height * 0.32,
-                                  child: _artwork,
+                              ? Builder(
+                                  builder: (context) => CoverPlayOverlay(
+                                    isPlaying: _resolveIsPlaying(context),
+                                    onPressed: onPlayPause,
+                                    iconSize: height * 0.42,
+                                    waveformSize: height * 0.32,
+                                    child: artwork,
+                                  ),
                                 )
-                              : _artwork,
+                              : artwork,
                         ),
                       ),
                     ),
@@ -590,16 +590,28 @@ class TrackRow extends StatelessWidget {
                     if (index != null) ...[
                       SizedBox(
                         width: indexColumnWidth,
-                        child: _IndexOrPlayButton(
-                          index: index!,
-                          isPlaying: isPlayingHere,
-                          onPressed: onPlayPause,
-                          canTogglePlay:
-                              effectivePlayIconLocation ==
-                              PlayIconLocation.number,
-                          fontScaling: _fontScaling,
-                          tokens: tokens,
-                        ),
+                        child:
+                            effectivePlayIconLocation == PlayIconLocation.number
+                            ? RepaintBoundary(
+                                child: Builder(
+                                  builder: (context) => _IndexOrPlayButton(
+                                    index: index!,
+                                    isPlaying: _resolveIsPlaying(context),
+                                    onPressed: onPlayPause,
+                                    canTogglePlay: true,
+                                    fontScaling: _fontScaling,
+                                    tokens: tokens,
+                                  ),
+                                ),
+                              )
+                            : _IndexOrPlayButton(
+                                index: index!,
+                                isPlaying: false,
+                                onPressed: onPlayPause,
+                                canTogglePlay: false,
+                                fontScaling: _fontScaling,
+                                tokens: tokens,
+                              ),
                       ),
                       const SizedBox(width: 8),
                     ],
@@ -610,14 +622,16 @@ class TrackRow extends StatelessWidget {
                       child: AspectRatio(
                         aspectRatio: 1,
                         child: effectivePlayIconLocation == PlayIconLocation.art
-                            ? CoverPlayOverlay(
-                                isPlaying: isPlayingHere,
-                                onPressed: onPlayPause,
-                                iconSize: height * 0.42,
-                                waveformSize: height * 0.32,
-                                child: _artwork,
+                            ? Builder(
+                                builder: (context) => CoverPlayOverlay(
+                                  isPlaying: _resolveIsPlaying(context),
+                                  onPressed: onPlayPause,
+                                  iconSize: height * 0.42,
+                                  waveformSize: height * 0.32,
+                                  child: artwork,
+                                ),
                               )
-                            : _artwork,
+                            : artwork,
                       ),
                     ),
 
@@ -632,7 +646,6 @@ class TrackRow extends StatelessWidget {
                         children: [
                           _buildTitle(
                             context,
-                            isCurrentHere: isCurrentHere,
                             isApple: isApple,
                           ),
                           if (showSubtitle) ...[

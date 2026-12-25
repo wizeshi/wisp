@@ -347,9 +347,6 @@ class _SearchViewState extends State<SearchView> {
     // The parent Scaffold has resizeToAvoidBottomInset: false (the player bar
     // and nav bar live outside it in the Column, so enabling it there causes
     // the body to over-shrink). We handle keyboard avoidance here instead.
-    final keyboardHeight =
-        isDesktop ? 0.0 : MediaQuery.viewInsetsOf(context).bottom;
-
     return SafeArea(
       bottom: false,
       child: Column(
@@ -369,8 +366,8 @@ class _SearchViewState extends State<SearchView> {
             ),
           const SizedBox(height: 4),
           Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: keyboardHeight),
+            child: _SearchKeyboardInsetPadding(
+              enabled: !isDesktop,
               child: _buildContent(isDesktop, effectiveSource),
             ),
           ),
@@ -615,7 +612,7 @@ class _SearchViewState extends State<SearchView> {
     if (isTrackOnly) {
       return Column(
         children: _tracks
-            .map((track) => _buildMobileTrackRow(track))
+            .map((track) => RepaintBoundary(child: _buildMobileTrackRow(track)))
             .toList(growable: false),
       );
     }
@@ -624,25 +621,35 @@ class _SearchViewState extends State<SearchView> {
       case SearchTab.tracks:
         return Column(
           children: _tracks
-            .map((track) => _buildMobileTrackRow(track))
-            .toList(growable: false),
+              .map(
+                (track) => RepaintBoundary(child: _buildMobileTrackRow(track)),
+              )
+              .toList(growable: false),
         );
       case SearchTab.artists:
         return Column(
           children: _artists
-              .map((artist) => _buildMobileArtistRow(artist))
+              .map(
+                (artist) =>
+                    RepaintBoundary(child: _buildMobileArtistRow(artist)),
+              )
               .toList(growable: false),
         );
       case SearchTab.albums:
         return Column(
           children: _albums
-              .map((album) => _buildMobileAlbumRow(album))
+              .map(
+                (album) => RepaintBoundary(child: _buildMobileAlbumRow(album)),
+              )
               .toList(growable: false),
         );
       case SearchTab.playlists:
         return Column(
           children: _playlists
-              .map((playlist) => _buildMobilePlaylistRow(playlist))
+              .map(
+                (playlist) =>
+                    RepaintBoundary(child: _buildMobilePlaylistRow(playlist)),
+              )
               .toList(growable: false),
         );
     }
@@ -977,53 +984,55 @@ class _SearchViewState extends State<SearchView> {
     final list = Column(
       mainAxisSize: MainAxisSize.min,
       children: visibleSongs.map((track) {
-        return TrackRow(
-          track: track,
-          viewContext: searchContext,
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          showArtistInline: true,
-          showDuration: true,
-          durationColumnWidth: tokens.trackRowDurationWidth,
-          onArtistTap: (artist) {
-            AppNavigation.instance.openArtist(
-              context,
-              artistId: artist.id,
-              initialArtist: artist,
-              source: artist.source,
-            );
-          },
-          onArtistSecondaryTapDown: (artist, details) {
-            EntityContextMenus.showArtistMenu(
-              context,
-              artist: artist,
-              globalPosition: details.globalPosition,
-            );
-          },
-          onTap: () => _playSearchTrack(track),
-          onPlayPause: () => _toggleTrackPlayback(track),
-          onSecondaryTapDown: (details) {
-            EntityContextMenus.showTrackMenu(
-              context,
-              track: track,
-              globalPosition: details.globalPosition,
-            );
-          },
-          onMoreTap: (buttonContext) =>
-              _openTrackMenuFromButton(buttonContext, track),
-          trailing: SizedBox(
-            width: 28,
-            child: LikeButton(
-              track: track,
-              showTooltip: false,
-              hoverOnlyWhenUnliked: true,
-              iconSize: 16,
-              padding: const EdgeInsets.all(2),
-              constraints: const BoxConstraints(
-                minWidth: 24,
-                minHeight: 24,
+        return RepaintBoundary(
+          child: TrackRow(
+            track: track,
+            viewContext: searchContext,
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            showArtistInline: true,
+            showDuration: true,
+            durationColumnWidth: tokens.trackRowDurationWidth,
+            onArtistTap: (artist) {
+              AppNavigation.instance.openArtist(
+                context,
+                artistId: artist.id,
+                initialArtist: artist,
+                source: artist.source,
+              );
+            },
+            onArtistSecondaryTapDown: (artist, details) {
+              EntityContextMenus.showArtistMenu(
+                context,
+                artist: artist,
+                globalPosition: details.globalPosition,
+              );
+            },
+            onTap: () => _playSearchTrack(track),
+            onPlayPause: () => _toggleTrackPlayback(track),
+            onSecondaryTapDown: (details) {
+              EntityContextMenus.showTrackMenu(
+                context,
+                track: track,
+                globalPosition: details.globalPosition,
+              );
+            },
+            onMoreTap: (buttonContext) =>
+                _openTrackMenuFromButton(buttonContext, track),
+            trailing: SizedBox(
+              width: 28,
+              child: LikeButton(
+                track: track,
+                showTooltip: false,
+                hoverOnlyWhenUnliked: true,
+                iconSize: 16,
+                padding: const EdgeInsets.all(2),
+                constraints: const BoxConstraints(
+                  minWidth: 24,
+                  minHeight: 24,
+                ),
+                color: Theme.of(context).colorScheme.primary,
               ),
-              color: Theme.of(context).colorScheme.primary,
             ),
           ),
         );
@@ -1116,10 +1125,10 @@ class _SearchViewState extends State<SearchView> {
   // ---------------------------------------------------------------------------
 
   Widget _buildMobileHistoryOrPrompt() {
-    return ListenableBuilder(
-      listenable: _searchState,
-      builder: (context, _) {
-        final history = _searchState.history;
+    return Selector<SearchState, String>(
+      selector: (_, state) => state.history.join('\u0000'),
+      builder: (context, _, _) {
+        final history = context.read<SearchState>().history;
         if (history.isEmpty) return _buildPromptState();
 
         return WispListView(
@@ -1522,6 +1531,25 @@ class _SearchViewState extends State<SearchView> {
       context,
       track: track,
       anchorRect: anchorRect,
+    );
+  }
+}
+
+class _SearchKeyboardInsetPadding extends StatelessWidget {
+  final bool enabled;
+  final Widget child;
+
+  const _SearchKeyboardInsetPadding({
+    required this.enabled,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = enabled ? MediaQuery.viewInsetsOf(context).bottom : 0.0;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: child,
     );
   }
 }

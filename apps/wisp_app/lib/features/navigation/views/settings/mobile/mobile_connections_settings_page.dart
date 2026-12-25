@@ -9,6 +9,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'mobile_settings_components.dart';
@@ -216,11 +217,7 @@ class _MobileDiscordSection extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                 child: GenericButton.outlinedIcon(
                   onPressed: discord.cancelLinking,
-                  icon: const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  icon: const WispSpinner(size: 14, strokeWidth: 2),
                   label: const Text('Cancel'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,

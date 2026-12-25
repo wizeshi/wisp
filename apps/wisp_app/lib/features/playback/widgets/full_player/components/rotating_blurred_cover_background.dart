@@ -47,6 +47,7 @@ class _RotatingBlurredCoverBackgroundState
   bool _freezeWhenUnfocused = false;
   BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
   bool _throttleFocused = false;
+  bool _tickerEnabled = true;
   bool _listeningToClock = false;
   int _lastClockUs = 0;
 
@@ -61,6 +62,7 @@ class _RotatingBlurredCoverBackgroundState
   /// and either the freeze-when-unfocused preference is off or the app/window
   /// currently has focus.
   bool get _shouldAnimate =>
+      _tickerEnabled &&
       _isPlaying &&
       !_isMinimized &&
       (!_freezeWhenUnfocused ||
@@ -110,6 +112,16 @@ class _RotatingBlurredCoverBackgroundState
       _syncMinimizedState();
     }
     _resolveBakedImage(fromInitState: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    if (tickerEnabled != _tickerEnabled) {
+      _tickerEnabled = tickerEnabled;
+      _syncAnimationState();
+    }
   }
 
   @override
@@ -336,36 +348,40 @@ class _RotatingBlurredCoverBackgroundState
       return const ColoredBox(color: Color(0xFF101010));
     }
 
-    return ClipRect(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final height = constraints.maxHeight;
-          final maxSide = width > height ? width : height;
-          final imageSize = maxSide * 2.4;
+    return RepaintBoundary(
+      child: ClipRect(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = constraints.maxHeight;
+            final maxSide = width > height ? width : height;
+            final imageSize = maxSide * 2.4;
 
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned(
-                left: width - (imageSize / 2),
-                top: -(imageSize / 2),
-                width: imageSize,
-                height: imageSize,
-                child: RotationTransition(
-                  turns: _rotationController,
-                  child: RawImage(
-                    image: bakedImage,
-                    width: imageSize,
-                    height: imageSize,
-                    fit: BoxFit.cover,
-                    filterQuality: FilterQuality.medium,
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: width - (imageSize / 2),
+                  top: -(imageSize / 2),
+                  width: imageSize,
+                  height: imageSize,
+                  child: RotationTransition(
+                    turns: _rotationController,
+                    child: RepaintBoundary(
+                      child: RawImage(
+                        image: bakedImage,
+                        width: imageSize,
+                        height: imageSize,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

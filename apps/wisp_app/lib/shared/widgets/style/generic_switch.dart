@@ -26,8 +26,8 @@ class GenericSwitch extends StatelessWidget {
     final effectiveStyle = style ?? context.appStyle;
     final colors = context.colors;
 
-    switch (effectiveStyle) {
-      case AppStyle.Original:
+    final Widget result = switch (effectiveStyle) {
+      AppStyle.Original => () {
         final switchWidget = M3ESwitch(
           value: value,
           onChanged: onChanged,
@@ -47,8 +47,10 @@ class GenericSwitch extends StatelessWidget {
           builder: (innerContext) {
             final m3eTheme = M3ETheme.of(innerContext);
             final overridden = Theme.of(innerContext).colorScheme.copyWith(
-              primary: activeThumbColor ?? Theme.of(innerContext).colorScheme.primary,
-              outline: inactiveThumbColor ?? Theme.of(innerContext).colorScheme.outline,
+              primary:
+                  activeThumbColor ?? Theme.of(innerContext).colorScheme.primary,
+              outline:
+                  inactiveThumbColor ?? Theme.of(innerContext).colorScheme.outline,
               surfaceContainerHighest:
                   inactiveTrackColor ??
                   Theme.of(innerContext).colorScheme.surfaceContainerHighest,
@@ -61,16 +63,15 @@ class GenericSwitch extends StatelessWidget {
             );
           },
         );
-      case AppStyle.Spotify:
-        final spotifyActive = Theme.of(context).colorScheme.primary;
-        return Switch(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: activeThumbColor ?? spotifyActive,
-          inactiveThumbColor: inactiveThumbColor ?? colors.textMuted,
-          inactiveTrackColor: inactiveTrackColor ?? colors.trackInactive,
-        );
-      case AppStyle.AppleMusic:
+      }(),
+      AppStyle.Spotify => Switch(
+        value: value,
+        onChanged: onChanged,
+        activeThumbColor: activeThumbColor ?? Theme.of(context).colorScheme.primary,
+        inactiveThumbColor: inactiveThumbColor ?? colors.textMuted,
+        inactiveTrackColor: inactiveTrackColor ?? colors.trackInactive,
+      ),
+      AppStyle.AppleMusic => () {
         final appleActive = Theme.of(context).colorScheme.primary;
         final enabled = onChanged != null;
         final glassSwitch = LiquidGlassSwitch(
@@ -84,6 +85,9 @@ class GenericSwitch extends StatelessWidget {
         return IgnorePointer(
           child: Opacity(opacity: 0.5, child: glassSwitch),
         );
-    }
+      }(),
+    };
+
+    return RepaintBoundary(child: result);
   }
 }

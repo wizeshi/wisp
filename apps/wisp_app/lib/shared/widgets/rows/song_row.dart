@@ -74,7 +74,6 @@ class SongRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingTrack(song.id);
     final subtitleText = song.artists.map((a) => a.name).join(', ');
 
     return GenericRow(
@@ -95,7 +94,7 @@ class SongRow extends StatelessWidget {
         fallbackIcon: Icons.music_note,
         semanticLabel: 'Artwork for ${song.title}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingTrack(song.id),
       onTap: onTap ?? () => toggleSongPlayback(context, song),
       onPlay: onPlay ?? () => toggleSongPlayback(context, song),
       onDoubleTap: () => playSong(context, song),

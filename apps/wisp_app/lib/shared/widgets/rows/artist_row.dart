@@ -100,10 +100,6 @@ class ArtistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPlaying = context.watchIsPlayingArtist(
-      artistId: artist.id,
-      artistName: artist.name,
-    );
     return GenericRow(
       width: width,
       height: height,
@@ -123,7 +119,10 @@ class ArtistRow extends StatelessWidget {
         fallbackIcon: Icons.person,
         semanticLabel: 'Photo of ${artist.name}',
       ),
-      isPlaying: isPlaying,
+      isPlayingSelector: (context) => context.watchIsPlayingArtist(
+        artistId: artist.id,
+        artistName: artist.name,
+      ),
       onTap: () => AppNavigation.instance.openArtist(
         context,
         artistId: artist.id,

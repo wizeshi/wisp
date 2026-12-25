@@ -1009,20 +1009,22 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
 
     _syncPlayback(controller, shouldPlay);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        FittedBox(
-          fit: BoxFit.cover,
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: controller.value.size.width,
-            height: controller.value.size.height,
-            child: VideoPlayer(controller),
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          FittedBox(
+            fit: BoxFit.cover,
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: controller.value.size.width,
+              height: controller.value.size.height,
+              child: VideoPlayer(controller),
+            ),
           ),
-        ),
-        Container(color: Colors.black.withValues(alpha: 0.35)),
-      ],
+          Container(color: Colors.black.withValues(alpha: 0.35)),
+        ],
+      ),
     );
   }
 }
@@ -1746,30 +1748,32 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                             return [
                               if (index > data.currentIndex + 1)
                                 const SizedBox(height: 4),
-                              TrackRow(
-                                track: track,
-                                height: 40,
-                                padding: EdgeInsets.zero,
-                                playIconLocation: PlayIconLocation.art,
-                                onTap: () {
-                                  context
-                                      .read<PlaybackCoordinator>()
-                                      .playQueueIndex(index);
-                                },
-                                onPlayPause: null,
-                                onSecondaryTapDown: (details) {
-                                  EntityContextMenus.showTrackMenu(
-                                    context,
-                                    track: track,
-                                    globalPosition: details.globalPosition,
-                                  );
-                                },
-                                onLongPress: () {
-                                  EntityContextMenus.showTrackMenu(
-                                    context,
-                                    track: track,
-                                  );
-                                },
+                              RepaintBoundary(
+                                child: TrackRow(
+                                  track: track,
+                                  height: 40,
+                                  padding: EdgeInsets.zero,
+                                  playIconLocation: PlayIconLocation.art,
+                                  onTap: () {
+                                    context
+                                        .read<PlaybackCoordinator>()
+                                        .playQueueIndex(index);
+                                  },
+                                  onPlayPause: null,
+                                  onSecondaryTapDown: (details) {
+                                    EntityContextMenus.showTrackMenu(
+                                      context,
+                                      track: track,
+                                      globalPosition: details.globalPosition,
+                                    );
+                                  },
+                                  onLongPress: () {
+                                    EntityContextMenus.showTrackMenu(
+                                      context,
+                                      track: track,
+                                    );
+                                  },
+                                ),
                               ),
                             ];
                           }).toList(),

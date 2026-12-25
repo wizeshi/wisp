@@ -232,8 +232,14 @@ class _DismissibleFullPlayerSheet extends StatefulWidget {
 
 class _DismissibleFullPlayerSheetState
     extends State<_DismissibleFullPlayerSheet> {
-  double _extent = 1.0;
+  final ValueNotifier<double> _topRadiusNotifier = ValueNotifier<double>(0.0);
   bool _isDismissing = false;
+
+  @override
+  void dispose() {
+    _topRadiusNotifier.dispose();
+    super.dispose();
+  }
 
   void _triggerDismiss() {
     if (_isDismissing || !mounted) return;
@@ -243,14 +249,12 @@ class _DismissibleFullPlayerSheetState
 
   @override
   Widget build(BuildContext context) {
-    final topRadius = ((1.0 - _extent) * 60.0).clamp(0.0, 24.0);
-
     return NotificationListener<DraggableScrollableNotification>(
       onNotification: (notification) {
-        if ((notification.extent - _extent).abs() > 0.004) {
-          setState(() {
-            _extent = notification.extent;
-          });
+        final nextRadius = ((1.0 - notification.extent) * 60.0).clamp(0.0, 24.0);
+        if ((nextRadius - _topRadiusNotifier.value).abs() > 0.25 ||
+            (nextRadius == 0.0 && _topRadiusNotifier.value != 0.0)) {
+          _topRadiusNotifier.value = nextRadius;
         }
         if (notification.extent <= 0.52) {
           _triggerDismiss();
@@ -263,9 +267,16 @@ class _DismissibleFullPlayerSheetState
         maxChildSize: 1.0,
         snap: true,
         snapSizes: const [0.45, 1.0],
-        builder: (context, scrollController) => ClipRRect(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
+        builder: (context, scrollController) => ValueListenableBuilder<double>(
+          valueListenable: _topRadiusNotifier,
           child: widget.builder(context, scrollController),
+          builder: (context, topRadius, child) => ClipRRect(
+            clipBehavior: topRadius <= 0.0 ? Clip.none : Clip.antiAlias,
+            borderRadius: topRadius <= 0.0
+                ? BorderRadius.zero
+                : BorderRadius.vertical(top: Radius.circular(topRadius)),
+            child: child,
+          ),
         ),
       ),
     );

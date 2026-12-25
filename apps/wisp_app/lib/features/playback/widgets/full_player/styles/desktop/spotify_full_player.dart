@@ -853,9 +853,11 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
       aspectRatio: 9.0 / 16.0,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: CanvasVideo(url: canvasUrl, fallbackUrl: fallbackUrl),
+        child: RepaintBoundary(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: CanvasVideo(url: canvasUrl, fallbackUrl: fallbackUrl),
+          ),
         ),
       ),
     );

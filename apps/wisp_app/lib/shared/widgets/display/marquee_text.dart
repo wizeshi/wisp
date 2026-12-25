@@ -56,8 +56,9 @@ class _MarqueeTextState extends State<MarqueeText>
   bool _effectivePauseWhenUnfocused = true;
   BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
   bool _throttleFocused = false;
+  bool _tickerEnabled = true;
 
-  bool get _canAnimate => _hasOverflow && mounted;
+  bool get _canAnimate => _hasOverflow && mounted && _tickerEnabled;
 
   bool _resolvePauseWhenUnfocused() {
     final explicit = widget.pauseWhenUnfocused;
@@ -90,6 +91,16 @@ class _MarqueeTextState extends State<MarqueeText>
     _effectivePauseWhenUnfocused = widget.pauseWhenUnfocused ?? true;
     _controller.addListener(_syncOffsetFromController);
     _attachFocusListenerIfNeeded();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    if (tickerEnabled != _tickerEnabled) {
+      _tickerEnabled = tickerEnabled;
+      _applyFocusState();
+    }
   }
 
   @override
@@ -192,7 +203,7 @@ class _MarqueeTextState extends State<MarqueeText>
   void _applyFocusState() {
     if (!mounted) return;
 
-    if (_shouldPauseForFocus) {
+    if (!_tickerEnabled || _shouldPauseForFocus) {
       _pauseTimer?.cancel();
       _pauseTimer = null;
       _detachClock();

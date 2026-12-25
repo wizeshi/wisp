@@ -17,7 +17,9 @@ import 'package:wisp/core/utils/liked_songs.dart';
 /// across multiple built-in and dynamic metadata cartridges.
 class MetadataManager extends ChangeNotifier {
   final Map<String, MetadataCartridge> _cartridges = {};
+  List<MetadataCartridge>? _cachedAllCartridges;
   PreferencesProvider? _preferences;
+  String _lastMetadataPrefsSignature = '';
 
   MetadataManager({
     List<MetadataCartridge>? initialCartridges,
@@ -40,15 +42,26 @@ class MetadataManager extends ChangeNotifier {
     MetadataSourceManager.instance.addListener(_onSourceManagerChanged);
   }
 
+  String _computeMetadataPrefsSignature(PreferencesProvider? prefs) {
+    if (prefs == null) return '';
+    final disabled = prefs.disabledCartridgeIds.join(',');
+    final order = prefs.getCartridgeOrder('metadata').join(',');
+    return '$disabled|$order';
+  }
+
   void bindPreferences(PreferencesProvider preferences) {
     if (_preferences == preferences) return;
     _preferences?.removeListener(_onPreferencesChanged);
     _preferences = preferences;
+    _lastMetadataPrefsSignature = _computeMetadataPrefsSignature(preferences);
     _preferences?.addListener(_onPreferencesChanged);
     notifyListeners();
   }
 
   void _onPreferencesChanged() {
+    final nextSig = _computeMetadataPrefsSignature(_preferences);
+    if (nextSig == _lastMetadataPrefsSignature) return;
+    _lastMetadataPrefsSignature = nextSig;
     notifyListeners();
   }
 
@@ -72,6 +85,7 @@ class MetadataManager extends ChangeNotifier {
       }
       return false;
     });
+    _cachedAllCartridges = null;
   }
 
   /// Register or update a metadata cartridge.
@@ -81,6 +95,7 @@ class MetadataManager extends ChangeNotifier {
       return;
     }
     _cartridges[key] = cartridge;
+    _cachedAllCartridges = null;
     logger.i('[MetadataManager] Registered cartridge: $key (${cartridge.displayName})');
     notifyListeners();
   }
@@ -89,13 +104,15 @@ class MetadataManager extends ChangeNotifier {
   void unregisterCartridge(String cartridgeId) {
     final key = cartridgeId.toLowerCase();
     if (_cartridges.remove(key) != null) {
+      _cachedAllCartridges = null;
       logger.i('[MetadataManager] Unregistered cartridge: $key');
       notifyListeners();
     }
   }
 
   /// All registered cartridges regardless of preferences.
-  List<MetadataCartridge> get allCartridges => List.unmodifiable(_cartridges.values);
+  List<MetadataCartridge> get allCartridges =>
+      _cachedAllCartridges ??= List.unmodifiable(_cartridges.values);
 
   /// Cartridges currently enabled according to user preferences,
   /// ordered by custom user priority (or default priority).

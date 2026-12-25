@@ -26,16 +26,18 @@ class TrackCacheIndicator extends StatelessWidget {
     final isDownloading = state.isDownloading;
     if (!isCached && !isDownloading) return const SizedBox.shrink();
     if (isDownloading) {
-      return Padding(
-        padding: const EdgeInsets.only(right: 4),
-        child: SizedBox(
-          width: 12 * fontScaling,
-          height: 12 * fontScaling,
-          child: CircularProgressIndicator(
-            value: state.progress,
-            strokeWidth: 2,
-            color: Theme.of(context).colorScheme.primary,
-            backgroundColor: context.colors.trackInactive,
+      return RepaintBoundary(
+        child: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: SizedBox(
+            width: 12 * fontScaling,
+            height: 12 * fontScaling,
+            child: CircularProgressIndicator(
+              value: state.progress,
+              strokeWidth: 2,
+              color: Theme.of(context).colorScheme.primary,
+              backgroundColor: context.colors.trackInactive,
+            ),
           ),
         ),
       );
@@ -83,28 +85,43 @@ class TrackBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final lead = leadingSpacing;
+    if (track.explicit) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (lead != null && lead > 0) SizedBox(width: lead),
+          Icon(
+            Icons.explicit,
+            size: 14 * fontScaling,
+            color: context.colors.textMuted,
+          ),
+          const SizedBox(width: 4),
+          TrackCacheIndicator(
+            trackId: track.id,
+            fontScaling: fontScaling,
+          ),
+        ],
+      );
+    }
+
+    if (lead == null || lead <= 0) {
+      return TrackCacheIndicator(
+        trackId: track.id,
+        fontScaling: fontScaling,
+      );
+    }
+
     return ValueListenableBuilder<TrackDownloadProgress>(
       valueListenable: AudioCacheManager.instance.watchTrack(track.id),
       builder: (context, state, _) {
-        final isCached = state.isCached;
-        final isDownloading = state.isDownloading;
-        final hasCache = isCached || isDownloading;
-        final hasAny = track.explicit || hasCache;
-        if (!hasAny) return const SizedBox.shrink();
-
-        final lead = leadingSpacing;
+        if (!state.isCached && !state.isDownloading) {
+          return const SizedBox.shrink();
+        }
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (lead != null && lead > 0) SizedBox(width: lead),
-            if (track.explicit) ...[
-              Icon(
-                Icons.explicit,
-                size: 14 * fontScaling,
-                color: context.colors.textMuted,
-              ),
-              const SizedBox(width: 4),
-            ],
+            SizedBox(width: lead),
             TrackCacheIndicator(
               trackId: track.id,
               fontScaling: fontScaling,

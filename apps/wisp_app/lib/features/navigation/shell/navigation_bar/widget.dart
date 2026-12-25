@@ -177,9 +177,11 @@ class _WispNavigationState extends State<WispNavigation> {
               ),
 
               if (libraryState.isRefreshing && libraryItems.isNotEmpty)
-                const SizedBox(
-                  height: 2,
-                  child: LinearProgressIndicator(minHeight: 2),
+                const RepaintBoundary(
+                  child: SizedBox(
+                    height: 2,
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
                 ),
 
               // Library items list

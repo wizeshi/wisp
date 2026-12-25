@@ -1191,9 +1191,11 @@ class _OriginalMobileFullScreenPlayerState
                   ),
                 if (useCanvasBg)
                   Positioned.fill(
-                    child: CanvasVideo(
-                      url: canvasUrl,
-                      fallbackUrl: imageUrl,
+                    child: RepaintBoundary(
+                      child: CanvasVideo(
+                        url: canvasUrl,
+                        fallbackUrl: imageUrl,
+                      ),
                     ),
                   ),
                 Positioned.fill(
