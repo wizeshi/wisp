@@ -15,6 +15,12 @@ import 'package:wisp/data/sources/cartridges/cartridge_repository_model.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
+
+enum BackgroundWidgetBehavior {
+  pause,
+  throttle,
+}
 
 enum PausedBackgroundWidget {
   lyricsView,
@@ -75,6 +81,10 @@ class PreferencesProvider extends ChangeNotifier {
       'bypass_cartridge_min_version';
   static const _keyPausedBackgroundWidgetsEnabled =
       'paused_background_widgets_enabled';
+  static const _keyBackgroundWidgetBehavior = 'background_widget_behavior';
+  static const _keyThrottleFocusedPlaybackAnimations =
+      'throttle_focused_playback_animations';
+  static const _keyThrottledAnimationFps = 'throttled_animation_fps';
   static const _keyKeepPositionBetweenRestarts =
       'keep_position_between_restarts';
   static const _keyCartridgePriorityOrderPrefix =
@@ -99,6 +109,20 @@ class PreferencesProvider extends ChangeNotifier {
       HandoffSecurityLevel.keyExchange;
   static const List<PausedBackgroundWidget>
   _defaultPausedBackgroundWidgetsEnabled = PausedBackgroundWidget.values;
+  static const BackgroundWidgetBehavior _defaultBackgroundWidgetBehavior =
+      BackgroundWidgetBehavior.pause;
+  static const bool _defaultThrottleFocusedPlaybackAnimations = false;
+  static const int _defaultThrottledAnimationFps = 24;
+  static const List<int> throttledAnimationFpsStops = [
+    5,
+    10,
+    15,
+    20,
+    24,
+    30,
+    45,
+    60,
+  ];
   static const ThemeMode _defaultThemeMode = ThemeMode.dark;
   static const bool _defaultDebugModeEnabled = false;
   static const bool _defaultAutoRegisterLocalCartridges = false;
@@ -141,6 +165,34 @@ class PreferencesProvider extends ChangeNotifier {
       _defaultPausedBackgroundWidgetsEnabled;
   List<PausedBackgroundWidget> get pausedBackgroundWidgetsEnabled =>
       List.unmodifiable(_pausedBackgroundWidgetsEnabled);
+
+  BackgroundWidgetBehavior _backgroundWidgetBehavior =
+      _defaultBackgroundWidgetBehavior;
+  BackgroundWidgetBehavior get backgroundWidgetBehavior =>
+      _backgroundWidgetBehavior;
+
+  bool _throttleFocusedPlaybackAnimations =
+      _defaultThrottleFocusedPlaybackAnimations;
+  bool get throttleFocusedPlaybackAnimations =>
+      _throttleFocusedPlaybackAnimations;
+
+  int _throttledAnimationFps = _defaultThrottledAnimationFps;
+  int get throttledAnimationFps => _throttledAnimationFps;
+
+  /// Returns the effective FPS cap for [widget] when unfocused, or `null` if
+  /// it should freeze (when checked + `pause`) or run uncapped (when unchecked).
+  int? unfocusedThrottleFpsFor(PausedBackgroundWidget widget) {
+    if (_backgroundWidgetBehavior != BackgroundWidgetBehavior.throttle) {
+      return null;
+    }
+    return _pausedBackgroundWidgetsEnabled.contains(widget)
+        ? _throttledAnimationFps
+        : null;
+  }
+
+  /// Returns the effective FPS cap while focused, or `null` when uncapped.
+  int? get focusedThrottleFps =>
+      _throttleFocusedPlaybackAnimations ? _throttledAnimationFps : null;
 
   bool _debugModeEnabled = _defaultDebugModeEnabled;
   bool get debugModeEnabled => _debugModeEnabled;
@@ -262,6 +314,20 @@ class PreferencesProvider extends ChangeNotifier {
             )
             .toList(growable: false);
       }
+      final savedBehavior = prefs.getString(_keyBackgroundWidgetBehavior);
+      _backgroundWidgetBehavior = BackgroundWidgetBehavior.values.firstWhere(
+        (b) => b.name == savedBehavior,
+        orElse: () => _defaultBackgroundWidgetBehavior,
+      );
+      _throttleFocusedPlaybackAnimations =
+          prefs.getBool(_keyThrottleFocusedPlaybackAnimations) ??
+          _defaultThrottleFocusedPlaybackAnimations;
+      final savedFps = prefs.getInt(_keyThrottledAnimationFps);
+      _throttledAnimationFps = (savedFps != null &&
+              throttledAnimationFpsStops.contains(savedFps))
+          ? savedFps
+          : _defaultThrottledAnimationFps;
+      ThrottledAnimationClock.instance.setFps(_throttledAnimationFps);
       _firstBootCompleted = prefs.getBool(_keyFirstBootCompleted) ?? false;
       _disabledCartridgeIds = List<String>.from(
         prefs.getStringList(_keyDisabledCartridgeIds) ?? <String>[],
@@ -770,6 +836,59 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {
       // Ignore save errors
     }
+  }
+
+  Future<void> setBackgroundWidgetBehavior(
+    BackgroundWidgetBehavior behavior,
+  ) async {
+    if (behavior == _backgroundWidgetBehavior) return;
+    _backgroundWidgetBehavior = behavior;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyBackgroundWidgetBehavior, behavior.name);
+    } catch (_) {
+      // Ignore save errors
+    }
+  }
+
+  Future<void> setThrottleFocusedPlaybackAnimations(bool enabled) async {
+    if (enabled == _throttleFocusedPlaybackAnimations) return;
+    _throttleFocusedPlaybackAnimations = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyThrottleFocusedPlaybackAnimations, enabled);
+    } catch (_) {
+      // Ignore save errors
+    }
+  }
+
+  Future<void> setThrottledAnimationFps(int fps) async {
+    final normalized = _snapToFpsStop(fps);
+    if (normalized == _throttledAnimationFps) return;
+    _throttledAnimationFps = normalized;
+    ThrottledAnimationClock.instance.setFps(normalized);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_keyThrottledAnimationFps, normalized);
+    } catch (_) {
+      // Ignore save errors
+    }
+  }
+
+  static int _snapToFpsStop(int fps) {
+    var best = throttledAnimationFpsStops.first;
+    var bestDist = (fps - best).abs();
+    for (final stop in throttledAnimationFpsStops) {
+      final dist = (fps - stop).abs();
+      if (dist < bestDist) {
+        best = stop;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   Future<void> setAnimatedCanvasEnabled(bool enabled) async {

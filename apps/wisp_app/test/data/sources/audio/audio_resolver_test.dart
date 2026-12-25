@@ -191,4 +191,74 @@ void main() {
     final ordered = await mgr.getOrderedSourcesAsync();
     expect(ordered.map((s) => s.id).toList(), ['soundcloud', 'spotify']);
   });
+
+  test('resolveTrack skips directly to next source on cached 429 rate-limit without re-searching', () async {
+    var spotifySearchCalls = 0;
+    var spotifyStreamCalls = 0;
+    var youtubeStreamCalls = 0;
+
+    final track = GenericSong(
+      id: 'track_rl_1',
+      source: 'spotify',
+      title: 'Midnight City',
+      thumbnailUrl: '',
+      explicit: false,
+      durationSecs: 243,
+      artists: [
+        GenericSimpleArtist(
+          id: 'a1',
+          source: 'spotify',
+          name: 'M83',
+          thumbnailUrl: '',
+        ),
+      ],
+    );
+
+    final canonicalKey = AudioMappingStore.canonicalKey(
+      title: track.title,
+      artists: track.artists.map((a) => a.name),
+    );
+    await AudioMappingStore.instance.setMapping(
+      canonicalKey,
+      AudioMappingItem(
+        cartridgeID: 'spotify',
+        mediaID: 'sp_cached_id',
+        manualOverride: false,
+      ),
+    );
+
+    final resolver = AudioResolver.forTesting(
+      orderedSourcesResolver: (_) => [
+        MockAudioSource(
+          id: 'spotify',
+          name: 'Spotify',
+          priority: 75,
+          onSearch: (_) {
+            spotifySearchCalls++;
+            return const [];
+          },
+          onStream: (_) {
+            spotifyStreamCalls++;
+            throw Exception('PlayPlay license rate-limited (HTTP 429); retry in 60s');
+          },
+        ),
+        MockAudioSource(
+          id: 'youtube',
+          name: 'YouTube',
+          priority: 50,
+          onStream: (mediaId) {
+            youtubeStreamCalls++;
+            return AudioStreamResult(url: 'https://cdn.example.com/yt/$mediaId.m4a');
+          },
+        ),
+      ],
+    );
+
+    final resolved = await resolver.resolveTrack(track);
+    expect(resolved, isNotNull);
+    expect(resolved!.cartridgeId, 'youtube');
+    expect(spotifyStreamCalls, 1);
+    expect(spotifySearchCalls, 0);
+    expect(youtubeStreamCalls, 1);
+  });
 }

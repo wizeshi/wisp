@@ -151,6 +151,7 @@ class _PooledWasmCipherModule {
       _scratchSize = 0;
     }
     instance.dispose();
+    instance.module.dispose();
   }
 }
 
@@ -183,10 +184,17 @@ class WasmCipherEngine {
   final Map<int, int> _streamNativeHandles = {};
   int _nextStreamId = 1;
 
+  Future<void>? _initFuture;
+
+  Future<void> _ensureInitialized() {
+    return _initFuture ??= WasmRunLibrary.setUp();
+  }
+
   Future<_PooledWasmCipherModule> _loadModule(String canonicalWasmPath) async {
     final existing = _modules[canonicalWasmPath];
     if (existing != null) return existing;
 
+    await _ensureInitialized();
     final bytes = await File(canonicalWasmPath).readAsBytes();
     final module = await compileWasmModule(bytes);
     final instance = await module.builder().build();
@@ -205,6 +213,7 @@ class WasmCipherEngine {
         decryptFn == null ||
         freeFn == null) {
       instance.dispose();
+      instance.module.dispose();
       throw StateError(
         'WASM module $canonicalWasmPath is missing required cipher ABI exports',
       );

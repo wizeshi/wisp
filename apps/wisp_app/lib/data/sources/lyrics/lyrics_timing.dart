@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -400,6 +401,7 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
   final TextScaler? textScaler;
   final double? layoutWidth;
   final int positionMs;
+  final ValueListenable<int>? positionMsListenable;
   final LyricsLineLayoutMetrics? cachedLayout;
 
   const LyricsLineFillClipper({
@@ -411,14 +413,19 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
     this.textAlign = TextAlign.left,
     this.textScaler,
     this.layoutWidth,
-    required this.positionMs,
+    this.positionMs = 0,
+    this.positionMsListenable,
     this.cachedLayout,
+    super.reclip,
   });
+
+  int get _effectivePositionMs => positionMsListenable?.value ?? positionMs;
 
   @override
   Path getClip(Size size) {
     if (words.isEmpty) return Path();
 
+    final positionMs = _effectivePositionMs;
     final lineEnd = lineEndTimeMs ??
         (words.last.endTimeMs ?? (words.last.startTimeMs + 800));
 
@@ -467,7 +474,7 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
 
     final maxW = (layoutWidth != null && layoutWidth!.isFinite && layoutWidth! > 0)
         ? math.max(layoutWidth!, size.width)
-        : (size.width > 0 ? size.width * 2 : double.infinity);
+        : double.infinity;
 
     final effectiveScaler = textScaler ?? TextScaler.noScaling;
     final layout = (cachedLayout != null &&
@@ -572,7 +579,8 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(LyricsLineFillClipper oldClipper) {
-    return oldClipper.positionMs != positionMs ||
+    return !identical(oldClipper.positionMsListenable, positionMsListenable) ||
+        (positionMsListenable == null && oldClipper.positionMs != positionMs) ||
         oldClipper.style != style ||
         oldClipper.textAlign != textAlign ||
         oldClipper.textScaler != textScaler ||

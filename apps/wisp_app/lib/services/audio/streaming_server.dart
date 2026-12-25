@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'dart:collection' show Queue;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -163,15 +164,77 @@ class AudioStreamingProxy {
 
   /// Releases pooled WASM cipher worker state and module instances.
   Future<void> disposeWasmWorkers() async {
+    _cancelWasmIdleTimer();
+    _activeWasmStreams = 0;
     final worker = _wasmWorker;
     _wasmWorker = null;
     await worker?.close();
+  }
+
+  static const Duration defaultWasmIdleTimeout = Duration(seconds: 90);
+  static const int defaultWasmLiveBufferCapBytes = 2 * 1024 * 1024;
+  Duration _wasmIdleTimeout = defaultWasmIdleTimeout;
+  int _wasmLiveBufferCapBytes = defaultWasmLiveBufferCapBytes;
+  int _activeWasmStreams = 0;
+  Timer? _wasmIdleTimer;
+
+  @visibleForTesting
+  void setWasmIdleTimeoutForTesting(Duration timeout) {
+    _wasmIdleTimeout = timeout;
+  }
+
+  @visibleForTesting
+  void resetWasmIdleTimeoutForTesting() {
+    _wasmIdleTimeout = defaultWasmIdleTimeout;
+  }
+
+  @visibleForTesting
+  void setWasmLiveBufferCapForTesting(int bytes) {
+    _wasmLiveBufferCapBytes = bytes;
+  }
+
+  @visibleForTesting
+  void resetWasmLiveBufferCapForTesting() {
+    _wasmLiveBufferCapBytes = defaultWasmLiveBufferCapBytes;
+  }
+
+  @visibleForTesting
+  bool get hasActiveWasmWorker => _wasmWorker != null && !_wasmWorker!.isClosed;
+
+  @visibleForTesting
+  int get activeWasmStreamCount => _activeWasmStreams;
+
+  void _cancelWasmIdleTimer() {
+    _wasmIdleTimer?.cancel();
+    _wasmIdleTimer = null;
+  }
+
+  void _onWasmStreamOpened() {
+    _cancelWasmIdleTimer();
+    _activeWasmStreams++;
+  }
+
+  void _onWasmStreamClosed() {
+    if (_activeWasmStreams > 0) {
+      _activeWasmStreams--;
+    }
+    if (_activeWasmStreams == 0 && _wasmWorker != null && !_wasmWorker!.isClosed) {
+      _cancelWasmIdleTimer();
+      _wasmIdleTimer = Timer(_wasmIdleTimeout, () {
+        _wasmIdleTimer = null;
+        if (_activeWasmStreams == 0 && _wasmWorker != null && !_wasmWorker!.isClosed) {
+          logger.i('[AudioStreamingProxy] Disposing idle WASM cipher worker');
+          unawaited(disposeWasmWorkers());
+        }
+      });
+    }
   }
 
   _WasmCipherWorker? _wasmWorker;
   Future<_WasmCipherWorker>? _wasmWorkerStart;
 
   Future<_WasmCipherWorker> _ensureWasmWorker() async {
+    _cancelWasmIdleTimer();
     final existing = _wasmWorker;
     if (existing != null && !existing.isClosed) return existing;
     final pending = _wasmWorkerStart;
@@ -1251,11 +1314,19 @@ class AudioStreamingProxy {
       final configBytes = JumoCryptoUtils.hexToBytes(configHex);
       final urls = <String>[targetUrl, ...fallbackUrls.where((u) => u != targetUrl)];
 
-      final worker = await _ensureWasmWorker();
-      final streamId = await worker.openStream(
-        canonicalWasmPath: canonicalWasmPath,
-        configBytes: configBytes,
-      );
+      _onWasmStreamOpened();
+      final _WasmCipherWorker worker;
+      final int streamId;
+      try {
+        worker = await _ensureWasmWorker();
+        streamId = await worker.openStream(
+          canonicalWasmPath: canonicalWasmPath,
+          configBytes: configBytes,
+        );
+      } catch (_) {
+        _onWasmStreamClosed();
+        rethrow;
+      }
 
       final isStartOfStream = request.headers['range'] == null ||
           request.headers['range'] == 'bytes=0-' ||
@@ -1271,7 +1342,7 @@ class AudioStreamingProxy {
       final cancelToken = HttpCancelToken();
       String? tempPartPath;
       String? finalFilePath;
-      IOSink? fileSink;
+      Future<void> Function()? closeWriteHandle;
       File? partFile;
       Completer<void>? spoolCompleter;
       var finalizedOrAborted = false;
@@ -1292,7 +1363,10 @@ class AudioStreamingProxy {
         streamClosed = true;
         try {
           await worker.closeStream(streamId);
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          _onWasmStreamClosed();
+        }
       }
 
       Future<void> abortWasmStream() async {
@@ -1303,7 +1377,7 @@ class AudioStreamingProxy {
         }
         await closeCipherStream();
         try {
-          await fileSink?.close();
+          await closeWriteHandle?.call();
         } catch (_) {}
         final localPartFile = partFile;
         try {
@@ -1453,12 +1527,373 @@ class AudioStreamingProxy {
         finalFilePath = '${cacheDir.path}/$fileName';
         tempPartPath = '$finalFilePath.part';
         partFile = File(tempPartPath);
-        fileSink = partFile.openWrite();
         spoolCompleter = Completer<void>();
         spoolCompleter.future.ignore();
         _inFlightSpools[spoolKey] = spoolCompleter.future;
+
+        // Decoupled full-speed spooling path (Option A):
+        // Drain upstream and decrypt directly to .part regardless of libmpv
+        // backpressure using a RandomAccessFile (avoiding IOSink flush/add
+        // races when tailing concurrently), close the WASM cipher handle
+        // immediately at EOF, and serve the consumer from a bounded RAM queue
+        // falling back to disk tailing if the consumer pauses or lags behind.
+        final writeRaf = await partFile.open(mode: FileMode.write);
+        final liveBufferCap = _wasmLiveBufferCapBytes;
+        final liveQueue = Queue<Uint8List>();
+        var queuedBytes = 0;
+        var spooledBytes = 0;
+        var consumerOffset = 0;
+        var consumerSwitchedToDisk = false;
+        var consumerCancelled = false;
+        var producerFinished = false;
+        var writeRafClosed = false;
+        var promotionRequested = false;
+        Future<void>? activeWrite;
+        Future<void>? activeDiskRead;
+        Completer<void>? promotionGate;
+        Object? producerError;
+        StackTrace? producerStack;
+        String activeReadPath = tempPartPath;
+        Completer<void>? dataWakeup;
+        Completer<void>? resumeCompleter;
+        var drainRunning = false;
+
+        void wakeData() {
+          final c = dataWakeup;
+          dataWakeup = null;
+          if (c != null && !c.isCompleted) c.complete();
+        }
+
+        void wakeResume() {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        }
+
+        Future<void> closeWriteRafSafely() async {
+          if (writeRafClosed) return;
+          writeRafClosed = true;
+          final inflight = activeWrite;
+          if (inflight != null) {
+            try {
+              await inflight;
+            } catch (_) {}
+          }
+          try {
+            await writeRaf.close();
+          } catch (_) {}
+        }
+
+        closeWriteHandle = closeWriteRafSafely;
+
+        late final StreamController<List<int>> streamController;
+
+        Future<void> emitSpooledChunk(Uint8List chunk) async {
+          if (chunk.isEmpty) return;
+          if (!writeRafClosed && !finalizedOrAborted) {
+            final wf = writeRaf.writeFrom(chunk);
+            activeWrite = wf;
+            try {
+              await wf;
+            } finally {
+              if (identical(activeWrite, wf)) {
+                activeWrite = null;
+              }
+            }
+            spooledBytes += chunk.length;
+          }
+          if (!consumerCancelled && !consumerSwitchedToDisk) {
+            if (!streamController.isPaused &&
+                liveQueue.isEmpty &&
+                !streamController.isClosed) {
+              streamController.add(chunk);
+              consumerOffset += chunk.length;
+            } else if (queuedBytes + chunk.length <= liveBufferCap) {
+              liveQueue.addLast(chunk);
+              queuedBytes += chunk.length;
+            } else {
+              consumerSwitchedToDisk = true;
+              liveQueue.clear();
+              queuedBytes = 0;
+            }
+          }
+          wakeData();
+        }
+
+        Future<void> runDrainLoop() async {
+          if (drainRunning) return;
+          drainRunning = true;
+          try {
+            while (!consumerCancelled && !streamController.isClosed) {
+              if (streamController.isPaused) {
+                resumeCompleter ??= Completer<void>();
+                await resumeCompleter!.future;
+                continue;
+              }
+
+              if (!consumerSwitchedToDisk && liveQueue.isNotEmpty) {
+                while (!streamController.isPaused &&
+                    !consumerCancelled &&
+                    !consumerSwitchedToDisk &&
+                    liveQueue.isNotEmpty &&
+                    !streamController.isClosed) {
+                  final next = liveQueue.removeFirst();
+                  queuedBytes -= next.length;
+                  streamController.add(next);
+                  consumerOffset += next.length;
+                }
+                continue;
+              }
+
+              if (consumerSwitchedToDisk) {
+                if (promotionRequested && promotionGate != null) {
+                  await promotionGate!.future;
+                  continue;
+                }
+                if (consumerOffset < spooledBytes) {
+                  if (promotionRequested || consumerCancelled || streamController.isClosed) {
+                    continue;
+                  }
+                  const diskChunkSize = 64 * 1024;
+                  final remaining = spooledBytes - consumerOffset;
+                  final toRead = remaining < diskChunkSize ? remaining : diskChunkSize;
+                  final readPath = activeReadPath;
+                  final readFuture = () async {
+                    final raf = await File(readPath).open(mode: FileMode.read);
+                    try {
+                      await raf.setPosition(consumerOffset);
+                      final bytes = await raf.read(toRead);
+                      return bytes;
+                    } finally {
+                      await raf.close();
+                    }
+                  }();
+                  activeDiskRead = readFuture;
+                  Uint8List bytes;
+                  try {
+                    bytes = await readFuture;
+                  } finally {
+                    if (identical(activeDiskRead, readFuture)) {
+                      activeDiskRead = null;
+                    }
+                  }
+                  if (consumerCancelled || streamController.isClosed) break;
+                  if (bytes.isEmpty) {
+                    if (producerFinished) break;
+                    dataWakeup ??= Completer<void>();
+                    await dataWakeup!.future;
+                    continue;
+                  }
+                  if (!streamController.isPaused) {
+                    streamController.add(bytes);
+                    consumerOffset += bytes.length;
+                  } else {
+                    // Consumer paused right as read completed; re-queue boundedly
+                    // or drop (offset wasn't incremented so disk tail resumes cleanly).
+                  }
+                  continue;
+                }
+              }
+
+              if (producerFinished) {
+                if (!streamController.isClosed) {
+                  await streamController.close();
+                }
+                break;
+              }
+              if (producerError != null) {
+                if (!streamController.isClosed) {
+                  streamController.addError(producerError!, producerStack);
+                  await streamController.close();
+                }
+                break;
+              }
+              dataWakeup ??= Completer<void>();
+              await dataWakeup!.future;
+            }
+          } catch (e, st) {
+            if (!consumerCancelled && !streamController.isClosed) {
+              streamController.addError(e, st);
+              await streamController.close();
+            }
+          } finally {
+            drainRunning = false;
+          }
+        }
+
+        streamController = StreamController<List<int>>(
+          onListen: () {
+            unawaited(runDrainLoop());
+          },
+          onPause: () {
+            resumeCompleter ??= Completer<void>();
+          },
+          onResume: () {
+            wakeResume();
+            unawaited(runDrainLoop());
+          },
+          onCancel: () async {
+            consumerCancelled = true;
+            liveQueue.clear();
+            queuedBytes = 0;
+            wakeData();
+            wakeResume();
+            if (!producerFinished) {
+              // Abort FIRST so finalizedOrAborted is set before activeIterator.cancel()
+              // can cause moveNext() to resolve to false (clean EOF) and promote .part.
+              await abortWasmStream();
+              try {
+                await activeIterator.cancel();
+              } catch (_) {}
+            }
+          },
+        );
+
+        // Producer loop runs at full network speed independent of consumer pause.
+        unawaited(() async {
+          try {
+            if (firstOutputChunk != null && firstOutputChunk.isNotEmpty) {
+              await emitSpooledChunk(firstOutputChunk);
+            }
+
+            while (!finalizedOrAborted) {
+              bool hasNext;
+              try {
+                hasNext = await activeIterator.moveNext();
+              } catch (e) {
+                try {
+                  await activeIterator.cancel();
+                } catch (_) {}
+                if (finalizedOrAborted) break;
+                logger.w(
+                  '[AudioStreamingProxy] WASM upstream interrupted at offset $upstreamOffset, retrying: $e',
+                );
+                activeResponse = await openNextUpstream(upstreamOffset);
+                activeIterator = StreamIterator<List<int>>(activeResponse.stream);
+                continue;
+              }
+
+              if (!hasNext) {
+                final tail = await decryptReady(ended: true);
+                if (tail != null && tail.isNotEmpty) {
+                  await emitSpooledChunk(tail);
+                }
+                break;
+              }
+
+              final chunk = activeIterator.current;
+              if (chunk.isEmpty) continue;
+              upstreamOffset += chunk.length;
+              waiting.add(chunk);
+
+              final decrypted = await decryptReady(ended: false);
+              if (finalizedOrAborted) break;
+              if (decrypted != null && decrypted.isNotEmpty) {
+                await emitSpooledChunk(decrypted);
+              }
+            }
+
+            if (finalizedOrAborted || consumerCancelled) {
+              if (!finalizedOrAborted) {
+                await abortWasmStream();
+              }
+              return;
+            }
+            finalizedOrAborted = true;
+
+            // Close WASM cipher handle ASAP so idle teardown timer starts now.
+            await closeCipherStream();
+            try {
+              await activeIterator.cancel();
+            } catch (_) {}
+
+            final localPart = partFile;
+            await closeWriteRafSafely();
+            if (localPart != null && decryptedOffset > 0) {
+              try {
+                // Ensure any in-flight disk read closes its handle before Windows rename.
+                promotionRequested = true;
+                promotionGate = Completer<void>();
+                final inflightRead = activeDiskRead;
+                if (inflightRead != null) {
+                  try {
+                    await inflightRead;
+                  } catch (_) {}
+                }
+
+                if (await localPart.exists() && await localPart.length() > 0) {
+                  await storage.registerCompletedDownload(
+                    trackId: normalizedTrackId,
+                    videoId: videoId,
+                    tempPartPath: tempPartPath!,
+                    finalFilePath: finalFilePath!,
+                    trackTitle: trackTitle,
+                    artistName: artistName,
+                    isUserDownload: false,
+                    qualityInfo: qualityInfo,
+                  );
+                  activeReadPath = finalFilePath!;
+                  AudioCacheManager.instance.coordinator.setCompleted(trackId);
+                  logger.i('[AudioStreamingProxy] WASM-decrypted track cached: $trackTitle');
+                }
+              } catch (e) {
+                logger.w('[AudioStreamingProxy] Failed to finalize cached WASM audio: $e');
+                try {
+                  if (await localPart.exists()) await localPart.delete();
+                } catch (_) {}
+              } finally {
+                promotionRequested = false;
+                final gate = promotionGate;
+                promotionGate = null;
+                if (gate != null && !gate.isCompleted) gate.complete();
+                releaseSpoolLock();
+              }
+            } else {
+              try {
+                if (localPart != null && await localPart.exists()) {
+                  await localPart.delete();
+                }
+              } catch (_) {}
+              releaseSpoolLock();
+            }
+
+            producerFinished = true;
+            wakeData();
+            wakeResume();
+          } catch (e, st) {
+            producerError = e;
+            producerStack = st;
+            logger.w(
+              '[AudioStreamingProxy] WASM spooled producer error for $trackTitle: $e',
+              error: e,
+              stackTrace: st,
+            );
+            try {
+              await activeIterator.cancel();
+            } catch (_) {}
+            await closeWriteRafSafely();
+            await abortWasmStream();
+            producerFinished = true;
+            wakeData();
+            wakeResume();
+          } finally {
+            await closeWriteRafSafely();
+            await closeCipherStream();
+          }
+        }());
+
+        return shelf.Response(
+          initialStatusCode == 206 ? 200 : initialStatusCode,
+          body: streamController.stream,
+          headers: <String, String>{
+            'content-type': _contentTypeForFormat(format),
+            'accept-ranges': 'none',
+          },
+          context: const {'shelf.io.buffer_output': false},
+        );
       }
 
+      // Non-spooled fallback: preserve backpressured streaming path.
       Completer<void>? resumeCompleter;
       late final StreamController<List<int>> streamController;
       streamController = StreamController<List<int>>(
@@ -1471,19 +1906,16 @@ class AudioStreamingProxy {
           if (c != null && !c.isCompleted) c.complete();
         },
         onCancel: () async {
+          await abortWasmStream();
           try {
             await activeIterator.cancel();
           } catch (_) {}
-          await abortWasmStream();
         },
       );
 
       unawaited(() async {
         try {
           if (firstOutputChunk != null && firstOutputChunk.isNotEmpty) {
-            try {
-              fileSink?.add(firstOutputChunk);
-            } catch (_) {}
             streamController.add(firstOutputChunk);
           }
 
@@ -1492,7 +1924,6 @@ class AudioStreamingProxy {
             try {
               hasNext = await activeIterator.moveNext();
             } catch (e) {
-              // Resume seamlessly from the last received byte on a fallback CDN URL.
               try {
                 await activeIterator.cancel();
               } catch (_) {}
@@ -1508,9 +1939,6 @@ class AudioStreamingProxy {
             if (!hasNext) {
               final tail = await decryptReady(ended: true);
               if (tail != null && tail.isNotEmpty) {
-                try {
-                  fileSink?.add(tail);
-                } catch (_) {}
                 streamController.add(tail);
               }
               break;
@@ -1532,9 +1960,6 @@ class AudioStreamingProxy {
             final decrypted = await decryptReady(ended: false);
             if (finalizedOrAborted || streamController.isClosed) break;
             if (decrypted != null && decrypted.isNotEmpty) {
-              try {
-                fileSink?.add(decrypted);
-              } catch (_) {}
               streamController.add(decrypted);
             }
           }
@@ -1547,45 +1972,7 @@ class AudioStreamingProxy {
           if (!streamController.isClosed) {
             await streamController.close();
           }
-          final localSink = fileSink;
-          final localPart = partFile;
-          if (localSink != null && localPart != null && decryptedOffset > 0) {
-            try {
-              await localSink.flush();
-              await localSink.close();
-              if (await localPart.exists() && await localPart.length() > 0) {
-                await storage.registerCompletedDownload(
-                  trackId: normalizedTrackId,
-                  videoId: videoId,
-                  tempPartPath: tempPartPath!,
-                  finalFilePath: finalFilePath!,
-                  trackTitle: trackTitle,
-                  artistName: artistName,
-                  isUserDownload: false,
-                  qualityInfo: qualityInfo,
-                );
-                AudioCacheManager.instance.coordinator.setCompleted(trackId);
-                logger.i('[AudioStreamingProxy] WASM-decrypted track cached: $trackTitle');
-              }
-            } catch (e) {
-              logger.w('[AudioStreamingProxy] Failed to finalize cached WASM audio: $e');
-              try {
-                if (await localPart.exists()) await localPart.delete();
-              } catch (_) {}
-            } finally {
-              releaseSpoolLock();
-            }
-          } else {
-            try {
-              await localSink?.close();
-            } catch (_) {}
-            try {
-              if (localPart != null && await localPart.exists()) {
-                await localPart.delete();
-              }
-            } catch (_) {}
-            releaseSpoolLock();
-          }
+          releaseSpoolLock();
         } catch (e, st) {
           final wasAborted = finalizedOrAborted;
           try {
@@ -2626,6 +3013,7 @@ class _WasmCipherWorker {
     commandPort.listen((message) async {
       if (message == 'close') {
         engine.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
         commandPort.close();
         return;
       }
@@ -2652,6 +3040,13 @@ class _WasmCipherWorker {
             final streamId = message[2] as int;
             engine.closeStream(streamId);
             replyPort.send((id, true, null));
+          case 'close':
+            engine.dispose();
+            // Let flutter_rust_bridge finish its async module_id_dispose call
+            // before the worker isolate's ports are torn down.
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            replyPort.send((id, true, null));
+            commandPort.close();
           default:
             replyPort.send((id, false, 'Unknown WASM worker op: $op'));
         }
@@ -2716,9 +3111,15 @@ class _WasmCipherWorker {
     if (_closed) return;
     _closed = true;
     _failAllPending(StateError('WASM cipher worker closed'));
+    final closeId = _nextId++;
+    final closeCompleter = Completer<Object?>();
+    _pending[closeId] = closeCompleter;
     try {
-      _workerPort.send('close');
-    } catch (_) {}
+      _workerPort.send([closeId, 'close']);
+      await closeCompleter.future.timeout(const Duration(seconds: 2));
+    } catch (_) {
+      _pending.remove(closeId);
+    }
     _receivePort.close();
     _errorPort.close();
     _exitPort.close();

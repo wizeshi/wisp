@@ -5,6 +5,7 @@
 //! nested bytecode VM are implemented in `nested.rs`.
 
 use flate2::read::GzDecoder;
+use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, OnceLock};
 
@@ -371,6 +372,19 @@ fn memory_reads_and_writes_across_pages() {
     memory.read(0x20000, &mut out[..8]).unwrap();
     assert_eq!(out[..8], [0x33; 8]);
     assert!(memory.read(0x12000, &mut out[..8]).is_err());
+    // Resetting CoW memory drops dirty pages and restores base image contents.
+    memory.reset();
+    assert!(memory.dirty_pages.is_empty());
+    memory.read(0x10ff0, &mut out).unwrap();
+    assert!(out[..16].iter().all(|b| *b == 0x11));
+    assert!(out[16..].iter().all(|b| *b == 0x22));
+    // Partial dirty read adjacent to a clean page.
+    memory.write(0x10ff8, &[0xbb; 8]).unwrap();
+    assert_eq!(memory.dirty_pages.len(), 1);
+    memory.read(0x10ff0, &mut out).unwrap();
+    assert!(out[..8].iter().all(|b| *b == 0x11));
+    assert!(out[8..16].iter().all(|b| *b == 0xbb));
+    assert!(out[16..].iter().all(|b| *b == 0x22));
 }
 
 #[test]
@@ -431,6 +445,11 @@ fn parse_imports() -> Vec<(u64, &'static str)> {
     out
 }
 
+fn imports() -> &'static [(u64, &'static str)] {
+    static IMPORTS: OnceLock<Vec<(u64, &'static str)>> = OnceLock::new();
+    IMPORTS.get_or_init(parse_imports).as_slice()
+}
+
 /// Each memory page in the decompressed resource is preceded by its 12-byte
 /// address/length record. Keep page data in that buffer instead of copying the
 /// whole image into separate segment vectors when opening the engine.
@@ -442,15 +461,24 @@ struct Segment {
     pages: usize,
 }
 
-pub(crate) struct Memory {
+struct BaseMemory {
     data: Vec<u8>,
     segments: Vec<Segment>,
+    base: u64,
+    fsbase: u64,
+    initial_heap: u64,
 }
 
-impl Memory {
+impl BaseMemory {
     fn from_image(image: Vec<u8>) -> Result<Self, String> {
         if image.len() < 34 || &image[..6] != b"SPMEM1" {
             return Err("invalid memory image".into());
+        }
+        let base = u64::from_le_bytes(image[6..14].try_into().unwrap());
+        let fsbase = u64::from_le_bytes(image[14..22].try_into().unwrap());
+        let initial_heap = u64::from_le_bytes(image[22..30].try_into().unwrap());
+        if initial_heap < K_IMAGE_HEAP || initial_heap > K_IMAGE_HEAP + K_HEAP_SIZE {
+            return Err("invalid heap in memory image".into());
         }
         let count = u32::from_le_bytes(image[30..34].try_into().unwrap()) as usize;
         let mut pos = 34usize;
@@ -497,6 +525,9 @@ impl Memory {
         Ok(Self {
             data: image,
             segments,
+            base,
+            fsbase,
+            initial_heap,
         })
     }
 
@@ -516,29 +547,61 @@ impl Memory {
         }
         Ok(i)
     }
+}
+
+fn base_memory() -> Result<Arc<BaseMemory>, String> {
+    static BASE_MEMORY: OnceLock<Result<Arc<BaseMemory>, String>> = OnceLock::new();
+    BASE_MEMORY
+        .get_or_init(|| {
+            let raw = decompress_gz(MEMORY_GZ)?;
+            Ok(Arc::new(BaseMemory::from_image(raw)?))
+        })
+        .clone()
+}
+
+pub(crate) struct Memory {
+    base: Arc<BaseMemory>,
+    dirty_pages: HashMap<u64, Box<[u8; K_PAGE as usize]>>,
+}
+
+impl Memory {
+    fn from_base(base: Arc<BaseMemory>) -> Self {
+        Self {
+            base,
+            dirty_pages: HashMap::new(),
+        }
+    }
+
+    #[cfg(test)]
+    fn from_image(image: Vec<u8>) -> Result<Self, String> {
+        Ok(Self::from_base(Arc::new(BaseMemory::from_image(image)?)))
+    }
+
+    fn reset(&mut self) {
+        self.dirty_pages.clear();
+        self.dirty_pages.shrink_to_fit();
+    }
 
     pub(crate) fn read(&self, address: u64, out: &mut [u8]) -> Result<(), String> {
         if out.is_empty() {
             return Ok(());
         }
-        let seg = &self.segments[self.find(address, out.len() as u64)?];
-        let mut offset = (address - seg.start) as usize;
-        let page = offset / K_PAGE as usize;
-        let within = offset % K_PAGE as usize;
-        if within + out.len() <= K_PAGE as usize {
-            let src = seg.offset + page * PAGE_RECORD + within;
-            out.copy_from_slice(&self.data[src..src + out.len()]);
-            return Ok(());
-        }
+        let seg = &self.base.segments[self.base.find(address, out.len() as u64)?];
+        let mut cur = address;
         let mut done = 0;
         while done < out.len() {
-            let page = offset / K_PAGE as usize;
-            let within = offset % K_PAGE as usize;
+            let page_addr = cur & !(K_PAGE - 1);
+            let within = (cur & (K_PAGE - 1)) as usize;
             let chunk = (K_PAGE as usize - within).min(out.len() - done);
-            let src = seg.offset + page * PAGE_RECORD + within;
-            out[done..done + chunk].copy_from_slice(&self.data[src..src + chunk]);
+            if let Some(page) = self.dirty_pages.get(&page_addr) {
+                out[done..done + chunk].copy_from_slice(&page[within..within + chunk]);
+            } else {
+                let page_idx = ((page_addr - seg.start) / K_PAGE) as usize;
+                let src = seg.offset + page_idx * PAGE_RECORD + within;
+                out[done..done + chunk].copy_from_slice(&self.base.data[src..src + chunk]);
+            }
             done += chunk;
-            offset += chunk;
+            cur += chunk as u64;
         }
         Ok(())
     }
@@ -547,26 +610,26 @@ impl Memory {
         if data.is_empty() {
             return Ok(());
         }
-        let i = self.find(address, data.len() as u64)?;
-        let seg = &self.segments[i];
-        let (seg_offset, seg_start) = (seg.offset, seg.start);
-        let mut offset = (address - seg_start) as usize;
-        let page = offset / K_PAGE as usize;
-        let within = offset % K_PAGE as usize;
-        if within + data.len() <= K_PAGE as usize {
-            let dst = seg_offset + page * PAGE_RECORD + within;
-            self.data[dst..dst + data.len()].copy_from_slice(data);
-            return Ok(());
-        }
+        let seg_idx = self.base.find(address, data.len() as u64)?;
+        let seg_start = self.base.segments[seg_idx].start;
+        let seg_offset = self.base.segments[seg_idx].offset;
+        let mut cur = address;
         let mut done = 0;
         while done < data.len() {
-            let page = offset / K_PAGE as usize;
-            let within = offset % K_PAGE as usize;
+            let page_addr = cur & !(K_PAGE - 1);
+            let within = (cur & (K_PAGE - 1)) as usize;
             let chunk = (K_PAGE as usize - within).min(data.len() - done);
-            let dst = seg_offset + page * PAGE_RECORD + within;
-            self.data[dst..dst + chunk].copy_from_slice(&data[done..done + chunk]);
+            let base_data = &self.base.data;
+            let page = self.dirty_pages.entry(page_addr).or_insert_with(|| {
+                let page_idx = ((page_addr - seg_start) / K_PAGE) as usize;
+                let page_src = seg_offset + page_idx * PAGE_RECORD;
+                let mut copy = Box::new([0u8; K_PAGE as usize]);
+                copy.copy_from_slice(&base_data[page_src..page_src + K_PAGE as usize]);
+                copy
+            });
+            page[within..within + chunk].copy_from_slice(&data[done..done + chunk]);
             done += chunk;
-            offset += chunk;
+            cur += chunk as u64;
         }
         Ok(())
     }
@@ -625,24 +688,17 @@ pub(crate) struct PcodeRuntime {
     registers: Vec<u8>,
     temporaries: Vec<u8>,
     memory: Memory,
-    imports: Vec<(u64, &'static str)>,
+    imports: &'static [(u64, &'static str)],
 }
 
 impl PcodeRuntime {
     pub(crate) fn new() -> Result<Self, String> {
-        let raw = decompress_gz(MEMORY_GZ)?;
-        if raw.len() < 34 || &raw[..6] != b"SPMEM1" {
-            return Err("invalid memory image".into());
-        }
-        let base = u64::from_le_bytes(raw[6..14].try_into().unwrap());
-        let fsbase = u64::from_le_bytes(raw[14..22].try_into().unwrap());
-        let heap = u64::from_le_bytes(raw[22..30].try_into().unwrap());
-        if heap < K_IMAGE_HEAP || heap > K_IMAGE_HEAP + K_HEAP_SIZE {
-            return Err("invalid heap in memory image".into());
-        }
-        let memory = Memory::from_image(raw)?;
+        let base_mem = base_memory()?;
         // Verify program parses up front so failures are reported at open time.
         program()?;
+        let base = base_mem.base;
+        let fsbase = base_mem.fsbase;
+        let heap = base_mem.initial_heap;
         Ok(Self {
             base,
             fsbase,
@@ -653,9 +709,19 @@ impl PcodeRuntime {
             entropy_override: Vec::new(),
             registers: vec![0u8; 0x1400],
             temporaries: vec![0u8; 0x34c000],
-            memory,
-            imports: parse_imports(),
+            memory: Memory::from_base(base_mem),
+            imports: imports(),
         })
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.heap = self.memory.base.initial_heap;
+        self.cipher = 0;
+        self.pc = 0;
+        self.entropy_offset = 0;
+        self.entropy_override.clear();
+        self.registers.fill(0);
+        self.memory.reset();
     }
 
     fn reg64(&self, offset: usize) -> u64 {

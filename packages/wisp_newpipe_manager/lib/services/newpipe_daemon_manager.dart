@@ -34,29 +34,36 @@ class NewPipeDaemonManager {
     NewPipeProcessStarter? processStarter,
     Future<String> Function()? javaExecutableResolver,
     Future<String> Function()? jarPathResolver,
+    Duration idleTimeout = JvmDaemonIdleTracker.defaultIdleTimeout,
   })  : _processStarter = processStarter ?? Process.start,
         _bindDaemonToParentLifecycle = processStarter == null,
         _javaExecutableResolver =
             javaExecutableResolver ?? JvmRuntimeManager.instance.getJavaExecutablePath,
-        _jarPathResolver = jarPathResolver ?? _defaultJarPath;
+        _jarPathResolver = jarPathResolver ?? _defaultJarPath,
+        _idleTimeout = idleTimeout;
 
   @visibleForTesting
   factory NewPipeDaemonManager.forTesting({
     NewPipeProcessStarter? processStarter,
     Future<String> Function()? javaExecutableResolver,
     Future<String> Function()? jarPathResolver,
+    Duration idleTimeout = JvmDaemonIdleTracker.defaultIdleTimeout,
   }) {
     return NewPipeDaemonManager._internal(
       processStarter: processStarter,
       javaExecutableResolver: javaExecutableResolver,
       jarPathResolver: jarPathResolver,
+      idleTimeout: idleTimeout,
     );
   }
 
   static final NewPipeDaemonManager instance = NewPipeDaemonManager._internal();
 
   static const List<String> defaultJvmArgs = [
-    '-Xmx192m',
+    '-Xmx128m',
+    '-XX:+UseSerialGC',
+    '-XX:MaxHeapFreeRatio=30',
+    '-XX:MinHeapFreeRatio=10',
     '-Djava.net.preferIPv6Addresses=true',
   ];
 
@@ -64,6 +71,13 @@ class NewPipeDaemonManager {
   final bool _bindDaemonToParentLifecycle;
   final Future<String> Function() _javaExecutableResolver;
   final Future<String> Function() _jarPathResolver;
+  final Duration _idleTimeout;
+
+  late final JvmDaemonIdleTracker _idleTracker = JvmDaemonIdleTracker(
+    idleTimeout: _idleTimeout,
+    isRunning: () => isRunning,
+    onIdleShutdown: shutdown,
+  );
 
   JvmDaemonProcess? _daemon;
   StreamSubscription<String>? _stdoutSub;
@@ -144,6 +158,7 @@ class NewPipeDaemonManager {
       // Clean up on exit
       unawaited(daemon.exitCode.then((_) {
         if (identical(_daemon, daemon)) {
+          _idleTracker.cancel();
           _daemon = null;
           unawaited(_stdoutSub?.cancel());
           _stdoutSub = null;
@@ -186,56 +201,59 @@ class NewPipeDaemonManager {
   Future<String> getStreamUrl(
     String videoId, {
     Duration timeout = const Duration(seconds: 20),
-  }) async {
-    await _ensureStarted();
+  }) {
+    return _idleTracker.runTracked(() async {
+      await _ensureStarted();
 
-    final daemon = _daemon;
-    if (daemon == null || !daemon.isRunning) {
-      throw NewPipeDaemonException('daemon failed to start');
-    }
+      final daemon = _daemon;
+      if (daemon == null || !daemon.isRunning) {
+        throw NewPipeDaemonException('daemon failed to start');
+      }
 
-    final id = '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
-    final completer = Completer<Map<String, dynamic>>();
-    _pending[id] = completer;
+      final id = '${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
+      final completer = Completer<Map<String, dynamic>>();
+      _pending[id] = completer;
 
-    final url = 'https://www.youtube.com/watch?v=$videoId';
-    final requestLine = json.encode({'id': id, 'url': url});
+      final url = 'https://www.youtube.com/watch?v=$videoId';
+      final requestLine = json.encode({'id': id, 'url': url});
 
-    try {
-      daemon.writeLine(requestLine);
-    } catch (e) {
-      _pending.remove(id);
-      throw NewPipeDaemonException('failed to write request to daemon: $e');
-    }
-
-    final response = await completer.future.timeout(
-      timeout,
-      onTimeout: () {
+      try {
+        daemon.writeLine(requestLine);
+      } catch (e) {
         _pending.remove(id);
+        throw NewPipeDaemonException('failed to write request to daemon: $e');
+      }
+
+      final response = await completer.future.timeout(
+        timeout,
+        onTimeout: () {
+          _pending.remove(id);
+          throw NewPipeDaemonException(
+            'daemon timed out after $timeout for video $videoId',
+          );
+        },
+      );
+
+      if (response['error'] != null) {
         throw NewPipeDaemonException(
-          'daemon timed out after $timeout for video $videoId',
+          'daemon error for video $videoId: ${response['error']}',
         );
-      },
-    );
+      }
 
-    if (response['error'] != null) {
-      throw NewPipeDaemonException(
-        'daemon error for video $videoId: ${response['error']}',
-      );
-    }
+      final audioUrl = response['url'] as String?;
+      if (audioUrl == null || audioUrl.isEmpty) {
+        throw NewPipeDaemonException(
+          'daemon returned no stream URL for video $videoId',
+        );
+      }
 
-    final audioUrl = response['url'] as String?;
-    if (audioUrl == null || audioUrl.isEmpty) {
-      throw NewPipeDaemonException(
-        'daemon returned no stream URL for video $videoId',
-      );
-    }
-
-    return audioUrl;
+      return audioUrl;
+    });
   }
 
   /// Shuts down the running daemon process, if any. Safe to call when already stopped.
   Future<void> shutdown() async {
+    _idleTracker.cancel();
     final pendingStartup = _starting;
     _starting = null;
     if (pendingStartup != null && !pendingStartup.isCompleted) {

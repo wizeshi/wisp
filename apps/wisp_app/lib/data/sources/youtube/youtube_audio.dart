@@ -7,8 +7,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:newpipeextractor_dart/newpipeextractor_dart.dart';
-import 'package:wisp_newpipe_manager/services/android_extractor_delegate.dart';
 import 'package:wisp_newpipe_manager/wisp_newpipe_manager.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
@@ -90,31 +88,6 @@ class YouTubeStreamResult {
     this.isSabr = false,
     this.isProgressive = false,
   });
-}
-
-class NativeAndroidNewPipeDelegate implements NewPipeAndroidDelegate {
-  @override
-  Future<String> getStreamUrl(String videoId, {Duration? timeout}) async {
-    final url = 'https://www.youtube.com/watch?v=$videoId';
-    final streamFuture = VideoExtractor.getStream(url);
-    final video = timeout != null
-        ? await streamFuture.timeout(timeout)
-        : await streamFuture;
-
-    final List<AudioOnlyStream> sortedStreams = List.from(
-      video.audioOnlyStreams,
-    );
-    sortedStreams.sort((a, b) => b.averageBitrate.compareTo(a.averageBitrate));
-
-    final bestAudioUrl =
-        video.audioWithBestAacQuality?.url ??
-        (sortedStreams.isNotEmpty ? sortedStreams.first.url : null);
-    if (bestAudioUrl == null || bestAudioUrl.isEmpty) {
-      throw Exception('No audio streams available');
-    }
-
-    return bestAudioUrl;
-  }
 }
 
 class YouTubeCartridge {

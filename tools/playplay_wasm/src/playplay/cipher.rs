@@ -39,9 +39,14 @@ impl Cipher {
 
     fn apply_transform_context(&mut self, runtime: &mut PcodeRuntime) -> Result<(), String> {
         let current = self.context();
-        runtime.set_cipher_state(&current)?;
-        runtime.transform_cipher()?;
-        let context = runtime.cipher_state()?;
+        runtime.reset();
+        let res = (|| -> Result<[u8; 784], String> {
+            runtime.set_cipher_state(&current)?;
+            runtime.transform_cipher()?;
+            runtime.cipher_state()
+        })();
+        runtime.reset();
+        let context = res?;
         *self = Cipher::new(&context);
         Ok(())
     }
@@ -71,9 +76,14 @@ impl Cipher {
         let block = offset >> 4;
         if block != self.current_block {
             let context = self.context();
-            runtime.set_cipher_state(&context)?;
-            runtime.seek_cipher(block)?;
-            let updated = runtime.cipher_state()?;
+            runtime.reset();
+            let res = (|| -> Result<[u8; 784], String> {
+                runtime.set_cipher_state(&context)?;
+                runtime.seek_cipher(block)?;
+                runtime.cipher_state()
+            })();
+            runtime.reset();
+            let updated = res?;
             *self = Cipher::new(&updated);
             self.current_block = block;
         }

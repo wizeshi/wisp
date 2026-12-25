@@ -1648,9 +1648,25 @@ class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.freezeWhenUnfocused) {
+    final prefState = context.select<
+      PreferencesProvider,
+      ({BackgroundWidgetBehavior behavior, bool throttleFocused, int fps})
+    >(
+      (prefs) => (
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        fps: prefs.throttledAnimationFps,
+      ),
+    );
+    if (widget.freezeWhenUnfocused || prefState.throttleFocused) {
       return FocusFreezeBuilder<int>(
         value: _startIndex,
+        freezeWhenUnfocused: widget.freezeWhenUnfocused,
+        throttledFps: prefState.behavior == BackgroundWidgetBehavior.throttle
+            ? prefState.fps
+            : null,
+        throttleWhenFocused: prefState.throttleFocused,
+        focusedThrottledFps: prefState.throttleFocused ? prefState.fps : null,
         builder: (context, frozenIdx) => _buildPreview(frozenIdx),
       );
     }

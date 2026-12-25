@@ -93,6 +93,18 @@ function _bytesToAscii(bytes) {
   return out;
 }
 
+function _headerIgnoreCase(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = String(name || '').toLowerCase();
+  const keys = Object.keys(headers);
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === target) {
+      return String(headers[keys[i]] || '');
+    }
+  }
+  return '';
+}
+
 class SpotifyAuthCartridge {
   constructor(serviceId = 'spotify') {
     this.serviceId = serviceId;
@@ -206,7 +218,7 @@ class SpotifyAuthCartridge {
     return 'FREE';
   }
 
-  async _buildAndSaveSession(accessToken, refreshToken, expiresInSecs) {
+  async _buildAndSaveSession(accessToken, refreshToken, expiresInSecs, dpopInfo = null) {
     const desktopClientToken = await this._fetchDesktopClientToken(accessToken);
     const product = await this._fetchAccountProduct(accessToken, desktopClientToken);
     const isPremium = String(product).toUpperCase() === 'PREMIUM';
@@ -221,12 +233,21 @@ class SpotifyAuthCartridge {
       expiresAtMs: Date.now() + lifetimeMs,
       clientId: DESKTOP_CLIENT_ID,
       product: product,
-      isPremium: isPremium
+      isPremium: isPremium,
+      tokenType: (dpopInfo && dpopInfo.tokenType) ? dpopInfo.tokenType : 'Bearer'
     };
+    if (dpopInfo && dpopInfo.dpopPrivateKeyHex && dpopInfo.dpopPublicKey) {
+      newSession.dpopPrivateKeyHex = dpopInfo.dpopPrivateKeyHex;
+      newSession.dpopPublicKey = dpopInfo.dpopPublicKey;
+      newSession.dpopNonce = dpopInfo.dpopNonce || '';
+    }
 
     await wisp.service.setSession(this.serviceId, newSession);
     console.log('[Spotify/Auth] Desktop OAuth session saved (expires in: ' +
-      Math.round(lifetimeMs / 1000) + 's, product: ' + product + ', isPremium: ' + isPremium + ')');
+      Math.round(lifetimeMs / 1000) + 's, product: ' + product +
+      ', isPremium: ' + isPremium +
+      ', tokenType: ' + newSession.tokenType +
+      ', dpop: ' + Boolean(newSession.dpopPrivateKeyHex) + ')');
     return newSession;
   }
 
@@ -267,31 +288,81 @@ class SpotifyAuthCartridge {
         '&refresh_token=' + encodeURIComponent(refreshToken) +
         '&client_id=' + encodeURIComponent(DESKTOP_CLIENT_ID);
 
-      const res = await wisp.fetch(TOKEN_URL, {
-        method: 'POST',
-        headers: {
+      const useDpop = !!(current.dpopPrivateKeyHex &&
+        current.dpopPublicKey &&
+        wisp.crypto &&
+        typeof wisp.crypto.createDpopProof === 'function');
+      let dpopNonce = current.dpopNonce || '';
+
+      const sendRefresh = async () => {
+        const headers = {
           'Content-Type': 'application/x-www-form-urlencoded',
           'User-Agent': DESKTOP_USER_AGENT
-        },
-        body: body
-      });
+        };
+        if (useDpop) {
+          headers['DPoP'] = await wisp.crypto.createDpopProof({
+            privateKeyHex: current.dpopPrivateKeyHex,
+            publicKey: current.dpopPublicKey,
+            method: 'POST',
+            url: TOKEN_URL,
+            nonce: dpopNonce || null
+          });
+        }
+        return await wisp.fetch(TOKEN_URL, {
+          method: 'POST',
+          headers: headers,
+          body: body
+        });
+      };
+
+      let res = await sendRefresh();
+      let headerNonce = _headerIgnoreCase(res.headers, 'dpop-nonce');
+      if (headerNonce) dpopNonce = headerNonce;
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {}
+
+      if (useDpop && res.status === 400 && data && data.error === 'use_dpop_nonce' && dpopNonce) {
+        console.log('[Spotify/Auth] Retrying DPoP token refresh with server dpop-nonce...');
+        res = await sendRefresh();
+        headerNonce = _headerIgnoreCase(res.headers, 'dpop-nonce');
+        if (headerNonce) dpopNonce = headerNonce;
+        try {
+          data = await res.json();
+        } catch (_) {}
+      }
 
       if (res.status !== 200) {
         console.error('[Spotify/Auth] OAuth token refresh failed: HTTP ' + res.status);
         return null;
       }
 
-      const data = await res.json();
       if (!data || !data.access_token) {
         console.error('[Spotify/Auth] OAuth refresh response missing access_token');
         return null;
       }
 
+      if (useDpop) {
+        console.log('[Spotify/Auth] DPoP token refresh succeeded (tokenType=' +
+          (data.token_type || 'Bearer') + ', hasNonce=' + Boolean(dpopNonce) + ')');
+      }
+
       const nextRefresh = data.refresh_token || refreshToken;
+      const dpopInfo = useDpop
+        ? {
+            dpopPrivateKeyHex: current.dpopPrivateKeyHex,
+            dpopPublicKey: current.dpopPublicKey,
+            dpopNonce: dpopNonce,
+            tokenType: data.token_type || current.tokenType || 'Bearer'
+          }
+        : { tokenType: data.token_type || current.tokenType || 'Bearer' };
       return await this._buildAndSaveSession(
         data.access_token,
         nextRefresh,
-        data.expires_in || 3600
+        data.expires_in || 3600,
+        dpopInfo
       );
     });
   }
@@ -334,6 +405,15 @@ class SpotifyAuthCartridge {
       return null;
     }
 
+    let dpopKeyPair = null;
+    if (wisp.crypto && typeof wisp.crypto.generateP256KeyPair === 'function') {
+      try {
+        dpopKeyPair = await wisp.crypto.generateP256KeyPair();
+      } catch (e) {
+        console.warn('[Spotify/Auth] Failed to generate DPoP keypair: ' + e);
+      }
+    }
+
     const dialogRes = await wisp.auth.openDeviceLogin({
       title: 'Log in to Spotify',
       userCode: String(device.user_code),
@@ -344,7 +424,9 @@ class SpotifyAuthCartridge {
       clientId: DESKTOP_CLIENT_ID,
       intervalSecs: Number(device.interval || 5),
       expiresInSecs: Number(device.expires_in || 300),
-      userAgent: DESKTOP_USER_AGENT
+      userAgent: DESKTOP_USER_AGENT,
+      dpopPrivateKeyHex: dpopKeyPair ? dpopKeyPair.privateKeyHex : null,
+      dpopPublicKey: dpopKeyPair ? dpopKeyPair.publicKey : null
     });
 
     if (!dialogRes || dialogRes.cancelled || !dialogRes.result || !dialogRes.result.accessToken) {
@@ -353,10 +435,22 @@ class SpotifyAuthCartridge {
     }
 
     const tok = dialogRes.result;
+    console.log('[Spotify/Auth] Device login completed (tokenType=' +
+      (tok.tokenType || 'Bearer') + ', dpopUsed=' + Boolean(tok.dpopUsed) +
+      ', hasDpopNonce=' + Boolean(tok.dpopNonce) + ')');
+    const dpopInfo = (tok.dpopUsed && dpopKeyPair)
+      ? {
+          dpopPrivateKeyHex: dpopKeyPair.privateKeyHex,
+          dpopPublicKey: dpopKeyPair.publicKey,
+          dpopNonce: tok.dpopNonce || '',
+          tokenType: tok.tokenType || 'Bearer'
+        }
+      : { tokenType: tok.tokenType || 'Bearer' };
     return await this._buildAndSaveSession(
       tok.accessToken,
       tok.refreshToken || '',
-      tok.expiresIn || 3600
+      tok.expiresIn || 3600,
+      dpopInfo
     );
   }
 

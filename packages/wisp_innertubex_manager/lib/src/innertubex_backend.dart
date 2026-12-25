@@ -27,22 +27,26 @@ class InnerTubeXBackend {
     InnerTubeXProcessStarter? processStarter,
     Future<String> Function()? javaExecutableResolver,
     Future<File> Function()? jarFileResolver,
+    Duration idleTimeout = JvmDaemonIdleTracker.defaultIdleTimeout,
   })  : _processStarter = processStarter ?? Process.start,
         _bindDaemonToParentLifecycle = processStarter == null,
         _javaExecutableResolver =
             javaExecutableResolver ?? JvmRuntimeManager.instance.getJavaExecutablePath,
-        _jarFileResolver = jarFileResolver;
+        _jarFileResolver = jarFileResolver,
+        _idleTimeout = idleTimeout;
 
   @visibleForTesting
   factory InnerTubeXBackend.forTesting({
     InnerTubeXProcessStarter? processStarter,
     Future<String> Function()? javaExecutableResolver,
     Future<File> Function()? jarFileResolver,
+    Duration idleTimeout = JvmDaemonIdleTracker.defaultIdleTimeout,
   }) {
     return InnerTubeXBackend._internal(
       processStarter: processStarter,
       javaExecutableResolver: javaExecutableResolver,
       jarFileResolver: jarFileResolver,
+      idleTimeout: idleTimeout,
     );
   }
 
@@ -50,7 +54,10 @@ class InnerTubeXBackend {
 
   static const _androidChannel = MethodChannel('dev.wizeshi.wisp/innertubex_android');
   static const List<String> defaultJvmArgs = [
-    '-Xmx192m',
+    '-Xmx128m',
+    '-XX:+UseSerialGC',
+    '-XX:MaxHeapFreeRatio=30',
+    '-XX:MinHeapFreeRatio=10',
     '-Djava.net.preferIPv6Addresses=true',
   ];
 
@@ -58,6 +65,13 @@ class InnerTubeXBackend {
   final bool _bindDaemonToParentLifecycle;
   final Future<String> Function() _javaExecutableResolver;
   final Future<File> Function()? _jarFileResolver;
+  final Duration _idleTimeout;
+
+  late final JvmDaemonIdleTracker _idleTracker = JvmDaemonIdleTracker(
+    idleTimeout: _idleTimeout,
+    isRunning: () => !Platform.isAndroid && isRunning,
+    onIdleShutdown: shutdown,
+  );
 
   JvmDaemonProcess? _daemon;
   int? _localPort;
@@ -154,6 +168,7 @@ class InnerTubeXBackend {
 
       unawaited(daemon.exitCode.then((code) {
         if (identical(_daemon, daemon)) {
+          _idleTracker.cancel();
           _daemon = null;
           _localPort = null;
         }
@@ -191,6 +206,7 @@ class InnerTubeXBackend {
       if (identical(_starting, starting)) {
         _starting = null;
       }
+      _idleTracker.scheduleIfIdle();
     } catch (e, st) {
       if (!starting.isCompleted) {
         starting.completeError(e, st);
@@ -220,21 +236,23 @@ class InnerTubeXBackend {
       return Map<String, dynamic>.from(res as Map);
     }
 
-    await ensureStarted();
-    final queryParams = <String, String>{
-      if (quality != null && quality.isNotEmpty) 'quality': quality,
-      if (client != null && client.isNotEmpty) 'client': client,
-      if (allowProgressive != null) 'allowProgressive': allowProgressive.toString(),
-      if (allowSabr != null) 'allowSabr': allowSabr.toString(),
-    };
-    final uri = queryParams.isEmpty
-        ? Uri.parse('$baseUrl/resolve/$videoId')
-        : Uri.parse('$baseUrl/resolve/$videoId').replace(queryParameters: queryParams);
-    final res = await _client.get(uri);
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Failed to resolve stream: ${res.statusCode}');
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final queryParams = <String, String>{
+        if (quality != null && quality.isNotEmpty) 'quality': quality,
+        if (client != null && client.isNotEmpty) 'client': client,
+        if (allowProgressive != null) 'allowProgressive': allowProgressive.toString(),
+        if (allowSabr != null) 'allowSabr': allowSabr.toString(),
+      };
+      final uri = queryParams.isEmpty
+          ? Uri.parse('$baseUrl/resolve/$videoId')
+          : Uri.parse('$baseUrl/resolve/$videoId').replace(queryParameters: queryParams);
+      final res = await _client.get(uri);
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Failed to resolve stream: ${res.statusCode}');
+      }
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    });
   }
 
   Future<List<InnerTubeSearchResult>> search(String query, {String? type, int limit = 20}) async {
@@ -248,18 +266,20 @@ class InnerTubeXBackend {
       return list.map((e) => InnerTubeSearchResult.fromJson(Map<String, dynamic>.from(e as Map))).toList();
     }
 
-    await ensureStarted();
-    final res = await _client.post(
-      Uri.parse('$baseUrl/search'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'query': query, 'type': type, 'limit': limit}),
-    );
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Search failed with status ${res.statusCode}');
-    }
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final items = data['items'] as List? ?? [];
-    return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client.post(
+        Uri.parse('$baseUrl/search'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'query': query, 'type': type, 'limit': limit}),
+      );
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Search failed with status ${res.statusCode}');
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final items = data['items'] as List? ?? [];
+      return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();
+    });
   }
 
   Future<InnerTubeTrack> getTrackDetails(String videoId) async {
@@ -268,12 +288,14 @@ class InnerTubeXBackend {
       return InnerTubeTrack.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client.get(Uri.parse('$baseUrl/track/$videoId'));
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Track fetch failed with status ${res.statusCode}');
-    }
-    return InnerTubeTrack.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client.get(Uri.parse('$baseUrl/track/$videoId'));
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Track fetch failed with status ${res.statusCode}');
+      }
+      return InnerTubeTrack.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubeAlbum> getAlbumDetails(String browseId) async {
@@ -282,12 +304,14 @@ class InnerTubeXBackend {
       return InnerTubeAlbum.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client.get(Uri.parse('$baseUrl/album/$browseId'));
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Album fetch failed with status ${res.statusCode}');
-    }
-    return InnerTubeAlbum.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client.get(Uri.parse('$baseUrl/album/$browseId'));
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Album fetch failed with status ${res.statusCode}');
+      }
+      return InnerTubeAlbum.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubeArtist> getArtistDetails(String browseId) async {
@@ -296,12 +320,14 @@ class InnerTubeXBackend {
       return InnerTubeArtist.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client.get(Uri.parse('$baseUrl/artist/$browseId'));
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Artist fetch failed with status ${res.statusCode}');
-    }
-    return InnerTubeArtist.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client.get(Uri.parse('$baseUrl/artist/$browseId'));
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Artist fetch failed with status ${res.statusCode}');
+      }
+      return InnerTubeArtist.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubePlaylist> getPlaylistDetails(String browseId) async {
@@ -310,12 +336,14 @@ class InnerTubeXBackend {
       return InnerTubePlaylist.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client.get(Uri.parse('$baseUrl/playlist/$browseId'));
-    if (res.statusCode != 200) {
-      throw InnerTubeXBackendException('Playlist fetch failed with status ${res.statusCode}');
-    }
-    return InnerTubePlaylist.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client.get(Uri.parse('$baseUrl/playlist/$browseId'));
+      if (res.statusCode != 200) {
+        throw InnerTubeXBackendException('Playlist fetch failed with status ${res.statusCode}');
+      }
+      return InnerTubePlaylist.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubeAuthStatus> updateSessionCookies(
@@ -338,28 +366,30 @@ class InnerTubeXBackend {
       return InnerTubeAuthStatus.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final payload = <String, dynamic>{
-      'cookies': cookies,
-      if (delegatedSessionId != null) 'delegatedSessionId': delegatedSessionId,
-      if (visitorData != null) 'visitorData': visitorData,
-      if (dataSyncId != null) 'dataSyncId': dataSyncId,
-      if (authUser != null) 'authUser': authUser,
-      if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
-    };
-    final res = await _client
-        .post(
-          Uri.parse('$baseUrl/auth/session'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw InnerTubeXBackendException(
-        'InnerTubeX /auth/session failed with HTTP ${res.statusCode}: ${res.body}',
-      );
-    }
-    return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final payload = <String, dynamic>{
+        'cookies': cookies,
+        if (delegatedSessionId != null) 'delegatedSessionId': delegatedSessionId,
+        if (visitorData != null) 'visitorData': visitorData,
+        if (dataSyncId != null) 'dataSyncId': dataSyncId,
+        if (authUser != null) 'authUser': authUser,
+        if (useLoginForBrowse != null) 'useLoginForBrowse': useLoginForBrowse,
+      };
+      final res = await _client
+          .post(
+            Uri.parse('$baseUrl/auth/session'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw InnerTubeXBackendException(
+          'InnerTubeX /auth/session failed with HTTP ${res.statusCode}: ${res.body}',
+        );
+      }
+      return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubeAuthStatus> getAuthStatus() async {
@@ -368,16 +398,18 @@ class InnerTubeXBackend {
       return InnerTubeAuthStatus.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client
-        .get(Uri.parse('$baseUrl/auth/status'))
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw InnerTubeXBackendException(
-        'InnerTubeX /auth/status failed with HTTP ${res.statusCode}: ${res.body}',
-      );
-    }
-    return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client
+          .get(Uri.parse('$baseUrl/auth/status'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw InnerTubeXBackendException(
+          'InnerTubeX /auth/status failed with HTTP ${res.statusCode}: ${res.body}',
+        );
+      }
+      return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<InnerTubeAuthStatus> clearSession() async {
@@ -386,16 +418,18 @@ class InnerTubeXBackend {
       return InnerTubeAuthStatus.fromJson(Map<String, dynamic>.from(res as Map));
     }
 
-    await ensureStarted();
-    final res = await _client
-        .post(Uri.parse('$baseUrl/auth/logout'))
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw InnerTubeXBackendException(
-        'InnerTubeX /auth/logout failed with HTTP ${res.statusCode}: ${res.body}',
-      );
-    }
-    return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client
+          .post(Uri.parse('$baseUrl/auth/logout'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw InnerTubeXBackendException(
+          'InnerTubeX /auth/logout failed with HTTP ${res.statusCode}: ${res.body}',
+        );
+      }
+      return InnerTubeAuthStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    });
   }
 
   Future<List<InnerTubeSearchResult>> getLikedTracks() async {
@@ -405,18 +439,20 @@ class InnerTubeXBackend {
       return list.map((e) => InnerTubeSearchResult.fromJson(Map<String, dynamic>.from(e as Map))).toList();
     }
 
-    await ensureStarted();
-    final res = await _client
-        .get(Uri.parse('$baseUrl/library/liked'))
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw InnerTubeXBackendException(
-        'InnerTubeX /library/liked failed with HTTP ${res.statusCode}: ${res.body}',
-      );
-    }
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final items = data['items'] as List? ?? [];
-    return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();
+    return _idleTracker.runTracked(() async {
+      await ensureStarted();
+      final res = await _client
+          .get(Uri.parse('$baseUrl/library/liked'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw InnerTubeXBackendException(
+          'InnerTubeX /library/liked failed with HTTP ${res.statusCode}: ${res.body}',
+        );
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final items = data['items'] as List? ?? [];
+      return items.map((e) => InnerTubeSearchResult.fromJson(e as Map<String, dynamic>)).toList();
+    });
   }
 
   Future<Map<String, dynamic>> getAndroidEngineInfo() async {
@@ -431,6 +467,7 @@ class InnerTubeXBackend {
   }
 
   Future<void> shutdown() async {
+    _idleTracker.cancel();
     final pending = _starting;
     _starting = null;
     if (pending != null && !pending.isCompleted) {

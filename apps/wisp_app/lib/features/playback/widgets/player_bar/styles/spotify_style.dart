@@ -452,11 +452,25 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
           );
         }
 
-        final shouldFreeze = context.select<PreferencesProvider, bool>(
-          (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-            PausedBackgroundWidget.playerProgressBar,
+        final prefState = context.select<
+          PreferencesProvider,
+          ({
+            bool checked,
+            BackgroundWidgetBehavior behavior,
+            bool throttleFocused,
+            int fps,
+          })
+        >(
+          (prefs) => (
+            checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+              PausedBackgroundWidget.playerProgressBar,
+            ),
+            behavior: prefs.backgroundWidgetBehavior,
+            throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+            fps: prefs.throttledAnimationFps,
           ),
         );
+        final useWrapper = prefState.checked || prefState.throttleFocused;
 
         return ValueListenableBuilder<Duration>(
           valueListenable: coordinator.effectivePositionListenable,
@@ -468,9 +482,18 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
               isLoading: false,
             );
 
-            if (shouldFreeze) {
+            if (useWrapper) {
               return FocusFreezeBuilder<_PositionData>(
                 value: data,
+                freezeWhenUnfocused: prefState.checked,
+                throttledFps:
+                    prefState.behavior == BackgroundWidgetBehavior.throttle
+                    ? prefState.fps
+                    : null,
+                throttleWhenFocused: prefState.throttleFocused,
+                focusedThrottledFps: prefState.throttleFocused
+                    ? prefState.fps
+                    : null,
                 builder: (context, frozenData) {
                   final fDuration = frozenData.duration;
                   final fProgress = fDuration.inMilliseconds > 0

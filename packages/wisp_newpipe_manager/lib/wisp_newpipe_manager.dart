@@ -1,8 +1,8 @@
 import "dart:async";
 import "dart:io";
+import "package:flutter/services.dart";
 import "package:path/path.dart" as p;
 import "package:wisp_jvm/wisp_jvm.dart";
-import "package:wisp_newpipe_manager/services/android_extractor_delegate.dart";
 import "package:wisp_newpipe_manager/installer/newpipe_installer.dart";
 import "package:wisp_newpipe_manager/services/newpipe_daemon_manager.dart";
 
@@ -37,12 +37,14 @@ class NewPipeEngineInfo {
 class NewPipeManager implements YoutubeEngine {
   static final NewPipeManager _instance = NewPipeManager._internal();
 
+  static const MethodChannel _androidChannel = MethodChannel(
+    'dev.wizeshi.wisp/newpipe_android',
+  );
+
   late final WispSupportDirectory _supportDirectory;
 
   YoutubeEngineState _state = YoutubeEngineState.uninitialized;
   late final StreamController<YoutubeEngineState> _stateController;
-
-  NewPipeAndroidDelegate? androidDelegate;
 
   NewPipeManager._internal() {
     _supportDirectory = WispSupportDirectory();
@@ -69,11 +71,19 @@ class NewPipeManager implements YoutubeEngine {
       return const NewPipeEngineInfo(supported: false, installed: false);
     }
     if (Platform.isAndroid) {
-      return const NewPipeEngineInfo(
+      String? version;
+      try {
+        final info = await _androidChannel.invokeMapMethod<String, dynamic>(
+          'getEngineInfo',
+        );
+        version = info?['version'] as String?;
+      } catch (_) {}
+      return NewPipeEngineInfo(
         supported: true,
         installed: true,
         bundled: true,
         isRunning: true,
+        version: version,
         source: 'bundled',
       );
     }
@@ -194,7 +204,7 @@ class NewPipeManager implements YoutubeEngine {
         return;
       }
 
-      // It is avaliable on Android, through newpipeextractor_dart. Doesn't even need init. 
+      // It is available on Android through the bundled native NewPipeExtractor plugin.
       if (Platform.isAndroid) {
         _setState(YoutubeEngineState.ready);
         return;
@@ -226,12 +236,17 @@ class NewPipeManager implements YoutubeEngine {
   @override
   Future<String> getStreamUrl(String videoId, {Duration? timeout}) async {
     if (Platform.isAndroid) {
-      if (androidDelegate == null) {
+      final future = _androidChannel.invokeMethod<String>(
+        'getStreamUrl',
+        {'videoId': videoId},
+      );
+      final url = timeout != null ? await future.timeout(timeout) : await future;
+      if (url == null || url.isEmpty) {
         throw StateError(
-          "NewPipeAndroidDelegate must be provided on Android before calling getStreamUrl."
+          'NewPipeExtractor returned an empty audio stream URL for $videoId',
         );
       }
-      return androidDelegate!.getStreamUrl(videoId, timeout: timeout);
+      return url;
     } else if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       return _getStreamUrlDesktop(videoId, timeout: timeout);
     } else if (Platform.isIOS) {

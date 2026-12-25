@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+564
+version: 26.12.1+581
 
 environment:
   sdk: ^3.13.0
@@ -68,7 +68,6 @@ dependencies:
   wisp_ytdlp_manager: any
   wisp_jvm: any
   wisp_shared: any
-  newpipeextractor_dart: ^2.0.2
 
   # Storage and persistence
   path_provider: ^2.1.4
@@ -93,8 +92,8 @@ dependencies:
   # Other local packages
   wisp_assets: any
   wisp_discord_sdk: any
-  wasm_run: ^0.1.0+2
-  wasm_run_flutter: ^0.1.0
+  wasm_run: ^0.2.0+2
+  wasm_run_flutter: ^0.2.0+1
 
 dev_dependencies:
   flutter_test:

@@ -45,6 +45,9 @@ class SharedJsRuntime {
   void _initSync() {
     if (_runtime != null) return;
     try {
+      // Note: flutter_js's bundled Windows quickjs_c_bridge.dll does not export
+      // jsSetMemoryLimit, so passing QuickJsRuntime2(memoryLimit: ...) throws
+      // FFI symbol lookup error 127 at runtime.
       final rt = getJavascriptRuntime(xhr: false);
       if (rt is QuickJsRuntime2) {
         try {

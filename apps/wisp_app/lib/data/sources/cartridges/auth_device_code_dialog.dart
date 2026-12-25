@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -27,6 +29,8 @@ class AuthDeviceCodeDialog extends StatefulWidget {
   final int intervalSecs;
   final int expiresInSecs;
   final String userAgent;
+  final String? dpopPrivateKeyHex;
+  final String? dpopPublicKey;
 
   const AuthDeviceCodeDialog({
     super.key,
@@ -40,6 +44,8 @@ class AuthDeviceCodeDialog extends StatefulWidget {
     this.intervalSecs = 5,
     this.expiresInSecs = 300,
     this.userAgent = 'Spotify/1.3.14.3042',
+    this.dpopPrivateKeyHex,
+    this.dpopPublicKey,
   });
 
   @override
@@ -109,6 +115,41 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
         '&device_code=${Uri.encodeQueryComponent(widget.deviceCode)}'
         '&client_id=${Uri.encodeQueryComponent(widget.clientId)}';
 
+    String? dpopNonce;
+    var useDpop = (widget.dpopPrivateKeyHex?.isNotEmpty ?? false) &&
+        (widget.dpopPublicKey?.isNotEmpty ?? false);
+
+    Future<http.Response> sendTokenRequest() async {
+      final req = http.Request('POST', Uri.parse(widget.tokenUrl))
+        ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
+        ..headers['User-Agent'] = widget.userAgent
+        ..body = body;
+      if (useDpop) {
+        req.headers['DPoP'] = JumoCryptoUtils.createDpopProof(
+          privateKeyHex: widget.dpopPrivateKeyHex!,
+          publicKeyB64Url: widget.dpopPublicKey!,
+          method: 'POST',
+          url: widget.tokenUrl,
+          nonce: dpopNonce,
+        );
+      }
+      final streamed = await AppHttpClient.instance.send(
+        req,
+        timeout: const Duration(seconds: 20),
+      );
+      return http.Response.fromStream(streamed);
+    }
+
+    Map<String, dynamic> decodeBody(String text) {
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map) {
+          return decoded.cast<String, dynamic>();
+        }
+      } catch (_) {}
+      return const {};
+    }
+
     while (!_disposed && mounted) {
       await Future<void>.delayed(_pollInterval);
       if (_disposed || !mounted) return;
@@ -118,35 +159,50 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
       }
 
       try {
-        final req = http.Request('POST', Uri.parse(widget.tokenUrl))
-          ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
-          ..headers['User-Agent'] = widget.userAgent
-          ..body = body;
-        final streamed = await AppHttpClient.instance.send(
-          req,
-          timeout: const Duration(seconds: 20),
-        );
-        final res = await http.Response.fromStream(streamed);
+        var res = await sendTokenRequest();
         if (_disposed || !mounted) return;
 
-        Map<String, dynamic> json = const {};
-        try {
-          final decoded = jsonDecode(res.body);
-          if (decoded is Map) {
-            json = decoded.cast<String, dynamic>();
+        var headerNonce = res.headers['dpop-nonce'];
+        if (headerNonce != null && headerNonce.isNotEmpty) {
+          dpopNonce = headerNonce;
+        }
+        var json = decodeBody(res.body);
+        var errCode = json['error']?.toString() ?? '';
+
+        if (useDpop &&
+            res.statusCode == 400 &&
+            errCode == 'use_dpop_nonce' &&
+            dpopNonce != null &&
+            dpopNonce.isNotEmpty) {
+          res = await sendTokenRequest();
+          if (_disposed || !mounted) return;
+          headerNonce = res.headers['dpop-nonce'];
+          if (headerNonce != null && headerNonce.isNotEmpty) {
+            dpopNonce = headerNonce;
           }
-        } catch (_) {}
+          json = decodeBody(res.body);
+          errCode = json['error']?.toString() ?? '';
+        }
 
         if (res.statusCode == 200) {
           final accessToken = json['access_token']?.toString() ?? '';
           final refreshToken = json['refresh_token']?.toString() ?? '';
+          final tokenType = json['token_type']?.toString() ?? 'Bearer';
           if (accessToken.isNotEmpty) {
+            final dpopBound = tokenType.toLowerCase() == 'dpop';
+            logger.i(
+              '[AuthDeviceCodeDialog] Token granted '
+              '(tokenType=$tokenType, dpopUsed=$useDpop, dpopBound=$dpopBound, '
+              'hasDpopNonce=${dpopNonce != null && dpopNonce.isNotEmpty})',
+            );
             Navigator.of(context).pop(<String, dynamic>{
               'accessToken': accessToken,
               'refreshToken': refreshToken,
               'expiresIn': (json['expires_in'] as num?)?.toInt() ?? 3600,
               'scope': json['scope']?.toString() ?? '',
-              'tokenType': json['token_type']?.toString() ?? 'Bearer',
+              'tokenType': tokenType,
+              'dpopNonce': dpopNonce ?? '',
+              'dpopUsed': useDpop,
             });
             return;
           }
@@ -154,7 +210,19 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
           return;
         }
 
-        final errCode = json['error']?.toString() ?? '';
+        if (useDpop &&
+            res.statusCode == 400 &&
+            (errCode == 'invalid_dpop_proof' || errCode == 'invalid_request')) {
+          logger.w(
+            '[AuthDeviceCodeDialog] DPoP rejected on device_code '
+            '(error=$errCode, desc=${json['error_description']}); '
+            'falling back to plain bearer',
+          );
+          useDpop = false;
+          dpopNonce = null;
+          continue;
+        }
+
         switch (errCode) {
           case 'authorization_pending':
             continue;

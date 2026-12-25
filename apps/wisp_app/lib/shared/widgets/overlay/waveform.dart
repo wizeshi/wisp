@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 
 class PlayingWaveform extends StatefulWidget {
   final Color color;
@@ -29,9 +30,10 @@ class _PlayingWaveformState extends State<PlayingWaveform>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
-  // Whether the "freeze while unfocused" behavior is turned on for this
-  // widget, per the user's preference. Kept in sync from build().
   bool _freezeWhenUnfocused = false;
+  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
+  bool _throttleFocused = false;
+  bool _useThrottledClock = false;
 
   static const _minHeightFactor = 0.25;
   static const _maxHeightFactor = 0.875;
@@ -61,18 +63,32 @@ class _PlayingWaveformState extends State<PlayingWaveform>
     super.dispose();
   }
 
-  // Freeze the waveform animation while the app/window is unfocused instead
-  // of continuing to tick it off-screen, but only when the user has enabled
-  // that behavior for this widget in preferences.
   void _handleFocusChanged() {
     if (!mounted) return;
+    final nextUseClock = _computeUseThrottledClock();
+    if (nextUseClock != _useThrottledClock) {
+      setState(() => _useThrottledClock = nextUseClock);
+    }
     _applyFocusState();
   }
 
+  bool _computeUseThrottledClock() {
+    if (!widget.active) return false;
+    final focused = AppFocusService.instance.isFocused.value;
+    if (focused) return _throttleFocused;
+    return _freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
+  }
+
+  bool _computeShouldAnimateVsync() {
+    if (!widget.active) return false;
+    final focused = AppFocusService.instance.isFocused.value;
+    if (focused) return !_throttleFocused;
+    return !_freezeWhenUnfocused;
+  }
+
   void _applyFocusState() {
-    final shouldAnimate = widget.active &&
-        (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
-    if (shouldAnimate) {
+    if (_computeShouldAnimateVsync()) {
       if (!_controller.isAnimating) {
         _controller.repeat();
       }
@@ -83,14 +99,28 @@ class _PlayingWaveformState extends State<PlayingWaveform>
 
   @override
   Widget build(BuildContext context) {
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.animatedWaveform,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({bool checked, BackgroundWidgetBehavior behavior, bool throttleFocused})
+    >(
+      (prefs) => (
+        checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.animatedWaveform,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
       ),
     );
-    if (freezeWhenUnfocused != _freezeWhenUnfocused) {
-      _freezeWhenUnfocused = freezeWhenUnfocused;
+    if (prefState.checked != _freezeWhenUnfocused ||
+        prefState.behavior != _backgroundBehavior ||
+        prefState.throttleFocused != _throttleFocused) {
+      _freezeWhenUnfocused = prefState.checked;
+      _backgroundBehavior = prefState.behavior;
+      _throttleFocused = prefState.throttleFocused;
+      _useThrottledClock = _computeUseThrottledClock();
       _applyFocusState();
+    } else {
+      _useThrottledClock = _computeUseThrottledClock();
     }
 
     final minHeight = widget.size * _minHeightFactor;
@@ -98,13 +128,20 @@ class _PlayingWaveformState extends State<PlayingWaveform>
     final barWidth = widget.size * 0.19;
     final spacing = widget.size * 0.125;
 
+    final Listenable repaint = _useThrottledClock
+        ? ThrottledAnimationClock.instance
+        : _controller;
+
     return RepaintBoundary(
       child: SizedBox(
         width: widget.size,
         height: widget.size,
         child: CustomPaint(
           painter: _PlayingWaveformPainter(
-            animation: _controller,
+            repaint: repaint,
+            controller: _controller,
+            useClock: _useThrottledClock,
+            periodUs: widget.period.inMicroseconds,
             color: widget.color,
             minHeight: minHeight,
             maxHeight: maxHeight,
@@ -118,7 +155,10 @@ class _PlayingWaveformState extends State<PlayingWaveform>
 }
 
 class _PlayingWaveformPainter extends CustomPainter {
-  final Animation<double> animation;
+  final Listenable repaint;
+  final Animation<double> controller;
+  final bool useClock;
+  final int periodUs;
   final Color color;
   final double minHeight;
   final double maxHeight;
@@ -128,17 +168,24 @@ class _PlayingWaveformPainter extends CustomPainter {
   static const _phases = [0.0, 1.4, 2.8];
 
   _PlayingWaveformPainter({
-    required this.animation,
+    required this.repaint,
+    required this.controller,
+    required this.useClock,
+    required this.periodUs,
     required this.color,
     required this.minHeight,
     required this.maxHeight,
     required this.barWidth,
     required this.spacing,
-  }) : super(repaint: animation);
+  }) : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = animation.value * 2 * pi;
+    final double normalized = useClock && periodUs > 0
+        ? (ThrottledAnimationClock.instance.elapsed.inMicroseconds % periodUs) /
+            periodUs
+        : controller.value;
+    final t = normalized * 2 * pi;
     final totalWidth =
         barWidth * _phases.length + spacing * (_phases.length - 1);
     var x = (size.width - totalWidth) / 2;
@@ -166,6 +213,8 @@ class _PlayingWaveformPainter extends CustomPainter {
         oldDelegate.maxHeight != maxHeight ||
         oldDelegate.barWidth != barWidth ||
         oldDelegate.spacing != spacing ||
-        !identical(oldDelegate.animation, animation);
+        oldDelegate.useClock != useClock ||
+        oldDelegate.periodUs != periodUs ||
+        !identical(oldDelegate.repaint, repaint);
   }
 }

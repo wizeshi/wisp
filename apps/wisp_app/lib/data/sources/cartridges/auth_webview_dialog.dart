@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
@@ -36,10 +37,23 @@ class AuthWebviewDialog extends StatefulWidget {
 }
 
 class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
+  static const MethodChannel _windowsWebviewChannel =
+      MethodChannel('io.jns.webview.win');
+  static Timer? _windowsHostDisposeTimer;
+  static int _activeDialogCount = 0;
+
   InAppWebViewController? _controller;
   final CookieManager _cookieManager = CookieManager.instance();
   bool _isLoading = true;
   bool _hasPopped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeDialogCount++;
+    _windowsHostDisposeTimer?.cancel();
+    _windowsHostDisposeTimer = null;
+  }
 
   void _popWithResult(Map<String, dynamic>? result) {
     if (_hasPopped || !mounted) return;
@@ -131,6 +145,22 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
   @override
   void dispose() {
     _hasPopped = true;
+    if (_activeDialogCount > 0) {
+      _activeDialogCount--;
+    }
+    if (Platform.isWindows && _activeDialogCount == 0) {
+      _windowsHostDisposeTimer?.cancel();
+      _windowsHostDisposeTimer = Timer(const Duration(seconds: 5), () {
+        _windowsHostDisposeTimer = null;
+        if (_activeDialogCount == 0) {
+          unawaited(
+            _windowsWebviewChannel
+                .invokeMethod<void>('disposeHost')
+                .catchError((_) {}),
+          );
+        }
+      });
+    }
     super.dispose();
   }
 

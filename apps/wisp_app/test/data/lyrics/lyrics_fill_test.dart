@@ -511,5 +511,53 @@ void main() {
         );
       }
     });
+
+    test('LyricsLineFillClipper matches cached layout when layoutWidth is null', () {
+      const content = 'Cached layout hit without explicit width';
+      const words = [
+        LyricsWord(content: 'Cached', startTimeMs: 0, endTimeMs: 400),
+        LyricsWord(content: 'layout', startTimeMs: 400, endTimeMs: 800),
+        LyricsWord(content: 'hit', startTimeMs: 800, endTimeMs: 1200),
+      ];
+      final ranges = resolveWordRanges(content, words);
+      const style = TextStyle(fontSize: 20);
+
+      final cached = LyricsLineLayoutMetrics.compute(
+        lineContent: content,
+        words: words,
+        wordRanges: ranges,
+        style: style,
+        textAlign: TextAlign.left,
+        textScaler: TextScaler.noScaling,
+        maxWidth: double.infinity,
+      );
+
+      // Before fix, LyricsLineFillClipper computed maxW = size.width * 2 when
+      // layoutWidth == null, causing a cache miss against maxWidth == infinity.
+      expect(
+        cached.matches(
+          lineContent: content,
+          words: words,
+          style: style,
+          textAlign: TextAlign.left,
+          textScaler: TextScaler.noScaling,
+          maxWidth: double.infinity,
+        ),
+        isTrue,
+      );
+
+      final clipper = LyricsLineFillClipper(
+        lineContent: content,
+        words: words,
+        wordRanges: ranges,
+        lineEndTimeMs: 1200,
+        style: style,
+        layoutWidth: null,
+        positionMs: 600,
+        cachedLayout: cached,
+      );
+      final clip = clipper.getClip(const Size(300, 30));
+      expect(clip.getBounds().width, greaterThan(0));
+    });
   });
 }

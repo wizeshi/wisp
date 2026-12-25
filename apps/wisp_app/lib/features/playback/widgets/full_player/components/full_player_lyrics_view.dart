@@ -16,6 +16,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
@@ -204,9 +205,12 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   late List<GlobalKey> _lineKeys;
   late List<ValueNotifier<LyricsFrame>> _lineTimingNotifiers;
   Ticker? _positionTicker;
+  bool _listeningToClock = false;
   VoidCallback? _focusListener;
   PlaybackCoordinator? _coordinatorRef;
   bool _freezeWhenUnfocused = false;
+  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
+  bool _throttleFocused = false;
   int _currentLineIndex = -1;
   Set<int> _currentActiveIndices = {};
   int? _previousWaitingDotsIndex;
@@ -256,18 +260,62 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     }
   }
 
+  bool get _shouldThrottleClock {
+    if (AppFocusService.instance.isFocused.value) {
+      return _throttleFocused;
+    }
+    return _freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
+  }
+
+  void _attachClock() {
+    if (_listeningToClock) return;
+    _listeningToClock = true;
+    ThrottledAnimationClock.instance.addListener(_onClockTick);
+  }
+
+  void _detachClock() {
+    if (!_listeningToClock) return;
+    _listeningToClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onClockTick);
+  }
+
+  void _onClockTick() {
+    if (!mounted) return;
+    if (!(_coordinatorRef?.effectiveIsPlaying ?? false) ||
+        widget.lyricsRenderMode == LyricsSyncMode.unsynced ||
+        (_freezeWhenUnfocused &&
+            _backgroundBehavior == BackgroundWidgetBehavior.pause &&
+            !AppFocusService.instance.isFocused.value)) {
+      _detachClock();
+      return;
+    }
+    _updateCurrentLine();
+  }
+
   void _syncTickerState() {
     final isPlaying = _coordinatorRef?.effectiveIsPlaying ?? false;
+    final pausedForFocus =
+        _freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.pause &&
+        !AppFocusService.instance.isFocused.value;
     final canTick =
         isPlaying &&
         widget.lyricsRenderMode != LyricsSyncMode.unsynced &&
-        (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
+        !pausedForFocus;
     if (canTick) {
-      if (_positionTicker != null && !_positionTicker!.isActive) {
-        _positionTicker!.start();
+      if (_shouldThrottleClock) {
+        _positionTicker?.stop();
+        _attachClock();
+      } else {
+        _detachClock();
+        if (_positionTicker != null && !_positionTicker!.isActive) {
+          _positionTicker!.start();
+        }
       }
     } else {
       _positionTicker?.stop();
+      _detachClock();
     }
   }
 
@@ -348,6 +396,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     }
     _coordinatorRef?.removeListener(_handleCoordinatorChanged);
     _resumeAutoScrollTimer?.cancel();
+    _detachClock();
     _positionTicker?.dispose();
     _disposeLines();
     _scrollController.dispose();
@@ -595,12 +644,28 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
 
   @override
   Widget build(BuildContext context) {
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.lyricsFullscreen,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({bool checked, BackgroundWidgetBehavior behavior, bool throttleFocused})
+    >(
+      (prefs) => (
+        checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.lyricsFullscreen,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
       ),
     );
-    _freezeWhenUnfocused = freezeWhenUnfocused;
+    final changed =
+        prefState.checked != _freezeWhenUnfocused ||
+        prefState.behavior != _backgroundBehavior ||
+        prefState.throttleFocused != _throttleFocused;
+    _freezeWhenUnfocused = prefState.checked;
+    _backgroundBehavior = prefState.behavior;
+    _throttleFocused = prefState.throttleFocused;
+    if (changed) {
+      _syncTickerState();
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -730,7 +795,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                   inactiveFontSize: widget.inactiveFontSize,
                   activeColor: widget.activeColor,
                   waitingDotColor: widget.waitingDotColor ?? Colors.white,
-                  pauseWhenUnfocused: freezeWhenUnfocused,
+                  pauseWhenUnfocused: _freezeWhenUnfocused,
                   onSeek: (position) {
                     _resumeAutoScrollTimer?.cancel();
                     _userInteracting = false;

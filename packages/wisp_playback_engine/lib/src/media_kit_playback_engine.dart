@@ -22,6 +22,12 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   static const PlayerConfiguration _playerConfig = PlayerConfiguration(
     bufferSize: 8 * 1024 * 1024,
   );
+  static const Duration defaultStandbyIdleTimeout = Duration(seconds: 60);
+  static const int defaultBackBufferBytes = 3 * 1024 * 1024;
+
+  final Duration _standbyIdleTimeout;
+  final int _backBufferBytes;
+  Timer? _standbyIdleTimer;
 
   late Player _active;
   Player? _standby;
@@ -58,7 +64,11 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   MediaKitPlaybackEngine({
     PlaybackEngineSettings? settings,
-  }) : _settings = settings ?? PlaybackEngineSettings() {
+    Duration standbyIdleTimeout = defaultStandbyIdleTimeout,
+    int backBufferBytes = defaultBackBufferBytes,
+  }) : _settings = settings ?? PlaybackEngineSettings(),
+       _standbyIdleTimeout = standbyIdleTimeout,
+       _backBufferBytes = backBufferBytes {
     MediaKit.ensureInitialized();
     
     log('[MediaKitPlaybackEngine]: initialized with settings: ${_settings.toString()}');
@@ -98,7 +108,36 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     return standby;
   }
 
+  void _cancelStandbyIdleTimer() {
+    _standbyIdleTimer?.cancel();
+    _standbyIdleTimer = null;
+  }
+
+  void _scheduleStandbyIdleDisposal() {
+    _cancelStandbyIdleTimer();
+    if (_disposed || _standby == null) return;
+    _standbyIdleTimer = Timer(_standbyIdleTimeout, () {
+      _standbyIdleTimer = null;
+      if (_disposed) return;
+      unawaited(
+        _enqueue(() async {
+          if (_disposed ||
+              _active.state.playing ||
+              _isTransitioning ||
+              _standby == null) {
+            return;
+          }
+          _preloadedSource = null;
+          await _standby!.stop();
+          await _disposeStandbyPlayer();
+          _publishState();
+        }),
+      );
+    });
+  }
+
   Future<void> _disposeStandbyPlayer() async {
+    _cancelStandbyIdleTimer();
     final standby = _standby;
     if (standby == null) return;
     _standby = null;
@@ -151,7 +190,12 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await _active.open(_media(source), play: false);
         await _active.setVolume(_volume * 100);
         if (position > Duration.zero) await _active.seek(position);
-        if (play) await _active.play();
+        if (play) {
+          _cancelStandbyIdleTimer();
+          await _active.play();
+        } else if (_standby != null) {
+          _scheduleStandbyIdleDisposal();
+        }
         _lastError = null;
         _publishState();
       } catch (error) {
@@ -164,6 +208,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   @override
   Future<void> preloadNext(PlaybackSource source) => _enqueue(() async {
         if (!_settings.gaplessEnabled && !_settings.crossfadeEnabled) return;
+        _cancelStandbyIdleTimer();
         try {
           final standby = await _ensureStandbyPlayer();
           await _applyBufferForSource(standby, source);
@@ -196,6 +241,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   @override
   Future<void> transitionToPreloaded({bool play = true}) => _enqueue(() async {
+        _cancelStandbyIdleTimer();
         final standby = _standby;
         if (_preloadedSource == null || standby == null) return;
 
@@ -247,6 +293,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
 
   @override
   Future<void> play() => _enqueue(() async {
+        _cancelStandbyIdleTimer();
         try {
           await _active.play();
           _lastError = null;
@@ -274,6 +321,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await _active.setVolume(_volume * 100);
         await _active.pause();
         await _maybeDisposeStandbyPlayer();
+        _scheduleStandbyIdleDisposal();
         _publishState();
       });
     }
@@ -282,6 +330,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     return _enqueue(() async {
       await _active.pause();
       await _maybeDisposeStandbyPlayer();
+      _scheduleStandbyIdleDisposal();
       _publishState();
     });
   }
@@ -396,6 +445,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         if (standby != null) standby.stop(),
       ]);
       await _maybeDisposeStandbyPlayer();
+      _scheduleStandbyIdleDisposal();
       _publishState();
     });
   }
@@ -404,6 +454,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _cancelStandbyIdleTimer();
     _cancelTransition();
     await _operations.catchError((_) {});
     final players = _playerSubscriptions.keys.toList(growable: false);
@@ -510,6 +561,10 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       final platform = player.platform;
       if (platform is NativePlayer) {
         await platform.setProperty('demuxer-max-bytes', bufferBytes.toString());
+        await platform.setProperty(
+          'demuxer-max-back-bytes',
+          _backBufferBytes.toString(),
+        );
       }
     } catch (_) {}
   }

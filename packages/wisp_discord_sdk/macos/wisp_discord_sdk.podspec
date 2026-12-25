@@ -33,7 +33,10 @@ Cross-platform Flutter FFI bindings for the Discord Social SDK (C++20).
 set -e
 SRC="${PODS_TARGET_SRCROOT}/Frameworks/libdiscord_partner_sdk.dylib"
 DEST_DIR="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}"
-if [ -n "${FRAMEWORKS_FOLDER_PATH}" ] && [ -f "${SRC}" ]; then
+# Only embed into the final .app bundle; CocoaPods already links the vendored dylib
+# and copying into the pod framework target would duplicate the 24 MB binary inside
+# wisp_discord_sdk.framework.
+if [ "${WRAPPER_EXTENSION}" = "app" ] && [ -n "${FRAMEWORKS_FOLDER_PATH}" ] && [ -f "${SRC}" ]; then
   mkdir -p "${DEST_DIR}"
   cp -Lf "${SRC}" "${DEST_DIR}/libdiscord_partner_sdk.dylib"
   install_name_tool -id "@rpath/libdiscord_partner_sdk.dylib" "${DEST_DIR}/libdiscord_partner_sdk.dylib" 2>/dev/null || true

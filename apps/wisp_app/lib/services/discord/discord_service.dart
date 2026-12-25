@@ -96,29 +96,24 @@ class DiscordService extends ChangeNotifier {
   bool get isPresenceEnabled => _preferences?.discordPresenceEnabled ?? true;
   String? get lastError => _lastError;
 
-  /// Initializes the native SDK client (non-blocking) and connects asynchronously
-  /// if a saved session exists.
+  @visibleForTesting
+  bool get isNativeClientInitialized => _client != null;
+
+  /// Performs lightweight Dart-only initialization (loads saved session and
+  /// subscribes to connectivity). The native Discord Social SDK DLL/dylib and
+  /// its 50 Hz callback thread are loaded lazily only when linked + enabled or
+  /// when the user begins account linking.
   Future<void> initialize() async {
     if (_initialized || _disposed || !isSupportedPlatform) return;
 
     try {
-      final client = DiscordClient();
-      client.initialize(clientId);
-      _client = client;
-
-      _statusSub = client.onStatusChanged.listen(_handleSdkStatus);
-      _logSub = client.onLog.listen(_handleSdkLog);
-      _tokenExpiredSub = client.onTokenExpired.listen((_) {
-        unawaited(_refreshAccessToken());
-      });
-
-      _connectivitySub = ConnectivityService.instance.onConnectivityChanged
+      _connectivitySub ??= ConnectivityService.instance.onConnectivityChanged
           .listen(_handleConnectivityChanged);
 
       _session = await _tokenManager.load();
       _initialized = true;
 
-      if (_session != null) {
+      if (_session != null && _session!.hasTokens) {
         if (!ConnectivityService.instance.isOnline) {
           _setConnectionState(DiscordConnectionState.offline);
         } else if (isPresenceEnabled) {
@@ -137,6 +132,49 @@ class DiscordService extends ChangeNotifier {
     }
   }
 
+  DiscordClient? _ensureNativeInitialized() {
+    if (_disposed || !isSupportedPlatform) return null;
+    final existing = _client;
+    if (existing != null) return existing;
+
+    final client = DiscordClient();
+    client.initialize(clientId);
+    _client = client;
+
+    _statusSub = client.onStatusChanged.listen(_handleSdkStatus);
+    _logSub = client.onLog.listen(_handleSdkLog);
+    _tokenExpiredSub = client.onTokenExpired.listen((_) {
+      unawaited(_refreshAccessToken());
+    });
+    return client;
+  }
+
+  Future<void> _disposeNativeClient() async {
+    final statusSub = _statusSub;
+    final logSub = _logSub;
+    final tokenExpiredSub = _tokenExpiredSub;
+    _statusSub = null;
+    _logSub = null;
+    _tokenExpiredSub = null;
+
+    await statusSub?.cancel();
+    await logSub?.cancel();
+    await tokenExpiredSub?.cancel();
+
+    final client = _client;
+    _client = null;
+    _sdkStatus = DiscordClientStatus.disconnected;
+    if (client != null) {
+      try {
+        client.clearActivity();
+      } catch (_) {}
+      try {
+        client.disconnect();
+      } catch (_) {}
+      client.dispose();
+    }
+  }
+
   /// Binds [PreferencesProvider] so toggling presence immediately updates
   /// Discord connectivity and presence state.
   void bindPreferences(PreferencesProvider preferences) {
@@ -149,15 +187,15 @@ class DiscordService extends ChangeNotifier {
 
   void _onPreferencesChanged() {
     if (_disposed || !_initialized) return;
-    if (!isLinked) return;
 
     if (!isPresenceEnabled) {
       _pauseGraceTimer?.cancel();
       _pauseGraceTimer = null;
-      _client?.clearActivity();
-      _client?.disconnect();
+      if (_client != null) {
+        unawaited(_disposeNativeClient());
+      }
       notifyListeners();
-    } else if (_sdkStatus == DiscordClientStatus.disconnected) {
+    } else if (isLinked && _sdkStatus == DiscordClientStatus.disconnected) {
       unawaited(ensureConnected());
     }
   }
@@ -168,7 +206,7 @@ class DiscordService extends ChangeNotifier {
     if (!_initialized) {
       await initialize();
     }
-    final client = _client;
+    final client = _ensureNativeInitialized();
     if (client == null) {
       throw StateError('Discord Social SDK is unavailable on this platform.');
     }
@@ -248,10 +286,9 @@ class DiscordService extends ChangeNotifier {
       }
     }
 
-    _client?.disconnect();
+    await _disposeNativeClient();
     await _tokenManager.clear();
     _session = null;
-    _sdkStatus = DiscordClientStatus.disconnected;
     _setConnectionState(DiscordConnectionState.unlinked);
   }
 
@@ -390,9 +427,12 @@ class DiscordService extends ChangeNotifier {
   }
 
   Future<bool> _connectWithSavedSession() async {
-    final client = _client;
     var session = _session;
-    if (client == null || session == null || !session.hasTokens) return false;
+    if (session == null || !session.hasTokens || !isPresenceEnabled) {
+      return false;
+    }
+    final client = _ensureNativeInitialized();
+    if (client == null) return false;
 
     if (session.isExpiredOrNearExpiry) {
       final refreshed = await _refreshAccessToken();
@@ -423,9 +463,12 @@ class DiscordService extends ChangeNotifier {
   }
 
   Future<bool> _doRefreshAccessToken() async {
-    final client = _client;
     final session = _session;
-    if (client == null || session == null || session.refreshToken.isEmpty) {
+    if (session == null || session.refreshToken.isEmpty) {
+      return false;
+    }
+    final client = _ensureNativeInitialized();
+    if (client == null) {
       return false;
     }
 
@@ -463,13 +506,11 @@ class DiscordService extends ChangeNotifier {
   Future<void> _handleSilentSessionInvalidation() async {
     _pauseGraceTimer?.cancel();
     _pauseGraceTimer = null;
-    _client?.clearActivity();
-    _client?.disconnect();
+    unawaited(_disposeNativeClient());
     await _tokenManager.clear();
     _session = null;
     _sessionExpired = true;
     _lastError = null;
-    _sdkStatus = DiscordClientStatus.disconnected;
     _setConnectionState(DiscordConnectionState.sessionExpired);
   }
 
@@ -587,14 +628,11 @@ class DiscordService extends ChangeNotifier {
 
     _pauseGraceTimer?.cancel();
     _pauseGraceTimer = null;
-    await _statusSub?.cancel();
-    await _logSub?.cancel();
-    await _tokenExpiredSub?.cancel();
     await _connectivitySub?.cancel();
+    _connectivitySub = null;
     _preferences?.removeListener(_onPreferencesChanged);
 
-    _client?.dispose();
-    _client = null;
+    await _disposeNativeClient();
     _initialized = false;
     super.dispose();
   }

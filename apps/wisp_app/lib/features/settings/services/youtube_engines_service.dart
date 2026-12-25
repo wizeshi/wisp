@@ -200,7 +200,6 @@ class YouTubeEnginesService extends ChangeNotifier {
   static final YouTubeEnginesService instance = YouTubeEnginesService._();
 
   static const String youtubeExplodeVersion = '3.1.0';
-  static const String newPipeDartVersion = '2.0.2';
   static const Duration _updateCheckCacheDuration = Duration(minutes: 10);
 
   final Map<YouTubeEngine, YouTubeEngineSnapshot> _snapshots = {
@@ -322,7 +321,7 @@ class YouTubeEnginesService extends ChangeNotifier {
           displayName: 'NewPipeExtractor',
           subtitle: isDesktop
               ? 'Companion Java daemon powered by NewPipeExtractor'
-              : 'Bundled newpipeextractor_dart library',
+              : 'Bundled native NewPipeExtractor library',
           isSupportedOnPlatform: supported,
           unsupportedReason: supported ? null : 'Not supported on iOS.',
           status: supported
@@ -486,15 +485,14 @@ class YouTubeEnginesService extends ChangeNotifier {
                       ? YouTubeEngineHealthStatus.running
                       : YouTubeEngineHealthStatus.installedIdle;
       final details = <String>[
-        if (info.bundled) 'newpipeextractor_dart $newPipeDartVersion',
+        if (info.bundled && info.version != null)
+          'NewPipeExtractor ${info.version}',
         if (!info.bundled && !info.jvmInstalled) 'Java 21 missing',
         if (!info.bundled && info.jvmInstalled) 'Java 21',
       ];
       _snapshots[engine] = current.copyWith(
         status: status,
-        installedVersion: info.bundled
-            ? newPipeDartVersion
-            : info.version,
+        installedVersion: info.version,
         secondaryDetail: details.isEmpty ? null : details.join(' • '),
         installPath: info.jarPath,
         fileSizeBytes: info.jarSizeBytes,

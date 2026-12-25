@@ -9,6 +9,7 @@ import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 class RotatingBlurredCoverBackground extends StatefulWidget {
@@ -41,9 +42,13 @@ class _RotatingBlurredCoverBackgroundState
   bool _isMinimized = false;
   bool _isPlaying = false;
 
-  // Whether the "freeze while unfocused" behavior is turned on for this
+  // Whether the "freeze/throttle while unfocused" behavior is turned on for this
   // widget, per the user's preference. Kept in sync from build().
   bool _freezeWhenUnfocused = false;
+  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
+  bool _throttleFocused = false;
+  bool _listeningToClock = false;
+  int _lastClockUs = 0;
 
   ui.Image? _bakedImage;
   ImageStream? _imageStream;
@@ -58,7 +63,43 @@ class _RotatingBlurredCoverBackgroundState
   bool get _shouldAnimate =>
       _isPlaying &&
       !_isMinimized &&
-      (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
+      (!_freezeWhenUnfocused ||
+          AppFocusService.instance.isFocused.value ||
+          _backgroundBehavior == BackgroundWidgetBehavior.throttle);
+
+  bool get _shouldThrottle {
+    if (AppFocusService.instance.isFocused.value) {
+      return _throttleFocused;
+    }
+    return _freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
+  }
+
+  void _attachClock() {
+    if (_listeningToClock) return;
+    _listeningToClock = true;
+    _lastClockUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    ThrottledAnimationClock.instance.addListener(_onClockTick);
+  }
+
+  void _detachClock() {
+    if (!_listeningToClock) return;
+    _listeningToClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onClockTick);
+  }
+
+  void _onClockTick() {
+    if (!mounted || !_shouldAnimate || !_shouldThrottle) {
+      _detachClock();
+      return;
+    }
+    final nowUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    final dtUs = (nowUs - _lastClockUs).clamp(0, 250000);
+    _lastClockUs = nowUs;
+    final periodUs = const Duration(seconds: 50).inMicroseconds;
+    _rotationController.value =
+        (_rotationController.value + dtUs / periodUs) % 1.0;
+  }
 
   @override
   void initState() {
@@ -219,10 +260,19 @@ class _RotatingBlurredCoverBackgroundState
   void _syncAnimationState() {
     if (!mounted) return;
     if (_shouldAnimate) {
-      if (!_rotationController.isAnimating) {
-        _rotationController.repeat();
+      if (_shouldThrottle) {
+        if (_rotationController.isAnimating) {
+          _rotationController.stop(canceled: false);
+        }
+        _attachClock();
+      } else {
+        _detachClock();
+        if (!_rotationController.isAnimating) {
+          _rotationController.repeat();
+        }
       }
     } else {
+      _detachClock();
       _rotationController.stop(canceled: false);
     }
   }
@@ -241,6 +291,7 @@ class _RotatingBlurredCoverBackgroundState
 
   @override
   void dispose() {
+    _detachClock();
     _detachImageListener();
     _bakedImage?.dispose();
     _bakedImage = null;
@@ -257,13 +308,25 @@ class _RotatingBlurredCoverBackgroundState
     final isPlaying = context.select<PlaybackCoordinator, bool>(
       (coordinator) => coordinator.effectiveIsPlaying,
     );
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        PausedBackgroundWidget.rotatingAlbumArtFullScreen,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({bool checked, BackgroundWidgetBehavior behavior, bool throttleFocused})
+    >(
+      (prefs) => (
+        checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+          PausedBackgroundWidget.rotatingAlbumArtFullScreen,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
       ),
     );
-    if (freezeWhenUnfocused != _freezeWhenUnfocused || isPlaying != _isPlaying) {
-      _freezeWhenUnfocused = freezeWhenUnfocused;
+    if (prefState.checked != _freezeWhenUnfocused ||
+        prefState.behavior != _backgroundBehavior ||
+        prefState.throttleFocused != _throttleFocused ||
+        isPlaying != _isPlaying) {
+      _freezeWhenUnfocused = prefState.checked;
+      _backgroundBehavior = prefState.behavior;
+      _throttleFocused = prefState.throttleFocused;
       _isPlaying = isPlaying;
       _syncAnimationState();
     }

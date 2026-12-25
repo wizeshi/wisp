@@ -19,11 +19,10 @@ dev_dependencies:
   cider: ^0.2.10
 
 dependency_overrides:
-  flutter_inappwebview_windows:
-    path: packages/flutter_inappwebview_windows_stub
-  flutter_inappwebview_macos:
-    path: packages/flutter_inappwebview_macos_stub
-  flutter_inappwebview_ios:
-    path: packages/flutter_inappwebview_ios_stub
-  wasm_run_flutter:
-    path: packages/wasm_run_flutter
+  flutter_rust_bridge: 2.12.0
+  wasm_run:
+    path: packages/wasm_run
+  fvp:
+    path: packages/fvp
+  zikzak_webview_windows:
+    path: packages/zikzak_webview_windows

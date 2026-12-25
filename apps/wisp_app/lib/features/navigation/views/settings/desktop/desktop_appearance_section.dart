@@ -11,6 +11,7 @@ import 'package:wisp/features/navigation/views/settings/shared/settings_actions.
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_radio.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 
 import 'desktop_settings_components.dart';
 
@@ -18,10 +19,18 @@ import 'desktop_settings_components.dart';
 class DesktopAppearanceSection extends StatelessWidget {
   const DesktopAppearanceSection({super.key});
 
-  String _pausedWidgetsSummary(int count, int total) {
-    if (count == 0) return 'No widgets paused when unfocused';
-    if (count == total) return 'All $total widgets paused when unfocused';
-    return '$count of $total paused when unfocused';
+  String _backgroundWidgetsSummary({
+    required int count,
+    required int total,
+    required BackgroundWidgetBehavior behavior,
+    required int fps,
+  }) {
+    if (count == 0) return 'No widgets affected when unfocused';
+    final action = behavior == BackgroundWidgetBehavior.throttle
+        ? 'throttled to $fps FPS'
+        : 'paused';
+    if (count == total) return 'All $total widgets $action when unfocused';
+    return '$count of $total $action when unfocused';
   }
 
   @override
@@ -35,6 +44,9 @@ class DesktopAppearanceSection extends StatelessWidget {
         int uiScalePercent,
         bool animatedCanvas,
         int pausedCount,
+        BackgroundWidgetBehavior backgroundBehavior,
+        bool throttleFocused,
+        int throttledFps,
       })
     >(
       (prefs) => (
@@ -43,8 +55,16 @@ class DesktopAppearanceSection extends StatelessWidget {
         uiScalePercent: prefs.uiScalePercent,
         animatedCanvas: prefs.animatedCanvasEnabled,
         pausedCount: prefs.pausedBackgroundWidgetsEnabled.length,
+        backgroundBehavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        throttledFps: prefs.throttledAnimationFps,
       ),
     );
+    final showFpsSlider =
+        state.backgroundBehavior == BackgroundWidgetBehavior.throttle ||
+        state.throttleFocused;
+    final fpsStops = PreferencesProvider.throttledAnimationFpsStops;
+    final fpsIndex = fpsStops.indexOf(state.throttledFps).clamp(0, fpsStops.length - 1);
     final shortcutPrefix = Platform.isMacOS ? '⌘' : 'Ctrl';
 
     return Column(
@@ -169,20 +189,101 @@ class DesktopAppearanceSection extends StatelessWidget {
                 );
               },
             ),
-            DesktopSettingsActionRow(
-              title: 'Paused background widgets',
-              subtitle: _pausedWidgetsSummary(
-                state.pausedCount,
-                PausedBackgroundWidget.values.length,
+            _ResponsiveControlRow(
+              title: 'Background widgets',
+              subtitle: _backgroundWidgetsSummary(
+                count: state.pausedCount,
+                total: PausedBackgroundWidget.values.length,
+                behavior: state.backgroundBehavior,
+                fps: state.throttledFps,
               ),
-              trailing: GenericButton.outlined(
-                onPressed: () => showPausedBackgroundWidgetsDialog(context),
-                foregroundColor: colors.textPrimary,
-                side: BorderSide(color: colors.border),
-                padding: kDesktopSettingsButtonPadding,
-                child: const Text('Manage'),
+              control: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DesktopSegmentedControl<BackgroundWidgetBehavior>(
+                    options: const [
+                      DesktopSegmentOption(
+                        value: BackgroundWidgetBehavior.pause,
+                        label: 'Pause',
+                      ),
+                      DesktopSegmentOption(
+                        value: BackgroundWidgetBehavior.throttle,
+                        label: 'Throttle',
+                      ),
+                    ],
+                    selectedValue: state.backgroundBehavior,
+                    onChanged: (value) {
+                      context
+                          .read<PreferencesProvider>()
+                          .setBackgroundWidgetBehavior(value);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  GenericButton.outlined(
+                    onPressed: () => showPausedBackgroundWidgetsDialog(context),
+                    foregroundColor: colors.textPrimary,
+                    side: BorderSide(color: colors.border),
+                    padding: kDesktopSettingsButtonPadding,
+                    child: const Text('Manage'),
+                  ),
+                ],
               ),
             ),
+            DesktopSettingsToggleRow(
+              title: 'Throttle playback animations when focused',
+              subtitle:
+                  'Limit waveform, word-fill lyrics, marquee, progress bar, and rotating cover FPS while focused',
+              value: state.throttleFocused,
+              onChanged: (value) {
+                context
+                    .read<PreferencesProvider>()
+                    .setThrottleFocusedPlaybackAnimations(value);
+              },
+            ),
+            if (showFpsSlider)
+              Padding(
+                padding: kDesktopSettingsRowPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Animation frame rate',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          '${state.throttledFps} FPS',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    GenericSlider(
+                      value: fpsIndex.toDouble(),
+                      min: 0,
+                      max: (fpsStops.length - 1).toDouble(),
+                      divisions: fpsStops.length - 1,
+                      label: '${state.throttledFps} FPS',
+                      onChanged: (raw) {
+                        final idx = raw.round().clamp(0, fpsStops.length - 1);
+                        context
+                            .read<PreferencesProvider>()
+                            .setThrottledAnimationFps(fpsStops[idx]);
+                      },
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ],

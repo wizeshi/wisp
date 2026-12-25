@@ -272,11 +272,25 @@ class _DesktopProgressBarState extends State<_DesktopProgressBar> {
             );
           }
 
-          final shouldFreeze = context.select<PreferencesProvider, bool>(
-            (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-              PausedBackgroundWidget.playerProgressBar,
+          final prefState = context.select<
+            PreferencesProvider,
+            ({
+              bool checked,
+              BackgroundWidgetBehavior behavior,
+              bool throttleFocused,
+              int fps,
+            })
+          >(
+            (prefs) => (
+              checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+                PausedBackgroundWidget.playerProgressBar,
+              ),
+              behavior: prefs.backgroundWidgetBehavior,
+              throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+              fps: prefs.throttledAnimationFps,
             ),
           );
+          final useWrapper = prefState.checked || prefState.throttleFocused;
 
           return ValueListenableBuilder<Duration>(
             valueListenable: coordinator.effectivePositionListenable,
@@ -288,9 +302,18 @@ class _DesktopProgressBarState extends State<_DesktopProgressBar> {
                 isLoading: false,
               );
 
-              if (shouldFreeze) {
+              if (useWrapper) {
                 return FocusFreezeBuilder<_PositionData>(
                   value: data,
+                  freezeWhenUnfocused: prefState.checked,
+                  throttledFps:
+                      prefState.behavior == BackgroundWidgetBehavior.throttle
+                      ? prefState.fps
+                      : null,
+                  throttleWhenFocused: prefState.throttleFocused,
+                  focusedThrottledFps: prefState.throttleFocused
+                      ? prefState.fps
+                      : null,
                   builder: (context, frozenData) {
                     return _buildBar(context, frozenData);
                   },

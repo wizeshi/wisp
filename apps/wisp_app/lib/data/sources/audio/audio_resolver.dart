@@ -183,6 +183,14 @@ class AudioResolver {
             '[AudioResolver] Stream resolution failed for cached ${source.id} item: $e',
           );
           final errStr = e.toString().toLowerCase();
+          if (errStr.contains('429') ||
+              errStr.contains('rate-limit') ||
+              errStr.contains('rate limit')) {
+            logger.w(
+              '[AudioResolver] Rate-limited on ${source.id}; skipping to next audio source',
+            );
+            continue;
+          }
           if (errStr.contains('403') ||
               errStr.contains('expired') ||
               errStr.contains('unavailable')) {

@@ -299,6 +299,142 @@ class JumoCryptoUtils {
     }
     return result;
   }
+
+  static Uint8List _bigIntToFixedBytes(BigInt value, int length) {
+    if (value.isNegative) {
+      throw ArgumentError.value(value, 'value', 'must be non-negative');
+    }
+    final hex = value.toRadixString(16).padLeft(length * 2, '0');
+    if (hex.length > length * 2) {
+      throw ArgumentError.value(value, 'value', 'exceeds $length bytes');
+    }
+    return _hexToBytes(hex);
+  }
+
+  /// Creates an RFC 9449 ES256 DPoP proof JWT bound to a P-256 keypair.
+  static String createDpopProof({
+    required String privateKeyHex,
+    required String publicKeyB64Url,
+    required String method,
+    required String url,
+    String? nonce,
+    int? iatOverride,
+    String? jtiOverride,
+  }) {
+    final pubBytes = _base64UrlToBytes(publicKeyB64Url);
+    final Uint8List x;
+    final Uint8List y;
+    if (pubBytes.length == 65 && pubBytes[0] == 0x04) {
+      x = Uint8List.sublistView(pubBytes, 1, 33);
+      y = Uint8List.sublistView(pubBytes, 33, 65);
+    } else if (pubBytes.length == 64) {
+      x = Uint8List.sublistView(pubBytes, 0, 32);
+      y = Uint8List.sublistView(pubBytes, 32, 64);
+    } else {
+      throw ArgumentError.value(
+        pubBytes.length,
+        'publicKeyB64Url',
+        'expected 65-byte uncompressed or 64-byte raw P-256 public key',
+      );
+    }
+
+    final parsed = Uri.parse(url);
+    final htu = Uri(
+      scheme: parsed.scheme,
+      userInfo: parsed.userInfo,
+      host: parsed.host,
+      port: parsed.hasPort ? parsed.port : null,
+      path: parsed.path,
+    ).toString();
+
+    final header = <String, Object>{
+      'typ': 'dpop+jwt',
+      'alg': 'ES256',
+      'jwk': <String, String>{
+        'kty': 'EC',
+        'crv': 'P-256',
+        'x': _bytesToBase64Url(x),
+        'y': _bytesToBase64Url(y),
+      },
+    };
+
+    final String jti;
+    if (jtiOverride != null && jtiOverride.isNotEmpty) {
+      jti = jtiOverride;
+    } else {
+      final rand = Random.secure();
+      final jtiBytes = Uint8List(16);
+      for (var i = 0; i < jtiBytes.length; i++) {
+        jtiBytes[i] = rand.nextInt(256);
+      }
+      jti = jtiBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    }
+
+    final claims = <String, Object>{
+      'jti': jti,
+      'htm': method.toUpperCase(),
+      'htu': htu,
+      'iat': iatOverride ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000),
+      if (nonce != null && nonce.isNotEmpty) 'nonce': nonce,
+    };
+
+    final headerB64 = _bytesToBase64Url(Uint8List.fromList(utf8.encode(jsonEncode(header))));
+    final claimsB64 = _bytesToBase64Url(Uint8List.fromList(utf8.encode(jsonEncode(claims))));
+    final signingInput = '$headerB64.$claimsB64';
+
+    final d = BigInt.parse(privateKeyHex, radix: 16);
+    final privKey = ECPrivateKey(d, _p256Params);
+    final signer = ECDSASigner(SHA256Digest(), HMac(SHA256Digest(), 64));
+    signer.init(true, PrivateKeyParameter<ECPrivateKey>(privKey));
+    final sig = signer.generateSignature(
+      Uint8List.fromList(utf8.encode(signingInput)),
+    ) as ECSignature;
+
+    final raw = Uint8List(64)
+      ..setRange(0, 32, _bigIntToFixedBytes(sig.r, 32))
+      ..setRange(32, 64, _bigIntToFixedBytes(sig.s, 32));
+    return '$signingInput.${_bytesToBase64Url(raw)}';
+  }
+
+  /// Verifies the ES256 signature of an RFC 9449 DPoP proof JWT against its
+  /// embedded JWK public key.
+  static bool verifyDpopProofSignature(String jwt) {
+    final parts = jwt.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final header = jsonDecode(utf8.decode(_base64UrlToBytes(parts[0]))) as Map<String, dynamic>;
+      if (header['typ'] != 'dpop+jwt' || header['alg'] != 'ES256') return false;
+      final jwk = header['jwk'] as Map<String, dynamic>?;
+      if (jwk == null || jwk['kty'] != 'EC' || jwk['crv'] != 'P-256') return false;
+
+      final xBytes = _base64UrlToBytes(jwk['x'] as String);
+      final yBytes = _base64UrlToBytes(jwk['y'] as String);
+      if (xBytes.length != 32 || yBytes.length != 32) return false;
+
+      final uncompressed = Uint8List(65)
+        ..[0] = 0x04
+        ..setRange(1, 33, xBytes)
+        ..setRange(33, 65, yBytes);
+      final point = _p256Params.curve.decodePoint(uncompressed);
+      if (point == null) return false;
+
+      final sigBytes = _base64UrlToBytes(parts[2]);
+      if (sigBytes.length != 64) return false;
+      final rHex = sigBytes.sublist(0, 32).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final sHex = sigBytes.sublist(32, 64).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final sig = ECSignature(BigInt.parse(rHex, radix: 16), BigInt.parse(sHex, radix: 16));
+
+      final pubKey = ECPublicKey(point, _p256Params);
+      final verifier = ECDSASigner(SHA256Digest(), null);
+      verifier.init(false, PublicKeyParameter<ECPublicKey>(pubKey));
+      return verifier.verifySignature(
+        Uint8List.fromList(utf8.encode('${parts[0]}.${parts[1]}')),
+        sig,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 class _Mp4Atom {

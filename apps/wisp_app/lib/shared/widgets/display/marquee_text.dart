@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 
 class MarqueeText extends StatefulWidget {
   const MarqueeText({
@@ -36,6 +37,7 @@ class _MarqueeTextState extends State<MarqueeText>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(vsync: this)
     ..addStatusListener(_handleAnimationStatus);
+  final ValueNotifier<double> _scrollOffsetNotifier = ValueNotifier<double>(0);
 
   Timer? _pauseTimer;
   double _viewportWidth = 0;
@@ -48,8 +50,12 @@ class _MarqueeTextState extends State<MarqueeText>
   bool _hasOverflow = false;
   bool _metricsUpdateScheduled = false;
   bool _focusListenerAttached = false;
+  bool _listeningToClock = false;
+  int _lastClockUs = 0;
   bool _isHolding = false;
   bool _effectivePauseWhenUnfocused = true;
+  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
+  bool _throttleFocused = false;
 
   bool get _canAnimate => _hasOverflow && mounted;
 
@@ -66,12 +72,23 @@ class _MarqueeTextState extends State<MarqueeText>
   }
 
   bool get _shouldPauseForFocus =>
-      _effectivePauseWhenUnfocused && !AppFocusService.instance.isFocused.value;
+      _effectivePauseWhenUnfocused &&
+      _backgroundBehavior == BackgroundWidgetBehavior.pause &&
+      !AppFocusService.instance.isFocused.value;
+
+  bool get _shouldThrottle {
+    if (AppFocusService.instance.isFocused.value) {
+      return _throttleFocused;
+    }
+    return _effectivePauseWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
+  }
 
   @override
   void initState() {
     super.initState();
     _effectivePauseWhenUnfocused = widget.pauseWhenUnfocused ?? true;
+    _controller.addListener(_syncOffsetFromController);
     _attachFocusListenerIfNeeded();
   }
 
@@ -97,11 +114,55 @@ class _MarqueeTextState extends State<MarqueeText>
     if (_focusListenerAttached) {
       AppFocusService.instance.isFocused.removeListener(_handleFocusChanged);
     }
+    _detachClock();
     _pauseTimer?.cancel();
     _controller
+      ..removeListener(_syncOffsetFromController)
       ..removeStatusListener(_handleAnimationStatus)
       ..dispose();
+    _scrollOffsetNotifier.dispose();
     super.dispose();
+  }
+
+  void _syncOffsetFromController() {
+    final singleWidth = _textWidth + widget.gap;
+    _scrollOffsetNotifier.value = _controller.value * singleWidth;
+  }
+
+  void _attachClock() {
+    if (_listeningToClock) return;
+    _listeningToClock = true;
+    _lastClockUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    ThrottledAnimationClock.instance.addListener(_onClockTick);
+  }
+
+  void _detachClock() {
+    if (!_listeningToClock) return;
+    _listeningToClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onClockTick);
+  }
+
+  void _onClockTick() {
+    if (!mounted || !_canAnimate || _shouldPauseForFocus || _isHolding) {
+      _detachClock();
+      return;
+    }
+    final nowUs = ThrottledAnimationClock.instance.elapsed.inMicroseconds;
+    final dtSec = ((nowUs - _lastClockUs) / 1000000.0).clamp(0.0, 0.25);
+    _lastClockUs = nowUs;
+    final singleWidth = _textWidth + widget.gap;
+    if (singleWidth <= 0) return;
+
+    final nextOffset = _scrollOffsetNotifier.value + dtSec * widget.scrollSpeed;
+    if (nextOffset >= singleWidth) {
+      _scrollOffsetNotifier.value = 0;
+      _controller.value = 0;
+      _detachClock();
+      _startHoldPhase();
+    } else if ((nextOffset - _scrollOffsetNotifier.value).abs() >= 0.5) {
+      _scrollOffsetNotifier.value = nextOffset;
+      _controller.value = (nextOffset / singleWidth).clamp(0.0, 1.0);
+    }
   }
 
   void _attachFocusListenerIfNeeded() {
@@ -123,6 +184,7 @@ class _MarqueeTextState extends State<MarqueeText>
   void _handleAnimationStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
       _controller.value = 0.0;
+      _scrollOffsetNotifier.value = 0.0;
       _startHoldPhase();
     }
   }
@@ -133,6 +195,7 @@ class _MarqueeTextState extends State<MarqueeText>
     if (_shouldPauseForFocus) {
       _pauseTimer?.cancel();
       _pauseTimer = null;
+      _detachClock();
       if (_controller.isAnimating) {
         _controller.stop(canceled: false);
       }
@@ -143,7 +206,7 @@ class _MarqueeTextState extends State<MarqueeText>
       if (_pauseTimer == null || !_pauseTimer!.isActive) {
         _startHoldPhase();
       }
-    } else if (_canAnimate && !_controller.isAnimating) {
+    } else if (_canAnimate) {
       _startScrolling();
     }
   }
@@ -151,6 +214,7 @@ class _MarqueeTextState extends State<MarqueeText>
   void _startHoldPhase() {
     if (!mounted) return;
     _isHolding = true;
+    _detachClock();
     _pauseTimer?.cancel();
 
     if (!_canAnimate || _shouldPauseForFocus) return;
@@ -166,21 +230,34 @@ class _MarqueeTextState extends State<MarqueeText>
   void _startScrolling() {
     if (!_canAnimate || _shouldPauseForFocus || _isHolding) return;
 
+    if (_shouldThrottle) {
+      if (_controller.isAnimating) {
+        _controller.stop(canceled: false);
+      }
+      _attachClock();
+      return;
+    }
+
+    _detachClock();
     final distance = _textWidth + widget.gap;
     final durationMs = (distance / widget.scrollSpeed * 1000).round();
     _controller.duration = Duration(
       milliseconds: durationMs < 1 ? 1 : durationMs,
     );
-    _controller.forward(from: _controller.value);
+    if (!_controller.isAnimating) {
+      _controller.forward(from: _controller.value);
+    }
   }
 
   void _resetAnimationState() {
     _pauseTimer?.cancel();
     _pauseTimer = null;
+    _detachClock();
     _isHolding = false;
     _controller
       ..stop(canceled: false)
       ..value = 0;
+    _scrollOffsetNotifier.value = 0;
   }
 
   void _scheduleMetricsUpdate({
@@ -244,17 +321,37 @@ class _MarqueeTextState extends State<MarqueeText>
   @override
   Widget build(BuildContext context) {
     bool nextPause = widget.pauseWhenUnfocused ?? true;
-    if (widget.pauseWhenUnfocused == null) {
-      try {
-        nextPause = context.select<PreferencesProvider, bool>(
-          (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
+    BackgroundWidgetBehavior nextBehavior = _backgroundBehavior;
+    bool nextThrottleFocused = _throttleFocused;
+    try {
+      final prefState = context.select<
+        PreferencesProvider,
+        ({
+          bool checked,
+          BackgroundWidgetBehavior behavior,
+          bool throttleFocused,
+        })
+      >(
+        (prefs) => (
+          checked: prefs.pausedBackgroundWidgetsEnabled.contains(
             PausedBackgroundWidget.marqueeText,
           ),
-        );
-      } catch (_) {}
-    }
-    if (nextPause != _effectivePauseWhenUnfocused) {
+          behavior: prefs.backgroundWidgetBehavior,
+          throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+        ),
+      );
+      if (widget.pauseWhenUnfocused == null) {
+        nextPause = prefState.checked;
+      }
+      nextBehavior = prefState.behavior;
+      nextThrottleFocused = prefState.throttleFocused;
+    } catch (_) {}
+    if (nextPause != _effectivePauseWhenUnfocused ||
+        nextBehavior != _backgroundBehavior ||
+        nextThrottleFocused != _throttleFocused) {
       _effectivePauseWhenUnfocused = nextPause;
+      _backgroundBehavior = nextBehavior;
+      _throttleFocused = nextThrottleFocused;
       _attachFocusListenerIfNeeded();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _applyFocusState();
@@ -300,37 +397,35 @@ class _MarqueeTextState extends State<MarqueeText>
           return textChild;
         }
 
-        final singleWidth = textWidth + widget.gap;
-
+        // Keep SizedBox and ClipRect outside the per-frame listener so only
+        // the Transform layer offset updates while scrolling.
         return RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, child) {
-              final currentOffset = _controller.value * singleWidth;
-
-              return SizedBox(
-                width: viewportWidth,
-                height: textHeight,
-                child: ClipRect(
-                  clipper: const _HorizontalMarqueeClipper(),
-                  child: Transform.translate(
-                    offset: Offset(-currentOffset, 0),
+          child: SizedBox(
+            width: viewportWidth,
+            height: textHeight,
+            child: ClipRect(
+              clipper: const _HorizontalMarqueeClipper(),
+              child: AnimatedBuilder(
+                animation: _scrollOffsetNotifier,
+                builder: (context, child) {
+                  return Transform.translate(
+                    offset: Offset(-_scrollOffsetNotifier.value, 0),
                     child: child,
+                  );
+                },
+                child: OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  minWidth: 0,
+                  maxWidth: double.infinity,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      textChild,
+                      SizedBox(width: widget.gap),
+                      textChild,
+                    ],
                   ),
                 ),
-              );
-            },
-            child: OverflowBox(
-              alignment: Alignment.centerLeft,
-              minWidth: 0,
-              maxWidth: double.infinity,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  textChild,
-                  SizedBox(width: widget.gap),
-                  textChild,
-                ],
               ),
             ),
           ),

@@ -22,6 +22,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/sliding_track_background.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -71,6 +72,7 @@ class _LyricsViewState extends State<LyricsView>
   String? _trackId;
   double _lyricsDelaySeconds = 0.0;
   Ticker? _positionTicker;
+  bool _listeningToClock = false;
   LyricsResult? _activeLyrics;
   WispAudioHandler? _playerRef;
   PlaybackCoordinator? _coordinatorRef;
@@ -88,6 +90,8 @@ class _LyricsViewState extends State<LyricsView>
   double? _delaySyncValue;
 
   bool _freezeWhenUnfocused = false;
+  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
+  bool _throttleFocused = false;
   int? _lastNotifiedDelayMs;
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
@@ -122,6 +126,7 @@ class _LyricsViewState extends State<LyricsView>
     _resumeAutoScrollTimer?.cancel();
     AppFocusService.instance.isFocused.removeListener(_handleFocusChanged);
     _coordinatorRef?.removeListener(_handleCoordinatorChanged);
+    _detachClock();
     _positionTicker?.dispose();
     _scrollController.dispose();
     _clearLineAllocations();
@@ -147,10 +152,44 @@ class _LyricsViewState extends State<LyricsView>
     final isPlaying =
         _coordinatorRef?.effectiveIsPlaying ?? _playerRef?.isPlaying ?? false;
     if (!isPlaying) return false;
-    if (_freezeWhenUnfocused && !AppFocusService.instance.isFocused.value) {
+    if (_freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.pause &&
+        !AppFocusService.instance.isFocused.value) {
       return false;
     }
     return true;
+  }
+
+  bool get _shouldThrottleClock {
+    if (AppFocusService.instance.isFocused.value) {
+      return _throttleFocused;
+    }
+    return _freezeWhenUnfocused &&
+        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
+  }
+
+  void _attachClock() {
+    if (_listeningToClock) return;
+    _listeningToClock = true;
+    ThrottledAnimationClock.instance.addListener(_onClockTick);
+  }
+
+  void _detachClock() {
+    if (!_listeningToClock) return;
+    _listeningToClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onClockTick);
+  }
+
+  void _onClockTick() {
+    if (!mounted) return;
+    if (!_shouldRunPositionTicker) {
+      _detachClock();
+      return;
+    }
+    final lyrics = _activeLyrics;
+    if (lyrics == null) return;
+    final positionMs = _effectivePositionMs();
+    _updateCurrentLine(lyrics, positionMs);
   }
 
   void _handleCoordinatorChanged() {
@@ -169,10 +208,19 @@ class _LyricsViewState extends State<LyricsView>
 
   void _syncPositionTickerState() {
     if (_shouldRunPositionTicker) {
-      if (_positionTicker != null && !_positionTicker!.isActive) {
-        _positionTicker!.start();
+      if (_shouldThrottleClock) {
+        if (_positionTicker != null && _positionTicker!.isActive) {
+          _positionTicker!.stop();
+        }
+        _attachClock();
+      } else {
+        _detachClock();
+        if (_positionTicker != null && !_positionTicker!.isActive) {
+          _positionTicker!.start();
+        }
       }
     } else {
+      _detachClock();
       if (_positionTicker != null && _positionTicker!.isActive) {
         _positionTicker!.stop();
       }
@@ -416,6 +464,7 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   void _stopPositionTimer() {
+    _detachClock();
     _positionTicker?.stop();
     _activeLyrics = null;
     _playerRef = null;
@@ -770,14 +819,30 @@ class _LyricsViewState extends State<LyricsView>
 
   @override
   Widget build(BuildContext context) {
-    final freezeWhenUnfocused = context.select<PreferencesProvider, bool>(
-      (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-        widget.hideHeader
-            ? PausedBackgroundWidget.lyricsFullscreen
-            : PausedBackgroundWidget.lyricsView,
+    final prefState = context.select<
+      PreferencesProvider,
+      ({bool checked, BackgroundWidgetBehavior behavior, bool throttleFocused})
+    >(
+      (prefs) => (
+        checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+          widget.hideHeader
+              ? PausedBackgroundWidget.lyricsFullscreen
+              : PausedBackgroundWidget.lyricsView,
+        ),
+        behavior: prefs.backgroundWidgetBehavior,
+        throttleFocused: prefs.throttleFocusedPlaybackAnimations,
       ),
     );
-    _freezeWhenUnfocused = freezeWhenUnfocused;
+    final changed =
+        prefState.checked != _freezeWhenUnfocused ||
+        prefState.behavior != _backgroundBehavior ||
+        prefState.throttleFocused != _throttleFocused;
+    _freezeWhenUnfocused = prefState.checked;
+    _backgroundBehavior = prefState.behavior;
+    _throttleFocused = prefState.throttleFocused;
+    if (changed) {
+      _syncPositionTickerState();
+    }
 
     final colors = context.colors;
     final theme = Theme.of(context);
@@ -1809,9 +1874,35 @@ class _MobileLyricsPlaybackBarState extends State<_MobileLyricsPlaybackBar> {
                         );
                       }
 
-                      if (freezeProgress && _dragPositionRatio == null) {
+                      final prefState = context.select<
+                        PreferencesProvider,
+                        ({
+                          BackgroundWidgetBehavior behavior,
+                          bool throttleFocused,
+                          int fps,
+                        })
+                      >(
+                        (prefs) => (
+                          behavior: prefs.backgroundWidgetBehavior,
+                          throttleFocused:
+                              prefs.throttleFocusedPlaybackAnimations,
+                          fps: prefs.throttledAnimationFps,
+                        ),
+                      );
+                      if ((freezeProgress || prefState.throttleFocused) &&
+                          _dragPositionRatio == null) {
                         return FocusFreezeBuilder<Duration>(
                           value: position,
+                          freezeWhenUnfocused: freezeProgress,
+                          throttledFps:
+                              prefState.behavior ==
+                                  BackgroundWidgetBehavior.throttle
+                              ? prefState.fps
+                              : null,
+                          throttleWhenFocused: prefState.throttleFocused,
+                          focusedThrottledFps: prefState.throttleFocused
+                              ? prefState.fps
+                              : null,
                           builder: (context, frozenPos) =>
                               buildProgress(frozenPos),
                         );

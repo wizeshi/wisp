@@ -540,7 +540,12 @@ class JsCartridgeBridge {
               // Execute the callback in JS
               final fnCompleter = Completer<Map<String, dynamic>?>();
               refreshFnCompleters[cbId!] = fnCompleter;
-              runtime.evaluate('globalThis.__wisp_run_refresh_fn($cbId);');
+              final evalRes = runtime.evaluate(
+                'globalThis.__wisp_run_refresh_fn($cbId);',
+              );
+              if (runtime is QuickJsRuntime2) {
+                JSRef.freeRecursive(evalRes.rawResult);
+              }
               runtime.executePendingJob();
               return await fnCompleter.future;
             },
@@ -729,6 +734,40 @@ class JsCartridgeBridge {
       return '';
     });
 
+    runtime.onMessage('wisp_crypto_create_dpop_proof', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final privateKeyHex = map['privateKeyHex'] as String;
+          final publicKey = map['publicKey'] as String;
+          final method = (map['method'] as String?) ?? 'POST';
+          final url = map['url'] as String;
+          final nonce = map['nonce'] as String?;
+          final proof = await Isolate.run(
+            () => JumoCryptoUtils.createDpopProof(
+              privateKeyHex: privateKeyHex,
+              publicKeyB64Url: publicKey,
+              method: method,
+              url: url,
+              nonce: nonce,
+            ),
+          );
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'proof': proof});
+          }
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
     runtime.onMessage('wisp_crypto_decrypt_ecdh_aes_gcm', (dynamic args) {
       unawaited(() async {
         int? cbId;
@@ -895,6 +934,8 @@ class JsCartridgeBridge {
           final intervalSecs = (map['intervalSecs'] as num?)?.toInt() ?? 5;
           final expiresInSecs = (map['expiresInSecs'] as num?)?.toInt() ?? 300;
           final userAgent = map['userAgent'] as String? ?? 'Spotify/1.3.14.3042';
+          final dpopPrivateKeyHex = map['dpopPrivateKeyHex'] as String?;
+          final dpopPublicKey = map['dpopPublicKey'] as String?;
 
           if (userCode.isEmpty ||
               verificationUri.isEmpty ||
@@ -925,6 +966,8 @@ class JsCartridgeBridge {
               intervalSecs: intervalSecs,
               expiresInSecs: expiresInSecs,
               userAgent: userAgent,
+              dpopPrivateKeyHex: dpopPrivateKeyHex,
+              dpopPublicKey: dpopPublicKey,
             ),
           );
 
@@ -1509,6 +1552,23 @@ class JsCartridgeBridge {
               sendMessage('wisp_crypto_generate_p256_keypair', JSON.stringify({ cbId: cbId }));
             });
           },
+          createDpopProof: function(options) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(res ? res.proof : '');
+              };
+              sendMessage('wisp_crypto_create_dpop_proof', JSON.stringify({
+                cbId: cbId,
+                privateKeyHex: options && options.privateKeyHex,
+                publicKey: options && options.publicKey,
+                method: (options && options.method) || 'POST',
+                url: options && options.url,
+                nonce: (options && options.nonce) || null
+              }));
+            });
+          },
           decryptEcdhAesGcm: function(options) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
@@ -1737,7 +1797,9 @@ class JsCartridgeBridge {
                 clientId: options && options.clientId,
                 intervalSecs: (options && options.intervalSecs) || 5,
                 expiresInSecs: (options && options.expiresInSecs) || 300,
-                userAgent: (options && options.userAgent) || 'Spotify/1.3.14.3042'
+                userAgent: (options && options.userAgent) || 'Spotify/1.3.14.3042',
+                dpopPrivateKeyHex: (options && options.dpopPrivateKeyHex) || null,
+                dpopPublicKey: (options && options.dpopPublicKey) || null
               }));
             });
           },

@@ -40,11 +40,28 @@ class _PlayerBarTopProgressBarState
         isLoading: p.isLoading || p.isBuffering,
       ),
       builder: (context, meta, child) {
-        final shouldFreeze = context.select<PreferencesProvider, bool>(
-          (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-            PausedBackgroundWidget.playerProgressBar,
+        final prefState = context.select<
+          PreferencesProvider,
+          ({
+            bool checked,
+            BackgroundWidgetBehavior behavior,
+            bool throttleFocused,
+            int fps,
+          })
+        >(
+          (prefs) => (
+            checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+              PausedBackgroundWidget.playerProgressBar,
+            ),
+            behavior: prefs.backgroundWidgetBehavior,
+            throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+            fps: prefs.throttledAnimationFps,
           ),
         );
+        final useWrapper =
+            (prefState.checked || prefState.throttleFocused) &&
+            !_isHovering &&
+            !_isDragging;
 
         return ValueListenableBuilder<Duration>(
           valueListenable: coordinator.effectivePositionListenable,
@@ -56,9 +73,18 @@ class _PlayerBarTopProgressBarState
               isLoading: meta.isLoading,
             );
 
-            if (shouldFreeze && !_isHovering && !_isDragging) {
+            if (useWrapper) {
               return FocusFreezeBuilder<_PositionData>(
                 value: data,
+                freezeWhenUnfocused: prefState.checked,
+                throttledFps:
+                    prefState.behavior == BackgroundWidgetBehavior.throttle
+                    ? prefState.fps
+                    : null,
+                throttleWhenFocused: prefState.throttleFocused,
+                focusedThrottledFps: prefState.throttleFocused
+                    ? prefState.fps
+                    : null,
                 builder: (context, frozenData) {
                   return _buildBarContent(context, frozenData, activeColor);
                 },
@@ -162,47 +188,31 @@ class _PlayerBarTopProgressBarState
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
             children: [
-              // Progress line: clean flat bar across both M3E and Apple
-              AnimatedContainer(
+              // Single CustomPaint bar skips repaints below 1 physical pixel.
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: barHeight),
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOutCubic,
-                height: barHeight,
-                width: double.infinity,
-                color: colors.borderSubtle,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (bufferedProgress > progress)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: bufferedProgress,
-                          child: Container(
-                            color: colors.textPrimary.withValues(alpha: 0.22),
-                          ),
+                builder: (context, animatedHeight, _) {
+                  return SizedBox(
+                    height: animatedHeight,
+                    width: double.infinity,
+                    child: CustomPaint(
+                      painter: _TopProgressBarPainter(
+                        progress: progress,
+                        bufferedProgress: bufferedProgress,
+                        trackColor: colors.borderSubtle,
+                        bufferedColor: colors.textPrimary.withValues(
+                          alpha: 0.22,
                         ),
-                      ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: progress,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: activeColor,
-                            boxShadow: [
-                              if (_isHovering || _isDragging)
-                                BoxShadow(
-                                  color: activeColor.withValues(alpha: 0.4),
-                                  blurRadius: 6,
-                                  spreadRadius: 1,
-                                ),
-                            ],
-                          ),
-                        ),
+                        activeColor: activeColor,
+                        showGlow: _isHovering || _isDragging,
+                        devicePixelRatio:
+                            MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
                       ),
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
 
               // Hover scrub thumbnail tooltip
@@ -287,11 +297,25 @@ class _PlayerBarCircularProgressRing extends StatelessWidget {
     return Selector<global_audio_player.WispAudioHandler, Duration>(
       selector: (context, player) => player.duration,
       builder: (context, duration, _) {
-        final shouldFreeze = context.select<PreferencesProvider, bool>(
-          (prefs) => prefs.pausedBackgroundWidgetsEnabled.contains(
-            PausedBackgroundWidget.playerProgressBar,
+        final prefState = context.select<
+          PreferencesProvider,
+          ({
+            bool checked,
+            BackgroundWidgetBehavior behavior,
+            bool throttleFocused,
+            int fps,
+          })
+        >(
+          (prefs) => (
+            checked: prefs.pausedBackgroundWidgetsEnabled.contains(
+              PausedBackgroundWidget.playerProgressBar,
+            ),
+            behavior: prefs.backgroundWidgetBehavior,
+            throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+            fps: prefs.throttledAnimationFps,
           ),
         );
+        final useWrapper = prefState.checked || prefState.throttleFocused;
 
         return ValueListenableBuilder<Duration>(
           valueListenable: coordinator.effectivePositionListenable,
@@ -302,9 +326,18 @@ class _PlayerBarCircularProgressRing extends StatelessWidget {
               isLoading: false,
             );
 
-            if (shouldFreeze) {
+            if (useWrapper) {
               return FocusFreezeBuilder<_PositionData>(
                 value: data,
+                freezeWhenUnfocused: prefState.checked,
+                throttledFps:
+                    prefState.behavior == BackgroundWidgetBehavior.throttle
+                    ? prefState.fps
+                    : null,
+                throttleWhenFocused: prefState.throttleFocused,
+                focusedThrottledFps: prefState.throttleFocused
+                    ? prefState.fps
+                    : null,
                 builder: (context, frozenData) {
                   final fDuration = frozenData.duration;
                   final fProgress = fDuration.inMilliseconds > 0
@@ -339,5 +372,81 @@ class _PlayerBarCircularProgressRing extends StatelessWidget {
         valueColor: AlwaysStoppedAnimation<Color>(ringColor),
       ),
     );
+  }
+}
+
+class _TopProgressBarPainter extends CustomPainter {
+  final double progress;
+  final double bufferedProgress;
+  final Color trackColor;
+  final Color bufferedColor;
+  final Color activeColor;
+  final bool showGlow;
+  final double devicePixelRatio;
+
+  double _lastWidth = 0;
+
+  _TopProgressBarPainter({
+    required this.progress,
+    required this.bufferedProgress,
+    required this.trackColor,
+    required this.bufferedColor,
+    required this.activeColor,
+    required this.showGlow,
+    required this.devicePixelRatio,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _lastWidth = size.width;
+    final trackRect = Offset.zero & size;
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    paint.color = trackColor;
+    canvas.drawRect(trackRect, paint);
+
+    if (bufferedProgress > progress) {
+      paint.color = bufferedColor;
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width * bufferedProgress, size.height),
+        paint,
+      );
+    }
+
+    if (progress > 0) {
+      final activeRect = Rect.fromLTWH(
+        0,
+        0,
+        size.width * progress,
+        size.height,
+      );
+      if (showGlow) {
+        final glowPaint = Paint()
+          ..color = activeColor.withValues(alpha: 0.4)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+        canvas.drawRect(activeRect.inflate(1), glowPaint);
+      }
+      paint.color = activeColor;
+      canvas.drawRect(activeRect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TopProgressBarPainter oldDelegate) {
+    if (oldDelegate.trackColor != trackColor ||
+        oldDelegate.bufferedColor != bufferedColor ||
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.showGlow != showGlow ||
+        oldDelegate.devicePixelRatio != devicePixelRatio) {
+      return true;
+    }
+    final width = _lastWidth > 0 ? _lastWidth : oldDelegate._lastWidth;
+    if (width <= 0) {
+      return oldDelegate.progress != progress ||
+          oldDelegate.bufferedProgress != bufferedProgress;
+    }
+    final minDelta = 1.0 / (width * devicePixelRatio);
+    return (oldDelegate.progress - progress).abs() >= minDelta ||
+        (oldDelegate.bufferedProgress - bufferedProgress).abs() >= minDelta;
   }
 }

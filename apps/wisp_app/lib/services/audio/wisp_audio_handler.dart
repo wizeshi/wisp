@@ -227,6 +227,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   // Set while _prepareCurrentTrackOnStartup() is in-flight so that play()
   // can wait for it instead of racing to call loadCurrent() concurrently.
   Future<void>? _startupPrepareFuture;
+  Duration? _pendingStartupSeekPosition;
   bool _isHandlingCompletion = false;
   bool _isTrackTransitioning = false;
   bool _engineDisposed = false;
@@ -1075,17 +1076,25 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     Duration position,
     Duration trackDuration,
   ) async {
-    if (!_playlistPlaybackEnabled || _currentTrack == null || _repeatMode == RepeatMode.one) return;
+    if (!_playlistPlaybackEnabled ||
+        !_engineIsPlaying ||
+        _userPaused ||
+        _currentTrack == null ||
+        _repeatMode == RepeatMode.one) {
+      return;
+    }
     if (trackDuration <= Duration.zero) return;
 
     final crossfadeWindow = Duration(
       milliseconds: (_crossfadeDurationSeconds * 1000).round(),
     );
-    final preloadLead = _crossfadeEnabled
-        ? crossfadeWindow + const Duration(seconds: 10)
-        : const Duration(seconds: 10);
+    final crossfadePlus15 = crossfadeWindow + const Duration(seconds: 15);
+    final preloadLead = crossfadePlus15 > const Duration(seconds: 25)
+        ? crossfadePlus15
+        : const Duration(seconds: 25);
     final remaining = trackDuration - position;
-    if (remaining > preloadLead) return;
+    final isShortTrack = trackDuration < const Duration(seconds: 30);
+    if (!isShortTrack && remaining > preloadLead) return;
 
     if (isDJMode && _currentIndex >= _queue.length - 1) {
       unawaited(_tryAppendDJSimilarTracks());
@@ -1246,7 +1255,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _queueCaching(nextTrack);
     notifyListeners();
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: nextIndex));
-    unawaited(_scheduleNextTrackPreload());
+    unawaited(_maybeSchedulePreload(Duration.zero, _lastKnownDuration ?? duration));
 
     try {
       await _engine.transitionToPreloaded(play: true);
@@ -1263,7 +1272,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _gaplessPlaybackEnabled = enabled;
     await _engine.updateSettings(_buildEngineSettings());
     if (_playlistPlaybackEnabled) {
-      unawaited(_scheduleNextTrackPreload());
+      unawaited(_maybeSchedulePreload(position, duration));
     } else {
       _clearPreloadBookkeeping();
       unawaited(_engine.clearPreload());
@@ -1276,7 +1285,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _crossfadeEnabled = enabled;
     await _engine.updateSettings(_buildEngineSettings());
     if (_playlistPlaybackEnabled) {
-      unawaited(_scheduleNextTrackPreload());
+      unawaited(_maybeSchedulePreload(position, duration));
     } else {
       _clearPreloadBookkeeping();
       unawaited(_engine.clearPreload());
@@ -1497,22 +1506,19 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   Future<void> _prepareCurrentTrackOnStartup() async {
     if (_currentTrack == null || _engine.state.source != null) return;
-    try {
-      final initialPosition =
-          (_keepPositionBetweenRestarts && _savedPositionMs > 0)
-          ? Duration(milliseconds: _savedPositionMs)
-          : Duration.zero;
-
-      await _loadTrackAtIndex(
-        _currentIndex < 0 ? 0 : _currentIndex,
-        play: false,
-        position: initialPosition,
-      );
-      unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
-      unawaited(_scheduleNextTrackPreload());
-    } catch (e) {
-      logger.w('[Audio/Player] Startup prepare failed', error: e);
-    }
+    final track = _currentTrack!;
+    final initialPosition =
+        (_keepPositionBetweenRestarts && _savedPositionMs > 0)
+        ? Duration(milliseconds: _savedPositionMs)
+        : Duration.zero;
+    _lastKnownDuration = track.durationSecs > 0
+        ? Duration(seconds: track.durationSecs)
+        : null;
+    _updateActiveQualityForTrack(track);
+    _forcePositionUpdate(initialPosition);
+    _updateMediaItem();
+    _setState(PlaybackState.paused);
+    _broadcastPlaybackState();
   }
 
   Future<void> _schedulePlaybackPrefetchWindow({int? anchorIndex}) async {
@@ -1628,6 +1634,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     _currentIndex = safeIndex;
     _currentTrack = track;
+    _pendingStartupSeekPosition = null;
     _lastKnownDuration = track.durationSecs > 0
         ? Duration(seconds: track.durationSecs)
         : null;
@@ -1664,8 +1671,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _saveQueue();
       _queueCaching(track);
       notifyListeners();
-      unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: safeIndex));
-      unawaited(_scheduleNextTrackPreload());
+      if (play) {
+        unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: safeIndex));
+        unawaited(
+          _maybeSchedulePreload(position, _lastKnownDuration ?? duration),
+        );
+      }
     } catch (e) {
       logger.e('[Audio/Player] Track load error', error: e);
       _errorMessage = e.toString();
@@ -1811,7 +1822,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _saveQueue();
       _invalidatePlaybackPrefetch();
       notifyListeners();
-      unawaited(_scheduleNextTrackPreload());
+      unawaited(_maybeSchedulePreload(position, duration));
       logger.i(
         '[Audio/DJ] Appended ${tracksToAdd.length} similar tracks to queue',
       );
@@ -2307,10 +2318,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     if (_engine.state.source == null && _currentTrack != null) {
       final requestToken = ++_trackChangeToken;
-      final initialPosition =
-          (_keepPositionBetweenRestarts && _savedPositionMs > 0)
-          ? Duration(milliseconds: _savedPositionMs)
-          : Duration.zero;
+      final initialPosition = _pendingStartupSeekPosition ??
+          ((_keepPositionBetweenRestarts && _savedPositionMs > 0)
+              ? Duration(milliseconds: _savedPositionMs)
+              : Duration.zero);
+      _pendingStartupSeekPosition = null;
       await _loadTrackAtIndex(
         _currentIndex < 0 ? 0 : _currentIndex,
         play: true,
@@ -2337,7 +2349,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _ensureMprisTimer();
     _updateDiscordPresence(force: true);
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
-    unawaited(_scheduleNextTrackPreload());
+    unawaited(_maybeSchedulePreload(position, duration));
   }
 
   @override
@@ -2368,6 +2380,14 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   @override
   Future<void> seek(Duration position) async {
+    if (_engine.state.source == null && _currentTrack != null) {
+      _pendingStartupSeekPosition = position;
+      _savedPositionMs = position.inMilliseconds;
+      _forcePositionUpdate(position);
+      _broadcastPlaybackState();
+      _saveQueue();
+      return;
+    }
     await _engine.seek(position);
     _forcePositionUpdate(position);
     _ensureRpcTimer();
@@ -2376,7 +2396,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _clearPreloadBookkeeping();
     unawaited(_engine.clearPreload());
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
-    unawaited(_scheduleNextTrackPreload());
+    if (_engineIsPlaying) {
+      unawaited(_maybeSchedulePreload(position, duration));
+    }
   }
 
   void _scheduleVolumeSave() {
@@ -2518,6 +2540,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     RepeatMode? repeatMode,
   }) async {
     final token = ++_trackChangeToken;
+    _pendingStartupSeekPosition = null;
     try {
       await _engine.stop();
     } catch (_) {}
@@ -2943,10 +2966,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   Future<void> _saveQueue({bool immediate = false}) async {
     try {
-      final currentPosMs =
-          (_keepPositionBetweenRestarts && _engine.state.source != null)
-          ? _engine.state.position.inMilliseconds
-          : 0;
+      final currentPosMs = !_keepPositionBetweenRestarts
+          ? 0
+          : (_engine.state.source != null
+                ? _engine.state.position.inMilliseconds
+                : (_pendingStartupSeekPosition?.inMilliseconds ?? _savedPositionMs));
 
       final session = PlaybackSession(
         queue: _queue,
@@ -3042,6 +3066,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   @override
   Future<void> stop() async {
+    _pendingStartupSeekPosition = null;
     await _engine.stop();
     _clearPreloadBookkeeping();
     _setState(PlaybackState.idle);

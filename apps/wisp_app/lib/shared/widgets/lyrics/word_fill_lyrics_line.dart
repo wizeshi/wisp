@@ -10,17 +10,18 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/throttled_animation_clock.dart';
 
 /// Renders a single lyrics line with word/syllable-level fill animations (karaoke style)
 /// based on the wisp Lyrics Format.
 ///
 /// Dual-layer text rendering ensures zero layout shift while syllables fill continuously
-/// from left to right at display VSYNC framerate via [LyricsLineFillClipper].
-///
-/// Falls back gracefully to discrete line highlighting when word timestamps are unavailable,
-/// and plain text when unsynced.
+/// from left to right via [LyricsLineFillClipper] driven directly by a [Listenable]
+/// (zero per-frame widget tree churn). Respects [ThrottledAnimationClock] when
+/// animation throttling is enabled.
 class WordFillLyricsLine extends StatefulWidget {
   final LyricsLine line;
   final TextStyle? textStyle;
@@ -28,7 +29,7 @@ class WordFillLyricsLine extends StatefulWidget {
   final Color? inactiveColor;
 
   /// Current position in milliseconds. If omitted, will be read from [positionMsListenable]
-  /// or driven automatically by an internal VSYNC [Ticker].
+  /// or driven automatically by an internal [Ticker] / [ThrottledAnimationClock].
   final int? positionMs;
 
   /// Optional listenable providing high-frequency position ticks.
@@ -44,11 +45,11 @@ class WordFillLyricsLine extends StatefulWidget {
   final bool? softWrap;
   final double? layoutWidth;
 
-  /// Whether an internal VSYNC ticker should drive syllable filling when no external
+  /// Whether an internal ticker should drive syllable filling when no external
   /// [positionMsListenable] is provided.
   final bool enableTicker;
 
-  /// Whether the internal ticker should pause when the app/window is unfocused.
+  /// Whether the internal ticker should pause/throttle when the app/window is unfocused.
   final bool pauseWhenUnfocused;
 
   const WordFillLyricsLine({
@@ -73,15 +74,69 @@ class WordFillLyricsLine extends StatefulWidget {
   State<WordFillLyricsLine> createState() => _WordFillLyricsLineState();
 }
 
+/// Filters a source position listenable so [LyricsLineFillClipper] only re-clips
+/// when playback position is within the line's active `[startMs, endMs]` window
+/// (plus one edge transition when entering/exiting the window).
+class _WindowedPositionNotifier extends ValueNotifier<int> {
+  _WindowedPositionNotifier(super.value);
+
+  int _startMs = 0;
+  int _endMs = 0;
+  bool _hasBounds = false;
+  int _lastEdgeState = -2; // -1 = before, 0 = inside, 1 = after
+
+  void configureBounds(int startMs, int endMs) {
+    if (_hasBounds && _startMs == startMs && _endMs == endMs) return;
+    _startMs = startMs;
+    _endMs = endMs;
+    _hasBounds = true;
+    _lastEdgeState = -2;
+  }
+
+  void updatePosition(int ms) {
+    if (!_hasBounds) {
+      value = ms;
+      return;
+    }
+    final int state = ms < _startMs ? -1 : (ms >= _endMs ? 1 : 0);
+    if (state != 0 && state == _lastEdgeState) {
+      return;
+    }
+    _lastEdgeState = state;
+    value = ms;
+  }
+}
+
 class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     with SingleTickerProviderStateMixin {
   late List<TextSelection> _wordRanges;
-  ValueNotifier<int>? _internalPositionNotifier;
+  late final _WindowedPositionNotifier _windowedNotifier =
+      _WindowedPositionNotifier(widget.positionMs ?? 0);
+  ValueListenable<int>? _attachedExternalListenable;
   Ticker? _ticker;
+  bool _listeningToClock = false;
   PlaybackCoordinator? _coordinatorRef;
   LyricsCartridge? _lyricsCartridgeRef;
   WispAudioHandler? _audioHandlerRef;
+  PreferencesProvider? _prefsRef;
   LyricsLineLayoutMetrics? _cachedLayoutMetrics;
+
+  int get _effectiveLineEndMs {
+    final line = widget.line;
+    if (line.endTimeMs != null && line.endTimeMs! > line.startTimeMs) {
+      if (line.hasWordTiming && line.words.isNotEmpty) {
+        final lastEnd =
+            line.words.last.endTimeMs ?? (line.words.last.startTimeMs + 800);
+        return math.max(line.endTimeMs!, lastEnd);
+      }
+      return line.endTimeMs!;
+    }
+    if (line.hasWordTiming && line.words.isNotEmpty) {
+      final last = line.words.last;
+      return last.endTimeMs ?? (last.startTimeMs + 800);
+    }
+    return line.startTimeMs + 800;
+  }
 
   LyricsLineLayoutMetrics _getCachedLayout({
     required TextStyle style,
@@ -118,13 +173,14 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
   void initState() {
     super.initState();
     _initRanges();
+    _attachExternalListenable();
     AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _updateCoordinatorListener();
+    _updateRefs();
     _syncTickerState();
   }
 
@@ -132,13 +188,19 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
   void didUpdateWidget(WordFillLyricsLine oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.line.content != widget.line.content ||
-        oldWidget.line.words != widget.line.words) {
+        oldWidget.line.words != widget.line.words ||
+        oldWidget.line.startTimeMs != widget.line.startTimeMs ||
+        oldWidget.line.endTimeMs != widget.line.endTimeMs) {
       _initRanges();
     }
-    if (widget.positionMs != null &&
-        widget.positionMs != oldWidget.positionMs &&
-        _internalPositionNotifier != null) {
-      _internalPositionNotifier!.value = widget.positionMs!;
+    if (!identical(
+      oldWidget.positionMsListenable,
+      widget.positionMsListenable,
+    )) {
+      _attachExternalListenable();
+    }
+    if (widget.positionMs != null && widget.positionMs != oldWidget.positionMs) {
+      _windowedNotifier.updatePosition(widget.positionMs!);
     }
     _syncTickerState();
   }
@@ -147,8 +209,11 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
   void dispose() {
     AppFocusService.instance.isFocused.removeListener(_handleFocusChanged);
     _coordinatorRef?.removeListener(_syncTickerState);
+    _prefsRef?.removeListener(_syncTickerState);
+    _detachExternalListenable();
+    _detachClock();
     _ticker?.dispose();
-    _internalPositionNotifier?.dispose();
+    _windowedNotifier.dispose();
     super.dispose();
   }
 
@@ -156,12 +221,42 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     _cachedLayoutMetrics = null;
     if (widget.line.hasWordTiming) {
       _wordRanges = resolveWordRanges(widget.line.content, widget.line.words);
+      final firstStart = widget.line.words.isNotEmpty
+          ? math.min(widget.line.startTimeMs, widget.line.words.first.startTimeMs)
+          : widget.line.startTimeMs;
+      _windowedNotifier.configureBounds(firstStart, _effectiveLineEndMs);
     } else {
       _wordRanges = const [];
+      _windowedNotifier.configureBounds(
+        widget.line.startTimeMs,
+        _effectiveLineEndMs,
+      );
     }
   }
 
-  void _updateCoordinatorListener() {
+  void _attachExternalListenable() {
+    _detachExternalListenable();
+    final ext = widget.positionMsListenable;
+    if (ext != null) {
+      _attachedExternalListenable = ext;
+      _windowedNotifier.updatePosition(ext.value);
+      ext.addListener(_onExternalPositionChanged);
+    }
+  }
+
+  void _detachExternalListenable() {
+    _attachedExternalListenable?.removeListener(_onExternalPositionChanged);
+    _attachedExternalListenable = null;
+  }
+
+  void _onExternalPositionChanged() {
+    final ext = _attachedExternalListenable;
+    if (ext != null) {
+      _windowedNotifier.updatePosition(ext.value);
+    }
+  }
+
+  void _updateRefs() {
     try {
       final coordinator = context.read<PlaybackCoordinator>();
       if (!identical(_coordinatorRef, coordinator)) {
@@ -169,9 +264,15 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
         _coordinatorRef = coordinator;
         _coordinatorRef?.addListener(_syncTickerState);
       }
-    } catch (_) {
-      // Coordinator may not be present in all test harnesses
-    }
+    } catch (_) {}
+    try {
+      final prefs = context.read<PreferencesProvider>();
+      if (!identical(_prefsRef, prefs)) {
+        _prefsRef?.removeListener(_syncTickerState);
+        _prefsRef = prefs;
+        _prefsRef?.addListener(_syncTickerState);
+      }
+    } catch (_) {}
     try {
       _lyricsCartridgeRef = context.read<LyricsCartridge>();
     } catch (_) {
@@ -191,16 +292,44 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
   bool get _needsInternalTicker =>
       widget.positionMsListenable == null && widget.enableTicker;
 
+  bool get _shouldThrottle {
+    final prefs = _prefsRef;
+    if (prefs == null) return false;
+    final focused = AppFocusService.instance.isFocused.value;
+    if (focused) {
+      return prefs.throttleFocusedPlaybackAnimations;
+    }
+    return widget.pauseWhenUnfocused &&
+        prefs.backgroundWidgetBehavior == BackgroundWidgetBehavior.throttle;
+  }
+
+  bool get _shouldFreezeForFocus {
+    if (!widget.pauseWhenUnfocused) return false;
+    if (AppFocusService.instance.isFocused.value) return false;
+    final prefs = _prefsRef;
+    if (prefs == null) return true;
+    return prefs.backgroundWidgetBehavior == BackgroundWidgetBehavior.pause;
+  }
+
+  void _attachClock() {
+    if (_listeningToClock) return;
+    _listeningToClock = true;
+    ThrottledAnimationClock.instance.addListener(_onClockTick);
+  }
+
+  void _detachClock() {
+    if (!_listeningToClock) return;
+    _listeningToClock = false;
+    ThrottledAnimationClock.instance.removeListener(_onClockTick);
+  }
+
   void _syncTickerState() {
     if (!_needsInternalTicker) {
       _ticker?.stop();
+      _detachClock();
       return;
     }
 
-    _internalPositionNotifier ??= ValueNotifier<int>(widget.positionMs ?? 0);
-
-    final isFocused =
-        !widget.pauseWhenUnfocused || AppFocusService.instance.isFocused.value;
     final isPlaying = _coordinatorRef?.effectiveIsPlaying ?? true;
 
     if (!isPlaying && _coordinatorRef != null) {
@@ -211,30 +340,49 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
           ? _lyricsCartridgeRef!.getDelaySecondsCached(trackId)
           : 0.0;
       final effectiveMs = math.max(0, basePosMs - (delaySeconds * 1000).round());
-      if (_internalPositionNotifier!.value != effectiveMs) {
-        _internalPositionNotifier!.value = effectiveMs;
-      }
+      _windowedNotifier.updatePosition(effectiveMs);
     }
 
-    if (isFocused && isPlaying) {
-      _ticker ??= createTicker(_onTick);
-      if (!_ticker!.isActive) {
-        _ticker!.start();
+    if (!_shouldFreezeForFocus && isPlaying) {
+      if (_shouldThrottle) {
+        _ticker?.stop();
+        _attachClock();
+      } else {
+        _detachClock();
+        _ticker ??= createTicker(_onTick);
+        if (!_ticker!.isActive) {
+          _ticker!.start();
+        }
       }
     } else {
       _ticker?.stop();
+      _detachClock();
     }
+  }
+
+  void _onClockTick() {
+    if (!mounted) return;
+    if (_shouldFreezeForFocus) {
+      _detachClock();
+      return;
+    }
+    _sampleCoordinatorPosition();
   }
 
   void _onTick(Duration elapsed) {
     if (!mounted) return;
-    if (widget.pauseWhenUnfocused && !AppFocusService.instance.isFocused.value) {
+    if (_shouldFreezeForFocus) {
+      _ticker?.stop();
       return;
     }
+    _sampleCoordinatorPosition();
+  }
 
+  void _sampleCoordinatorPosition() {
     final coordinator = _coordinatorRef;
     if (coordinator == null || !coordinator.effectiveIsPlaying) {
       _ticker?.stop();
+      _detachClock();
       return;
     }
 
@@ -248,18 +396,15 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
 
     final delayMs = (delaySeconds * 1000).round();
     final effectiveMs = math.max(0, basePosMs - delayMs);
-
-    if (_internalPositionNotifier != null &&
-        _internalPositionNotifier!.value != effectiveMs) {
-      _internalPositionNotifier!.value = effectiveMs;
-    }
+    _windowedNotifier.updatePosition(effectiveMs);
   }
 
   @override
   Widget build(BuildContext context) {
     final defaultTextStyle = DefaultTextStyle.of(context).style;
     final effectiveBaseStyle = defaultTextStyle.merge(widget.textStyle);
-    final textScaler = MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    final textScaler =
+        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
 
     final textAlign = widget.textAlign ??
         (widget.line.isRightSpeaker ? TextAlign.right : TextAlign.left);
@@ -274,11 +419,14 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     final inactiveColor = widget.inactiveColor ??
         activeColor.withValues(alpha: (activeColor.a * 0.45).clamp(0.0, 1.0));
 
-    final effectiveListenable = widget.positionMsListenable ?? _internalPositionNotifier;
-    final effectiveSoftWrap = widget.softWrap ?? (widget.maxLines == 1 ? false : true);
-    final effectiveOverflow = widget.overflow ?? (widget.maxLines != null ? TextOverflow.ellipsis : null);
+    final hasLiveListenable =
+        widget.positionMsListenable != null || _needsInternalTicker;
+    final effectiveSoftWrap =
+        widget.softWrap ?? (widget.maxLines == 1 ? false : true);
+    final effectiveOverflow = widget.overflow ??
+        (widget.maxLines != null ? TextOverflow.ellipsis : null);
 
-    if (effectiveListenable != null && widget.line.hasWordTiming) {
+    if (hasLiveListenable && widget.line.hasWordTiming) {
       return RepaintBoundary(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -311,25 +459,20 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
                   overflow: effectiveOverflow,
                   softWrap: effectiveSoftWrap,
                 ),
-                ValueListenableBuilder<int>(
-                  valueListenable: effectiveListenable,
-                  builder: (context, positionMs, child) {
-                    return ClipPath(
-                      clipper: LyricsLineFillClipper(
-                        lineContent: widget.line.content,
-                        words: widget.line.words,
-                        wordRanges: _wordRanges,
-                        lineEndTimeMs: widget.line.endTimeMs,
-                        style: effectiveBaseStyle,
-                        textAlign: textAlign,
-                        textScaler: textScaler,
-                        layoutWidth: layoutWidth,
-                        positionMs: positionMs,
-                        cachedLayout: cachedLayout,
-                      ),
-                      child: child,
-                    );
-                  },
+                ClipPath(
+                  clipper: LyricsLineFillClipper(
+                    lineContent: widget.line.content,
+                    words: widget.line.words,
+                    wordRanges: _wordRanges,
+                    lineEndTimeMs: widget.line.endTimeMs,
+                    style: effectiveBaseStyle,
+                    textAlign: textAlign,
+                    textScaler: textScaler,
+                    layoutWidth: layoutWidth,
+                    positionMsListenable: _windowedNotifier,
+                    cachedLayout: cachedLayout,
+                    reclip: _windowedNotifier,
+                  ),
                   child: Text(
                     widget.line.content,
                     style: effectiveBaseStyle.copyWith(color: activeColor),
@@ -347,13 +490,13 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
     }
 
     // Static position or line-level fallback
-    final pos = widget.positionMs ?? _internalPositionNotifier?.value ?? 0;
+    final pos = widget.positionMs ?? _windowedNotifier.value;
     final hasWords = widget.line.hasWordTiming && _wordRanges.isNotEmpty;
 
     if (!hasWords) {
-      if (widget.isActive == null && effectiveListenable != null) {
+      if (widget.isActive == null && hasLiveListenable) {
         return ValueListenableBuilder<int>(
-          valueListenable: effectiveListenable,
+          valueListenable: _windowedNotifier,
           builder: (context, currentPos, _) {
             final isLineActive = currentPos >= widget.line.startTimeMs &&
                 (widget.line.endTimeMs == null ||

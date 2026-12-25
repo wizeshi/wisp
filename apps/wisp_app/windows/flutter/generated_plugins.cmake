@@ -9,7 +9,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   dynamic_color
   flutter_js
   flutter_secure_storage_windows
-  fvp
   media_kit_libs_windows_audio
   permission_handler_windows
   screen_retriever_windows

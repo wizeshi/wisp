@@ -453,9 +453,9 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Some background widgets are paused when the app is not in focus.\n'
+                      'Selected widgets are paused or throttled when the app is not in focus.\n'
                       'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
-                      'If you want some widgets to be active, because you have a multi-monitor setup, you can disable this for them below.',
+                      'If you want some widgets to stay fully active (for example on a multi-monitor setup), uncheck them below.',
                       style: TextStyle(color: dialogColors.textSecondary),
                     ),
                     const SizedBox(height: 16),

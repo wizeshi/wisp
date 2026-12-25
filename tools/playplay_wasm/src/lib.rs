@@ -2,7 +2,7 @@
 
 mod playplay;
 
-use playplay::PlayPlayEngine;
+use playplay::{Cipher, PcodeRuntime};
 use std::alloc::{alloc, dealloc, Layout};
 use std::collections::HashMap;
 use std::slice;
@@ -10,7 +10,8 @@ use std::sync::{Mutex, OnceLock};
 
 struct CipherState {
     next_handle: i32,
-    handles: HashMap<i32, PlayPlayEngine>,
+    runtime: Option<PcodeRuntime>,
+    handles: HashMap<i32, Cipher>,
 }
 
 fn state() -> &'static Mutex<CipherState> {
@@ -18,6 +19,7 @@ fn state() -> &'static Mutex<CipherState> {
     STATE.get_or_init(|| {
         Mutex::new(CipherState {
             next_handle: 1,
+            runtime: None,
             handles: HashMap::new(),
         })
     })
@@ -86,25 +88,40 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
         return -1;
     }
     let license = unsafe { slice::from_raw_parts(config_ptr, 24) };
-    let mut engine = match PlayPlayEngine::new() {
-        Ok(e) => e,
-        Err(e) => {
-            set_error(e.to_string());
-            return -2;
-        }
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    let rt = match guard.runtime.as_mut() {
+        Some(rt) => rt,
+        None => match PcodeRuntime::new() {
+            Ok(rt) => guard.runtime.insert(rt),
+            Err(e) => {
+                set_error(e);
+                return -2;
+            }
+        },
     };
-    let key = match engine.derive(license) {
+    rt.reset();
+    let key = match rt.derive(license) {
         Ok(k) => k,
         Err(e) => {
-            set_error(e.to_string());
+            rt.reset();
+            set_error(e);
             return -3;
         }
     };
-    if let Err(e) = engine.init_cipher(&key) {
-        set_error(e.to_string());
+    if let Err(e) = rt.init_cipher(&key) {
+        rt.reset();
+        set_error(e);
         return -4;
     }
-    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    let ctx = match rt.cipher_state() {
+        Ok(c) => c,
+        Err(e) => {
+            rt.reset();
+            set_error(e);
+            return -4;
+        }
+    };
+    rt.reset();
     let mut handle = guard.next_handle;
     if handle <= 0 {
         handle = 1;
@@ -113,7 +130,7 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
         handle = handle.checked_add(1).unwrap_or(1);
     }
     guard.next_handle = handle.checked_add(1).unwrap_or(1);
-    guard.handles.insert(handle, engine);
+    guard.handles.insert(handle, Cipher::new(&ctx));
     handle
 }
 
@@ -137,13 +154,26 @@ pub extern "C" fn cipher_decrypt(
         return -3;
     }
     let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(engine) = guard.handles.get_mut(&handle) else {
+    let CipherState {
+        runtime, handles, ..
+    } = &mut *guard;
+    let Some(cipher) = handles.get_mut(&handle) else {
         set_error(format!("invalid cipher handle: {handle}"));
         return -4;
     };
+    let rt = match runtime.as_mut() {
+        Some(rt) => rt,
+        None => match PcodeRuntime::new() {
+            Ok(rt) => runtime.insert(rt),
+            Err(e) => {
+                set_error(e);
+                return -2;
+            }
+        },
+    };
     let buf = unsafe { slice::from_raw_parts_mut(buf_ptr, buf_len) };
-    if let Err(e) = engine.decrypt(offset as u64, buf) {
-        set_error(e.to_string());
+    if let Err(e) = cipher.decrypt(rt, offset as u64, buf) {
+        set_error(e);
         return -5;
     }
     0
@@ -222,5 +252,65 @@ mod tests {
         let handle = cipher_init(short.as_ptr(), short.len());
         assert!(handle < 0);
         assert!(cipher_last_error_len() > 0);
+    }
+
+    #[test]
+    fn abi_concurrent_interleaved_handles() {
+        let licenses = [
+            hex("0a10000102030405060708090a0b0c0d0e0f120401000000"),
+            hex("0a10101112131415161718191a1b1c1d1e1f120401000000"),
+            hex("0a10202122232425262728292a2b2c2d2e2f120401000000"),
+        ];
+        let total = 320_000usize;
+        let original: Vec<u8> = (0..total).map(|i| ((i * 29 + 13) & 0xff) as u8).collect();
+
+        // Compute independent whole-buffer reference outputs for each license.
+        let mut refs = Vec::new();
+        for lic in &licenses {
+            let h = cipher_init(lic.as_ptr(), lic.len());
+            assert!(h > 0);
+            let mut out = original.clone();
+            assert_eq!(cipher_decrypt(h, 0, out.as_mut_ptr(), out.len()), 0);
+            cipher_free(h);
+            refs.push(out);
+        }
+
+        // Verify the distinct licenses produce distinct keystreams.
+        assert_ne!(refs[0], refs[1]);
+        assert_ne!(refs[1], refs[2]);
+
+        // Open all 3 handles concurrently and interleave seeks across block-transform boundaries.
+        let handles: Vec<i32> = licenses
+            .iter()
+            .map(|lic| {
+                let h = cipher_init(lic.as_ptr(), lic.len());
+                assert!(h > 0);
+                h
+            })
+            .collect();
+
+        let ops: &[(usize, usize, usize)] = &[
+            (0, 290_000, 12_345),
+            (1, 17, 50_000),
+            (2, 260_000, 40_000),
+            (0, 0, 128),
+            (2, 1_000, 5_000),
+            (1, 270_000, 30_000),
+            (0, 100_000, 180_000),
+            (1, 120_000, 10_000),
+            (2, 319_000, 1_000),
+        ];
+        for &(idx, off, len) in ops {
+            let mut buf = original[off..off + len].to_vec();
+            assert_eq!(
+                cipher_decrypt(handles[idx], off as i64, buf.as_mut_ptr(), buf.len()),
+                0
+            );
+            assert_eq!(buf, refs[idx][off..off + len], "mismatch for handle {idx} at {off} len {len}");
+        }
+
+        for h in handles {
+            cipher_free(h);
+        }
     }
 }

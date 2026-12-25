@@ -116,7 +116,7 @@ void main() {
       }
     });
 
-    test('concurrent ensureStarted spawns only one JVM with -Xmx192m', () async {
+    test('concurrent ensureStarted spawns only one JVM with -Xmx128m and SerialGC', () async {
       var startCalls = 0;
       List<String>? capturedArgs;
       final fakeProcess = _FakeProcess();
@@ -142,7 +142,12 @@ void main() {
       await Future.wait([f1, f2, f3]);
 
       expect(startCalls, 1);
-      expect(capturedArgs, contains('-Xmx192m'));
+      expect(capturedArgs, containsAll([
+        '-Xmx128m',
+        '-XX:+UseSerialGC',
+        '-XX:MaxHeapFreeRatio=30',
+        '-XX:MinHeapFreeRatio=10',
+      ]));
       expect(capturedArgs, contains('-jar'));
       expect(backend.isRunning, isTrue);
       expect(backend.localPort, 48123);
@@ -203,6 +208,39 @@ void main() {
         supportDirOverride: tempDir,
       );
       expect(modernResolved.path, modernJar.path);
+    });
+
+    test('idle auto-shutdown stops daemon and next ensureStarted respawns it', () async {
+      var startCalls = 0;
+      final processes = <_FakeProcess>[];
+
+      final backend = InnerTubeXBackend.forTesting(
+        idleTimeout: const Duration(milliseconds: 80),
+        javaExecutableResolver: () async => 'java',
+        jarFileResolver: () async => fakeJar,
+        processStarter: (executable, arguments) async {
+          startCalls++;
+          final proc = _FakeProcess();
+          processes.add(proc);
+          Future<void>.delayed(const Duration(milliseconds: 5), () {
+            proc.emitStdoutLine('{"status":"ready","port":${48200 + startCalls}}');
+          });
+          return proc;
+        },
+      );
+
+      await backend.ensureStarted();
+      expect(startCalls, 1);
+      expect(backend.isRunning, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(backend.isRunning, isFalse);
+      expect(processes[0].killCalls, greaterThanOrEqualTo(1));
+
+      await backend.ensureStarted();
+      expect(startCalls, 2);
+      expect(backend.isRunning, isTrue);
+      await backend.shutdown();
     });
   });
 }

@@ -13,7 +13,8 @@ mod nested;
 mod pcode;
 mod tables;
 
-use cipher::Cipher;
+pub(crate) use cipher::Cipher;
+pub(crate) use pcode::PcodeRuntime;
 use std::fmt;
 
 /// PlayPlay protocol constants accepted by the live backend.

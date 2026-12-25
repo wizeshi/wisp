@@ -22,6 +22,7 @@ const LICENSE_COOLDOWN_MS = 60 * 1000;
 
 let _cachedDesktopClientToken = '';
 let _cachedDesktopClientTokenAt = 0;
+let _bypassSessionClientToken = false;
 let _licenseCooldownUntilMs = 0;
 
 // Remembers 403-refused formats per session (1h TTL) so Free accounts do not
@@ -256,13 +257,22 @@ async function fetchWithAuth(url, options = {}) {
 function invalidateDesktopClientToken() {
   _cachedDesktopClientToken = '';
   _cachedDesktopClientTokenAt = 0;
+  _bypassSessionClientToken = true;
+}
+
+function generateFallbackHex(len) {
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += Math.floor(Math.random() * 16).toString(16);
+  }
+  return out;
 }
 
 async function getDesktopClientToken(session, forceRefresh = false) {
   if (!forceRefresh && _cachedDesktopClientToken && (Date.now() - _cachedDesktopClientTokenAt) < CLIENT_TOKEN_TTL_MS) {
     return _cachedDesktopClientToken;
   }
-  if (!forceRefresh && session && session.desktopClientToken) {
+  if (!forceRefresh && !_bypassSessionClientToken && session && session.desktopClientToken) {
     _cachedDesktopClientToken = session.desktopClientToken;
     _cachedDesktopClientTokenAt = Date.now();
     return _cachedDesktopClientToken;
@@ -270,7 +280,7 @@ async function getDesktopClientToken(session, forceRefresh = false) {
 
   const deviceId = (wisp.crypto && typeof wisp.crypto.randomHex === 'function')
     ? await wisp.crypto.randomHex(32)
-    : '0123456789abcdef0123456789abcdef';
+    : generateFallbackHex(32);
 
   const win = [];
   pbFieldVarint(win, 1, 10);
@@ -520,6 +530,31 @@ async function fetchAlternativeTracksKind10(trackUri) {
 // ---------------------------------------------------------------------------
 // PlayPlay v5 License & CDN Resolution
 // ---------------------------------------------------------------------------
+function parseRetryAfterMs(headers) {
+  if (!headers || typeof headers !== 'object') return null;
+  const keys = Object.keys(headers);
+  let raw = '';
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === 'retry-after') {
+      raw = String(headers[keys[i]] || '').trim();
+      break;
+    }
+  }
+  if (!raw) return null;
+  const asSeconds = Number(raw);
+  let ms = NaN;
+  if (isFinite(asSeconds) && raw.match(/^\d+(\.\d+)?$/)) {
+    ms = Math.ceil(asSeconds * 1000);
+  } else {
+    const parsedDate = Date.parse(raw);
+    if (!isNaN(parsedDate)) {
+      ms = parsedDate - Date.now();
+    }
+  }
+  if (!isFinite(ms)) return null;
+  return Math.max(1000, Math.min(3600 * 1000, ms));
+}
+
 async function requestPlayPlayLicense(fileIdHex, accessToken, desktopClientToken) {
   const nowSec = Math.floor(Date.now() / 1000);
   const body = [];
@@ -545,6 +580,29 @@ async function requestPlayPlayLicense(fileIdHex, accessToken, desktopClientToken
   });
 
   if (res.status !== 200) {
+    if (res.status === 429) {
+      console.warn(JSON.stringify(res.headers));
+      const retryAfterMs = parseRetryAfterMs(res.headers);
+      let bodyText = '';
+      if (typeof res.text === 'function') {
+        try {
+          bodyText = String(await res.text() || '').slice(0, 200);
+        } catch (_) {}
+      }
+      console.warn(
+        '[Spotify/Audio] PlayPlay HTTP 429 (retry-after=' +
+          (retryAfterMs !== null ? Math.ceil(retryAfterMs / 1000) + 's' : 'none') +
+          ', body=' + JSON.stringify(bodyText) + ')'
+      );
+      const err = new Error(
+        'PlayPlay license rate-limited (HTTP 429); retry in ' +
+          Math.max(1, Math.ceil((retryAfterMs !== null ? retryAfterMs : LICENSE_COOLDOWN_MS) / 1000)) +
+          's'
+      );
+      err.status = 429;
+      err.retryAfterMs = retryAfterMs;
+      throw err;
+    }
     const err = new Error('PlayPlay license request failed with HTTP ' + res.status);
     err.status = res.status;
     throw err;
@@ -588,6 +646,7 @@ async function resolveRelease(trackUri, preferredQuality, sessionRef) {
   }
 
   let retriedClientToken = false;
+  let forceFreshClientToken = false;
   let retriedAuth = false;
   let refused = [];
 
@@ -600,7 +659,8 @@ async function resolveRelease(trackUri, preferredQuality, sessionRef) {
       const candidate = candidates[i];
       let clientToken;
       try {
-        clientToken = await getDesktopClientToken(sessionRef.current, retriedClientToken);
+        clientToken = await getDesktopClientToken(sessionRef.current, forceFreshClientToken);
+        forceFreshClientToken = false;
       } catch (e) {
         allForbidden = false;
         lastErr = e;
@@ -618,7 +678,17 @@ async function resolveRelease(trackUri, preferredQuality, sessionRef) {
       } catch (e) {
         const status = e && e.status ? e.status : 0;
         if (status === 429) {
-          _licenseCooldownUntilMs = Date.now() + LICENSE_COOLDOWN_MS;
+          invalidateDesktopClientToken();
+          if (!retriedClientToken) {
+            console.warn('[Spotify/Audio] Retrying PlayPlay license once with a freshly minted Client-Token...');
+            retriedClientToken = true;
+            forceFreshClientToken = true;
+            retryToken = true;
+            lastErr = e;
+            break;
+          }
+          const cooldownMs = (e && e.retryAfterMs) ? e.retryAfterMs : LICENSE_COOLDOWN_MS;
+          _licenseCooldownUntilMs = Date.now() + cooldownMs;
           throw e;
         }
         if (status === 403) {
@@ -629,6 +699,7 @@ async function resolveRelease(trackUri, preferredQuality, sessionRef) {
         if (status === 401 && !retriedClientToken) {
           invalidateDesktopClientToken();
           retriedClientToken = true;
+          forceFreshClientToken = true;
           retryToken = true;
           lastErr = e;
           break;

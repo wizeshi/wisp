@@ -1,7 +1,7 @@
 {
   "id": "spotify",
   "name": "Spotify Auth",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "type": "auth",
   "service": "spotify",
   "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",

@@ -1532,9 +1532,32 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
               );
             }
 
-            if (freezeProgress) {
+            final prefState = context.select<
+              PreferencesProvider,
+              ({
+                BackgroundWidgetBehavior behavior,
+                bool throttleFocused,
+                int fps,
+              })
+            >(
+              (prefs) => (
+                behavior: prefs.backgroundWidgetBehavior,
+                throttleFocused: prefs.throttleFocusedPlaybackAnimations,
+                fps: prefs.throttledAnimationFps,
+              ),
+            );
+            if (freezeProgress || prefState.throttleFocused) {
               return FocusFreezeBuilder<Duration>(
                 value: position,
+                freezeWhenUnfocused: freezeProgress,
+                throttledFps:
+                    prefState.behavior == BackgroundWidgetBehavior.throttle
+                    ? prefState.fps
+                    : null,
+                throttleWhenFocused: prefState.throttleFocused,
+                focusedThrottledFps: prefState.throttleFocused
+                    ? prefState.fps
+                    : null,
                 builder: (context, frozenPos) => buildContent(frozenPos),
               );
             }

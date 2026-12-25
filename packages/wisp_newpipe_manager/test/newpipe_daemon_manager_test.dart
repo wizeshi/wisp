@@ -105,7 +105,7 @@ class _FakeProcess implements Process {
 
 void main() {
   group('NewPipeDaemonManager startup mutex and shutdown', () {
-    test('concurrent getStreamUrl spawns only one JVM with -Xmx192m', () async {
+    test('concurrent getStreamUrl spawns only one JVM with -Xmx128m and SerialGC', () async {
       var startCalls = 0;
       List<String>? capturedArgs;
       late _FakeProcess fakeProcess;
@@ -138,7 +138,12 @@ void main() {
       ]);
 
       expect(startCalls, 1);
-      expect(capturedArgs, contains('-Xmx192m'));
+      expect(capturedArgs, containsAll([
+        '-Xmx128m',
+        '-XX:+UseSerialGC',
+        '-XX:MaxHeapFreeRatio=30',
+        '-XX:MinHeapFreeRatio=10',
+      ]));
       expect(manager.isRunning, isTrue);
       expect(results, [
         'https://cdn.example/https://www.youtube.com/watch?v=vid1',
@@ -197,6 +202,65 @@ void main() {
 
       expect(manager.isRunning, isFalse);
       expect(fakeProcess.killCalls, greaterThanOrEqualTo(1));
+    });
+
+    test('idle auto-shutdown stops daemon and next request respawns it', () async {
+      var startCalls = 0;
+      final processes = <_FakeProcess>[];
+      Completer<void>? holdFirstResponse = Completer<void>();
+
+      final manager = NewPipeDaemonManager.forTesting(
+        idleTimeout: const Duration(milliseconds: 80),
+        javaExecutableResolver: () async => 'java',
+        jarPathResolver: () async => '/tmp/newpipestreamextractor.jar',
+        processStarter: (executable, arguments) async {
+          startCalls++;
+          late _FakeProcess p;
+          p = _FakeProcess(
+            onStdinLine: (line) {
+              final req = json.decode(line) as Map<String, dynamic>;
+              final id = req['id'] as String;
+              final gate = holdFirstResponse;
+              if (gate != null) {
+                holdFirstResponse = null;
+                unawaited(
+                  gate.future.then((_) {
+                    p.emitStdoutLine(
+                      json.encode({'id': id, 'url': 'https://cdn.example/held'}),
+                    );
+                  }),
+                );
+              } else {
+                p.emitStdoutLine(
+                  json.encode({'id': id, 'url': 'https://cdn.example/ok'}),
+                );
+              }
+            },
+          );
+          processes.add(p);
+          return p;
+        },
+      );
+
+      // Suppress shutdown while a request is in flight.
+      final heldGate = holdFirstResponse!;
+      final firstCall = manager.getStreamUrl('vid_hold');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(manager.isRunning, isTrue);
+      expect(processes.first.killCalls, 0);
+
+      // Completing the request arms the idle timer.
+      heldGate.complete();
+      expect(await firstCall, 'https://cdn.example/held');
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      expect(manager.isRunning, isFalse);
+      expect(processes.first.killCalls, greaterThanOrEqualTo(1));
+
+      // Next request transparently respawns the JVM daemon.
+      expect(await manager.getStreamUrl('vid_next'), 'https://cdn.example/ok');
+      expect(startCalls, 2);
+      expect(manager.isRunning, isTrue);
+      await manager.shutdown();
     });
   });
 }

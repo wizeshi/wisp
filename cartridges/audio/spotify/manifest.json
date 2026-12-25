@@ -1,7 +1,7 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "2.0.1",
+  "version": "2.0.4",
   "type": "audio",
   "entry": "index.js",
   "author": "wizeshi",

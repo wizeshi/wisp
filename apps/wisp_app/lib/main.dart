@@ -14,7 +14,6 @@ import 'package:window_manager/window_manager.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_service_mpris/audio_service_mpris.dart';
 import 'package:fvp/fvp.dart' as fvp;
-import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/services/system/protocol_registrar.dart';
@@ -22,7 +21,6 @@ import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
 import 'package:wisp_jvm/wisp_jvm.dart' show JvmDaemonProcess;
 import 'package:wisp_newpipe_manager/services/newpipe_daemon_manager.dart';
-import 'package:wisp_newpipe_manager/wisp_newpipe_manager.dart';
 import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -165,10 +163,6 @@ void main() async {
   await AuthSourceManager.instance.initialize();
   await MetadataSourceManager.instance.initialize();
   await LyricsSourceManager.instance.initialize();
-
-  if (Platform.isAndroid) {
-    NewPipeManager.instance.androidDelegate = NativeAndroidNewPipeDelegate();
-  }
 
   // Install a Flutter framework error handler so we can log full stacks.
   FlutterError.onError = (FlutterErrorDetails details) {

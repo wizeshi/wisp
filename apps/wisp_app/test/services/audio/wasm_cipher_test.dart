@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -315,6 +316,286 @@ void main() {
         final res = await client.get(Uri.parse(proxyUrl));
         expect(res.statusCode, greaterThanOrEqualTo(500));
         expect(AudioStorageService.instance.isTrackCached('wasm_bad_track'), isFalse);
+      } finally {
+        client.close();
+      }
+    });
+
+    test('disposes idle WASM worker after timeout and respawns on next stream', () async {
+      final proxy = AudioStreamingProxy.instance;
+      proxy.setWasmIdleTimeoutForTesting(const Duration(milliseconds: 250));
+      addTearDown(proxy.resetWasmIdleTimeoutForTesting);
+
+      String buildUncachedUrl(String trackId) => proxy.buildProxyUrl(
+            trackId: trackId,
+            videoId: '${trackId}_vid',
+            trackTitle: 'Idle Test',
+            artistName: 'WASM Artist',
+            cartridgeId: 'spotify',
+            targetUrl: 'http://127.0.0.1:${mockCdn.port}/good',
+            spool: false,
+            customData: {
+              'cipher': {
+                'algorithm': 'wasm-cipher',
+                'wasmModule': 'playplay.wasm',
+                'configHex': refLicenseHex,
+                'format': 'ogg',
+                'alignMod': 16,
+                'alignRem': 8,
+                'validateAudioMagic': true,
+              },
+            },
+          );
+
+      final client = http.Client();
+      try {
+        // Stream 1 brings up the worker and completes.
+        final res1 = await client.get(Uri.parse(buildUncachedUrl('wasm_idle_1')));
+        expect(res1.statusCode, equals(200));
+        expect(res1.bodyBytes, equals(plainOgg));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(proxy.activeWasmStreamCount, equals(0));
+        expect(proxy.hasActiveWasmWorker, isTrue);
+
+        // Stream 2 starts before timeout expires and cancels teardown.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final res2 = await client.get(Uri.parse(buildUncachedUrl('wasm_idle_2')));
+        expect(res2.statusCode, equals(200));
+        expect(res2.bodyBytes, equals(plainOgg));
+        expect(proxy.hasActiveWasmWorker, isTrue);
+
+        // After timeout elapses with no active streams, worker is disposed.
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(proxy.activeWasmStreamCount, equals(0));
+        expect(proxy.hasActiveWasmWorker, isFalse);
+
+        // Stream 3 transparently respawns the worker and decrypts identically.
+        final res3 = await client.get(Uri.parse(buildUncachedUrl('wasm_idle_3')));
+        expect(res3.statusCode, equals(200));
+        expect(res3.bodyBytes, equals(plainOgg));
+        expect(proxy.hasActiveWasmWorker, isTrue);
+      } finally {
+        client.close();
+      }
+    });
+
+    test('decoupled spool finishes and closes WASM handle while client is paused, then tails disk cleanly', () async {
+      final proxy = AudioStreamingProxy.instance;
+      proxy.setWasmLiveBufferCapForTesting(512);
+      addTearDown(proxy.resetWasmLiveBufferCapForTesting);
+
+      final proxyUrl = proxy.buildProxyUrl(
+        trackId: 'wasm_tail_track',
+        videoId: 'wasm_tail_vid',
+        trackTitle: 'Tail Test',
+        artistName: 'WASM Artist',
+        cartridgeId: 'spotify',
+        targetUrl: 'http://127.0.0.1:${mockCdn.port}/good',
+        spool: true,
+        customData: {
+          'cipher': {
+            'algorithm': 'wasm-cipher',
+            'wasmModule': 'playplay.wasm',
+            'configHex': refLicenseHex,
+            'format': 'ogg',
+            'alignMod': 16,
+            'alignRem': 8,
+            'validateAudioMagic': true,
+          },
+        },
+      );
+
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final req = await client.getUrl(Uri.parse(proxyUrl));
+      final resp = await req.close();
+      expect(resp.statusCode, equals(200));
+
+      final received = BytesBuilder(copy: false);
+      final paused = Completer<void>();
+      final done = Completer<void>();
+      late StreamSubscription<List<int>> sub;
+      sub = resp.listen(
+        (chunk) {
+          received.add(chunk);
+          if (!paused.isCompleted) {
+            sub.pause();
+            paused.complete();
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        onError: (e, st) {
+          if (!done.isCompleted) done.completeError(e, st);
+        },
+      );
+
+      await paused.future.timeout(const Duration(seconds: 5));
+      // Wait for decoupled producer to finish downloading/decrypting, close
+      // the WASM handle, and promote .part into the completed cache while paused.
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (DateTime.now().isBefore(deadline)) {
+        if (proxy.activeWasmStreamCount == 0 &&
+            AudioStorageService.instance.isTrackCached('wasm_tail_track')) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(proxy.activeWasmStreamCount, equals(0));
+      expect(AudioStorageService.instance.isTrackCached('wasm_tail_track'), isTrue);
+
+      // Resume reading and verify exact byte-for-byte parity from disk tail.
+      sub.resume();
+      await done.future.timeout(const Duration(seconds: 5));
+      expect(received.toBytes(), equals(plainOgg));
+    });
+
+    test('early client disconnect on spooled WASM stream closes cipher handle and cleans .part', () async {
+      final upstreamDisconnected = Completer<void>();
+      final slowCdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => slowCdn.close(force: true));
+
+      slowCdn.listen((req) async {
+        req.response.statusCode = 200;
+        req.response.bufferOutput = false;
+        // Send encrypted Ogg header first so magic check passes.
+        req.response.add(encryptedOgg.sublist(0, 64));
+        var closed = false;
+        final timer = Timer.periodic(const Duration(milliseconds: 20), (t) {
+          if (closed) {
+            t.cancel();
+            return;
+          }
+          try {
+            req.response.add(List<int>.filled(1024, 0x55));
+          } catch (_) {
+            closed = true;
+            t.cancel();
+            if (!upstreamDisconnected.isCompleted) {
+              upstreamDisconnected.complete();
+            }
+          }
+        });
+        unawaited(
+          req.response.done.catchError((_) {}).whenComplete(() {
+            closed = true;
+            timer.cancel();
+            if (!upstreamDisconnected.isCompleted) {
+              upstreamDisconnected.complete();
+            }
+          }),
+        );
+      });
+
+      final proxy = AudioStreamingProxy.instance;
+      final proxyUrl = proxy.buildProxyUrl(
+        trackId: 'wasm_abort_track',
+        videoId: 'wasm_abort_vid',
+        trackTitle: 'Abort Test',
+        artistName: 'WASM Artist',
+        cartridgeId: 'spotify',
+        targetUrl: 'http://127.0.0.1:${slowCdn.port}/slow',
+        spool: true,
+        customData: {
+          'cipher': {
+            'algorithm': 'wasm-cipher',
+            'wasmModule': 'playplay.wasm',
+            'configHex': refLicenseHex,
+            'format': 'ogg',
+            'alignMod': 16,
+            'alignRem': 8,
+            'validateAudioMagic': true,
+          },
+        },
+      );
+
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final req = await client.getUrl(Uri.parse(proxyUrl));
+      final resp = await req.close();
+      expect(resp.statusCode, equals(200));
+
+      final gotFirst = Completer<void>();
+      late StreamSubscription<List<int>> sub;
+      sub = resp.listen(
+        (_) {
+          if (!gotFirst.isCompleted) {
+            unawaited(
+              sub.cancel().whenComplete(() {
+                client.close(force: true);
+                gotFirst.complete();
+              }),
+            );
+          }
+        },
+        onError: (_) {},
+      );
+
+      await gotFirst.future.timeout(const Duration(seconds: 5));
+      await upstreamDisconnected.future.timeout(const Duration(seconds: 5));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(proxy.activeWasmStreamCount, equals(0));
+      expect(AudioStorageService.instance.isTrackCached('wasm_abort_track'), isFalse);
+      final partFiles = tempDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.contains('wasm_abort_track') && f.path.endsWith('.part'))
+          .toList();
+      expect(partFiles, isEmpty);
+    });
+
+    test('repeated open/decrypt/idle-dispose/respawn cycles keep RSS bounded', () async {
+      final proxy = AudioStreamingProxy.instance;
+      proxy.setWasmIdleTimeoutForTesting(const Duration(milliseconds: 120));
+      addTearDown(proxy.resetWasmIdleTimeoutForTesting);
+
+      final client = http.Client();
+      try {
+        Future<void> runCycle(int i) async {
+          final url = proxy.buildProxyUrl(
+            trackId: 'wasm_rss_cycle_$i',
+            videoId: 'wasm_rss_vid_$i',
+            trackTitle: 'RSS Test $i',
+            artistName: 'WASM Artist',
+            cartridgeId: 'spotify',
+            targetUrl: 'http://127.0.0.1:${mockCdn.port}/good',
+            spool: false,
+            customData: {
+              'cipher': {
+                'algorithm': 'wasm-cipher',
+                'wasmModule': 'playplay.wasm',
+                'configHex': refLicenseHex,
+                'format': 'ogg',
+                'alignMod': 16,
+                'alignRem': 8,
+                'validateAudioMagic': true,
+              },
+            },
+          );
+          final res = await client.get(Uri.parse(url));
+          expect(res.statusCode, equals(200));
+          expect(res.bodyBytes, equals(plainOgg));
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          expect(proxy.hasActiveWasmWorker, isFalse);
+        }
+
+        await runCycle(1);
+        final rssAfterCycle1 = ProcessInfo.currentRss;
+        for (var i = 2; i <= 4; i++) {
+          await runCycle(i);
+        }
+        final rssAfterCycle4 = ProcessInfo.currentRss;
+        final deltaBytes = rssAfterCycle4 - rssAfterCycle1;
+        // Leaking ~110 MB/cycle would grow by ~330 MB across 3 extra cycles.
+        expect(
+          deltaBytes,
+          lessThan(80 * 1024 * 1024),
+          reason:
+              'RSS grew by ${(deltaBytes / (1024 * 1024)).toStringAsFixed(1)} MB '
+              '(cycle 1: ${(rssAfterCycle1 / (1024 * 1024)).toStringAsFixed(1)} MB, '
+              'cycle 4: ${(rssAfterCycle4 / (1024 * 1024)).toStringAsFixed(1)} MB)',
+        );
       } finally {
         client.close();
       }
