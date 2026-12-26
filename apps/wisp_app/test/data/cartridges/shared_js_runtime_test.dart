@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_js/flutter_js.dart';
@@ -148,6 +149,7 @@ void main() {
         script: script,
         serviceId: 'spotify',
         type: 'auth',
+        permissions: const ['network', 'tcp'],
       );
       expect(runtime.isCartridgeLoaded('spotify_real', type: 'auth'), isTrue);
 
@@ -295,6 +297,102 @@ void main() {
       expect(sent[0]['channel'], equals('wisp_service_refresh_done'));
       expect(sent[0]['payload']['cbId'], equals(888888));
       expect(sent[0]['payload']['error'], equals('Missing refresh callback'));
+    });
+
+    test('wisp.net.connect is denied without tcp permission', () async {
+      const testScript = '''
+        module.exports = {
+          login: async function() {
+            var err = '';
+            try {
+              await wisp.net.connect({ host: '127.0.0.1', port: 12345 });
+            } catch (e) {
+              err = String(e);
+            }
+            return { err: err };
+          }
+        };
+      ''';
+
+      await runtime.loadCartridge(
+        id: 'tcp_denied_test',
+        name: 'TCP Denied Test',
+        script: testScript,
+        type: 'auth',
+      );
+
+      final res = await runtime
+          .invokeAuth('tcp_denied_test', 'login', [])
+          .timeout(const Duration(seconds: 5));
+      expect(res, isA<Map>());
+      expect((res as Map)['err']?.toString() ?? '', contains('Permission denied'));
+    });
+
+    test('wisp.net and wisp.crypto binary helpers work with tcp permission', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((client) {
+        client.listen((chunk) {
+          client.add(chunk);
+        }, onDone: () {
+          unawaited(client.close());
+        });
+      });
+
+      try {
+        final port = server.port;
+        final testScript = '''
+          module.exports = {
+            login: async function() {
+              var key = new Uint8Array([0x4a, 0x65, 0x66, 0x65]); // "Jefe"
+              var msgStr = 'what do ya want for nothing?';
+              var msg = new Uint8Array(msgStr.length);
+              for (var i = 0; i < msgStr.length; i++) msg[i] = msgStr.charCodeAt(i);
+              var mac = await wisp.crypto.hmacSha1Bytes(key, msg);
+              var macHex = '';
+              for (var j = 0; j < mac.length; j++) {
+                macHex += mac[j].toString(16).padStart(2, '0');
+              }
+              var modHex = await wisp.crypto.modPow('2', 'a', '3e8', 4);
+
+              var sock = await wisp.net.connect({ host: '127.0.0.1', port: $port, timeoutMs: 3000 });
+              var payload = new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x42]);
+              var echoedHex = '';
+              try {
+                await wisp.net.write(sock, payload, { timeoutMs: 3000 });
+                var echoed = await wisp.net.readExact(sock, payload.length, { timeoutMs: 3000 });
+                for (var k = 0; k < echoed.length; k++) {
+                  echoedHex += echoed[k].toString(16).padStart(2, '0');
+                }
+              } finally {
+                await wisp.net.close(sock);
+              }
+              return { macHex: macHex, modHex: modHex, echoedHex: echoedHex };
+            }
+          };
+        ''';
+
+        await runtime.loadCartridge(
+          id: 'tcp_allowed_test',
+          name: 'TCP Allowed Test',
+          script: testScript,
+          type: 'auth',
+          permissions: const ['tcp'],
+        );
+
+        final res = await runtime
+            .invokeAuth('tcp_allowed_test', 'login', [])
+            .timeout(const Duration(seconds: 10));
+        expect(res, isA<Map>());
+        final map = res as Map;
+        expect(
+          map['macHex'],
+          equals('effcdf6ae5eb2fa2d27416d5f184df9c259a7c79'),
+        );
+        expect(map['modHex'], equals('00000018'));
+        expect(map['echoedHex'], equals('deadbeef42'));
+      } finally {
+        await server.close();
+      }
     });
   });
 }

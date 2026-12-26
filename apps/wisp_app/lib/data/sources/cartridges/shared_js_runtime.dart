@@ -344,6 +344,7 @@ class SharedJsRuntime {
     String? serviceId,
     String? type,
     Iterable<String> allowedServices = const [],
+    Iterable<String> permissions = const [],
   }) async {
     final effectiveType = type?.trim().toLowerCase();
     final cartridgeKey = (effectiveType != null && effectiveType.isNotEmpty)
@@ -379,6 +380,7 @@ class SharedJsRuntime {
           cartridgeKey: cartridgeKey,
           ownServiceId: effectiveService,
           allowedServices: policyServices,
+          permissions: permissions.toSet(),
           storageNamespace: cartridgeKey,
         ),
       );

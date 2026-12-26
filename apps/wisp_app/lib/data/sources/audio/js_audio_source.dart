@@ -32,6 +32,7 @@ class JsAudioSource extends AudioSource {
 
   final String? serviceId;
   final Set<String> allowedServices;
+  final Set<String> permissions;
   String? script;
   final String? scriptPath;
   bool _isInitialized = false;
@@ -50,6 +51,7 @@ class JsAudioSource extends AudioSource {
     this.supportsIsrcSearch = true,
     this.serviceId,
     this.allowedServices = const {},
+    this.permissions = const {},
     required this.script,
     this.scriptPath,
   });
@@ -70,6 +72,7 @@ class JsAudioSource extends AudioSource {
       serviceId: serviceId,
       type: 'audio',
       allowedServices: allowedServices,
+      permissions: permissions,
     );
     script = null;
   }

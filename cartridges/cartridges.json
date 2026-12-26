@@ -66,7 +66,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
       "author": "wizeshi",
       "service": "spotify",
@@ -123,10 +123,14 @@
       "id": "spotify",
       "name": "Spotify Auth",
       "type": "auth",
-      "version": "2.0.2",
+      "version": "2.2.0",
       "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",
       "author": "wisp",
       "service": "spotify",
+      "permissions": [
+        "network",
+        "tcp"
+      ],
       "entry": "index.js",
       "path": "auth/spotify",
       "files": [

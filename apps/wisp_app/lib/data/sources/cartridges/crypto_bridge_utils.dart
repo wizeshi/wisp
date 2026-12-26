@@ -80,6 +80,35 @@ class CryptoBridgeUtils {
     return hmac.convert(utf8.encode(data)).toString();
   }
 
+  /// Computes binary HMAC-SHA1 over raw bytes.
+  static Uint8List hmacSha1Bytes(Uint8List key, Uint8List data) {
+    final hmac = Hmac(sha1, key);
+    return Uint8List.fromList(hmac.convert(data).bytes);
+  }
+
+  /// Computes `(base ^ exp) mod modulus` on hexadecimal big integers.
+  static String modPowHex(
+    String baseHex,
+    String exponentHex,
+    String modulusHex, {
+    int? padBytes,
+  }) {
+    final base = BigInt.parse(baseHex.trim(), radix: 16);
+    final exp = BigInt.parse(exponentHex.trim(), radix: 16);
+    final mod = BigInt.parse(modulusHex.trim(), radix: 16);
+    if (mod <= BigInt.zero) {
+      throw ArgumentError.value(modulusHex, 'modulusHex', 'must be > 0');
+    }
+    var hex = base.modPow(exp, mod).toRadixString(16);
+    if (padBytes != null && padBytes > 0) {
+      final targetLen = padBytes * 2;
+      if (hex.length < targetLen) {
+        hex = hex.padLeft(targetLen, '0');
+      }
+    }
+    return hex;
+  }
+
   /// Generates a cryptographically secure random hexadecimal string of given length.
   static String randomHex(int length) {
     const hex = '0123456789abcdef';

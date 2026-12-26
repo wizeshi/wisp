@@ -19,6 +19,7 @@ import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'auth_device_code_dialog.dart';
+import 'cartridge_tcp_bridge.dart';
 import 'auth_input_dialog.dart';
 import 'auth_webview_dialog.dart';
 import 'crypto_bridge_utils.dart';
@@ -31,22 +32,34 @@ class CartridgeSecurityPolicy {
   final String cartridgeKey;
   final String? ownServiceId;
   final Set<String> allowedServices;
+  final Set<String> permissions;
   final String storageNamespace;
 
   CartridgeSecurityPolicy({
     required this.cartridgeKey,
     this.ownServiceId,
     required Set<String> allowedServices,
+    Set<String> permissions = const {},
     required this.storageNamespace,
   }) : allowedServices = allowedServices
            .map((s) => s.trim().toLowerCase())
            .where((s) => s.isNotEmpty)
+           .toSet(),
+       permissions = permissions
+           .map((p) => p.trim().toLowerCase())
+           .where((p) => p.isNotEmpty)
            .toSet();
 
   bool allowsService(String serviceId) {
     final normalized = serviceId.trim().toLowerCase();
     if (normalized.isEmpty) return false;
     return allowedServices.contains(normalized);
+  }
+
+  bool hasPermission(String permission) {
+    final normalized = permission.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    return permissions.contains(normalized);
   }
 }
 
@@ -126,6 +139,12 @@ class JsCartridgeBridge {
       Expando<Map<String, CartridgeSecurityPolicy>>('wispCartridgePolicies');
   static final Expando<bool> _strictScopingRuntimes =
       Expando<bool>('wispStrictScoping');
+  static final Expando<CartridgeTcpBridge> _runtimeTcpBridges =
+      Expando<CartridgeTcpBridge>('wispTcpBridges');
+
+  static CartridgeTcpBridge _getTcpBridge(JavascriptRuntime runtime) {
+    return _runtimeTcpBridges[runtime] ??= CartridgeTcpBridge();
+  }
 
   static String _generateCapabilityToken() {
     final bytes = List<int>.generate(16, (_) => _secureRandom.nextInt(256));
@@ -151,11 +170,13 @@ class JsCartridgeBridge {
   ) {
     final map = _runtimePolicies[runtime];
     map?.removeWhere((_, policy) => policy.cartridgeKey == cartridgeKey);
+    _runtimeTcpBridges[runtime]?.closeAllForOwner(cartridgeKey);
   }
 
   static void clearCapabilitiesForRuntime(JavascriptRuntime runtime) {
     _runtimePolicies[runtime]?.clear();
     _strictScopingRuntimes[runtime] = false;
+    _runtimeTcpBridges[runtime]?.closeAll();
   }
 
   static CartridgeSecurityPolicy? _resolvePolicy(
@@ -216,6 +237,35 @@ class JsCartridgeBridge {
       );
     }
     return (storageNamespace: policy.storageNamespace, denialReason: null);
+  }
+
+  static ({String? ownerKey, String? denialReason}) _authorizePermission(
+    JavascriptRuntime runtime,
+    Map<String, dynamic> map,
+    String permission,
+    String fallbackOwner,
+  ) {
+    final isStrict = _strictScopingRuntimes[runtime] == true;
+    final policy = _resolvePolicy(runtime, map);
+    if (!isStrict && policy == null) {
+      final owner = map['cartridgeId'] as String? ?? fallbackOwner;
+      return (ownerKey: owner, denialReason: null);
+    }
+    if (policy == null) {
+      return (
+        ownerKey: null,
+        denialReason:
+            'Permission denied: missing or invalid cartridge capability token.',
+      );
+    }
+    if (!policy.hasPermission(permission)) {
+      return (
+        ownerKey: null,
+        denialReason:
+            'Permission denied: cartridge "${policy.cartridgeKey}" does not declare permission "$permission" in manifest.json.',
+      );
+    }
+    return (ownerKey: policy.cartridgeKey, denialReason: null);
   }
 
   static final RegExp _opNameJsonRegex = RegExp(
@@ -1042,6 +1092,7 @@ class JsCartridgeBridge {
           final intervalSecs = (map['intervalSecs'] as num?)?.toInt() ?? 5;
           final expiresInSecs = (map['expiresInSecs'] as num?)?.toInt() ?? 300;
           final userAgent = map['userAgent'] as String? ?? 'Spotify/1.3.14.3042';
+          final clientToken = map['clientToken'] as String?;
           final dpopPrivateKeyHex = map['dpopPrivateKeyHex'] as String?;
           final dpopPublicKey = map['dpopPublicKey'] as String?;
 
@@ -1074,6 +1125,7 @@ class JsCartridgeBridge {
               intervalSecs: intervalSecs,
               expiresInSecs: expiresInSecs,
               userAgent: userAgent,
+              clientToken: clientToken,
               dpopPrivateKeyHex: dpopPrivateKeyHex,
               dpopPublicKey: dpopPublicKey,
             ),
@@ -1092,6 +1144,236 @@ class JsCartridgeBridge {
           }
         }
       }());
+      return '';
+    });
+
+    runtime.onMessage('wisp_crypto_hmac_sha1_bytes', (dynamic args) {
+      int? cbId;
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        cbId = map['cbId'] as int?;
+        final keyB64 = map['keyBase64'] as String? ?? '';
+        final dataB64 = map['dataBase64'] as String? ?? '';
+        final keyBytes = keyB64.isEmpty ? Uint8List(0) : base64Decode(keyB64);
+        final dataBytes = dataB64.isEmpty ? Uint8List(0) : base64Decode(dataB64);
+        final mac = CryptoBridgeUtils.hmacSha1Bytes(keyBytes, dataBytes);
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final macB64 = base64Encode(mac);
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'bytesBase64': macB64}),
+          );
+        }
+      } catch (e) {
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+          );
+        }
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_crypto_mod_pow', (dynamic args) {
+      int? cbId;
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        cbId = map['cbId'] as int?;
+        final baseHex = map['baseHex'] as String? ?? '';
+        final expHex = map['expHex'] as String? ?? '';
+        final modHex = map['modHex'] as String? ?? '';
+        final padBytes = (map['padBytes'] as num?)?.toInt();
+        final hex = CryptoBridgeUtils.modPowHex(
+          baseHex,
+          expHex,
+          modHex,
+          padBytes: padBytes,
+        );
+        if (cbId != null) {
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'hex': hex}),
+          );
+        }
+      } catch (e) {
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+          );
+        }
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_net_connect', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final authz = _authorizePermission(runtime, map, 'tcp', cartridgeId);
+          if (authz.denialReason != null) {
+            logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+            if (cbId != null) {
+              resolveJsCallback(runtime, cbId, {'error': authz.denialReason});
+            }
+            return;
+          }
+          final host = map['host'] as String? ?? '';
+          final port = (map['port'] as num?)?.toInt() ?? 0;
+          final timeoutMs = ((map['timeoutMs'] as num?)?.toInt() ?? 10000)
+              .clamp(1000, 25000);
+          final socketId = await _getTcpBridge(runtime).connect(
+            ownerKey: authz.ownerKey!,
+            host: host,
+            port: port,
+            timeout: Duration(milliseconds: timeoutMs),
+          );
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'socketId': socketId});
+          }
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
+    runtime.onMessage('wisp_net_write', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final authz = _authorizePermission(runtime, map, 'tcp', cartridgeId);
+          if (authz.denialReason != null) {
+            logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+            if (cbId != null) {
+              resolveJsCallback(runtime, cbId, {'error': authz.denialReason});
+            }
+            return;
+          }
+          final socketId = (map['socketId'] as num?)?.toInt() ?? -1;
+          final dataB64 = map['dataBase64'] as String? ?? '';
+          final timeoutMs = ((map['timeoutMs'] as num?)?.toInt() ?? 5000)
+              .clamp(500, 25000);
+          final bytes = dataB64.isEmpty ? Uint8List(0) : base64Decode(dataB64);
+          await _getTcpBridge(runtime).write(
+            ownerKey: authz.ownerKey!,
+            socketId: socketId,
+            bytes: bytes,
+            timeout: Duration(milliseconds: timeoutMs),
+          );
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'success': true});
+          }
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
+    runtime.onMessage('wisp_net_read_exact', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final authz = _authorizePermission(runtime, map, 'tcp', cartridgeId);
+          if (authz.denialReason != null) {
+            logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+            if (cbId != null) {
+              resolveJsCallback(runtime, cbId, {'error': authz.denialReason});
+            }
+            return;
+          }
+          final socketId = (map['socketId'] as num?)?.toInt() ?? -1;
+          final length = (map['length'] as num?)?.toInt() ?? 0;
+          final timeoutMs = ((map['timeoutMs'] as num?)?.toInt() ?? 10000)
+              .clamp(500, 25000);
+          final bytes = await _getTcpBridge(runtime).readExact(
+            ownerKey: authz.ownerKey!,
+            socketId: socketId,
+            length: length,
+            timeout: Duration(milliseconds: timeoutMs),
+          );
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {
+              'dataBase64': base64Encode(bytes),
+            });
+          }
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
+    runtime.onMessage('wisp_net_close', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        final cbId = map['cbId'] as int?;
+        final authz = _authorizePermission(runtime, map, 'tcp', cartridgeId);
+        if (authz.denialReason != null) {
+          logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final reason = authz.denialReason;
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': reason}),
+            );
+          }
+          return '';
+        }
+        final socketId = (map['socketId'] as num?)?.toInt() ?? -1;
+        _getTcpBridge(runtime).close(
+          ownerKey: authz.ownerKey!,
+          socketId: socketId,
+        );
+        if (cbId != null) {
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'success': true}),
+          );
+        }
+      } catch (e) {
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          final cbId = map['cbId'] as int?;
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final err = e.toString();
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+            );
+          }
+        } catch (_) {}
+      }
       return '';
     });
 
@@ -1560,6 +1842,26 @@ class JsCartridgeBridge {
         };
       }
 
+      globalThis.__wisp_bytes_to_b64 = function(bytes) {
+        if (!bytes || bytes.length === 0) return '';
+        if (typeof bytes === 'string') return bytes;
+        var arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        var parts = [];
+        for (var i = 0; i < arr.length; i += 4096) {
+          var end = i + 4096 < arr.length ? i + 4096 : arr.length;
+          parts.push(String.fromCharCode.apply(null, arr.subarray(i, end)));
+        }
+        return btoa(parts.join(''));
+      };
+
+      globalThis.__wisp_b64_to_bytes = function(b64) {
+        if (!b64) return new Uint8Array(0);
+        var raw = atob(String(b64));
+        var arr = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i) & 0xff;
+        return arr;
+      };
+
       globalThis.wisp = {
         fetch: function(url, options) {
           return new Promise(function(resolve) {
@@ -1711,6 +2013,36 @@ class JsCartridgeBridge {
               sendMessage('wisp_crypto_hmac_sha1', JSON.stringify({ cbId: cbId, key: key, data: data }));
             });
           },
+          hmacSha1Bytes: function(key, data) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(globalThis.__wisp_b64_to_bytes(res ? res.bytesBase64 : ''));
+              }, 30000);
+              sendMessage('wisp_crypto_hmac_sha1_bytes', JSON.stringify({
+                cbId: cbId,
+                keyBase64: globalThis.__wisp_bytes_to_b64(key),
+                dataBase64: globalThis.__wisp_bytes_to_b64(data)
+              }));
+            });
+          },
+          modPow: function(baseHex, expHex, modHex, padBytes) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(res ? res.hex : '');
+              }, 30000);
+              sendMessage('wisp_crypto_mod_pow', JSON.stringify({
+                cbId: cbId,
+                baseHex: String(baseHex || ''),
+                expHex: String(expHex || ''),
+                modHex: String(modHex || ''),
+                padBytes: (padBytes !== undefined && padBytes !== null) ? Number(padBytes) : null
+              }));
+            });
+          },
           md5: function(text) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
@@ -1858,6 +2190,20 @@ class JsCartridgeBridge {
               return globalThis.wisp.storage.delete(key, cartridgeId, capToken);
             }
           };
+          scope.net = {
+            connect: function(options) {
+              return globalThis.wisp.net.connect(options, capToken);
+            },
+            write: function(socketId, bytes, options) {
+              return globalThis.wisp.net.write(socketId, bytes, options, capToken);
+            },
+            readExact: function(socketId, length, options) {
+              return globalThis.wisp.net.readExact(socketId, length, options, capToken);
+            },
+            close: function(socketId) {
+              return globalThis.wisp.net.close(socketId, capToken);
+            }
+          };
           scope.auth = Object.create(globalThis.wisp.auth);
           scope.auth.getTokens = function(opts) {
             var nextOpts = Object.assign({}, opts || {});
@@ -1897,6 +2243,71 @@ class JsCartridgeBridge {
             return scope.auth.getTokens(Object.assign({ serviceId: serviceId || cartridgeId }, sId || {}));
           };
           return scope;
+        },
+
+        net: {
+          connect: function(options, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(res ? res.socketId : -1);
+              }, 30000);
+              sendMessage('wisp_net_connect', JSON.stringify({
+                cbId: cbId,
+                host: (options && options.host) || '',
+                port: Number((options && options.port) || 0),
+                timeoutMs: (options && options.timeoutMs) || 10000,
+                __cap: capToken || null
+              }));
+            });
+          },
+          write: function(socketId, bytes, options, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(Boolean(res && res.success));
+              }, 30000);
+              sendMessage('wisp_net_write', JSON.stringify({
+                cbId: cbId,
+                socketId: Number(socketId),
+                dataBase64: globalThis.__wisp_bytes_to_b64(bytes),
+                timeoutMs: (options && options.timeoutMs) || 5000,
+                __cap: capToken || null
+              }));
+            });
+          },
+          readExact: function(socketId, length, options, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(globalThis.__wisp_b64_to_bytes(res ? res.dataBase64 : ''));
+              }, 30000);
+              sendMessage('wisp_net_read_exact', JSON.stringify({
+                cbId: cbId,
+                socketId: Number(socketId),
+                length: Number(length),
+                timeoutMs: (options && options.timeoutMs) || 10000,
+                __cap: capToken || null
+              }));
+            });
+          },
+          close: function(socketId, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(Boolean(res && res.success));
+              }, 30000);
+              sendMessage('wisp_net_close', JSON.stringify({
+                cbId: cbId,
+                socketId: Number(socketId),
+                __cap: capToken || null
+              }));
+            });
+          }
         },
 
         storage: {
@@ -2003,6 +2414,7 @@ class JsCartridgeBridge {
                 intervalSecs: (options && options.intervalSecs) || 5,
                 expiresInSecs: (options && options.expiresInSecs) || 300,
                 userAgent: (options && options.userAgent) || 'Spotify/1.3.14.3042',
+                clientToken: (options && options.clientToken) || null,
                 dpopPrivateKeyHex: (options && options.dpopPrivateKeyHex) || null,
                 dpopPublicKey: (options && options.dpopPublicKey) || null
               }));

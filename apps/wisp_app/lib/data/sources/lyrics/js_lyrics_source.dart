@@ -32,6 +32,7 @@ class JsLyricsSource extends LyricsSource {
 
   final String? serviceId;
   final Set<String> allowedServices;
+  final Set<String> permissions;
   String? script;
   final String? scriptPath;
   bool _isInitialized = false;
@@ -49,6 +50,7 @@ class JsLyricsSource extends LyricsSource {
     this.priority = 0,
     this.serviceId,
     this.allowedServices = const {},
+    this.permissions = const {},
     required this.script,
     this.scriptPath,
   });
@@ -69,6 +71,7 @@ class JsLyricsSource extends LyricsSource {
       serviceId: serviceId,
       type: 'lyrics',
       allowedServices: allowedServices,
+      permissions: permissions,
     );
     script = null;
   }

@@ -176,6 +176,9 @@ class MetadataSourceManager extends ChangeNotifier {
                 service: service,
                 dependencies: deps,
               );
+          final permissions = CartridgeDependencyValidator.parsePermissions(
+            manifestJson['permissions'],
+          );
 
           final rawCaps =
               (manifestJson['capabilities'] as List?)?.cast<String>() ?? [];
@@ -200,6 +203,7 @@ class MetadataSourceManager extends ChangeNotifier {
             cartridgeId: id,
             serviceId: service,
             allowedServices: allowedServices,
+            permissions: permissions,
             name: name,
             displayName: displayName,
             description: description,

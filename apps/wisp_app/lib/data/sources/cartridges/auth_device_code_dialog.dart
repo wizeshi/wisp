@@ -30,6 +30,7 @@ class AuthDeviceCodeDialog extends StatefulWidget {
   final int intervalSecs;
   final int expiresInSecs;
   final String userAgent;
+  final String? clientToken;
   final String? dpopPrivateKeyHex;
   final String? dpopPublicKey;
 
@@ -45,6 +46,7 @@ class AuthDeviceCodeDialog extends StatefulWidget {
     this.intervalSecs = 5,
     this.expiresInSecs = 300,
     this.userAgent = 'Spotify/1.3.14.3042',
+    this.clientToken,
     this.dpopPrivateKeyHex,
     this.dpopPublicKey,
   });
@@ -147,7 +149,12 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
       final req = http.Request('POST', Uri.parse(widget.tokenUrl))
         ..headers['Content-Type'] = 'application/x-www-form-urlencoded'
         ..headers['User-Agent'] = widget.userAgent
+        ..headers['X-Client-Id'] = widget.clientId
         ..body = body;
+      final clientToken = widget.clientToken;
+      if (clientToken != null && clientToken.isNotEmpty) {
+        req.headers['Client-Token'] = clientToken;
+      }
       if (useDpop) {
         req.headers['DPoP'] = await AuthDeviceCodeDialog.createDpopProofInIsolate(
           privateKeyHex: widget.dpopPrivateKeyHex!,
@@ -231,6 +238,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
               'expiresIn': (json['expires_in'] as num?)?.toInt() ?? 3600,
               'scope': json['scope']?.toString() ?? '',
               'tokenType': tokenType,
+              'username': json['username']?.toString() ?? '',
               'dpopNonce': dpopNonce ?? '',
               'dpopUsed': useDpop,
             });

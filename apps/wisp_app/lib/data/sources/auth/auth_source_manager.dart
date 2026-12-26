@@ -260,6 +260,9 @@ class AuthSourceManager extends ChangeNotifier {
                 service: serviceId,
                 dependencies: deps,
               );
+          final permissions = CartridgeDependencyValidator.parsePermissions(
+            manifest['permissions'],
+          );
           final script = await scriptFile.readAsString();
 
           final source = JsAuthSource(
@@ -267,6 +270,7 @@ class AuthSourceManager extends ChangeNotifier {
             name: name,
             serviceId: serviceId,
             allowedServices: allowedServices,
+            permissions: permissions,
             script: script,
           );
           await source.initialize();

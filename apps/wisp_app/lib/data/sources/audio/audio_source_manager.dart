@@ -218,6 +218,9 @@ class AudioSourceManager extends ChangeNotifier {
                 service: service,
                 dependencies: deps,
               );
+          final permissions = CartridgeDependencyValidator.parsePermissions(
+            manifestJson['permissions'],
+          );
 
           final rawQualities =
               (manifestJson['supportedQualities'] as List?)?.cast<String>() ??
@@ -242,6 +245,7 @@ class AudioSourceManager extends ChangeNotifier {
             supportedQualities: qualities,
             serviceId: service,
             allowedServices: allowedServices,
+            permissions: permissions,
             script: script,
           );
           await source.initialize();

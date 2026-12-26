@@ -3,10 +3,11 @@
 // Encrypted Ogg Vorbis / FLAC streams are decrypted via the cartridge-shipped playplay.wasm
 // cipher module inside AudioStreamingProxy (wisp's generic wasm-cipher runtime).
 
-const USER_AGENT = 'Spotify/1.3.14.3042';
+const USER_AGENT = 'Spotify/131403042 Win32_x86_64/0 (PC desktop)';
 const SPCLIENT_BASE = 'https://spclient.wg.spotify.com';
 const DESKTOP_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
 const DESKTOP_VERSION = '1.3.14.3042';
+const DEVICE_ID_STORAGE_KEY = 'spotify_device_id';
 const PLAYPLAY_VERSION = 5;
 const PLAYPLAY_APP_VERSION = '131202781';
 const PLAYPLAY_USER_AGENT = 'Spotify/131202781 Linux/Unknown';
@@ -322,6 +323,38 @@ function generateFallbackHex(len) {
   return out;
 }
 
+function isValidDeviceId(id) {
+  return typeof id === 'string' && /^[0-9a-f]{40}$/i.test(id);
+}
+
+async function resolvePersistentDeviceId(session) {
+  const sessionId = session && session.deviceId ? String(session.deviceId).toLowerCase() : '';
+  if (isValidDeviceId(sessionId)) {
+    return sessionId;
+  }
+  if (wisp.storage && typeof wisp.storage.get === 'function') {
+    try {
+      const stored = String(await wisp.storage.get(DEVICE_ID_STORAGE_KEY) || '').toLowerCase();
+      if (isValidDeviceId(stored)) return stored;
+    } catch (_) {}
+  }
+  let generated = '';
+  if (wisp.crypto && typeof wisp.crypto.randomHex === 'function') {
+    try {
+      generated = String(await wisp.crypto.randomHex(40) || '').toLowerCase();
+    } catch (_) {}
+  }
+  if (!isValidDeviceId(generated)) {
+    generated = generateFallbackHex(40);
+  }
+  if (wisp.storage && typeof wisp.storage.set === 'function') {
+    try {
+      await wisp.storage.set(DEVICE_ID_STORAGE_KEY, generated);
+    } catch (_) {}
+  }
+  return generated;
+}
+
 async function getDesktopClientToken(session, forceRefresh = false) {
   if (!forceRefresh && _cachedDesktopClientToken && (Date.now() - _cachedDesktopClientTokenAt) < CLIENT_TOKEN_TTL_MS) {
     return _cachedDesktopClientToken;
@@ -332,9 +365,7 @@ async function getDesktopClientToken(session, forceRefresh = false) {
     return _cachedDesktopClientToken;
   }
 
-  const deviceId = (wisp.crypto && typeof wisp.crypto.randomHex === 'function')
-    ? await wisp.crypto.randomHex(32)
-    : generateFallbackHex(32);
+  const deviceId = await resolvePersistentDeviceId(session);
 
   const win = [];
   pbFieldVarint(win, 1, 10);

@@ -23,6 +23,7 @@ class JsMetadataSource extends MetadataCartridge {
   final String cartridgeId;
   final String serviceId;
   final Set<String> allowedServices;
+  final Set<String> permissions;
   String? customScript;
   final String? scriptPath;
   final String _name;
@@ -131,6 +132,7 @@ class JsMetadataSource extends MetadataCartridge {
     required this.cartridgeId,
     String? serviceId,
     this.allowedServices = const {},
+    this.permissions = const {},
     String? name,
     String? displayName,
     String? description,
@@ -223,6 +225,7 @@ class JsMetadataSource extends MetadataCartridge {
       serviceId: serviceId,
       type: 'metadata',
       allowedServices: allowedServices,
+      permissions: permissions,
     );
     customScript = null;
   }

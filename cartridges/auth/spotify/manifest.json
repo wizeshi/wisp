@@ -1,9 +1,13 @@
 {
   "id": "spotify",
   "name": "Spotify Auth",
-  "version": "2.0.3",
+  "version": "2.2.0",
   "type": "auth",
   "service": "spotify",
+  "permissions": [
+    "network",
+    "tcp"
+  ],
   "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",
   "author": "wisp",
   "path": "auth/spotify",

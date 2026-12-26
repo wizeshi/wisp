@@ -82,6 +82,15 @@ class CartridgeDependencyValidator {
     return allowed;
   }
 
+  /// Normalizes a cartridge manifest's optional `permissions` list.
+  static Set<String> parsePermissions(dynamic raw) {
+    if (raw is! List) return const <String>{};
+    return raw
+        .map((e) => e?.toString().trim().toLowerCase() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toSet();
+  }
+
   /// Parse a dependency string like "auth/spotify" into (type, id).
   /// If no type prefix is specified, defaults to (null, id).
   static (String?, String) parseDependency(String raw) {

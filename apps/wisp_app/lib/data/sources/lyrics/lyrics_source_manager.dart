@@ -272,6 +272,9 @@ class LyricsSourceManager extends ChangeNotifier {
                 service: service,
                 dependencies: deps,
               );
+          final permissions = CartridgeDependencyValidator.parsePermissions(
+            manifestJson['permissions'],
+          );
 
           final scriptFile = File(p.join(folder.path, entryName));
           if (!await scriptFile.exists()) {
@@ -298,6 +301,7 @@ class LyricsSourceManager extends ChangeNotifier {
             priority: priority,
             serviceId: service,
             allowedServices: allowedServices,
+            permissions: permissions,
             script: script,
           );
           await source.initialize();
