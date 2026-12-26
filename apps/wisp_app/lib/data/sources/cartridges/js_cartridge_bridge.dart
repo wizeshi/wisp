@@ -254,6 +254,26 @@ class JsCartridgeBridge {
     }
   }
 
+  /// Prunes expired JS bridge callbacks from QuickJS to prevent orphaned
+  /// closures from retaining C-heap memory across long sessions.
+  static int pruneStaleCallbacks(JavascriptRuntime runtime, {int? nowMs}) {
+    try {
+      final effectiveNow = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+      final res = runtime.evaluate(
+        'globalThis.__wisp_prune_stale_callbacks ? globalThis.__wisp_prune_stale_callbacks($effectiveNow) : 0;',
+      );
+      final pruned = int.tryParse(res.stringResult.trim()) ?? 0;
+      if (runtime is QuickJsRuntime2) {
+        JSRef.freeRecursive(res.rawResult);
+      }
+      runtime.executePendingJob();
+      return pruned;
+    } catch (e) {
+      logger.d('[JsCartridgeBridge] Error pruning stale callbacks: $e');
+      return 0;
+    }
+  }
+
   static bool _shouldIncludeBase64({
     required String? responseType,
     required Map<String, String> headers,
@@ -568,14 +588,28 @@ class JsCartridgeBridge {
               // Execute the callback in JS
               final fnCompleter = Completer<Map<String, dynamic>?>();
               refreshFnCompleters[cbId!] = fnCompleter;
-              final evalRes = runtime.evaluate(
-                'globalThis.__wisp_run_refresh_fn($cbId);',
-              );
-              if (runtime is QuickJsRuntime2) {
-                JSRef.freeRecursive(evalRes.rawResult);
+              try {
+                final evalRes = runtime.evaluate(
+                  'globalThis.__wisp_run_refresh_fn($cbId); undefined;',
+                );
+                if (runtime is QuickJsRuntime2) {
+                  JSRef.freeRecursive(evalRes.rawResult);
+                }
+                if (evalRes.isError) {
+                  throw Exception(
+                    'JS refresh callback error: ${evalRes.stringResult}',
+                  );
+                }
+                runtime.executePendingJob();
+                return await fnCompleter.future.timeout(
+                  const Duration(seconds: 60),
+                  onTimeout: () => throw TimeoutException(
+                    'JS refresh callback timed out after 60s',
+                  ),
+                );
+              } finally {
+                refreshFnCompleters.remove(cbId);
               }
-              runtime.executePendingJob();
-              return await fnCompleter.future;
             },
           );
 
@@ -1317,11 +1351,20 @@ class JsCartridgeBridge {
     // 9. Inject standard global environment and polyfills
     final initEvalRes = runtime.evaluate('''
       globalThis.__wisp_pending_callbacks = {};
+      globalThis.__wisp_pending_callback_deadlines = {};
       globalThis.__wisp_pending_refresh_fns = {};
       globalThis.__wisp_callback_counter = 0;
 
+      globalThis.__wisp_register_callback = function(cbId, fn, ttlMs) {
+        globalThis.__wisp_pending_callbacks[cbId] = fn;
+        if (typeof ttlMs === 'number' && ttlMs > 0) {
+          globalThis.__wisp_pending_callback_deadlines[cbId] = Date.now() + ttlMs;
+        }
+      };
+
       globalThis.__wisp_resolve_callback = function(cbId, dataStr) {
         try {
+          delete globalThis.__wisp_pending_callback_deadlines[cbId];
           delete globalThis.__wisp_pending_refresh_fns[cbId];
           var cb = globalThis.__wisp_pending_callbacks[cbId];
           if (cb) {
@@ -1334,6 +1377,30 @@ class JsCartridgeBridge {
         }
       };
 
+      globalThis.__wisp_prune_stale_callbacks = function(nowMs) {
+        var now = typeof nowMs === 'number' ? nowMs : Date.now();
+        var deadlines = globalThis.__wisp_pending_callback_deadlines;
+        if (!deadlines) return 0;
+        var keys = Object.keys(deadlines);
+        var pruned = 0;
+        for (var i = 0; i < keys.length; i++) {
+          var key = keys[i];
+          if (deadlines[key] <= now) {
+            delete deadlines[key];
+            delete globalThis.__wisp_pending_refresh_fns[key];
+            var cb = globalThis.__wisp_pending_callbacks[key];
+            delete globalThis.__wisp_pending_callbacks[key];
+            pruned++;
+            if (typeof cb === 'function') {
+              try {
+                cb({ error: 'JS bridge callback timed out' });
+              } catch (_) {}
+            }
+          }
+        }
+        return pruned;
+      };
+
       globalThis.__wisp_run_refresh_fn = function(cbId) {
         try {
           var fn = globalThis.__wisp_pending_refresh_fns[cbId];
@@ -1344,6 +1411,8 @@ class JsCartridgeBridge {
             }).catch(function(err) {
               sendMessage('wisp_service_refresh_done', JSON.stringify({ cbId: cbId, error: String(err) }));
             });
+          } else {
+            sendMessage('wisp_service_refresh_done', JSON.stringify({ cbId: cbId, error: 'Missing refresh callback' }));
           }
         } catch (e) {
           sendMessage('wisp_service_refresh_done', JSON.stringify({ cbId: cbId, error: String(e) }));
@@ -1495,7 +1564,7 @@ class JsCartridgeBridge {
         fetch: function(url, options) {
           return new Promise(function(resolve) {
             var cbId = ++globalThis.__wisp_callback_counter;
-            globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+            globalThis.__wisp_register_callback(cbId, function(res) {
               if (!res) res = { status: 500, headers: {}, body: '', bodyBase64: '' };
               resolve({
                 status: res.status || 500,
@@ -1524,7 +1593,7 @@ class JsCartridgeBridge {
                   return arr;
                 }
               });
-            };
+            }, 150000);
             var body = (options && options.body) || null;
             var bodyBase64 = (options && options.bodyBase64) || null;
             if (body && typeof Uint8Array !== 'undefined' && body instanceof Uint8Array) {
@@ -1558,10 +1627,10 @@ class JsCartridgeBridge {
             var targetService = serviceId || '$effectiveServiceId';
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.session : null);
-              };
+              }, 60000);
               sendMessage('wisp_service_get_session', JSON.stringify({ serviceId: targetService, __cap: capToken || null, cbId: cbId }));
             });
           },
@@ -1571,10 +1640,10 @@ class JsCartridgeBridge {
             var data = sessionData !== undefined ? sessionData : serviceId;
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.success : false);
-              };
+              }, 60000);
               sendMessage('wisp_service_set_session', JSON.stringify({ serviceId: targetService, session: data, __cap: capToken || null, cbId: cbId }));
             });
           },
@@ -1583,10 +1652,10 @@ class JsCartridgeBridge {
             var targetService = serviceId || '$effectiveServiceId';
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.success : false);
-              };
+              }, 60000);
               sendMessage('wisp_service_clear_session', JSON.stringify({ serviceId: targetService, __cap: capToken || null, cbId: cbId }));
             });
           },
@@ -1597,13 +1666,13 @@ class JsCartridgeBridge {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
               globalThis.__wisp_pending_refresh_fns[cbId] = callback;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) {
                   reject(new Error(res.error));
                 } else {
                   resolve(res ? res.session : null);
                 }
-              };
+              }, 90000);
               sendMessage('wisp_service_refresh_lock', JSON.stringify({ serviceId: targetService, __cap: capToken || null, cbId: cbId }));
             });
           },
@@ -1619,9 +1688,9 @@ class JsCartridgeBridge {
           generateTotp: function(base32Secret, options) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.otp : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_totp', JSON.stringify({
                 cbId: cbId,
                 secret: base32Secret,
@@ -1636,65 +1705,65 @@ class JsCartridgeBridge {
           hmacSha1: function(key, data) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.hash : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_hmac_sha1', JSON.stringify({ cbId: cbId, key: key, data: data }));
             });
           },
           md5: function(text) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.hash : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_md5', JSON.stringify({ cbId: cbId, text: text }));
             });
           },
           sha1: function(text) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.hash : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_sha1', JSON.stringify({ cbId: cbId, text: text }));
             });
           },
           sha256: function(text) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.hash : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_sha256', JSON.stringify({ cbId: cbId, text: text }));
             });
           },
           randomHex: function(length) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res ? res.hex : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_random_hex', JSON.stringify({ cbId: cbId, length: length || 32 }));
             });
           },
           generateP256KeyPair: function() {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res);
-              };
+              }, 60000);
               sendMessage('wisp_crypto_generate_p256_keypair', JSON.stringify({ cbId: cbId }));
             });
           },
           createDpopProof: function(options) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.proof : '');
-              };
+              }, 60000);
               sendMessage('wisp_crypto_create_dpop_proof', JSON.stringify({
                 cbId: cbId,
                 privateKeyHex: options && options.privateKeyHex,
@@ -1708,10 +1777,10 @@ class JsCartridgeBridge {
           decryptEcdhAesGcm: function(options) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.result : null);
-              };
+              }, 60000);
               sendMessage('wisp_crypto_decrypt_ecdh_aes_gcm', JSON.stringify({
                 cbId: cbId,
                 clientPrivHex: options.clientPrivHex,
@@ -1834,10 +1903,10 @@ class JsCartridgeBridge {
           get: function(key, targetCartridgeId, capToken) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.value : null);
-              };
+              }, 60000);
               sendMessage('wisp_storage_get', JSON.stringify({
                 cbId: cbId,
                 key: key,
@@ -1849,10 +1918,10 @@ class JsCartridgeBridge {
           set: function(key, value, targetCartridgeId, capToken) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.success : false);
-              };
+              }, 60000);
               sendMessage('wisp_storage_set', JSON.stringify({
                 cbId: cbId,
                 key: key,
@@ -1865,10 +1934,10 @@ class JsCartridgeBridge {
           delete: function(key, targetCartridgeId, capToken) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error) reject(new Error(res.error));
                 else resolve(res ? res.success : false);
-              };
+              }, 60000);
               sendMessage('wisp_storage_delete', JSON.stringify({
                 cbId: cbId,
                 key: key,
@@ -1883,9 +1952,9 @@ class JsCartridgeBridge {
           openLogin: function(options) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res || null);
-              };
+              }, 0);
               sendMessage('wisp_auth_open_login', JSON.stringify({
                 cbId: cbId,
                 url: options.url,
@@ -1900,9 +1969,9 @@ class JsCartridgeBridge {
           promptInput: function(options) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res || null);
-              };
+              }, 0);
               sendMessage('wisp_auth_prompt_input', JSON.stringify({
                 cbId: cbId,
                 title: (options && options.title) || 'Input',
@@ -1919,9 +1988,9 @@ class JsCartridgeBridge {
           openDeviceLogin: function(options) {
             return new Promise(function(resolve) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 resolve(res || null);
-              };
+              }, 0);
               sendMessage('wisp_auth_device_login', JSON.stringify({
                 cbId: cbId,
                 title: (options && options.title) || 'Log in',
@@ -1942,11 +2011,11 @@ class JsCartridgeBridge {
           getTokens: function(options) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.tokens) resolve(res.tokens);
                 else if (res && res.error && String(res.error).indexOf('Permission denied') === 0) reject(new Error(res.error));
                 else resolve(null);
-              };
+              }, 90000);
               sendMessage('wisp_auth_get_tokens', JSON.stringify({
                 serviceId: (options && options.serviceId) || '$effectiveServiceId',
                 forceRefresh: Boolean(options && options.forceRefresh),
@@ -1958,10 +2027,10 @@ class JsCartridgeBridge {
           login: function(serviceId, capToken) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error && String(res.error).indexOf('Permission denied') === 0) reject(new Error(res.error));
                 else resolve(res || null);
-              };
+              }, 0);
               sendMessage('wisp_auth_login', JSON.stringify({
                 serviceId: serviceId || '$effectiveServiceId',
                 __cap: capToken || null,
@@ -1972,10 +2041,10 @@ class JsCartridgeBridge {
           logout: function(serviceId, capToken) {
             return new Promise(function(resolve, reject) {
               var cbId = ++globalThis.__wisp_callback_counter;
-              globalThis.__wisp_pending_callbacks[cbId] = function(res) {
+              globalThis.__wisp_register_callback(cbId, function(res) {
                 if (res && res.error && String(res.error).indexOf('Permission denied') === 0) reject(new Error(res.error));
                 else resolve(res || null);
-              };
+              }, 90000);
               sendMessage('wisp_auth_logout', JSON.stringify({
                 serviceId: serviceId || '$effectiveServiceId',
                 __cap: capToken || null,

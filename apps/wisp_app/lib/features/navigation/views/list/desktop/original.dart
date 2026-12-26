@@ -250,59 +250,52 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
         ),
         SafeArea(
           bottom: false,
-          child: WispSmoothScroll(
-            controller: widget.scrollController,
-            builder: (context, controller, physics) => CustomScrollView(
-              key: PageStorageKey(
-                'orig_desktop_${widget.type}_${widget.id}',
-              ),
-              controller: controller,
-              physics: physics,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
-                    child: _buildHeader(context, isLikedPlaylist),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final availableWidth =
+                  (constraints.maxWidth - 56).clamp(0.0, double.infinity);
+              return WispSmoothScroll(
+                controller: widget.scrollController,
+                builder: (context, controller, physics) => CustomScrollView(
+                  key: PageStorageKey(
+                    'orig_desktop_${widget.type}_${widget.id}',
                   ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
-                  sliver: SliverToBoxAdapter(
-                    child: LayoutBuilder(
-                      builder: (layoutContext, constraints) {
-                        return Column(
+                  controller: controller,
+                  physics: physics,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
+                        child: _buildHeader(context, isLikedPlaylist),
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
                           children: [
-                            _buildTableHeader(
-                              layoutContext,
-                              constraints.maxWidth,
-                            ),
+                            _buildTableHeader(context, availableWidth),
                             const SizedBox(height: 4),
                             const Divider(),
                           ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                SliverLayoutBuilder(
-                  builder: (sliverContext, sliverConstraints) {
-                    return SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      sliver: _buildSongList(
-                        sliverConstraints.crossAxisExtent - 56,
+                        ),
                       ),
-                    );
-                  },
-                ),
-                if (widget.showRecommendations)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
-                    sliver: SliverToBoxAdapter(
-                      child: _buildRecommendations(context),
                     ),
-                  ),
-              ],
-            ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      sliver: _buildSongList(availableWidth),
+                    ),
+                    if (widget.showRecommendations)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                        sliver: SliverToBoxAdapter(
+                          child: _buildRecommendations(context),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
         Positioned(

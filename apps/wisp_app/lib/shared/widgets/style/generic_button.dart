@@ -269,12 +269,7 @@ class GenericIconButton extends StatelessWidget {
         );
       }
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        button = Tooltip(
-          message: tooltip!,
-          child: button,
-        );
-      }
+      button = _wrapButtonTooltip(button, tooltip);
 
       return button;
     }
@@ -419,13 +414,6 @@ class GenericIconButton extends StatelessWidget {
         m3eButton = ConstrainedBox(constraints: constraints!, child: m3eButton);
       }
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        m3eButton = Tooltip(
-          message: tooltip!,
-          child: m3eButton,
-        );
-      }
-
       m3eButton = Semantics(
         container: true,
         button: true,
@@ -436,6 +424,12 @@ class GenericIconButton extends StatelessWidget {
         onTap: onPressed,
         onLongPress: onLongPress,
         child: m3eButton,
+      );
+
+      m3eButton = _wrapButtonTooltip(
+        m3eButton,
+        tooltip,
+        excludeFromSemantics: true,
       );
 
       return RepaintBoundary(child: m3eButton);
@@ -835,12 +829,7 @@ class GenericFilledButton extends StatelessWidget {
         );
       }
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        button = Tooltip(
-          message: tooltip!,
-          child: button,
-        );
-      }
+      button = _wrapButtonTooltip(button, tooltip);
 
       final hasMaterial = Material.maybeOf(context) != null;
       if (hasMaterial) {
@@ -943,13 +932,6 @@ class GenericFilledButton extends StatelessWidget {
           );
         }
 
-        if (tooltip != null && tooltip!.isNotEmpty) {
-          circularButton = Tooltip(
-            message: tooltip!,
-            child: circularButton,
-          );
-        }
-
         circularButton = Semantics(
           container: true,
           button: true,
@@ -959,6 +941,12 @@ class GenericFilledButton extends StatelessWidget {
           onTap: onPressed,
           onLongPress: onLongPress,
           child: circularButton,
+        );
+
+        circularButton = _wrapButtonTooltip(
+          circularButton,
+          tooltip,
+          excludeFromSemantics: true,
         );
 
         return RepaintBoundary(child: circularButton);
@@ -1009,12 +997,11 @@ class GenericFilledButton extends StatelessWidget {
         child: (icon != null && label != null) ? null : buttonContent,
       );
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        button = Tooltip(
-          message: tooltip!,
-          child: button,
-        );
-      }
+      button = _wrapButtonTooltip(
+        button,
+        tooltip,
+        excludeFromSemantics: true,
+      );
 
       return RepaintBoundary(child: button);
     }
@@ -1065,12 +1052,7 @@ class GenericFilledButton extends StatelessWidget {
       );
     }
 
-    if (tooltip != null && tooltip!.isNotEmpty) {
-      button = Tooltip(
-        message: tooltip!,
-        child: button,
-      );
-    }
+    button = _wrapButtonTooltip(button, tooltip);
 
     return button;
   }
@@ -1844,12 +1826,7 @@ class GenericButton extends StatelessWidget {
         );
       }
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        button = Tooltip(
-          message: tooltip!,
-          child: button,
-        );
-      }
+      button = _wrapButtonTooltip(button, tooltip);
 
       final hasMaterial = Material.maybeOf(context) != null;
       if (hasMaterial) {
@@ -1925,12 +1902,11 @@ class GenericButton extends StatelessWidget {
         child: (icon != null && label != null) ? null : buttonContent,
       );
 
-      if (tooltip != null && tooltip!.isNotEmpty) {
-        button = Tooltip(
-          message: tooltip!,
-          child: button,
-        );
-      }
+      button = _wrapButtonTooltip(
+        button,
+        tooltip,
+        excludeFromSemantics: true,
+      );
 
       return RepaintBoundary(child: button);
     }
@@ -2117,12 +2093,7 @@ class GenericButton extends StatelessWidget {
         break;
     }
 
-    if (tooltip != null && tooltip!.isNotEmpty) {
-      button = Tooltip(
-        message: tooltip!,
-        child: button,
-      );
-    }
+    button = _wrapButtonTooltip(button, tooltip);
 
     return button;
   }
@@ -2294,4 +2265,20 @@ class GenericElevatedButton extends GenericButton {
     super.shape,
     super.elevation,
   }) : super.elevatedIcon();
+}
+
+Widget _wrapButtonTooltip(
+  Widget child,
+  String? tooltip, {
+  bool excludeFromSemantics = false,
+}) {
+  if (tooltip == null || tooltip.isEmpty) return child;
+  return Semantics(
+    container: true,
+    child: Tooltip(
+      message: tooltip,
+      excludeFromSemantics: excludeFromSemantics,
+      child: child,
+    ),
+  );
 }

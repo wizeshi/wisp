@@ -21,6 +21,8 @@ class SharedJsRuntime {
   int _reqCounter = 0;
   bool _initializing = false;
   Completer<void>? _initCompleter;
+  DateTime? _lastCallbackPruneAt;
+  static const Duration _callbackPruneInterval = Duration(seconds: 60);
 
   bool isCartridgeLoaded(String cartridgeId, {String? type}) {
     final effectiveType = type?.trim().toLowerCase();
@@ -92,6 +94,20 @@ class SharedJsRuntime {
     try {
       while (rt.executePendingJob() > 0) {}
     } catch (_) {}
+  }
+
+  void _maybePruneStaleCallbacks(
+    JavascriptRuntime rt, {
+    bool force = false,
+  }) {
+    final now = DateTime.now();
+    if (!force &&
+        _lastCallbackPruneAt != null &&
+        now.difference(_lastCallbackPruneAt!) < _callbackPruneInterval) {
+      return;
+    }
+    _lastCallbackPruneAt = now;
+    JsCartridgeBridge.pruneStaleCallbacks(rt);
   }
 
   void _setupHostRuntime(JavascriptRuntime rt) {
@@ -479,6 +495,7 @@ class SharedJsRuntime {
       ''');
       _freeJsResultIfQuickJs(rt, res);
       drainMicrotasks();
+      _maybePruneStaleCallbacks(rt, force: true);
       _loadedCartridges.remove(cartridgeKey);
       _loadedCartridges.remove(id);
       logger.i('[SharedJsRuntime] Unloaded cartridge "$cartridgeKey"');
@@ -515,11 +532,13 @@ class SharedJsRuntime {
         timeout,
         onTimeout: () {
           _pendingRequests.remove(reqId);
+          _maybePruneStaleCallbacks(rt, force: true);
           throw TimeoutException('JS operation timed out after $timeout');
         },
       );
     } finally {
       drainMicrotasks();
+      _maybePruneStaleCallbacks(rt);
     }
   }
 
@@ -572,6 +591,7 @@ class SharedJsRuntime {
 
   void dispose() {
     _loadedCartridges.clear();
+    _lastCallbackPruneAt = null;
     for (final completer in _pendingRequests.values) {
       if (!completer.isCompleted) {
         completer.completeError(Exception('SharedJsRuntime disposed'));

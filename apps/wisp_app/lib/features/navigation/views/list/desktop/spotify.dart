@@ -130,7 +130,7 @@ class DesktopSpotifyListView extends StatefulWidget {
 }
 
 class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
-  bool _showStickyBar = false;
+  final ValueNotifier<bool> _showStickyBarNotifier = ValueNotifier<bool>(false);
   Color? _stickyBarColor;
   bool _searchExpanded = false;
   final TextEditingController _searchController = TextEditingController();
@@ -191,6 +191,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _showStickyBarNotifier.dispose();
     _paletteNotifier.dispose();
     _searchController.dispose();
     super.dispose();
@@ -199,10 +200,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
   void _onScroll() {
     if (!widget.scrollController.hasClients) return;
     final shouldShow = widget.scrollController.offset > 240;
-    if (shouldShow != _showStickyBar) {
-      setState(() {
-        _showStickyBar = shouldShow;
-      });
+    if (shouldShow != _showStickyBarNotifier.value) {
+      _showStickyBarNotifier.value = shouldShow;
     }
   }
 
@@ -232,78 +231,75 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           children: [
             SafeArea(
               bottom: false,
-              child: WispSmoothScroll(
-                controller: widget.scrollController,
-                builder: (context, controller, physics) => CustomScrollView(
-                  key: PageStorageKey(
-                    'spotify_desktop_${widget.type}_${widget.id}',
-                  ),
-                  controller: controller,
-                  physics: physics,
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Container(
-                        width: double.infinity,
-                        decoration: BoxDecoration(color: headerColor),
-                        child: Column(
-                          children: [
-                            _buildHeader(context, isLikedPlaylist, headerInk),
-                            _buildActionsRow(
-                              context,
-                              actionsRowColor,
-                              contentSurfaceColor,
-                            ),
-                          ],
-                        ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final availableWidth =
+                      (constraints.maxWidth - 24).clamp(0.0, double.infinity);
+                  return WispSmoothScroll(
+                    controller: widget.scrollController,
+                    builder: (context, controller, physics) => CustomScrollView(
+                      key: PageStorageKey(
+                        'spotify_desktop_${widget.type}_${widget.id}',
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: ColoredBox(
-                        color: contentSurfaceColor,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                          child: LayoutBuilder(
-                            builder: (layoutContext, constraints) {
-                              return Column(
+                      controller: controller,
+                      physics: physics,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(color: headerColor),
+                            child: Column(
+                              children: [
+                                _buildHeader(
+                                  context,
+                                  isLikedPlaylist,
+                                  headerInk,
+                                ),
+                                _buildActionsRow(
+                                  context,
+                                  actionsRowColor,
+                                  contentSurfaceColor,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: ColoredBox(
+                            color: contentSurfaceColor,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                              child: Column(
                                 children: [
-                                  _buildTableHeader(
-                                    layoutContext,
-                                    constraints.maxWidth,
-                                  ),
+                                  _buildTableHeader(context, availableWidth),
                                   const SizedBox(height: 2),
                                   const Divider(),
                                 ],
-                              );
-                            },
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    SliverLayoutBuilder(
-                      builder: (sliverContext, sliverConstraints) {
-                        return DecoratedSliver(
+                        DecoratedSliver(
                           decoration: BoxDecoration(color: contentSurfaceColor),
                           sliver: SliverPadding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
-                            sliver: _buildSongList(
-                              sliverConstraints.crossAxisExtent - 24,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (widget.showRecommendations)
-                      SliverToBoxAdapter(
-                        child: ColoredBox(
-                          color: contentSurfaceColor,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: _buildRecommendations(context),
+                            sliver: _buildSongList(availableWidth),
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                        if (widget.showRecommendations)
+                          SliverToBoxAdapter(
+                            child: ColoredBox(
+                              color: contentSurfaceColor,
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: _buildRecommendations(context),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
             Positioned(
@@ -1015,20 +1011,31 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     final stickyInk = colors.onColor(stickyBg);
 
     return RepaintBoundary(
-      child: AnimatedSlide(
-        offset: _showStickyBar ? Offset.zero : const Offset(0, -1),
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        child: AnimatedOpacity(
-          opacity: _showStickyBar ? 1 : 0,
-          duration: const Duration(milliseconds: 140),
-          child: Container(
-            height: 58,
-            decoration: BoxDecoration(
-              color: stickyBg.withValues(alpha: 0.96),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _showStickyBarNotifier,
+        builder: (context, showStickyBar, child) {
+          return IgnorePointer(
+            ignoring: !showStickyBar,
+            child: AnimatedSlide(
+              offset: showStickyBar ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: showStickyBar ? 1 : 0,
+                duration: const Duration(milliseconds: 140),
+                alwaysIncludeSemantics: true,
+                child: child,
+              ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
+          );
+        },
+        child: Container(
+          height: 58,
+          decoration: BoxDecoration(
+            color: stickyBg.withValues(alpha: 0.96),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
             children: [
               Selector<WispAudioHandler, bool>(
                 selector: (context, player) =>
@@ -1070,7 +1077,6 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           ),
         ),
       ),
-    ),
     );
   }
 }

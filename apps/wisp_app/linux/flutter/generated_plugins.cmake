@@ -3,11 +3,11 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  app_links_linux
   dynamic_color
   flutter_js
   flutter_secure_storage_linux
   fvp
-  gtk
   media_kit_libs_linux
   screen_retriever_linux
   url_launcher_linux

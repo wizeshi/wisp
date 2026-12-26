@@ -73,8 +73,10 @@ class SmoothScrollActivity extends ScrollActivity {
         : (elapsed - _lastElapsed).inMicroseconds / 1000000.0;
     _lastElapsed = elapsed;
 
-    // Guard against anomalous delta-time spikes (e.g. window blur, debugger pause)
-    if (dt <= 0 || dt > 0.1) return;
+    if (dt <= 0) return;
+    // Clamp large delta-time spikes (e.g. heavy frame, window blur) instead of
+    // dropping the tick, so scrolling never stalls after a slow frame.
+    final double clampedDt = math.min(dt, 0.05);
 
     final pos = delegate as ScrollPosition;
     final double current = pos.pixels;
@@ -91,7 +93,7 @@ class SmoothScrollActivity extends ScrollActivity {
     }
 
     // Frame-rate independent exponential smoothing
-    final double factor = 1.0 - math.exp(-smoothingRate * dt);
+    final double factor = 1.0 - math.exp(-smoothingRate * clampedDt);
     final double nextPixels = current + diff * factor;
     if (!applyMoveTo(nextPixels)) {
       delegate.goIdle();
@@ -284,6 +286,8 @@ class _WispSmoothScrollState extends State<WispSmoothScroll> {
           _isCustomController(widget.controller) ? null : widget.controller,
       scrollSpeed: widget.scrollSpeed,
       smoothingRate: widget.smoothingRate,
+      initialScrollOffset: widget.controller?.initialScrollOffset ?? 0.0,
+      keepScrollOffset: widget.controller?.keepScrollOffset ?? true,
     );
   }
 

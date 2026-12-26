@@ -62,6 +62,8 @@ If you wanna contribute to the app itself, check [this](https://github.com/wizes
 
 ## License
 
-The current version of wisp is licensed under the GPLv3 license, which makes it Free Software.
-You may study, redistribute and modify the software, though you should not the official "wisp" branding and assets to avoid confusion. 
+The wisp repository contains a mix of code and resources, some of which do not pertain to wisp itself. 
+The current version of wisp, its installer and originally-made packages, are licensed under the GPLv3 license, which makes it Free Software.
+You may study, redistribute and modify the software itself, as long as you comply with the license terms. 
+You cannot reuse and/or redistribute the official "wisp" branding and assets. 
 This may change at a later date, but it is not retroactive. For more information, see [LICENSE.md](LICENSE.md)

@@ -181,5 +181,225 @@ void main() {
       await store.flush();
       await store.flush();
     });
+
+    GenericSong makeSong(int index) => GenericSong(
+      id: 'spotify:track:song_$index',
+      source: 'spotify',
+      title: 'Song $index',
+      artists: [
+        GenericSimpleArtist(
+          id: 'art_$index',
+          source: 'spotify',
+          name: 'Artist $index',
+          thumbnailUrl: '',
+        ),
+      ],
+      thumbnailUrl: 'https://example.com/art_$index.jpg',
+      explicit: false,
+      durationSecs: 180 + index,
+    );
+
+    Directory freshSubDir(String name) {
+      final dir = Directory('${tempDir.path}/$name');
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+      dir.createSync(recursive: true);
+      return dir;
+    }
+
+    test(
+      'legacy playback_session.json writes playback_queue.json on subsequent queueChanged: false save',
+      () async {
+        final dir = freshSubDir('legacy_then_state_save');
+        final songs = [makeSong(1), makeSong(2)];
+        final legacyFile = File('${dir.path}/playback_session.json');
+        await legacyFile.writeAsString(
+          json.encode(
+            PlaybackSession(
+              queue: songs,
+              originalQueue: songs,
+              currentIndex: 0,
+              positionMs: 1000,
+            ).toJson(),
+          ),
+        );
+
+        final store = PlaybackSessionStore.instance;
+        final loaded = await store.loadSession(supportDirectory: dir);
+        expect(loaded, isNotNull);
+        expect(loaded!.queue.map((s) => s.id).toList(), [
+          'spotify:track:song_1',
+          'spotify:track:song_2',
+        ]);
+
+        store.saveSession(
+          PlaybackSession(
+            queue: loaded.queue,
+            originalQueue: loaded.originalQueue,
+            currentIndex: 1,
+            positionMs: 12000,
+          ),
+          immediate: true,
+          queueChanged: false,
+        );
+        await store.flush();
+
+        expect(File('${dir.path}/playback_queue.json').existsSync(), isTrue);
+
+        final reloaded = await store.loadSession(supportDirectory: dir);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.queue.map((s) => s.id).toList(), [
+          'spotify:track:song_1',
+          'spotify:track:song_2',
+        ]);
+        expect(reloaded.currentIndex, 1);
+        expect(reloaded.positionMs, 12000);
+      },
+    );
+
+    test(
+      'recovers queue from legacy playback_session.json when playback_state.json exists without playback_queue.json',
+      () async {
+        final dir = freshSubDir('half_migrated_recovery');
+        final songs = [makeSong(10), makeSong(20)];
+        await File('${dir.path}/playback_state.json').writeAsString(
+          json.encode({
+            'queueVersion': 2,
+            'currentIndex': 1,
+            'positionMs': 5000,
+            'shuffleEnabled': false,
+            'repeatMode': RepeatMode.off.toString(),
+            'savedAt': DateTime(2026, 12, 26).toIso8601String(),
+          }),
+        );
+        await File('${dir.path}/playback_session.json').writeAsString(
+          json.encode(
+            PlaybackSession(
+              queue: songs,
+              originalQueue: songs,
+              currentIndex: 0,
+              positionMs: 0,
+            ).toJson(),
+          ),
+        );
+
+        final store = PlaybackSessionStore.instance;
+        final loaded = await store.loadSession(supportDirectory: dir);
+        expect(loaded, isNotNull);
+        expect(loaded!.queue.map((s) => s.id).toList(), [
+          'spotify:track:song_10',
+          'spotify:track:song_20',
+        ]);
+        expect(loaded.currentIndex, 1);
+        expect(File('${dir.path}/playback_queue.json').existsSync(), isFalse);
+
+        store.saveSession(
+          PlaybackSession(
+            queue: loaded.queue,
+            originalQueue: loaded.originalQueue,
+            currentIndex: 1,
+            positionMs: 9000,
+          ),
+          queueChanged: false,
+        );
+        await store.flush();
+
+        expect(File('${dir.path}/playback_queue.json').existsSync(), isTrue);
+        final reloaded = await store.loadSession(supportDirectory: dir);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.queue.map((s) => s.id).toList(), [
+          'spotify:track:song_10',
+          'spotify:track:song_20',
+        ]);
+        expect(reloaded.currentIndex, 1);
+        expect(reloaded.positionMs, 9000);
+      },
+    );
+
+    test(
+      'persists updated queue even when caller passes queueChanged: false',
+      () async {
+        final dir = freshSubDir('guard_queue_changed_false');
+        final store = PlaybackSessionStore.instance;
+        await store.loadSession(supportDirectory: dir);
+
+        final initial = [makeSong(1)];
+        store.saveSession(
+          PlaybackSession(
+            queue: initial,
+            originalQueue: initial,
+            currentIndex: 0,
+          ),
+          immediate: true,
+          queueChanged: true,
+        );
+        await store.flush();
+
+        final updated = [makeSong(1), makeSong(2), makeSong(3)];
+        store.saveSession(
+          PlaybackSession(
+            queue: updated,
+            originalQueue: updated,
+            currentIndex: 2,
+          ),
+          immediate: true,
+          queueChanged: false,
+        );
+        await store.flush();
+
+        final reloaded = await store.loadSession(supportDirectory: dir);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.queue.map((s) => s.id).toList(), [
+          'spotify:track:song_1',
+          'spotify:track:song_2',
+          'spotify:track:song_3',
+        ]);
+        expect(reloaded.currentIndex, 2);
+      },
+    );
+
+    test(
+      'serializes large shuffled queue off the main isolate with active debounce timer',
+      () async {
+        final dir = freshSubDir('large_shuffled_queue');
+        final store = PlaybackSessionStore.instance;
+        await store.loadSession(supportDirectory: dir);
+
+        final originalQueue = List.generate(220, makeSong);
+        final shuffledQueue = originalQueue.reversed.toList();
+
+        store.saveSession(
+          PlaybackSession(
+            queue: shuffledQueue,
+            originalQueue: originalQueue,
+            currentIndex: 42,
+            positionMs: 33000,
+            shuffleEnabled: true,
+            repeatMode: RepeatMode.all,
+          ),
+          immediate: false,
+          queueChanged: true,
+        );
+        await store.flush(syncToDisk: true);
+
+        final reloaded = await store.loadSession(supportDirectory: dir);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.queue.length, 220);
+        expect(reloaded.originalQueue.length, 220);
+        expect(
+          reloaded.queue.map((s) => s.id).toList(),
+          shuffledQueue.map((s) => s.id).toList(),
+        );
+        expect(
+          reloaded.originalQueue.map((s) => s.id).toList(),
+          originalQueue.map((s) => s.id).toList(),
+        );
+        expect(reloaded.currentIndex, 42);
+        expect(reloaded.positionMs, 33000);
+        expect(reloaded.shuffleEnabled, isTrue);
+        expect(reloaded.repeatMode, RepeatMode.all);
+      },
+    );
   });
 }

@@ -1,60 +1,43 @@
-//! Stateful PlayPlay stream cipher context.
+//! Stateful PlayPlay stream cipher context (port of SpotiRip-Lossless `cipher.go`).
 
 use super::block::block_transform;
-use super::pcode::PcodeRuntime;
+use super::ciphervm;
 
 #[derive(Clone)]
 pub(crate) struct Cipher {
-    pub(crate) header: [u8; 12],
+    pub(crate) initial: [u8; 744],
     pub(crate) state: [u8; 744],
     pub(crate) counter: [u8; 16],
     pub(crate) current_block: u64,
 }
 
 impl Cipher {
-    pub(crate) fn new(context: &[u8; 784]) -> Self {
-        let mut header = [0u8; 12];
-        let mut state = [0u8; 744];
+    pub(crate) fn from_key(key: &[u8; 28]) -> Result<Self, String> {
+        let state = ciphervm::derive_cipher_state(key)?;
         let mut counter = [0u8; 16];
-        header.copy_from_slice(&context[0..12]);
-        state.copy_from_slice(&context[12..12 + 744]);
-        counter.copy_from_slice(&context[0x2f4..0x304]);
-        let current_block = u64::from_le_bytes(context[0x308..0x310].try_into().unwrap());
-        Self {
-            header,
+        block_transform(&state, &mut counter);
+        Ok(Self {
+            initial: state,
             state,
             counter,
-            current_block,
+            current_block: 0,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_state(state: [u8; 744], counter: [u8; 16]) -> Self {
+        Self {
+            initial: state,
+            state,
+            counter,
+            current_block: 0,
         }
     }
 
-    pub(crate) fn context(&self) -> [u8; 784] {
-        let mut context = [0u8; 784];
-        context[0..12].copy_from_slice(&self.header);
-        context[12..12 + 744].copy_from_slice(&self.state);
-        context[0x2f4..0x304].copy_from_slice(&self.counter);
-        context[0x308..0x310].copy_from_slice(&self.current_block.to_le_bytes());
-        context
-    }
-
-    fn apply_transform_context(&mut self, runtime: &mut PcodeRuntime) -> Result<(), String> {
-        let current = self.context();
-        runtime.reset();
-        let res = (|| -> Result<[u8; 784], String> {
-            runtime.set_cipher_state(&current)?;
-            runtime.transform_cipher()?;
-            runtime.cipher_state()
-        })();
-        runtime.reset();
-        let context = res?;
-        *self = Cipher::new(&context);
-        Ok(())
-    }
-
-    fn advance(&mut self, runtime: &mut PcodeRuntime) -> Result<(), String> {
+    fn advance(&mut self) -> Result<(), String> {
         let old = i16::from_le_bytes(self.state[736..738].try_into().unwrap());
         if old == 0 {
-            return self.apply_transform_context(runtime);
+            self.state = ciphervm::transform_cipher_state(&self.state)?;
         }
         self.state[736..738].copy_from_slice(&(old.wrapping_sub(1) as u16).to_le_bytes());
         self.state[15] = self.state[0xe0 + self.state[15] as usize];
@@ -64,27 +47,14 @@ impl Cipher {
         Ok(())
     }
 
-    pub(crate) fn decrypt(
-        &mut self,
-        runtime: &mut PcodeRuntime,
-        offset: u64,
-        data: &mut [u8],
-    ) -> Result<(), String> {
+    pub(crate) fn decrypt(&mut self, offset: u64, data: &mut [u8]) -> Result<(), String> {
         if data.is_empty() {
             return Ok(());
         }
         let block = offset >> 4;
         if block != self.current_block {
-            let context = self.context();
-            runtime.reset();
-            let res = (|| -> Result<[u8; 784], String> {
-                runtime.set_cipher_state(&context)?;
-                runtime.seek_cipher(block)?;
-                runtime.cipher_state()
-            })();
-            runtime.reset();
-            let updated = res?;
-            *self = Cipher::new(&updated);
+            self.state = ciphervm::seek_cipher_state(&self.initial, block)?;
+            block_transform(&self.state, &mut self.counter);
             self.current_block = block;
         }
         let mut position = (offset & 15) as usize;
@@ -97,9 +67,9 @@ impl Cipher {
             }
             pos += count;
             position = 0;
-            if count == available && pos < data.len() {
+            if count == available {
+                self.advance()?;
                 block_transform(&self.state, &mut self.counter);
-                self.advance(runtime)?;
                 self.current_block = self.current_block.wrapping_add(1);
             }
         }

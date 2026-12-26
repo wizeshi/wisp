@@ -117,6 +117,16 @@ String _encodeQueuePayloadInIsolate(
   return _encodeQueuePayload(queueVersion, queue, originalQueue);
 }
 
+Future<String> _encodeQueuePayloadOffMain(
+  int queueVersion,
+  List<GenericSong> queue,
+  List<GenericSong> originalQueue,
+) {
+  return Isolate.run(
+    () => _encodeQueuePayloadInIsolate(queueVersion, queue, originalQueue),
+  );
+}
+
 String _encodeQueuePayload(
   int queueVersion,
   List<GenericSong> queue,
@@ -185,6 +195,7 @@ class PlaybackSessionStore {
   bool _initialized = false;
   bool _stateDirty = false;
   bool _queueDirty = false;
+  bool _queuePersistedToDisk = false;
   bool _forceSyncFlush = false;
   int _queueVersion = 0;
   Future<void>? _activeFlush;
@@ -201,6 +212,7 @@ class PlaybackSessionStore {
   Future<PlaybackSession?> loadSession({Directory? supportDirectory}) async {
     try {
       await _activeFlush;
+      _queuePersistedToDisk = false;
       final dir = supportDirectory ?? await getApplicationSupportDirectory();
       _stateFile = File('${dir.path}/playback_state.json');
       _queueFile = File('${dir.path}/playback_queue.json');
@@ -217,6 +229,7 @@ class PlaybackSessionStore {
             if (version is int && version > _queueVersion) {
               _queueVersion = version;
             }
+            var loadedQueueFromSplitFile = false;
             if (await _queueFile!.exists()) {
               final queueContent = await _queueFile!.readAsString();
               if (queueContent.trim().isNotEmpty) {
@@ -232,6 +245,32 @@ class PlaybackSessionStore {
                 if (queueMap['originalQueue'] != null) {
                   merged['originalQueue'] = queueMap['originalQueue'];
                 }
+                loadedQueueFromSplitFile = true;
+              }
+            }
+            if (!loadedQueueFromSplitFile && await _legacyFile!.exists()) {
+              try {
+                final legacyContent = await _legacyFile!.readAsString();
+                if (legacyContent.trim().isNotEmpty) {
+                  final legacyMap =
+                      (await JsonUtils.decode(legacyContent))
+                          as Map<String, dynamic>;
+                  if (legacyMap['queue'] != null) {
+                    merged['queue'] = legacyMap['queue'];
+                  }
+                  if (legacyMap['originalQueueOrder'] != null) {
+                    merged['originalQueueOrder'] =
+                        legacyMap['originalQueueOrder'];
+                  }
+                  if (legacyMap['originalQueue'] != null) {
+                    merged['originalQueue'] = legacyMap['originalQueue'];
+                  }
+                }
+              } catch (e) {
+                logger.w(
+                  '[PlaybackSessionStore] Failed reading legacy session fallback',
+                  error: e,
+                );
               }
             }
             _currentSession = PlaybackSession.fromJson(merged);
@@ -241,6 +280,7 @@ class PlaybackSessionStore {
             _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
               _currentSession!.originalQueue,
             );
+            _queuePersistedToDisk = loadedQueueFromSplitFile;
             _initialized = true;
             logger.i(
               '[PlaybackSessionStore] Loaded session with ${_currentSession!.queue.length} tracks (index ${_currentSession!.currentIndex})',
@@ -268,6 +308,7 @@ class PlaybackSessionStore {
             _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
               _currentSession!.originalQueue,
             );
+            _queuePersistedToDisk = false;
             _initialized = true;
             logger.i(
               '[PlaybackSessionStore] Loaded legacy session with ${_currentSession!.queue.length} tracks (index ${_currentSession!.currentIndex})',
@@ -290,6 +331,10 @@ class PlaybackSessionStore {
         return _currentSession;
       }
 
+      _currentSession = null;
+      _snapshotQueue = const [];
+      _snapshotOriginalQueue = const [];
+      _queuePersistedToDisk = false;
       _initialized = true;
       return null;
     } catch (e) {
@@ -397,7 +442,16 @@ class PlaybackSessionStore {
     bool immediate = false,
     bool queueChanged = true,
   }) {
-    if (queueChanged) {
+    final needsQueueWrite =
+        queueChanged ||
+        !_queuePersistedToDisk ||
+        session.queue.length != _snapshotQueue.length ||
+        session.originalQueue.length != _snapshotOriginalQueue.length ||
+        (session.queue.isNotEmpty &&
+            _snapshotQueue.isNotEmpty &&
+            (session.queue.first.id != _snapshotQueue.first.id ||
+                session.queue.last.id != _snapshotQueue.last.id));
+    if (needsQueueWrite) {
       _queueVersion++;
       _snapshotQueue = List<GenericSong>.unmodifiable(session.queue);
       _snapshotOriginalQueue = List<GenericSong>.unmodifiable(
@@ -477,14 +531,14 @@ class PlaybackSessionStore {
         final origQ = _snapshotOriginalQueue;
         final totalCount = q.length + origQ.length;
         final queueJson = totalCount >= _isolateQueueThreshold
-            ? await Isolate.run(
-                () => _encodeQueuePayloadInIsolate(version, q, origQ),
-              )
+            ? await _encodeQueuePayloadOffMain(version, q, origQ)
             : _encodeQueuePayload(version, q, origQ);
         final tempQueue = File('${queueFile.path}.tmp');
         await tempQueue.writeAsString(queueJson, flush: syncToDisk);
         await tempQueue.rename(queueFile.path);
+        _queuePersistedToDisk = true;
       } catch (e) {
+        _queuePersistedToDisk = false;
         logger.e('[PlaybackSessionStore] Error writing queue to disk', error: e);
       }
     }
@@ -515,6 +569,8 @@ class PlaybackSessionStore {
     _debounceTimer?.cancel();
     _stateDirty = false;
     _queueDirty = false;
+    _queuePersistedToDisk = false;
+    _queueVersion = 0;
     _forceSyncFlush = false;
     _currentSession = null;
     _snapshotQueue = const [];

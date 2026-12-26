@@ -96,10 +96,13 @@ class GenericRow extends StatelessWidget {
           padding: padding,
           child: isCollapsed
               ? Center(
-                  child: Tooltip(
-                    message: isPinned ? '📌 $title' : title,
-                    waitDuration: const Duration(milliseconds: 500),
-                    child: artworkWidget,
+                  child: Semantics(
+                    container: true,
+                    child: Tooltip(
+                      message: isPinned ? '📌 $title' : title,
+                      waitDuration: const Duration(milliseconds: 500),
+                      child: artworkWidget,
+                    ),
                   ),
                 )
               : Row(

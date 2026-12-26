@@ -3,7 +3,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/rails/card_rail.dart';
 
 void main() {
   group('DesktopSmoothScrollBehavior', () {
@@ -419,6 +421,115 @@ void main() {
         expect(extents, isNotEmpty);
         expect(extents.any((e) => e < 1.0), isTrue);
         expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Regression tests', () {
+    testWidgets(
+      'SmoothScrollActivity clamps large frame gaps instead of dropping ticks',
+      (tester) async {
+        final controller = SmoothScrollController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 200,
+                child: ListView.builder(
+                  controller: controller,
+                  itemCount: 50,
+                  itemBuilder: (context, index) => SizedBox(
+                    height: 40,
+                    child: Text('Item $index'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final pos = controller.position as SmoothScrollPosition;
+        pos.pointerScroll(200.0);
+
+        // Initial tick starts the clock
+        await tester.pump(const Duration(milliseconds: 16));
+        final afterFirstTick = pos.pixels;
+        expect(afterFirstTick, greaterThan(0.0));
+
+        // Simulate a slow >100ms frame gap (e.g., heavy rebuild / image decode)
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(pos.pixels, greaterThan(afterFirstTick));
+
+        await tester.pumpAndSettle();
+        expect(pos.pixels, 200.0);
+      },
+    );
+
+    testWidgets(
+      'CardRail starts at horizontal offset 0 inside a PageStorageKey vertical WispListView',
+      (tester) async {
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 400,
+                child: WispListView(
+                  key: const PageStorageKey('home_test'),
+                  controller: verticalController,
+                  cacheExtent: 0,
+                  children: [
+                    const SizedBox(height: 500, child: Text('Top Spacer 1')),
+                    const SizedBox(height: 500, child: Text('Top Spacer 2')),
+                    CardRail<int>(
+                      key: const ValueKey('test_rail'),
+                      title: 'Test Rail',
+                      items: List.generate(12, (i) => i),
+                      itemWidth: 160,
+                      itemHeight: 160,
+                      itemBuilder: (context, item) => SizedBox(
+                        width: 160,
+                        height: 160,
+                        child: Text('Card $item'),
+                      ),
+                    ),
+                    const SizedBox(height: 500, child: Text('Bottom Spacer')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // CardRail should not be built yet with cacheExtent: 0
+        expect(find.byKey(const ValueKey('test_rail')), findsNothing);
+
+        // Scroll down to 800px so PageStorage records 800.0 under 'home_test'
+        verticalController.jumpTo(800.0);
+        await tester.pumpAndSettle();
+
+        // Now scroll further so CardRail mounts into view
+        verticalController.jumpTo(950.0);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('test_rail')), findsOneWidget);
+
+        final railListFinder = find.descendant(
+          of: find.byKey(const ValueKey('test_rail')),
+          matching: find.byType(Scrollable),
+        );
+        expect(railListFinder, findsOneWidget);
+
+        final railScrollableState = tester.state<ScrollableState>(
+          railListFinder,
+        );
+        expect(railScrollableState.position.pixels, 0.0);
       },
     );
   });

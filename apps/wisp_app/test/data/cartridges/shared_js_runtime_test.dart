@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:flutter_js/flutter_js.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wisp/data/sources/cartridges/js_cartridge_bridge.dart';
 import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 
 void main() {
@@ -213,6 +216,85 @@ void main() {
 
       final res = await runtime.invokeMetadata('scoped_meta', 'search', []);
       expect(res, equals({'hasScopedFetch': true, 'hasConsoleLog': true}));
+    });
+
+    test('pruneStaleCallbacks evicts expired callbacks and preserves non-expiring ones', () async {
+      await runtime.ensureInitialized();
+      final rt = runtime.runtime;
+
+      final setupRes = rt.evaluate('''
+        globalThis.__test_prune_events = [];
+        globalThis.__wisp_register_callback(999991, function(res) {
+          globalThis.__test_prune_events.push({ id: 999991, error: res && res.error });
+        }, 1000);
+        globalThis.__wisp_register_callback(999992, function(res) {
+          globalThis.__test_prune_events.push({ id: 999992, error: res && res.error });
+        }, 0);
+        undefined;
+      ''');
+      if (rt is QuickJsRuntime2) {
+        JSRef.freeRecursive(setupRes.rawResult);
+      }
+
+      final futureNow = DateTime.now().millisecondsSinceEpoch + 60000;
+      final pruned = JsCartridgeBridge.pruneStaleCallbacks(rt, nowMs: futureNow);
+      expect(pruned, equals(1));
+
+      final stateRes = rt.evaluate('''
+        (function() {
+          var state = {
+            events: globalThis.__test_prune_events,
+            hasExpired: Boolean(globalThis.__wisp_pending_callbacks[999991]),
+            hasExpiredDeadline: Boolean(globalThis.__wisp_pending_callback_deadlines[999991]),
+            hasPersistent: Boolean(globalThis.__wisp_pending_callbacks[999992])
+          };
+          delete globalThis.__test_prune_events;
+          delete globalThis.__wisp_pending_callbacks[999992];
+          return JSON.stringify(state);
+        })();
+      ''');
+      final decoded = jsonDecode(stateRes.stringResult) as Map<String, dynamic>;
+      if (rt is QuickJsRuntime2) {
+        JSRef.freeRecursive(stateRes.rawResult);
+      }
+
+      expect(decoded['hasExpired'], isFalse);
+      expect(decoded['hasExpiredDeadline'], isFalse);
+      expect(decoded['hasPersistent'], isTrue);
+      final events = decoded['events'] as List<dynamic>;
+      expect(events.length, equals(1));
+      expect(events[0]['id'], equals(999991));
+      expect(events[0]['error'], equals('JS bridge callback timed out'));
+    });
+
+    test('__wisp_run_refresh_fn reports missing callback via wisp_service_refresh_done', () async {
+      await runtime.ensureInitialized();
+      final rt = runtime.runtime;
+
+      final res = rt.evaluate('''
+        (function() {
+          var sent = [];
+          var origSend = globalThis.sendMessage;
+          globalThis.sendMessage = function(channel, payload) {
+            sent.push({ channel: channel, payload: JSON.parse(payload) });
+          };
+          try {
+            globalThis.__wisp_run_refresh_fn(888888);
+          } finally {
+            globalThis.sendMessage = origSend;
+          }
+          return JSON.stringify(sent);
+        })();
+      ''');
+      final sent = jsonDecode(res.stringResult) as List<dynamic>;
+      if (rt is QuickJsRuntime2) {
+        JSRef.freeRecursive(res.rawResult);
+      }
+
+      expect(sent.length, equals(1));
+      expect(sent[0]['channel'], equals('wisp_service_refresh_done'));
+      expect(sent[0]['payload']['cbId'], equals(888888));
+      expect(sent[0]['payload']['error'], equals('Missing refresh callback'));
     });
   });
 }

@@ -270,10 +270,16 @@ class _WispAppState extends State<WispApp> with WindowListener {
     if (_isDesktop) {
       windowManager.addListener(this);
       unawaited(_enablePreventClose());
-      _lifecycleListener = AppLifecycleListener(
-        onExitRequested: _handleExitRequested,
-      );
     }
+    _lifecycleListener = AppLifecycleListener(
+      onExitRequested: _isDesktop ? _handleExitRequested : null,
+      onPause: () {
+        unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+      },
+      onHide: () {
+        unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+      },
+    );
   }
 
   Future<void> _enablePreventClose() async {

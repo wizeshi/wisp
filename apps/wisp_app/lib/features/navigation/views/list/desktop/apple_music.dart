@@ -180,56 +180,55 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
       bottom: false,
       child: Stack(
         children: [
-          WispSmoothScroll(
-            controller: widget.scrollController,
-            builder: (context, controller, physics) => CustomScrollView(
-              key: PageStorageKey('apple_desktop_${widget.type}_${widget.id}'),
-              controller: controller,
-              physics: physics,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 16),
-                    child: _buildHeader(context, isLikedPlaylist),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final availableWidth =
+                  (constraints.maxWidth - 64).clamp(0.0, double.infinity);
+              return WispSmoothScroll(
+                controller: widget.scrollController,
+                builder: (context, controller, physics) => CustomScrollView(
+                  key: PageStorageKey(
+                    'apple_desktop_${widget.type}_${widget.id}',
                   ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  sliver: SliverToBoxAdapter(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return Column(
+                  controller: controller,
+                  physics: physics,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 28, 32, 16),
+                        child: _buildHeader(context, isLikedPlaylist),
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
                           children: [
-                            _buildTableHeader(context, constraints.maxWidth),
+                            _buildTableHeader(context, availableWidth),
                             const SizedBox(height: 6),
                             Divider(
                               height: 1,
                               color: context.colors.borderSubtle,
                             ),
                           ],
-                        );
-                      },
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                SliverLayoutBuilder(
-                  builder: (context, constraints) {
-                    final availableWidth = constraints.crossAxisExtent - 64;
-                    return SliverPadding(
+                    SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 32),
                       sliver: _buildSongList(availableWidth),
-                    );
-                  },
-                ),
-                if (widget.showRecommendations)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
-                    sliver: SliverToBoxAdapter(
-                      child: _buildRecommendations(context),
                     ),
-                  ),
-              ],
-            ),
+                    if (widget.showRecommendations)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+                        sliver: SliverToBoxAdapter(
+                          child: _buildRecommendations(context),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
           Positioned(
             left: 0,

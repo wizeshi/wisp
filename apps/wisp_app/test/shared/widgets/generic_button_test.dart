@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/shared/widgets/overlay/hover.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 void main() {
@@ -550,6 +551,225 @@ void main() {
 
         expect(find.byType(Tooltip), findsNWidgets(2));
         expect(find.byType(M3ETooltip), findsNothing);
+      },
+    );
+  });
+
+  group('Tooltip semantics safety', () {
+    testWidgets(
+      'Original GenericIconButton shows tooltip and leaves cleanly with semantics enabled',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: GenericIconButton(
+                  style: AppStyle.Original,
+                  tooltip: 'Like',
+                  icon: const Icon(Icons.favorite),
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+
+        await gesture.moveTo(tester.getCenter(find.byType(GenericIconButton)));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Like'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await gesture.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'Original circular GenericFilledButton shows tooltip and leaves cleanly with semantics enabled',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: GenericFilledButton(
+                    style: AppStyle.Original,
+                    tooltip: 'Play',
+                    onPressed: () {},
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                    child: const Icon(Icons.play_arrow, size: 26),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+
+        await gesture.moveTo(
+          tester.getCenter(find.byType(GenericFilledButton)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Play'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await gesture.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'HoverVisible fading to opacity 0 while tooltip is visible keeps semantics valid',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+
+        var alwaysVisible = true;
+        late StateSetter setHostState;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    setHostState = setState;
+                    return HoverVisible(
+                      alwaysVisible: alwaysVisible,
+                      child: GenericIconButton(
+                        style: AppStyle.Original,
+                        tooltip: 'Hover action',
+                        icon: const Icon(Icons.more_horiz),
+                        onPressed: () {},
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+
+        await gesture.moveTo(tester.getCenter(find.byType(GenericIconButton)));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Hover action'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        setHostState(() => alwaysVisible = false);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'Adjacent Original GenericIconButtons inside shared GestureDetector show tooltips cleanly',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.Original),
+            home: Scaffold(
+              body: Center(
+                child: GestureDetector(
+                  onTap: () {},
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GenericIconButton(
+                        key: const Key('first_btn'),
+                        style: AppStyle.Original,
+                        tooltip: 'First action',
+                        icon: const Icon(Icons.skip_previous),
+                        onPressed: () {},
+                      ),
+                      GenericIconButton(
+                        key: const Key('second_btn'),
+                        style: AppStyle.Original,
+                        tooltip: 'Second action',
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
+
+        await gesture.moveTo(tester.getCenter(find.byKey(const Key('first_btn'))));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text('First action'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await gesture.moveTo(
+          tester.getCenter(find.byKey(const Key('second_btn'))),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Second action'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await gesture.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
       },
     );
   });

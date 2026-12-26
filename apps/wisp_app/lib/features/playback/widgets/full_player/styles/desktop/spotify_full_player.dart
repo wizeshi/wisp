@@ -592,6 +592,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
       child: AnimatedOpacity(
         opacity: visible ? 1.0 : 0.0,
         duration: const Duration(milliseconds: 240),
+        alwaysIncludeSemantics: true,
         child: Container(
           height: 66,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -1191,6 +1192,7 @@ class _AutoHideSpotifyPlayerBarState extends State<_AutoHideSpotifyPlayerBar> {
         child: AnimatedOpacity(
           opacity: _visible ? 1 : 0,
           duration: const Duration(milliseconds: 220),
+          alwaysIncludeSemantics: true,
           child: TickerMode(
             enabled: _visible,
             child: const RepaintBoundary(child: WispPlayerBar()),

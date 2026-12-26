@@ -8,11 +8,11 @@ const SPCLIENT_BASE = 'https://spclient.wg.spotify.com';
 const DESKTOP_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
 const DESKTOP_VERSION = '1.3.14.3042';
 const PLAYPLAY_VERSION = 5;
-const PLAYPLAY_APP_VERSION = '130800620';
-const PLAYPLAY_USER_AGENT = 'Spotify/130800620 Linux/0 (PC desktop)';
+const PLAYPLAY_APP_VERSION = '131202781';
+const PLAYPLAY_USER_AGENT = 'Spotify/131202781 Linux/Unknown';
 const PLAYPLAY_TOKEN = [
-  0x02, 0x9e, 0x6d, 0x79, 0xcf, 0xb7, 0x82, 0x0c,
-  0xa6, 0xc3, 0x59, 0x72, 0xd3, 0x3c, 0x44, 0x2a
+  0x02, 0xa8, 0x39, 0x52, 0xe8, 0x28, 0x60, 0xa1,
+  0x52, 0x48, 0xff, 0x77, 0xb7, 0xab, 0xa9, 0xbd
 ];
 const SPOTIFY_BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -193,6 +193,60 @@ function bytesToAscii(bytes) {
   let out = '';
   for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
   return out;
+}
+
+function bytesToUtf8(bytes) {
+  if (!bytes || bytes.length === 0) return '';
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
+      const b1 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      const cp = (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
+
+function pbZigzag32(v) {
+  const n = Number(v) >>> 0;
+  return (n >>> 1) ^ -(n & 1);
+}
+
+function getClientTimeZone() {
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (typeof tz === 'string' && tz.trim().length > 0) return tz.trim();
+    }
+  } catch (_) {}
+  return 'UTC';
+}
+
+function getClientLanguage() {
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
+      const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+      if (typeof locale === 'string' && locale.trim().length > 0) {
+        const primary = locale.trim().split(/[-_.]/)[0].toLowerCase();
+        if (primary && primary !== 'c' && primary !== 'posix') return primary;
+      }
+    }
+  } catch (_) {}
+  return 'en';
 }
 
 function gidToTrackUri(gidBytes) {
@@ -506,24 +560,87 @@ async function fetchAudioFilesKind5(trackUri) {
   return out;
 }
 
-async function fetchAlternativeTracksKind10(trackUri) {
-  try {
-    const value = await fetchExtendedMetadata(trackUri, 10);
-    const fields = pbParseFields(value);
-    const alts = [];
-    for (let i = 0; i < fields.length; i++) {
-      const f = fields[i];
-      if (f.num !== 13 || f.wire !== 2) continue;
+function normalizeTrackName(value) {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function parseTrackMetadataKind10(value) {
+  const fields = pbParseFields(value);
+  let name = '';
+  const artists = {};
+  let artistCount = 0;
+  let durationMs = 0;
+  let isrc = '';
+  const alternativeUris = [];
+  let canonicalUri = '';
+
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f.num === 2 && f.wire === 2) {
+      name = bytesToUtf8(f.bytes);
+    } else if (f.num === 4 && f.wire === 2) {
+      const artistNameBytes = pbFirstBytes(pbParseFields(f.bytes), 2);
+      const artistName = normalizeTrackName(bytesToUtf8(artistNameBytes));
+      if (artistName) {
+        if (!artists[artistName]) {
+          artists[artistName] = true;
+          artistCount++;
+        }
+      }
+    } else if (f.num === 7 && f.wire === 0) {
+      durationMs = pbZigzag32(f.varint);
+    } else if (f.num === 10 && f.wire === 2 && !isrc) {
+      const ext = pbParseFields(f.bytes);
+      const typeBytes = pbFirstBytes(ext, 1);
+      if (typeBytes && bytesToUtf8(typeBytes).toLowerCase() === 'isrc') {
+        const idBytes = pbFirstBytes(ext, 2);
+        if (idBytes) isrc = bytesToUtf8(idBytes);
+      }
+    } else if (f.num === 13 && f.wire === 2) {
       const gid = pbFirstBytes(pbParseFields(f.bytes), 1);
       const uri = gidToTrackUri(gid);
-      if (uri && uri !== trackUri && alts.indexOf(uri) === -1) {
-        alts.push(uri);
+      if (uri && alternativeUris.indexOf(uri) === -1) {
+        alternativeUris.push(uri);
       }
+    } else if (f.num === 36 && f.wire === 2) {
+      canonicalUri = bytesToUtf8(f.bytes);
     }
-    return alts;
+  }
+
+  return {
+    name: name,
+    artists: artists,
+    artistCount: artistCount,
+    durationMs: durationMs,
+    isrc: isrc,
+    alternativeUris: alternativeUris,
+    canonicalUri: canonicalUri
+  };
+}
+
+function sameRecording(source, target) {
+  if (!source || !target) return false;
+  if (target.artistCount === 0) return false;
+  const targetArtistNames = Object.keys(target.artists);
+  for (let i = 0; i < targetArtistNames.length; i++) {
+    if (!source.artists[targetArtistNames[i]]) return false;
+  }
+  if (Math.abs(source.durationMs - target.durationMs) > 2000) return false;
+  if (source.isrc && target.isrc) {
+    return source.isrc === target.isrc;
+  }
+  const sourceName = normalizeTrackName(source.name);
+  if (!sourceName) return false;
+  return sourceName === normalizeTrackName(target.name);
+}
+
+async function fetchTrackMetadataKind10(trackUri) {
+  try {
+    const value = await fetchExtendedMetadata(trackUri, 10);
+    return parseTrackMetadataKind10(value);
   } catch (e) {
-    console.warn('[Spotify/Audio] alternative tracks lookup failed: ' + e);
-    return [];
+    console.warn('[Spotify/Audio] track metadata kind 10 lookup failed: ' + e);
+    return null;
   }
 }
 
@@ -572,6 +689,13 @@ async function requestPlayPlayLicense(fileIdHex, accessToken, desktopClientToken
       'App-Platform': 'Linux',
       'Spotify-App-Version': PLAYPLAY_APP_VERSION,
       'User-Agent': PLAYPLAY_USER_AGENT,
+      'X-Client-Id': DESKTOP_CLIENT_ID,
+      'Time-Zone': getClientTimeZone(),
+      'Accept-Language': getClientLanguage(),
+      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-Mode': 'no-cors',
+      'Sec-Fetch-Dest': 'empty',
+      'Priority': 'u=4, i',
       'Content-Type': 'application/x-www-form-urlencoded',
       'Origin': SPCLIENT_BASE
     },
@@ -741,17 +865,33 @@ async function getStreamUrl(mediaId, options = {}) {
     // 1. Track relinking (prefer AUDIO over paired music VIDEO versions)
     const primaryUri = await resolveTrackUri(requestedUri);
 
-    // 2. Acquire PlayPlay v5 license (with alternative-release fallback on 403)
+    // 2. Acquire PlayPlay v5 license (with canonical relisted-ID + alternative-release fallback on 403)
     let resolved;
     try {
       resolved = await resolveRelease(primaryUri, preferredQuality, sessionRef);
     } catch (primaryErr) {
       if (!primaryErr || primaryErr.status !== 403) throw primaryErr;
-      const alts = await fetchAlternativeTracksKind10(primaryUri);
+      const sourceMeta = await fetchTrackMetadataKind10(primaryUri);
+      const fallbackUris = [];
+      if (sourceMeta) {
+        const canonicalUri = sourceMeta.canonicalUri;
+        if (canonicalUri && canonicalUri.startsWith('spotify:track:') && canonicalUri !== primaryUri) {
+          const targetMeta = await fetchTrackMetadataKind10(canonicalUri);
+          if (targetMeta && sameRecording(sourceMeta, targetMeta)) {
+            fallbackUris.push(canonicalUri);
+          }
+        }
+        for (let i = 0; i < sourceMeta.alternativeUris.length; i++) {
+          const altUri = sourceMeta.alternativeUris[i];
+          if (altUri && altUri !== primaryUri && fallbackUris.indexOf(altUri) === -1) {
+            fallbackUris.push(altUri);
+          }
+        }
+      }
       let altResult = null;
-      for (let i = 0; i < alts.length; i++) {
+      for (let i = 0; i < fallbackUris.length; i++) {
         try {
-          altResult = await resolveRelease(alts[i], preferredQuality, sessionRef);
+          altResult = await resolveRelease(fallbackUris[i], preferredQuality, sessionRef);
           break;
         } catch (altErr) {
           if (altErr && altErr.status === 429) throw altErr;

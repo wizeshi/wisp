@@ -306,6 +306,7 @@ class HoverVisible extends StatelessWidget {
       child: AnimatedOpacity(
         opacity: visible ? 1 : 0,
         duration: const Duration(milliseconds: 120),
+        alwaysIncludeSemantics: true,
         child: IgnorePointer(ignoring: !visible, child: child),
       ),
     );

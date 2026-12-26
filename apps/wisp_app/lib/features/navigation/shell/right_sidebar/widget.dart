@@ -328,6 +328,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                           child: AnimatedOpacity(
                             duration: const Duration(milliseconds: 180),
                             opacity: showHoverControls ? 1 : 0,
+                            alwaysIncludeSemantics: true,
                             child: IgnorePointer(
                               ignoring: !showHoverControls,
                               child: GenericIconButton(
@@ -404,6 +405,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 180),
                         opacity: showHoverControls ? 1 : 0,
+                        alwaysIncludeSemantics: true,
                         child: IgnorePointer(
                           ignoring: !showHoverControls,
                           child: Builder(
@@ -506,6 +508,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                                   child: AnimatedOpacity(
                                     duration: const Duration(milliseconds: 180),
                                     opacity: showHoverControls ? 1 : 0,
+                                    alwaysIncludeSemantics: true,
                                     child: IgnorePointer(
                                       ignoring: !showHoverControls,
                                       child: GenericIconButton(
@@ -896,6 +899,7 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
   // Whether the "freeze while unfocused" behavior is turned on for this
   // widget, per the user's preference. Kept in sync from build().
   bool _freezeWhenUnfocused = false;
+  int _initGeneration = 0;
 
   @override
   void initState() {
@@ -934,34 +938,57 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
   }
 
   Future<void> _initialize() async {
+    final generation = ++_initGeneration;
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse(widget.url),
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
     try {
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(widget.url),
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-      _controller = controller;
+      _initFailed = false;
       await controller.initialize();
+      if (!mounted || generation != _initGeneration) {
+        unawaited(controller.dispose());
+        return;
+      }
       await controller.setLooping(true);
       await controller.setVolume(0);
-      if (!mounted || !identical(_controller, controller)) return;
+      if (!mounted || generation != _initGeneration) {
+        unawaited(controller.dispose());
+        return;
+      }
+      _controller = controller;
       final shouldPlay =
           context.read<PlaybackCoordinator>().effectiveIsPlaying &&
           (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
       _lastShouldPlay = shouldPlay;
       if (shouldPlay) {
         await controller.play();
+        if (!mounted || generation != _initGeneration) {
+          return;
+        }
       }
       if (mounted) setState(() {});
     } catch (_) {
-      _initFailed = true;
-      if (mounted) setState(() {});
+      if (identical(_controller, controller)) {
+        _controller = null;
+        _lastShouldPlay = null;
+      }
+      unawaited(controller.dispose());
+      if (mounted && generation == _initGeneration) {
+        _initFailed = true;
+        setState(() {});
+      }
     }
   }
 
   void _disposeController() {
-    _controller?.dispose();
+    _initGeneration++;
+    final controller = _controller;
     _controller = null;
     _lastShouldPlay = null;
+    if (controller != null) {
+      unawaited(controller.dispose());
+    }
   }
 
   void _syncPlayback(VideoPlayerController controller, bool shouldPlay) {

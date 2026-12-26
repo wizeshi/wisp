@@ -2594,18 +2594,29 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final token = ++_trackChangeToken;
     _clearPreloadBookkeeping();
     unawaited(_engine.clearPreload());
+    var queueMutated = false;
     if (addToQueue && !_queue.any((t) => t.id == track.id)) {
       _queue.add(track);
       _broadcastQueue();
       _invalidatePlaybackPrefetch();
+      queueMutated = true;
     }
     final index = _queue.indexWhere((t) => t.id == track.id);
     if (index >= 0) {
+      if (queueMutated) {
+        _currentIndex = index;
+        _currentTrack = _queue[index];
+        _saveQueue(queueChanged: true);
+      }
       await _loadTrackAtIndex(index, play: true, token: token);
     } else {
       _queue.add(track);
       _broadcastQueue();
-      await _loadTrackAtIndex(_queue.length - 1, play: true, token: token);
+      final newIndex = _queue.length - 1;
+      _currentIndex = newIndex;
+      _currentTrack = _queue[newIndex];
+      _saveQueue(queueChanged: true);
+      await _loadTrackAtIndex(newIndex, play: true, token: token);
     }
   }
 
@@ -2651,8 +2662,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
 
     if (play) {
+      final safeStartIndex = startIndex.clamp(0, _queue.length - 1);
+      _currentIndex = safeStartIndex;
+      _currentTrack = _queue[safeStartIndex];
+      _saveQueue(queueChanged: true);
       await _loadTrackAtIndex(
-        startIndex.clamp(0, _queue.length - 1),
+        safeStartIndex,
         play: true,
         token: token,
       );
@@ -3181,6 +3196,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   @override
   Future<void> onTaskRemoved() async {
+    try {
+      await _saveQueue(immediate: false, queueChanged: false);
+      await PlaybackSessionStore.instance.flush(syncToDisk: true);
+    } catch (_) {}
     unawaited(AndroidBackgroundAudioService.instance.releaseLocks());
     await super.onTaskRemoved();
   }

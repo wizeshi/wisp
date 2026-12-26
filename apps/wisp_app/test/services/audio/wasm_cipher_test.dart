@@ -23,10 +23,10 @@ Directory _resolveSpotifyCartridgeDir() {
 }
 
 void main() {
-  const refLicenseHex = '0a10000102030405060708090a0b0c0d0e0f120401000000';
+  const refLicenseHex = '0a1014f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f';
   const refOutputHex =
-      '3bd34baac741ef271af190dd480e4a2463c9ebbd1c641c0df536e78130f4ab5d'
-      '9a536252a40c7bb4e18bdc605752e613402d3244d96af6f13d896b1b87cb2556';
+      '4bffef38ce2cb20ea8209b6772a768e51d70bc9bc30c706352488b81ee31d15d'
+      '799d0664caecebbeae65bde49554391b5cf7afc8f1b8348f857a7b91e11dd82e';
 
   group('resolveCartridgeWasmPath security checks', () {
     late Directory tempRoot;

@@ -588,26 +588,29 @@ class TrackRow extends StatelessWidget {
               builder: (context) {
                 if (isCollapsed) {
                   return Center(
-                    child: Tooltip(
-                      message: track.title,
-                      waitDuration: const Duration(milliseconds: 500),
-                      child: SizedBox(
-                        height: height,
-                        width: height,
-                        child: AspectRatio(
-                          aspectRatio: 1,
-                          child:
-                              effectivePlayIconLocation == PlayIconLocation.art
-                              ? Builder(
-                                  builder: (context) => CoverPlayOverlay(
-                                    isPlaying: _resolveIsPlaying(context),
-                                    onPressed: onPlayPause,
-                                    iconSize: height * 0.42,
-                                    waveformSize: height * 0.32,
-                                    child: artwork,
-                                  ),
-                                )
-                              : artwork,
+                    child: Semantics(
+                      container: true,
+                      child: Tooltip(
+                        message: track.title,
+                        waitDuration: const Duration(milliseconds: 500),
+                        child: SizedBox(
+                          height: height,
+                          width: height,
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child:
+                                effectivePlayIconLocation == PlayIconLocation.art
+                                ? Builder(
+                                    builder: (context) => CoverPlayOverlay(
+                                      isPlaying: _resolveIsPlaying(context),
+                                      onPressed: onPlayPause,
+                                      iconSize: height * 0.42,
+                                      waveformSize: height * 0.32,
+                                      child: artwork,
+                                    ),
+                                  )
+                                : artwork,
+                          ),
                         ),
                       ),
                     ),

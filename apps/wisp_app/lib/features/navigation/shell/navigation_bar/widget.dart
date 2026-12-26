@@ -329,6 +329,7 @@ class _WispNavigationState extends State<WispNavigation> {
                           child: AnimatedOpacity(
                             duration: const Duration(milliseconds: 100),
                             opacity: isHovering ? 1 : 0,
+                            alwaysIncludeSemantics: true,
                             child: IgnorePointer(
                               ignoring: !isHovering,
                               child: GenericIconButton(

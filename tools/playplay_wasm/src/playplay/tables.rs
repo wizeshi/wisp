@@ -1,8 +1,8 @@
 //! Static whitebox tables used by the PlayPlay Ogg block transform.
 
-const fn load_tables() -> [u32; 29440] {
+const fn load_tables() -> [u32; 28672] {
     let bytes = include_bytes!("data/tables.bin");
-    let mut out = [0u32; 29440];
+    let mut out = [0u32; 28672];
     let mut i = 0;
     while i < out.len() {
         out[i] = u32::from_le_bytes([
@@ -16,9 +16,9 @@ const fn load_tables() -> [u32; 29440] {
     out
 }
 
-static TABLES: [u32; 29440] = load_tables();
+static TABLES: [u32; 28672] = load_tables();
 
 #[inline]
 pub fn table(address: u32, index: u32) -> u32 {
-    TABLES[((address - 0x5d01a8) / 4 + index) as usize]
+    TABLES[((address - 0x5d6170) / 4 + index) as usize]
 }

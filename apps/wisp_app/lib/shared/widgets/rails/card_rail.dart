@@ -71,7 +71,9 @@ class CardRail<T> extends StatefulWidget {
 }
 
 class _CardRailState<T> extends State<CardRail<T>> {
-  final ScrollController _controller = ScrollController();
+  final ScrollController _controller = ScrollController(
+    keepScrollOffset: false,
+  );
   final ValueNotifier<({bool canLeft, bool canRight, bool hovered})>
       _overlayNotifier = ValueNotifier<({bool canLeft, bool canRight, bool hovered})>(
         (canLeft: false, canRight: false, hovered: false),

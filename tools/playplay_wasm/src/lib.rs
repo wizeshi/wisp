@@ -108,20 +108,14 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
             return -3;
         }
     };
-    if let Err(e) = rt.init_cipher(&key) {
-        rt.reset();
-        set_error(e);
-        return -4;
-    }
-    let ctx = match rt.cipher_state() {
+    rt.reset();
+    let cipher = match Cipher::from_key(&key) {
         Ok(c) => c,
         Err(e) => {
-            rt.reset();
             set_error(e);
             return -4;
         }
     };
-    rt.reset();
     let mut handle = guard.next_handle;
     if handle <= 0 {
         handle = 1;
@@ -130,7 +124,7 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
         handle = handle.checked_add(1).unwrap_or(1);
     }
     guard.next_handle = handle.checked_add(1).unwrap_or(1);
-    guard.handles.insert(handle, Cipher::new(&ctx));
+    guard.handles.insert(handle, cipher);
     handle
 }
 
@@ -154,25 +148,12 @@ pub extern "C" fn cipher_decrypt(
         return -3;
     }
     let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
-    let CipherState {
-        runtime, handles, ..
-    } = &mut *guard;
-    let Some(cipher) = handles.get_mut(&handle) else {
+    let Some(cipher) = guard.handles.get_mut(&handle) else {
         set_error(format!("invalid cipher handle: {handle}"));
         return -4;
     };
-    let rt = match runtime.as_mut() {
-        Some(rt) => rt,
-        None => match PcodeRuntime::new() {
-            Ok(rt) => runtime.insert(rt),
-            Err(e) => {
-                set_error(e);
-                return -2;
-            }
-        },
-    };
     let buf = unsafe { slice::from_raw_parts_mut(buf_ptr, buf_len) };
-    if let Err(e) = cipher.decrypt(rt, offset as u64, buf) {
+    if let Err(e) = cipher.decrypt(offset as u64, buf) {
         set_error(e);
         return -5;
     }
@@ -200,7 +181,7 @@ mod tests {
 
     #[test]
     fn abi_reference_vector() {
-        let license = hex("0a10000102030405060708090a0b0c0d0e0f120401000000");
+        let license = hex("0a1014f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f");
         let handle = cipher_init(license.as_ptr(), license.len());
         assert!(handle > 0);
         let mut data: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
@@ -208,14 +189,14 @@ mod tests {
         assert_eq!(status, 0);
         assert_eq!(
             data,
-            hex("3bd34baac741ef271af190dd480e4a2463c9ebbd1c641c0df536e78130f4ab5d9a536252a40c7bb4e18bdc605752e613402d3244d96af6f13d896b1b87cb2556")
+            hex("4bffef38ce2cb20ea8209b6772a768e51d70bc9bc30c706352488b81ee31d15d799d0664caecebbeae65bde49554391b5cf7afc8f1b8348f857a7b91e11dd82e")
         );
         cipher_free(handle);
     }
 
     #[test]
     fn abi_piecewise_matches_whole() {
-        let license = hex("0a10000102030405060708090a0b0c0d0e0f120401000000");
+        let license = hex("0a1014f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f");
         let total = 65536usize;
         let original: Vec<u8> = (0..total).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
 
@@ -257,8 +238,8 @@ mod tests {
     #[test]
     fn abi_concurrent_interleaved_handles() {
         let licenses = [
-            hex("0a10000102030405060708090a0b0c0d0e0f120401000000"),
-            hex("0a10101112131415161718191a1b1c1d1e1f120401000000"),
+            hex("0a1014f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f"),
+            hex("0a10ffab10fbd495f27dc23a818acd1773aa12047089d549"),
             hex("0a10202122232425262728292a2b2c2d2e2f120401000000"),
         ];
         let total = 320_000usize;

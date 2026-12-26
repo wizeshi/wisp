@@ -1,8 +1,7 @@
-//! Clean-room P-code runtime for PlayPlay license key derivation and cipher setup.
+//! Clean-room P-code runtime for PlayPlay license key derivation.
 //!
-//! Resource format and cleanup routine ported from SpotiRip-Lossless
-//! `internal/spotifyclean/native` (CC BY-NC-SA 4.0). Only used opcodes of the
-//! nested bytecode VM are implemented in `nested.rs`.
+//! Resource format and response-chain runner ported from SpotiRip-Lossless
+//! `internal/spotifyclean/native` (CC BY-NC-SA 4.0, Spotify 1.3.12.2781).
 
 use flate2::read::GzDecoder;
 use std::collections::HashMap;
@@ -11,16 +10,21 @@ use std::sync::{Arc, OnceLock};
 
 const K_IMAGE_HEAP: u64 = 0x4000_0000;
 const K_HEAP_SIZE: u64 = 0x0100_0000;
-const K_STACK: u64 = 0x8000_0000;
 const K_STUB: u64 = 0x5000_0000;
 const K_STOP: u64 = 0x5010_0000;
-const K_HANDLER: u64 = 0x1626_2c0;
-const K_RESULT: u64 = 0x1627_05a;
-const K_CIPHER_INIT: u64 = 0x251b_de0;
-const K_SEEK_CIPHER: u64 = 0x251b_e40;
-const K_TRANSFORM_CIPHER: u64 = 0x251c_040;
+const K_FIND_OBJECT: u64 = 0x5020_0000;
+const K_DERIVE_ENTRY: u64 = 0x170_5140;
+const K_RESULT: u64 = 0x16d_8841;
+const K_MODULE_SIZE: u64 = 0x3da_9fc0;
 const K_PAGE: u64 = 4096;
 const K_INSTRUCTION_LIMIT: u64 = 200_000_000;
+const K_CHAIN_ENTRY: u64 = 0x16d_7385;
+const K_CHAIN_STACK: u64 = 0x7e00_0000_0000;
+const K_CHAIN_THREAD: u64 = K_CHAIN_STACK + 0x3850;
+const K_CHAIN_CONTEXT: u64 = 0x7f00_0000_0000;
+const K_CHAIN_BUFFER: u64 = K_CHAIN_CONTEXT + 0x1000;
+const K_CHAIN_BLOCK: u64 = K_CHAIN_CONTEXT + 0x2000;
+const K_CHAIN_ARENA: u64 = 0x200_0000;
 
 const ENTROPY: [u8; 24] = [
     0xb5, 0x6b, 0x01, 0xb4, 0xc0, 0x6c, 0x97, 0xbc, 0x6b, 0xc4, 0x31, 0x82, 0x72, 0xd3, 0xdc, 0x16,
@@ -79,6 +83,88 @@ fn float_bits(value: f64, size: u8) -> u128 {
     } else {
         (value as f32).to_bits() as u128
     }
+}
+
+#[inline]
+fn is_nan32(bits: u32) -> bool {
+    (bits & 0x7f80_0000) == 0x7f80_0000 && (bits & 0x007f_ffff) != 0
+}
+
+#[inline]
+fn is_nan64(bits: u64) -> bool {
+    (bits & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000
+        && (bits & 0x000f_ffff_ffff_ffff) != 0
+}
+
+fn float_add_bits(a: u128, b: u128, size: u8) -> u128 {
+    if size == 4 {
+        let x = low(a) as u32;
+        let y = low(b) as u32;
+        if is_nan32(x) {
+            return (x | 0x0040_0000) as u128;
+        }
+        if is_nan32(y) {
+            return (y | 0x0040_0000) as u128;
+        }
+        return (f32::from_bits(x) + f32::from_bits(y)).to_bits() as u128;
+    }
+    let x = low(a);
+    let y = low(b);
+    if is_nan64(x) {
+        return (x | 0x0008_0000_0000_0000) as u128;
+    }
+    if is_nan64(y) {
+        return (y | 0x0008_0000_0000_0000) as u128;
+    }
+    (f64::from_bits(x) + f64::from_bits(y)).to_bits() as u128
+}
+
+fn float_sub_bits(a: u128, b: u128, size: u8) -> u128 {
+    if size == 4 {
+        let x = low(a) as u32;
+        let y = low(b) as u32;
+        if is_nan32(x) {
+            return (x | 0x0040_0000) as u128;
+        }
+        if is_nan32(y) {
+            return (y | 0x0040_0000) as u128;
+        }
+        return (f32::from_bits(x) - f32::from_bits(y)).to_bits() as u128;
+    }
+    let x = low(a);
+    let y = low(b);
+    if is_nan64(x) {
+        return (x | 0x0008_0000_0000_0000) as u128;
+    }
+    if is_nan64(y) {
+        return (y | 0x0008_0000_0000_0000) as u128;
+    }
+    (f64::from_bits(x) - f64::from_bits(y)).to_bits() as u128
+}
+
+fn float2float_bits(a: u128, from: u8, to: u8) -> u128 {
+    if from == to {
+        return a;
+    }
+    if from == 4 {
+        let x = low(a) as u32;
+        if is_nan32(x) {
+            let sign = (x as u64) & 0x8000_0000;
+            let mantissa = (x as u64) & 0x007f_ffff;
+            return ((sign << 32) | 0x7ff0_0000_0000_0000 | ((mantissa | 0x0040_0000) << 29))
+                as u128;
+        }
+        return (f32::from_bits(x) as f64).to_bits() as u128;
+    }
+    let x = low(a);
+    if is_nan64(x) {
+        let sign = x & 0x8000_0000_0000_0000;
+        let mantissa = x & 0x000f_ffff_ffff_ffff;
+        return ((sign >> 32)
+            | 0x7f80_0000
+            | (((mantissa | 0x0008_0000_0000_0000) >> 29) as u32 as u64)) as u128;
+    }
+    (f64::from_bits(x) as f32).to_bits() as u128
 }
 
 #[derive(Clone, Copy, Default)]
@@ -241,8 +327,8 @@ impl NodeIds {
                 let space = key[0];
                 let size = key[1];
                 let offset = u64::from_le_bytes(key[2..10].try_into().unwrap());
-                if space > SPACE_UNIQUE || !matches!(size, 0 | 1 | 2 | 4 | 8 | 16) {
-                    return Err("invalid operand".into());
+                if space > SPACE_UNIQUE || size > 16 {
+                    return Err(format!("invalid operand: space={space} size={size}"));
                 }
                 let next = u16::try_from(nodes.len()).map_err(|_| "too many distinct operands")?;
                 nodes.push(Varnode { space, size, offset });
@@ -299,7 +385,7 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
                 opcode = head[0];
                 inputs = head[1];
             }
-            if opcode > 46 || inputs > 3 {
+            if opcode > 49 || inputs > 3 {
                 return Err("invalid operation".into());
             }
             let operands = input.take(10 * (inputs as usize + 1))?;
@@ -532,20 +618,17 @@ impl BaseMemory {
     }
 
     #[inline]
-    fn find(&self, address: u64, size: u64) -> Result<usize, String> {
-        let end = address
-            .checked_add(size)
-            .ok_or_else(|| "address overflow".to_string())?;
-        let idx = self.segments.partition_point(|s| s.start <= address);
+    fn find_page(&self, page_addr: u64) -> Option<usize> {
+        let idx = self.segments.partition_point(|s| s.start <= page_addr);
         if idx == 0 {
-            return Err(format!("invalid memory access at {address:#x} ({size} bytes)"));
+            return None;
         }
-        let i = idx - 1;
-        let seg = &self.segments[i];
-        if end > seg.start + (seg.pages as u64) * K_PAGE {
-            return Err(format!("invalid memory access at {address:#x} ({size} bytes)"));
+        let seg = &self.segments[idx - 1];
+        if page_addr >= seg.start + (seg.pages as u64) * K_PAGE {
+            return None;
         }
-        Ok(i)
+        let page_idx = ((page_addr - seg.start) / K_PAGE) as usize;
+        Some(seg.offset + page_idx * PAGE_RECORD)
     }
 }
 
@@ -561,13 +644,23 @@ fn base_memory() -> Result<Arc<BaseMemory>, String> {
 
 pub(crate) struct Memory {
     base: Arc<BaseMemory>,
+    zero_ranges: Vec<(u64, u64)>,
     dirty_pages: HashMap<u64, Box<[u8; K_PAGE as usize]>>,
 }
 
 impl Memory {
     fn from_base(base: Arc<BaseMemory>) -> Self {
+        let chain_stack_start = K_CHAIN_STACK - 0x20_0000;
+        let chain_stack_end = (K_CHAIN_THREAD + 0x1_0000 + 0xfff) & !0xfff;
+        let chain_ctx_start = K_CHAIN_CONTEXT - 0x1000;
+        let chain_ctx_end = K_CHAIN_CONTEXT + K_CHAIN_ARENA;
         Self {
             base,
+            zero_ranges: vec![
+                (K_IMAGE_HEAP, K_IMAGE_HEAP + K_HEAP_SIZE),
+                (chain_stack_start, chain_stack_end),
+                (chain_ctx_start, chain_ctx_end),
+            ],
             dirty_pages: HashMap::new(),
         }
     }
@@ -575,6 +668,14 @@ impl Memory {
     #[cfg(test)]
     fn from_image(image: Vec<u8>) -> Result<Self, String> {
         Ok(Self::from_base(Arc::new(BaseMemory::from_image(image)?)))
+    }
+
+    #[inline]
+    fn in_zero_range(&self, page_addr: u64) -> bool {
+        let end = page_addr.saturating_add(K_PAGE);
+        self.zero_ranges
+            .iter()
+            .any(|&(start, stop)| page_addr >= start && end <= stop)
     }
 
     fn reset(&mut self) {
@@ -586,7 +687,6 @@ impl Memory {
         if out.is_empty() {
             return Ok(());
         }
-        let seg = &self.base.segments[self.base.find(address, out.len() as u64)?];
         let mut cur = address;
         let mut done = 0;
         while done < out.len() {
@@ -595,13 +695,19 @@ impl Memory {
             let chunk = (K_PAGE as usize - within).min(out.len() - done);
             if let Some(page) = self.dirty_pages.get(&page_addr) {
                 out[done..done + chunk].copy_from_slice(&page[within..within + chunk]);
-            } else {
-                let page_idx = ((page_addr - seg.start) / K_PAGE) as usize;
-                let src = seg.offset + page_idx * PAGE_RECORD + within;
+            } else if let Some(page_src) = self.base.find_page(page_addr) {
+                let src = page_src + within;
                 out[done..done + chunk].copy_from_slice(&self.base.data[src..src + chunk]);
+            } else if self.in_zero_range(page_addr) {
+                out[done..done + chunk].fill(0);
+            } else {
+                return Err(format!(
+                    "invalid memory access at {address:#x} ({} bytes)",
+                    out.len()
+                ));
             }
             done += chunk;
-            cur += chunk as u64;
+            cur = cur.checked_add(chunk as u64).ok_or_else(|| "address overflow".to_string())?;
         }
         Ok(())
     }
@@ -610,26 +716,31 @@ impl Memory {
         if data.is_empty() {
             return Ok(());
         }
-        let seg_idx = self.base.find(address, data.len() as u64)?;
-        let seg_start = self.base.segments[seg_idx].start;
-        let seg_offset = self.base.segments[seg_idx].offset;
         let mut cur = address;
         let mut done = 0;
         while done < data.len() {
             let page_addr = cur & !(K_PAGE - 1);
             let within = (cur & (K_PAGE - 1)) as usize;
             let chunk = (K_PAGE as usize - within).min(data.len() - done);
-            let base_data = &self.base.data;
-            let page = self.dirty_pages.entry(page_addr).or_insert_with(|| {
-                let page_idx = ((page_addr - seg_start) / K_PAGE) as usize;
-                let page_src = seg_offset + page_idx * PAGE_RECORD;
-                let mut copy = Box::new([0u8; K_PAGE as usize]);
-                copy.copy_from_slice(&base_data[page_src..page_src + K_PAGE as usize]);
-                copy
-            });
+            if !self.dirty_pages.contains_key(&page_addr) {
+                let copy = if let Some(page_src) = self.base.find_page(page_addr) {
+                    let mut buf = Box::new([0u8; K_PAGE as usize]);
+                    buf.copy_from_slice(&self.base.data[page_src..page_src + K_PAGE as usize]);
+                    buf
+                } else if self.in_zero_range(page_addr) {
+                    Box::new([0u8; K_PAGE as usize])
+                } else {
+                    return Err(format!(
+                        "invalid memory access at {address:#x} ({} bytes)",
+                        data.len()
+                    ));
+                };
+                self.dirty_pages.insert(page_addr, copy);
+            }
+            let page = self.dirty_pages.get_mut(&page_addr).unwrap();
             page[within..within + chunk].copy_from_slice(&data[done..done + chunk]);
             done += chunk;
-            cur += chunk as u64;
+            cur = cur.checked_add(chunk as u64).ok_or_else(|| "address overflow".to_string())?;
         }
         Ok(())
     }
@@ -681,7 +792,6 @@ pub(crate) struct PcodeRuntime {
     base: u64,
     fsbase: u64,
     heap: u64,
-    cipher: u64,
     pc: u64,
     entropy_offset: usize,
     entropy_override: Vec<u8>,
@@ -703,7 +813,6 @@ impl PcodeRuntime {
             base,
             fsbase,
             heap,
-            cipher: 0,
             pc: 0,
             entropy_offset: 0,
             entropy_override: Vec::new(),
@@ -716,12 +825,19 @@ impl PcodeRuntime {
 
     pub(crate) fn reset(&mut self) {
         self.heap = self.memory.base.initial_heap;
-        self.cipher = 0;
+        self.fsbase = self.memory.base.fsbase;
         self.pc = 0;
         self.entropy_offset = 0;
         self.entropy_override.clear();
         self.registers.fill(0);
         self.memory.reset();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_entropy(&mut self, data: &[u8]) {
+        self.entropy_override.clear();
+        self.entropy_override.extend_from_slice(data);
+        self.entropy_offset = 0;
     }
 
     fn reg64(&self, offset: usize) -> u64 {
@@ -739,7 +855,7 @@ impl PcodeRuntime {
             .map(|i| self.imports[i].1)
     }
 
-    fn allocate(&mut self, size: u64) -> Result<u64, String> {
+    fn allocate(&mut self, size: u64, zeroed: bool) -> Result<u64, String> {
         self.heap = (self.heap + 15) & !15;
         let result = self.heap;
         let increment = if size == 0 { 1 } else { size };
@@ -750,22 +866,114 @@ impl PcodeRuntime {
         if self.heap > K_IMAGE_HEAP + K_HEAP_SIZE {
             return Err("heap exhausted".into());
         }
+        if zeroed && size > 0 {
+            let zeros = vec![0u8; size as usize];
+            self.memory.write(result, &zeros)?;
+        }
         Ok(result)
     }
 
-    fn prepare_thread(&mut self) -> Result<(), String> {
+    fn prepare_chain(&mut self, response: &[u8]) -> Result<(), String> {
+        let rdi = K_CHAIN_CONTEXT + 0x1_0000;
+        let rsi = K_CHAIN_CONTEXT + 0x100_0000;
+        let entry_registers: [u64; 16] = [
+            K_CHAIN_CONTEXT,
+            0x10,
+            K_CHAIN_CONTEXT,
+            rsi - 0x18,
+            K_CHAIN_STACK,
+            K_CHAIN_CONTEXT + 0x101_0000,
+            rsi,
+            rdi,
+            4,
+            K_CHAIN_CONTEXT + 0x100_8000,
+            0x40,
+            0x40,
+            K_CHAIN_CONTEXT - 0x48,
+            K_CHAIN_CONTEXT + 0x102_0000,
+            rdi,
+            rsi,
+        ];
+        self.memory.write_u64(K_CHAIN_THREAD, K_CHAIN_THREAD)?;
+        self.memory.write_u64(K_CHAIN_THREAD - 0x40, K_CHAIN_BLOCK)?;
+        self.memory.write_u8(K_CHAIN_CONTEXT, 0x21)?;
+        self.memory.write_u64(K_CHAIN_CONTEXT + 8, 24)?;
+        self.memory.write_u64(K_CHAIN_CONTEXT + 0x10, K_CHAIN_BUFFER)?;
+        self.memory.write(K_CHAIN_BUFFER, response)?;
+
+        const REG_OFFSETS: [usize; 16] = [
+            0x0, 0x8, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x80, 0x88, 0x90, 0x98, 0xa0, 0xa8, 0xb0,
+            0xb8,
+        ];
+        for (offset, value) in REG_OFFSETS.into_iter().zip(entry_registers) {
+            self.set_reg64(offset, value);
+        }
+        self.fsbase = K_CHAIN_THREAD;
         self.set_reg64(0x110, self.fsbase);
-        self.memory.write_u64(self.fsbase, self.fsbase)?;
-        self.memory
-            .write_u64(self.fsbase + 0x28, 0x3736_3534_3332_3130)?;
         self.registers[0x1090..0x1094].copy_from_slice(&0x1f80u32.to_le_bytes());
+        self.registers[0x204] = 1;
+        self.registers[0x209] = 1;
+        self.set_reg64(0x280, 0x212);
         Ok(())
     }
 
     fn return_external(&mut self, value: u64) -> Result<(), String> {
         let stack = self.reg64(0x20);
         let destination = self.memory.read_u64(stack)?;
+        for offset in [0x8, 0x10, 0x30, 0x38, 0x80, 0x88, 0x90, 0x98] {
+            self.set_reg64(offset, 0);
+        }
         self.set_reg64(0, value);
+        self.set_reg64(0x20, stack + 8);
+        self.pc = destination;
+        Ok(())
+    }
+
+    fn emulate_find_object(&mut self) -> Result<(), String> {
+        let result = self.reg64(0x30);
+        let address = self.reg64(0x38);
+        if address < self.base || address >= self.base + K_MODULE_SIZE {
+            return Err(format!("object lookup outside the module at {address:#x}"));
+        }
+        let magic = self.memory.read_u32(self.base)?;
+        if magic != 0x464c_457f {
+            return Err("module image has no ELF header".into());
+        }
+        let offset = self.memory.read_u64(self.base + 0x20)?;
+        let entry_size = self.memory.read_u16(self.base + 0x36)?;
+        let count = self.memory.read_u16(self.base + 0x38)?;
+        let mut eh_frame = 0u64;
+        let mut eh_frame_hdr = 0u64;
+        let mut header_size = 0u64;
+        for index in 0..count {
+            let entry = self.base + offset + (index as u64) * (entry_size as u64);
+            let kind = self.memory.read_u32(entry)?;
+            let vaddr = self.memory.read_u64(entry + 0x10)?;
+            let filesz = self.memory.read_u64(entry + 0x20)?;
+            if kind == 0x6474_e550 {
+                eh_frame = self.base + vaddr;
+            } else if kind == 0x6474_e551 {
+                eh_frame_hdr = self.base + vaddr;
+                header_size = filesz;
+            }
+        }
+        let fields: [u64; 7] = [
+            0,
+            self.base,
+            self.base + K_MODULE_SIZE,
+            0,
+            eh_frame,
+            eh_frame_hdr,
+            header_size,
+        ];
+        for (i, field) in fields.into_iter().enumerate() {
+            self.memory.write_u64(result + (i as u64) * 8, field)?;
+        }
+        let stack = self.reg64(0x20);
+        let destination = self.memory.read_u64(stack)?;
+        self.set_reg64(0x0, 0);
+        self.set_reg64(0x10, self.base + K_MODULE_SIZE);
+        self.set_reg64(0x90, result);
         self.set_reg64(0x20, stack + 8);
         self.pc = destination;
         Ok(())
@@ -793,15 +1001,15 @@ impl PcodeRuntime {
                 self.return_external(first)
             }
             "malloc" | "realloc" => {
-                let ptr = self.allocate(first)?;
+                let ptr = self.allocate(first, false)?;
                 self.return_external(ptr)
             }
             "aligned_alloc" => {
-                let ptr = self.allocate(second)?;
+                let ptr = self.allocate(second, false)?;
                 self.return_external(ptr)
             }
             "calloc" => {
-                let ptr = self.allocate(first.wrapping_mul(second))?;
+                let ptr = self.allocate(first.wrapping_mul(second), true)?;
                 self.return_external(ptr)
             }
             "read" => {
@@ -842,32 +1050,10 @@ impl PcodeRuntime {
                 Err(format!("fatal external call: {name}"))
             }
             "open" => self.return_external(3),
+            "free" => self.return_external(8),
+            "dlsym" => self.return_external(K_FIND_OBJECT),
             _ => self.return_external(0),
         }
-    }
-
-    fn run_nested(&mut self) -> Result<bool, String> {
-        let variant = self.pc.wrapping_sub(self.base);
-        if !matches!(
-            variant,
-            0x164e310 | 0x164e400 | 0x25ad720 | 0x25ad810
-        ) {
-            return Ok(false);
-        }
-        let source = self.reg64(0x38);
-        let length = self.reg64(0x30) as usize;
-        let state = self.reg64(0x10);
-        if length > 1_000_000 {
-            return Err("nested program too large".into());
-        }
-        let mut encoded = vec![0u8; length];
-        self.memory.read(source, &mut encoded)?;
-        super::nested::run(variant, &encoded, state, &mut self.memory)?;
-        let stack = self.reg64(0x20);
-        let destination = self.memory.read_u64(stack)?;
-        self.set_reg64(0x20, stack + 8);
-        self.pc = destination;
-        Ok(true)
     }
 
     fn get(&self, node: &Varnode) -> Result<u128, String> {
@@ -1146,6 +1332,9 @@ impl PcodeRuntime {
                 44 => result = (as_f64(a, inputs[0].size) == as_f64(b, inputs[1].size)) as u128,
                 45 => result = (as_f64(a, inputs[0].size) < as_f64(b, inputs[1].size)) as u128,
                 46 => result = as_f64(a, inputs[0].size).is_nan() as u128,
+                47 => result = float_add_bits(a, b, size),
+                48 => result = float_sub_bits(a, b, size),
+                49 => result = float2float_bits(a, inputs[0].size, size),
                 _ => return Err(format!("unsupported opcode {}", op.opcode)),
             }
             if !matches!(op.opcode, 3..=8 | 2) && op.output.space != SPACE_NONE {
@@ -1157,48 +1346,32 @@ impl PcodeRuntime {
         Ok(())
     }
 
-    fn run(&mut self, start: u64, want_result: bool) -> Result<Option<[u8; 28]>, String> {
+    fn run(&mut self, start: u64) -> Result<[u8; 28], String> {
         self.pc = start;
+        let mut key_address = 0u64;
         let program = program()?;
         let prog = &*program;
-        let trace_limit: u64 = std::env::var("PCODE_TRACE")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-        let events = std::env::var_os("PCODE_EVENTS").is_some();
-        for step in 0..K_INSTRUCTION_LIMIT {
-            if step < trace_limit {
-                eprintln!("PC {:x}", self.pc);
-            }
-            if events {
-                let rva = self.pc.wrapping_sub(self.base);
-                if matches!(rva, 0x164e310 | 0x164e400 | 0x25ad720 | 0x25ad810) {
-                    eprintln!(
-                        "EVENT nested step={} rva={:x} rcx={:x} rdx={:x} r8={:x}",
-                        step, rva, self.reg64(0x38), self.reg64(0x30), self.reg64(0x10)
-                    );
-                }
-                if (K_STUB..K_STOP).contains(&self.pc) {
-                    eprintln!(
-                        "EVENT external step={} pc={:x} name={} rcx={:x} rdx={:x} r8={:x}",
-                        step, self.pc, self.external(self.pc).unwrap_or("?"), self.reg64(0x38), self.reg64(0x30), self.reg64(0x10)
-                    );
-                }
-            }
+        for _step in 0..K_INSTRUCTION_LIMIT {
             if self.pc == K_STOP {
-                return Ok(None);
+                return Err("PlayPlay derive stopped without returning a result".into());
             }
-            if want_result && self.pc == self.base + K_RESULT {
-                let stack = self.reg64(0x20);
+            if self.pc == self.base + K_DERIVE_ENTRY {
+                key_address = self.reg64(0x10);
+            }
+            if self.pc == self.base + K_RESULT {
+                if key_address == 0 {
+                    return Err("the derivation did not provide a key address".into());
+                }
                 let mut result = [0u8; 28];
-                self.memory.read(stack + 0x10d0, &mut result)?;
-                return Ok(Some(result));
+                self.memory.read(key_address, &mut result)?;
+                return Ok(result);
+            }
+            if self.pc == K_FIND_OBJECT {
+                self.emulate_find_object()?;
+                continue;
             }
             if (K_STUB..K_STOP).contains(&self.pc) {
                 self.run_external()?;
-                continue;
-            }
-            if self.run_nested()? {
                 continue;
             }
             let Some(idx) = program.find(self.pc) else {
@@ -1218,87 +1391,8 @@ impl PcodeRuntime {
         if response.len() != 24 {
             return Err("expected a 24-byte PlayPlay response".into());
         }
-        let input = self.allocate(24)?;
-        let string = self.allocate(24)?;
-        let first = self.allocate(4096)?;
-        let second = self.allocate(4096)?;
-        self.memory.write(input, response)?;
-        self.memory.write_u64(string, 33)?;
-        self.memory.write_u64(string + 8, 24)?;
-        self.memory.write_u64(string + 16, input)?;
-        self.memory.write_u32(second + 0x68, 1)?;
-        let stack = K_STACK + 0x1f0000;
-        self.memory.write_u64(stack, K_STOP)?;
-        self.set_reg64(0x20, stack);
-        self.set_reg64(0x38, first);
-        self.set_reg64(0x30, second);
-        self.set_reg64(0x10, string);
-        self.prepare_thread()?;
+        self.prepare_chain(response)?;
         self.entropy_offset = 0;
-        self.run(self.base + K_HANDLER, true)?
-            .ok_or_else(|| "PlayPlay derive returned no result".into())
-    }
-
-    pub(crate) fn init_cipher(&mut self, key: &[u8; 28]) -> Result<(), String> {
-        let context = self.allocate(0x400)?;
-        let input = self.allocate(28)?;
-        self.memory.write(input, key)?;
-        let stack = K_STACK + 0x1e0000;
-        self.memory.write_u64(stack, K_STOP)?;
-        self.set_reg64(0x20, stack);
-        self.set_reg64(0x38, context);
-        self.set_reg64(0x30, input);
-        self.prepare_thread()?;
-        self.run(self.base + K_CIPHER_INIT, false)?;
-        self.cipher = context;
-        Ok(())
-    }
-
-    pub(crate) fn cipher_state(&self) -> Result<[u8; 784], String> {
-        if self.cipher == 0 {
-            return Err("cipher is not initialized".into());
-        }
-        let mut state = [0u8; 0x310];
-        self.memory.read(self.cipher, &mut state)?;
-        Ok(state)
-    }
-
-    pub(crate) fn set_cipher_state(&mut self, state: &[u8; 784]) -> Result<(), String> {
-        if self.cipher == 0 {
-            self.cipher = self.allocate(0x400)?;
-        }
-        self.memory.write(self.cipher, state)?;
-        Ok(())
-    }
-
-    pub(crate) fn seek_cipher(&mut self, block: u64) -> Result<(), String> {
-        if self.cipher == 0 {
-            return Err("cipher is not initialized".into());
-        }
-        let stack = K_STACK + 0x1e0000;
-        self.memory.write_u64(stack, K_STOP)?;
-        self.set_reg64(0x20, stack);
-        self.set_reg64(0x38, self.cipher);
-        self.set_reg64(0x30, block << 4);
-        self.set_reg64(0x10, 0);
-        self.set_reg64(0x8, 0);
-        self.set_reg64(0x80, 0);
-        self.prepare_thread()?;
-        self.run(self.base + K_SEEK_CIPHER, false)?;
-        Ok(())
-    }
-
-    pub(crate) fn transform_cipher(&mut self) -> Result<(), String> {
-        if self.cipher == 0 {
-            return Err("cipher is not initialized".into());
-        }
-        let stack = K_STACK + 0x1e0000;
-        self.memory.write_u64(stack, K_STOP)?;
-        self.set_reg64(0x20, stack);
-        self.set_reg64(0x38, self.cipher + 0xc);
-        self.set_reg64(0x30, self.cipher + 0x2f4);
-        self.prepare_thread()?;
-        self.run(self.base + K_TRANSFORM_CIPHER, false)?;
-        Ok(())
+        self.run(self.base + K_CHAIN_ENTRY)
     }
 }

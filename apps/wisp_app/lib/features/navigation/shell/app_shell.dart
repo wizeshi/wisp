@@ -727,6 +727,7 @@ class _DesktopLibraryExpandHostState extends State<DesktopLibraryExpandHost>
                           maxHeight: maxHeight,
                           child: FadeTransition(
                             opacity: _fadeAnimation,
+                            alwaysIncludeSemantics: true,
                             child: Transform.translate(
                               offset: Offset((1 - t) * -14, 0),
                               child: _expandedChild ??= RepaintBoundary(

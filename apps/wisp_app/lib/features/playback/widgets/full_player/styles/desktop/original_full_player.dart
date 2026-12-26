@@ -528,6 +528,7 @@ class _OriginalDesktopFullScreenPlayerState
               child: AnimatedOpacity(
                 opacity: visible ? 1 : 0,
                 duration: const Duration(milliseconds: 220),
+                alwaysIncludeSemantics: true,
                 child: child,
               ),
             ),
@@ -1481,6 +1482,7 @@ class _AutoHideOriginalPlayerBarState
         child: AnimatedOpacity(
           opacity: _visible ? 1 : 0,
           duration: const Duration(milliseconds: 220),
+          alwaysIncludeSemantics: true,
           child: TickerMode(
             enabled: _visible,
             child: const RepaintBoundary(child: WispPlayerBar()),
