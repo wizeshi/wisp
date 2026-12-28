@@ -47,12 +47,31 @@ class _PlayerBarTopProgressBarState
     final coordinator = context.read<PlaybackCoordinator>();
     final player = context.read<global_audio_player.WispAudioHandler>();
 
-    return Selector<global_audio_player.WispAudioHandler, ({Duration duration, bool isLoading})>(
+    return Selector<global_audio_player.WispAudioHandler, ({Duration duration, bool isLoading, bool isNarration})>(
       selector: (context, p) => (
         duration: p.duration,
         isLoading: p.isLoading || p.isBuffering,
+        isNarration: p.currentTrack?.isNarration ?? false,
       ),
       builder: (context, meta, child) {
+        if (meta.isNarration) {
+          return RepaintBoundary(
+            child: SizedBox(
+              height: 14,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  height: 3,
+                  width: double.infinity,
+                  child: LinearProgressIndicator(
+                    backgroundColor: context.colors.borderSubtle,
+                    valueColor: AlwaysStoppedAnimation<Color>(activeColor),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         final prefState = context.select<
           PreferencesProvider,
           ({

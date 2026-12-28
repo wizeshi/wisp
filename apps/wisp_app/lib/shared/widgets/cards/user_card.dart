@@ -9,9 +9,7 @@ import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'generic_card.dart';
 
 String userSubtitle(GenericSimpleUser user) {
-  final uri = user.profileUrl ?? '';
-  final isArtist = uri.startsWith('spotify:artist:');
-  if (isArtist) {
+  if (user.isArtist) {
     return 'Artist';
   }
   if (user.isFollowed == true) {
@@ -71,10 +69,7 @@ class UserCard extends StatelessWidget {
     );
   }
 
-  bool get _isArtist {
-    final uri = user.profileUrl ?? '';
-    return uri.startsWith('spotify:artist:');
-  }
+  bool get _isArtist => user.isArtist;
 
   void _onTap(BuildContext context) {
     if (_isArtist) {

@@ -8,6 +8,7 @@ var DEALER_BASE = 'wss://dealer.g2.spotify.com:443/';
 var SPOTIFY_DESKTOP_VERSION = '1.3.14.3042';
 var SPOTIFY_USER_AGENT = 'Spotify/' + SPOTIFY_DESKTOP_VERSION;
 var SPOTIFY_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
+var SPOTIFY_DJ_PLAYLIST_ID = '37i9dQZF1EYkqdzj48dyYq';
 var BASE62_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 var DEVICE_TYPE_NAMES = {
@@ -233,6 +234,103 @@ function isValidSpotifyItemUri(uri) {
   var id = uri.slice(idx + 1);
   if (prefix !== 'spotify:track' && prefix !== 'spotify:episode') return false;
   return id.length === 22 && /^[A-Za-z0-9]+$/.test(id);
+}
+
+function formatSpotifyTrackUri(trackOrId, source) {
+  if (!trackOrId) return '';
+  if (typeof trackOrId === 'object') {
+    if (trackOrId.uri && isValidSpotifyItemUri(trackOrId.uri)) {
+      return trackOrId.uri;
+    }
+    var objId = trackOrId.id ? String(trackOrId.id).trim() : '';
+    var objSrc = trackOrId.source ? String(trackOrId.source).trim().toLowerCase() : '';
+    return formatSpotifyTrackUri(objId, objSrc);
+  }
+  var id = String(trackOrId).trim();
+  if (!id) return '';
+  if (isValidSpotifyItemUri(id)) return id;
+  var src = source ? String(source).trim().toLowerCase() : '';
+  if (!src || src === 'spotify') {
+    return 'spotify:track:' + id;
+  }
+  return '';
+}
+
+function expandSpotifyCollectionUri(uri) {
+  if (uri === 'spotify:collection' && _localUsername) {
+    return 'spotify:user:' + _localUsername + ':collection';
+  }
+  return uri;
+}
+
+function formatSpotifyContextUri(state) {
+  if (!state) return '';
+  var ctxSource = state.contextSource ? String(state.contextSource).trim().toLowerCase() : '';
+  var ctxType = state.contextType ? String(state.contextType).trim().toLowerCase() : '';
+  var ctxId = state.contextId ? String(state.contextId).trim() : '';
+  if (ctxType || ctxId) {
+    if (ctxSource && ctxSource !== 'spotify') return '';
+    if (ctxId.indexOf('spotify:') === 0 && ctxId.indexOf('spotify:local') !== 0 && ctxId.indexOf('PlaybackContextType.') < 0) {
+      return expandSpotifyCollectionUri(ctxId);
+    }
+    if (ctxType === 'liked_songs') {
+      return _localUsername ? ('spotify:user:' + _localUsername + ':collection') : 'spotify:collection';
+    }
+    if (ctxType === 'playlist') {
+      return ctxId ? ('spotify:playlist:' + ctxId) : '';
+    }
+    if (ctxType === 'album') {
+      return ctxId ? ('spotify:album:' + ctxId) : '';
+    }
+    if (ctxType === 'artist') {
+      return ctxId ? ('spotify:artist:' + ctxId) : '';
+    }
+    if (ctxType === 'dj') {
+      return 'spotify:playlist:' + (ctxId || SPOTIFY_DJ_PLAYLIST_ID);
+    }
+  }
+  var rawCtx = state.contextUri ? String(state.contextUri).trim() : '';
+  rawCtx = expandSpotifyCollectionUri(rawCtx);
+  if (rawCtx && rawCtx.indexOf('spotify:') === 0 && rawCtx.indexOf('spotify:local') !== 0 && rawCtx.indexOf('PlaybackContextType.') < 0) {
+    return rawCtx;
+  }
+  return '';
+}
+
+function parseSpotifyContextUri(uri) {
+  if (!uri || typeof uri !== 'string') return null;
+  var trimmed = uri.trim();
+  if (!trimmed) return null;
+  var lower = trimmed.toLowerCase();
+  if (lower === 'spotify:collection' || (lower.indexOf('spotify:user:') === 0 && lower.indexOf(':collection') === lower.length - ':collection'.length)) {
+    return {
+      contextType: 'liked_songs',
+      contextId: 'liked_songs',
+      contextSource: 'spotify',
+      contextName: 'Liked Songs'
+    };
+  }
+  if (trimmed.indexOf(SPOTIFY_DJ_PLAYLIST_ID) >= 0) {
+    return {
+      contextType: 'dj',
+      contextId: SPOTIFY_DJ_PLAYLIST_ID,
+      contextSource: 'spotify',
+      contextName: 'Spotify DJ'
+    };
+  }
+  var parts = trimmed.split(':');
+  if (parts.length >= 3 && parts[0].toLowerCase() === 'spotify') {
+    var kind = parts[parts.length - 2].toLowerCase();
+    var id = parts[parts.length - 1];
+    if (id && (kind === 'playlist' || kind === 'album' || kind === 'artist')) {
+      return {
+        contextType: kind,
+        contextId: id,
+        contextSource: 'spotify'
+      };
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -798,7 +896,7 @@ function spotifyImageUriToUrl(uri) {
 
 function encodeProvidedTrack(track, provider, index, contextUri) {
   var w = new ProtoWriter();
-  var uri = track.uri || ('spotify:track:' + track.id);
+  var uri = formatSpotifyTrackUri(track) || ('spotify:track:' + track.id);
   w.writeString(1, uri);
   w.writeString(2, provider + ':' + index);
   w.writeMapEntry(3, 'title', track.title || '');
@@ -843,7 +941,7 @@ function encodeTransferData(state, contextUri, trackUri, nowMs, contextIndex) {
   var nexts = state.nextTracks || [];
   for (var i = 0; i < nexts.length && i < 10; i++) {
     var nt = nexts[i];
-    var nUri = nt.uri || (nt.id ? 'spotify:track:' + nt.id : '');
+    var nUri = formatSpotifyTrackUri(nt);
     if (isValidSpotifyItemUri(nUri)) {
       queue.writeMessage(1, encodeContextTrack(nUri, 'queue:' + i));
     }
@@ -887,14 +985,9 @@ function encodePutStateRequest(reason, isActive, volumeRaw, localState) {
 
   if (isActive && localState && localState.track) {
     var t = localState.track;
-    var trackUri = t.uri || ('spotify:track:' + t.id);
-    var rawCtx = localState.contextUri || '';
-    if (rawCtx === 'spotify:collection' && _localUsername) {
-      rawCtx = 'spotify:user:' + _localUsername + ':collection';
-    }
-    var contextUri = (rawCtx && rawCtx.indexOf('spotify:') === 0 && rawCtx.indexOf('spotify:local') !== 0 && rawCtx.indexOf('PlaybackContextType.') < 0)
-      ? rawCtx
-      : trackUri;
+    var trackUri = formatSpotifyTrackUri(t);
+    var formattedCtx = formatSpotifyContextUri(localState);
+    var contextUri = formattedCtx || trackUri;
     var contextIndex = Math.max(0, Math.floor(Number(localState.contextIndex) || 0));
 
     if (!_sessionId || _lastContextUri !== contextUri) {
@@ -937,14 +1030,14 @@ function encodePutStateRequest(reason, isActive, volumeRaw, localState) {
     ps.writeMessage(16, encodeOptions(localState.shuffle, localState.repeatMode)); // options
     for (var p = 0; p < prevs.length && p < 5; p++) {
       var pt = prevs[p];
-      var pUri = pt.uri || (pt.id ? 'spotify:track:' + pt.id : '');
+      var pUri = formatSpotifyTrackUri(pt);
       if (isValidSpotifyItemUri(pUri)) {
         ps.writeMessage(19, encodeProvidedTrack(pt, 'context', Math.max(0, contextIndex - prevs.length + p), contextUri));
       }
     }
     for (var i = 0; i < nexts.length && i < 10; i++) {
       var nt = nexts[i];
-      var nUri = nt.uri || (nt.id ? 'spotify:track:' + nt.id : '');
+      var nUri = formatSpotifyTrackUri(nt);
       if (isValidSpotifyItemUri(nUri)) {
         ps.writeMessage(20, encodeProvidedTrack(nt, 'context', contextIndex + i + 1, contextUri));
       }
@@ -1403,7 +1496,16 @@ function normalizeIncomingCommand(cmd) {
       positionMs: Number(opts.seek_to) || 0,
       play: !opts.initially_paused
     };
-    if (contextUri) playPayload.contextUri = contextUri;
+    if (contextUri) {
+      playPayload.contextUri = contextUri;
+      var parsedPlayCtx = parseSpotifyContextUri(contextUri);
+      if (parsedPlayCtx) {
+        playPayload.contextType = parsedPlayCtx.contextType;
+        playPayload.contextId = parsedPlayCtx.contextId;
+        playPayload.contextSource = parsedPlayCtx.contextSource;
+        if (parsedPlayCtx.contextName) playPayload.contextName = parsedPlayCtx.contextName;
+      }
+    }
     if (trackUri) playPayload.trackUri = trackUri;
     if (trackUid) playPayload.trackUid = trackUid;
     if (trackIndex !== null && !isNaN(trackIndex)) playPayload.trackIndex = trackIndex;
@@ -1443,7 +1545,16 @@ function normalizeIncomingCommand(cmd) {
       positionMs: posMs,
       play: !paused
     };
-    if (ts.contextUri) transferPayload.contextUri = ts.contextUri;
+    if (ts.contextUri) {
+      transferPayload.contextUri = ts.contextUri;
+      var parsedTransferCtx = parseSpotifyContextUri(ts.contextUri);
+      if (parsedTransferCtx) {
+        transferPayload.contextType = parsedTransferCtx.contextType;
+        transferPayload.contextId = parsedTransferCtx.contextId;
+        transferPayload.contextSource = parsedTransferCtx.contextSource;
+        if (parsedTransferCtx.contextName) transferPayload.contextName = parsedTransferCtx.contextName;
+      }
+    }
     if (pb.currentTrack.uid) transferPayload.trackUid = pb.currentTrack.uid;
     var tsOpts = extractNormalizedOptions(ts.options);
     if (tsOpts) transferPayload.options = tsOpts;
@@ -1625,7 +1736,7 @@ async function publishLocalState(state) {
   }
   var s = state || {};
   var volRaw = Math.max(0, Math.min(65535, Math.round((Number(s.volume !== undefined ? s.volume : _lastVolumeRaw / 65535) || 0) * 65535)));
-  var hasSpotifyTrack = Boolean(s.track && (s.track.uri ? isValidSpotifyItemUri(s.track.uri) : (s.track.source === 'spotify' && s.track.id)));
+  var hasSpotifyTrack = Boolean(s.track && formatSpotifyTrackUri(s.track));
   var shouldBeActive = hasSpotifyTrack && (Boolean(s.isPlaying) || (Boolean(s.isPaused) && _isLocalActive));
 
   if (_isLocalActive && !shouldBeActive) {
@@ -1709,13 +1820,16 @@ async function sendCommand(cmdObj) {
     });
     return { ok: Boolean(r1.ok && r2.ok), status: r2.status || r1.status, error: r2.error || r1.error };
   } else if (action === 'play_context') {
-    var ctxUri = payload.contextUri ? String(payload.contextUri) : '';
+    var ctxUri = formatSpotifyContextUri(payload);
     var ctxObj = payload.context && typeof payload.context === 'object' && payload.context.uri
       ? payload.context
       : (ctxUri ? { uri: ctxUri, url: 'context://' + ctxUri } : {});
     var playOpts = { initially_paused: payload.play === false };
-    if (payload.trackUri) {
-      playOpts.skip_to = { track_uri: String(payload.trackUri) };
+    var targetTrackUri = payload.trackUri
+      ? String(payload.trackUri)
+      : formatSpotifyTrackUri(payload.trackId, payload.trackSource);
+    if (targetTrackUri) {
+      playOpts.skip_to = { track_uri: targetTrackUri };
     }
     commandBody = {
       endpoint: 'play',

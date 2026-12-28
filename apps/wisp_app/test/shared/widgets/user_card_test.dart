@@ -38,6 +38,7 @@ void main() {
         source: 'spotify',
         displayName: 'Dave',
         profileUrl: 'spotify:artist:12345',
+        isArtist: true,
         followerCount: 5000,
       );
       expect(userSubtitle(artistUser), 'Artist');

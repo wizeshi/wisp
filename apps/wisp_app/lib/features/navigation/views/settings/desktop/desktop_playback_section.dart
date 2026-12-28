@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
@@ -33,6 +34,8 @@ class DesktopPlaybackSection extends StatelessWidget {
         bool eqEnabled,
         List<double> eqBands,
         String eqPreset,
+        String djProvider,
+        bool autoSkipDJVoice,
       })
     >(
       (prefs) => (
@@ -45,6 +48,8 @@ class DesktopPlaybackSection extends StatelessWidget {
         eqEnabled: prefs.equalizerEnabled,
         eqBands: prefs.equalizerBands,
         eqPreset: prefs.equalizerPreset,
+        djProvider: prefs.preferredDJProvider,
+        autoSkipDJVoice: prefs.autoSkipDJVoice,
       ),
     );
 
@@ -252,6 +257,8 @@ class DesktopPlaybackSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 24),
+        _buildDJGroup(context, state.djProvider, state.autoSkipDJVoice),
+        const SizedBox(height: 24),
         DesktopSettingsGroup(
           title: 'YouTube',
           children: [
@@ -298,6 +305,65 @@ class DesktopPlaybackSection extends StatelessWidget {
               },
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDJGroup(
+    BuildContext context,
+    String preferredProvider,
+    bool autoSkipVoice,
+  ) {
+    final metadata = maybeReadProvider<MetadataManager>(context);
+    final djCartridges = metadata?.djCapableCartridges ?? const [];
+    final options = <DesktopDropdownOption<String>>[
+      const DesktopDropdownOption(value: 'auto', label: 'Auto (best available)'),
+      for (final c in djCartridges)
+        DesktopDropdownOption(
+          value: c.cartridgeId.toLowerCase(),
+          label: '${c.displayName} DJ',
+        ),
+      const DesktopDropdownOption(
+        value: 'builtin',
+        label: 'wisp DJ (Built-in)',
+      ),
+    ];
+    final selectedValue = options.any((o) => o.value == preferredProvider)
+        ? preferredProvider
+        : 'auto';
+
+    return DesktopSettingsGroup(
+      title: 'DJ',
+      children: [
+        DesktopSettingsActionRow(
+          title: 'DJ provider',
+          subtitle: 'Choose a cartridge DJ override or wisp\'s built-in DJ',
+          trailing: DesktopDropdownButton<String>(
+            value: selectedValue,
+            options: options,
+            onChanged: (value) async {
+              await context
+                  .read<PreferencesProvider>()
+                  .setPreferredDJProvider(value);
+            },
+          ),
+        ),
+        DesktopSettingsToggleRow(
+          title: 'Auto-skip DJ voice',
+          subtitle:
+              'Skip spoken DJ commentary while keeping transcripts in DJ chat',
+          value: autoSkipVoice,
+          onChanged: (value) async {
+            await context
+                .read<PreferencesProvider>()
+                .setAutoSkipDJVoice(value);
+            if (context.mounted) {
+              maybeReadProvider<WispAudioHandler>(
+                context,
+              )?.setAutoSkipDJVoice(value);
+            }
+          },
         ),
       ],
     );

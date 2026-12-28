@@ -313,7 +313,7 @@ const List<String> djSuggestionTemplates = [
   'Give me some {genre}',
 ];
 
-const List<String> detectedSpotifyGenres = [
+const List<String> defaultFallbackGenres = [
   'Alternative Pop',
   'Pop Rap',
   'Alternative Hip Hop',

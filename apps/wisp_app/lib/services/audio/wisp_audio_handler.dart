@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart' as audio_service;
@@ -154,6 +155,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   List<double> _equalizerBands = defaultEqualizerBands();
   bool _loudnessNormalizationEnabled = false;
   double _playbackSpeed = 1.0;
+  double _lastAppliedEngineRate = 1.0;
+  bool _lastAppliedEngineNarration = false;
+  bool _autoSkipDJVoice = false;
+  Future<bool> Function()? _djRefillHandler;
+  void Function(GenericSong track)? _onNarrationObserved;
+  final List<String> _tempNarrationFiles = [];
   bool _keepPositionBetweenRestarts = false;
   AudioQuality _preferredAudioQuality = AudioQuality.auto;
   ActiveTrackQualityInfo? _activeTrackQuality;
@@ -285,6 +292,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   List<double> get equalizerBands => List.unmodifiable(_equalizerBands);
   bool get loudnessNormalizationEnabled => _loudnessNormalizationEnabled;
   double get playbackSpeed => _playbackSpeed;
+  bool get autoSkipDJVoice => _autoSkipDJVoice;
+  bool get isCurrentTrackNarration => _currentTrack?.isNarration ?? false;
   bool get keepPositionBetweenRestarts => _keepPositionBetweenRestarts;
 
   double? get audioBitrate => _engineAudioBitrate;
@@ -351,21 +360,151 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _metadataManager = metadataManager;
   }
 
+  void bindDJHandlers({
+    Future<bool> Function()? refillHandler,
+    void Function(GenericSong track)? onNarrationObserved,
+  }) {
+    _djRefillHandler = refillHandler;
+    _onNarrationObserved = onNarrationObserved;
+  }
+
+  void setAutoSkipDJVoice(bool enabled) {
+    if (_autoSkipDJVoice == enabled) return;
+    _autoSkipDJVoice = enabled;
+    notifyListeners();
+  }
+
+  Future<bool> _tryRefillDJQueue() async {
+    final handler = _djRefillHandler;
+    if (handler != null) {
+      final handled = await handler();
+      if (handled) return true;
+    }
+    return await _tryAppendDJSimilarTracks();
+  }
+
+  void _maybeTriggerProactiveDJRefill() {
+    if (!isDJMode || _queue.isEmpty) return;
+    final remaining = _queue.length - 1 - _currentIndex;
+    if (remaining <= 7 && _djRefillHandler != null) {
+      unawaited(_djRefillHandler!());
+    }
+  }
+
+  Future<void> _syncNarrationEngineState(GenericSong track) async {
+    final isNarration = track.isNarration;
+    if (_lastAppliedEngineNarration != isNarration) {
+      _lastAppliedEngineNarration = isNarration;
+      await _engine.updateSettings(_buildEngineSettings());
+    }
+    final effectiveRate = isNarration ? 1.0 : _playbackSpeed;
+    if ((_lastAppliedEngineRate - effectiveRate).abs() >= 0.001) {
+      _lastAppliedEngineRate = effectiveRate;
+      _positionInterpolator.setPlaybackSpeed(
+        effectiveRate,
+        isPlaying: isPlaying,
+        isBuffering: isBuffering,
+        maxDuration: duration,
+      );
+      await _engine.setPlaybackRate(effectiveRate);
+    }
+  }
+
+  Future<void> skipDJSpeech() async {
+    if (_queue.isEmpty) return;
+    for (var i = _currentIndex + 1; i < _queue.length; i++) {
+      if (!_queue[i].isNarration) {
+        await skipToQueueItem(i);
+        return;
+      }
+    }
+    if (isDJMode) {
+      final appended = await _tryRefillDJQueue();
+      if (appended) {
+        for (var i = _currentIndex + 1; i < _queue.length; i++) {
+          if (!_queue[i].isNarration) {
+            await skipToQueueItem(i);
+            return;
+          }
+        }
+      }
+    }
+    await skipNext();
+  }
+
+  Future<String> _writeTempNarrationFile(String base64Audio) async {
+    final bytes = base64Decode(base64Audio);
+    final file = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}wisp_dj_${DateTime.now().microsecondsSinceEpoch}.mp3',
+    );
+    await file.writeAsBytes(bytes, flush: true);
+    _tempNarrationFiles.add(file.path);
+    _cleanupTempNarrationFiles(removeAll: false);
+    return file.path;
+  }
+
+  void _cleanupTempNarrationFiles({required bool removeAll}) {
+    final keepCount = removeAll ? 0 : 3;
+    while (_tempNarrationFiles.length > keepCount) {
+      final path = _tempNarrationFiles.removeAt(0);
+      try {
+        final f = File(path);
+        if (f.existsSync()) {
+          f.deleteSync();
+        }
+      } catch (_) {}
+    }
+  }
+
   List<AudioOutputDevice> get outputDevices => _availableOutputDevices;
   AudioOutputDevice? get activeOutputDevice => _activeOutputDevice;
 
+  /// Strips ephemeral DJ narration tracks and remaps [currentIndex] to the
+  /// nearest non-narration track.
+  ({List<GenericSong> queue, List<GenericSong> originalQueue, int index})
+  _stripNarrationFromQueues({bool includeOriginal = true}) {
+    final filteredQueue = <GenericSong>[];
+    int mappedIndex = -1;
+    for (var i = 0; i < _queue.length; i++) {
+      final t = _queue[i];
+      if (t.isNarration) continue;
+      if (mappedIndex == -1 && i >= _currentIndex) {
+        mappedIndex = filteredQueue.length;
+      }
+      filteredQueue.add(t);
+    }
+    if (filteredQueue.isEmpty) {
+      mappedIndex = 0;
+    } else if (mappedIndex < 0) {
+      mappedIndex = filteredQueue.length - 1;
+    }
+
+    final filteredOriginal = includeOriginal
+        ? _originalQueue.where((t) => !t.isNarration).toList(growable: false)
+        : const <GenericSong>[];
+    return (
+      queue: filteredQueue,
+      originalQueue: filteredOriginal,
+      index: mappedIndex,
+    );
+  }
+
+  /// Builds a clean queue snapshot with ephemeral DJ narration clips stripped
+  /// and [currentIndex] remapped to the nearest non-narration track.
   ConnectPlaybackSnapshot buildConnectSnapshot({
     bool includeOriginalQueue = true,
     bool includeResolvedYoutubeIds = true,
   }) {
+    final stripped = _stripNarrationFromQueues(
+      includeOriginal: includeOriginalQueue,
+    );
+
     return ConnectPlaybackSnapshot(
-      queue: List<GenericSong>.from(_queue),
-      originalQueue: includeOriginalQueue
-          ? List<GenericSong>.from(_originalQueue)
-          : const <GenericSong>[],
-      currentIndex: _currentIndex,
-      positionMs: position.inMilliseconds,
-      durationMs: duration.inMilliseconds,
+      queue: stripped.queue,
+      originalQueue: stripped.originalQueue,
+      currentIndex: stripped.index,
+      positionMs: isCurrentTrackNarration ? 0 : position.inMilliseconds,
+      durationMs: isCurrentTrackNarration ? 0 : duration.inMilliseconds,
       isPlaying: isPlaying,
       shuffleEnabled: _shuffleEnabled,
       repeatMode: _repeatMode.toString(),
@@ -373,7 +512,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       volume: _engineVolume,
       playbackSpeed: _playbackSpeed,
       resolvedYoutubeIds: includeResolvedYoutubeIds
-          ? getResolvedYoutubeIdsForTracks(_queue)
+          ? getResolvedYoutubeIdsForTracks(stripped.queue)
           : const <String, String>{},
     );
   }
@@ -654,6 +793,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _loudnessNormalizationEnabled =
         await PreferencesProvider.isLoudnessNormalizationEnabledStatic();
     _playbackSpeed = await PreferencesProvider.getPlaybackSpeedStatic();
+    _lastAppliedEngineRate = _playbackSpeed;
+    _autoSkipDJVoice =
+        await PreferencesProvider.isAutoSkipDJVoiceEnabledStatic();
     _preferredAudioQuality =
         await PreferencesProvider.getPreferredAudioQualityStatic();
     await _engine.updateSettings(_buildEngineSettings());
@@ -741,16 +883,27 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     });
   }
 
-  PlaybackEngineSettings _buildEngineSettings() => PlaybackEngineSettings(
-    gaplessEnabled: _gaplessPlaybackEnabled,
-    crossfadeEnabled: _crossfadeEnabled,
-    crossfadeDuration: Duration(
-      milliseconds: (_crossfadeDurationSeconds * 1000).round(),
-    ),
-    equalizerEnabled: _equalizerEnabled,
-    equalizerBands: _equalizerBands,
-    loudnessNormalizationEnabled: _loudnessNormalizationEnabled,
-  );
+  PlaybackEngineSettings _buildEngineSettings() {
+    final isNarration = isCurrentTrackNarration;
+    return PlaybackEngineSettings(
+      gaplessEnabled: _gaplessPlaybackEnabled,
+      crossfadeEnabled: isNarration ? false : _crossfadeEnabled,
+      crossfadeDuration: Duration(
+        milliseconds: (_crossfadeDurationSeconds * 1000).round(),
+      ),
+      equalizerEnabled: isNarration ? false : _equalizerEnabled,
+      equalizerBands: _equalizerBands,
+      loudnessNormalizationEnabled: _loudnessNormalizationEnabled,
+    );
+  }
+
+  @visibleForTesting
+  PlaybackEngineSettings buildEngineSettingsForTesting() =>
+      _buildEngineSettings();
+
+  @visibleForTesting
+  Future<void> syncNarrationEngineStateForTesting(GenericSong track) =>
+      _syncNarrationEngineState(track);
 
   // ENGINE WIRING
   //
@@ -1140,12 +1293,15 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (!isShortTrack && remaining > preloadLead) return;
 
     if (isDJMode && _currentIndex >= _queue.length - 1) {
-      unawaited(_tryAppendDJSimilarTracks());
+      unawaited(_tryRefillDJQueue());
+    } else {
+      _maybeTriggerProactiveDJRefill();
     }
 
     final nextIndex = _nextQueueIndex();
     if (nextIndex == null) return;
     final nextTrack = _queue[nextIndex];
+    if (_currentTrack!.isNarration || nextTrack.isNarration) return;
 
     if (_isPreloadReady(nextIndex, nextTrack)) return;
     if (_preloadFuture != null) return;
@@ -1247,6 +1403,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final nextIndex = _nextQueueIndex();
     if (nextIndex == null) return;
     final nextTrack = _queue[nextIndex];
+    if (_currentTrack!.isNarration || nextTrack.isNarration) return;
 
     _isCrossfadePending = true;
     unawaited(
@@ -1304,6 +1461,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _preloadedNextTrack = null;
     _currentIndex = nextIndex;
     _currentTrack = nextTrack;
+    if (nextTrack.isNarration) {
+      _onNarrationObserved?.call(nextTrack);
+    }
+    unawaited(_syncNarrationEngineState(nextTrack));
     _updateActiveQualityForTrack(nextTrack);
     _lastKnownDuration = nextTrack.durationSecs > 0
         ? Duration(seconds: nextTrack.durationSecs)
@@ -1322,6 +1483,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
     _saveQueue(queueChanged: false);
     _queueCaching(nextTrack);
+    _maybeTriggerProactiveDJRefill();
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: nextIndex));
     _maybeSchedulePreload(Duration.zero, _lastKnownDuration ?? duration);
 
@@ -1404,13 +1566,16 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         : 1.0;
     if ((_playbackSpeed - normalized).abs() < 0.001) return;
     _playbackSpeed = normalized;
-    _positionInterpolator.setPlaybackSpeed(
-      normalized,
-      isPlaying: isPlaying,
-      isBuffering: isBuffering,
-      maxDuration: duration,
-    );
-    await _engine.setPlaybackRate(normalized);
+    if (!isCurrentTrackNarration) {
+      _lastAppliedEngineRate = normalized;
+      _positionInterpolator.setPlaybackSpeed(
+        normalized,
+        isPlaying: isPlaying,
+        isBuffering: isBuffering,
+        maxDuration: duration,
+      );
+      await _engine.setPlaybackRate(normalized);
+    }
     _broadcastPlaybackState();
     notifyListeners();
   }
@@ -1649,21 +1814,23 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       if (_playlistPlaybackEnabled && _queue.isNotEmpty) {
         var nextIndex = _nextQueueIndex();
         if (nextIndex == null && isDJMode) {
-          await _tryAppendDJSimilarTracks();
+          await _tryRefillDJQueue();
           nextIndex = _nextQueueIndex();
         }
         if (nextIndex != null) {
           final nextTrack = _queue[nextIndex];
-          if (_isPreloadReady(nextIndex, nextTrack)) {
-            await _transitionToNext(token: token);
-            return;
-          }
+          if (!nextTrack.isNarration) {
+            if (_isPreloadReady(nextIndex, nextTrack)) {
+              await _transitionToNext(token: token);
+              return;
+            }
 
-          unawaited(_scheduleNextTrackPreload());
-          if (await _waitForPreloadReady(nextIndex, nextTrack)) {
-            if (token != _trackChangeToken) return;
-            await _transitionToNext(token: token);
-            return;
+            unawaited(_scheduleNextTrackPreload());
+            if (await _waitForPreloadReady(nextIndex, nextTrack)) {
+              if (token != _trackChangeToken) return;
+              await _transitionToNext(token: token);
+              return;
+            }
           }
         }
       }
@@ -1679,14 +1846,16 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   void _markTrackFinished(GenericSong? track, int token) {
-    if (track == null) return;
+    if (track == null || track.isNarration) return;
     if (_lastRecordedFinishToken == token) return;
     _lastRecordedFinishToken = token;
     unawaited(ListeningHabitsService.instance.recordTrackFinished(track));
   }
 
   Future<void> _prepareCurrentTrackOnStartup() async {
-    if (_currentTrack == null || _engine.state.source != null) return;
+    if (_disposed || _currentTrack == null || _engine.state.source != null) {
+      return;
+    }
     final track = _currentTrack!;
     final initialPosition =
         (_keepPositionBetweenRestarts && _savedPositionMs > 0)
@@ -1809,6 +1978,43 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final safeIndex = index.clamp(0, _queue.length - 1);
     final track = _queue[safeIndex];
 
+    if (track.isNarration) {
+      _onNarrationObserved?.call(track);
+      if (_autoSkipDJVoice) {
+        for (var i = safeIndex + 1; i < _queue.length; i++) {
+          if (!_queue[i].isNarration) {
+            await _loadTrackAtIndex(
+              i,
+              play: play,
+              position: Duration.zero,
+              token: requestToken,
+            );
+            return;
+          }
+        }
+        if (isDJMode) {
+          final appended = await _tryRefillDJQueue();
+          if (requestToken != _trackChangeToken) return;
+          if (appended) {
+            for (var i = safeIndex + 1; i < _queue.length; i++) {
+              if (!_queue[i].isNarration) {
+                await _loadTrackAtIndex(
+                  i,
+                  play: play,
+                  position: Duration.zero,
+                  token: requestToken,
+                );
+                return;
+              }
+            }
+          }
+        }
+        logger.i('[Audio/Player] Auto-skip voice found no upcoming music track');
+        _setState(PlaybackState.idle);
+        return;
+      }
+    }
+
     logger.i(
       '[Audio/Player] Loading [${safeIndex + 1}/${_queue.length}]: ${track.title}',
     );
@@ -1827,6 +2033,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _updateMediaItem();
 
     try {
+      await _syncNarrationEngineState(track);
       final source = await _getPlaybackSourceWithRetry(track);
       if (requestToken != _trackChangeToken) return;
       if (source == null) {
@@ -1858,6 +2065,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _saveQueue(queueChanged: false);
       _queueCaching(track);
       if (play) {
+        _maybeTriggerProactiveDJRefill();
         unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: safeIndex));
         _maybeSchedulePreload(position, _lastKnownDuration ?? duration);
       }
@@ -1885,7 +2093,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     if (nextIndex >= _queue.length) {
       if (isDJMode) {
-        final appended = await _tryAppendDJSimilarTracks();
+        final appended = await _tryRefillDJQueue();
         if (appended && nextIndex < _queue.length) {
           // Successfully appended tracks to DJ queue
         } else {
@@ -1937,7 +2145,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       return Future<bool>.value(false);
     }
 
-    final cleanId = lastTrack.id.startsWith('spotify:track:')
+    final cleanId = lastTrack.id.contains(':')
         ? lastTrack.id.split(':').last
         : lastTrack.id;
 
@@ -2077,10 +2285,36 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     GenericSong track, {
     bool allowPrefetched = true,
   }) async {
-    final cacheManager = AudioCacheManager.instance;
     final expectedDuration = track.durationSecs > 0
         ? Duration(seconds: track.durationSecs)
         : null;
+
+    // 0. DJ narration clips play directly — never cached persistently and never
+    // cascaded across AudioResolver sources.
+    if (track.isNarration) {
+      final directUrl = track.directStreamUrl?.trim() ?? '';
+      if (directUrl.isNotEmpty) {
+        return PlaybackSource(
+          uri: Uri.parse(directUrl),
+          expectedDuration: expectedDuration,
+          debugLabel: track.title,
+          isLossless: false,
+        );
+      }
+      final b64 = track.narrationAudioBase64?.trim() ?? '';
+      if (b64.isNotEmpty) {
+        final tempPath = await _writeTempNarrationFile(b64);
+        return PlaybackSource(
+          uri: Uri.file(tempPath),
+          expectedDuration: expectedDuration,
+          debugLabel: track.title,
+          isLossless: false,
+        );
+      }
+      return null;
+    }
+
+    final cacheManager = AudioCacheManager.instance;
 
     // 1. ALWAYS check local cache first by track.id before using any prefetched network stream!
     final cachedPath = track.id.isNotEmpty
@@ -2307,6 +2541,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       final nextIndex = _queueIndexAfter(currentIndex, offset);
       if (nextIndex == null || nextIndex == currentIndex) break;
       final nextTrack = _queue[nextIndex];
+      if (nextTrack.isNarration) continue;
       if (!cacheManager.isTrackCached(nextTrack.id) &&
           !cacheManager.isDownloading(nextTrack.id)) {
         unawaited(_queueTrackCache(nextTrack));
@@ -2315,6 +2550,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   void _queueCaching(GenericSong track) {
+    if (track.isNarration) {
+      _schedulePreCacheUpcomingTracks();
+      return;
+    }
     final cacheManager = AudioCacheManager.instance;
     if (!cacheManager.autoCacheEnabled) return;
 
@@ -2348,10 +2587,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         );
         if (resolved == null) throw Exception('Could not resolve audio stream');
 
-        final format = resolved.stream.format ??
-            (resolved.cartridgeId == 'qobuz'
-                ? 'flac'
-                : (resolved.cartridgeId == 'spotify' ? 'ogg' : 'm4a'));
+        final format = resolved.stream.format ?? 'm4a';
 
         final qualityInfo = ActiveTrackQualityInfo.create(
           cartridgeId: resolved.cartridgeId,
@@ -2406,6 +2642,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final track = _currentTrack;
     if (track == null) {
       await _clearDiscordPresence();
+      return;
+    }
+    if (track.isNarration) {
       return;
     }
 
@@ -3005,10 +3244,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         );
         if (resolved == null) throw Exception('Could not resolve audio stream');
 
-        final format = resolved.stream.format ??
-            (resolved.cartridgeId == 'qobuz'
-                ? 'flac'
-                : (resolved.cartridgeId == 'spotify' ? 'ogg' : 'm4a'));
+        final format = resolved.stream.format ?? 'm4a';
 
         final qualityInfo = ActiveTrackQualityInfo.create(
           cartridgeId: resolved.cartridgeId,
@@ -3154,11 +3390,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
                 ? _engine.state.position.inMilliseconds
                 : (_pendingStartupSeekPosition?.inMilliseconds ?? _savedPositionMs));
 
+      final stripped = _stripNarrationFromQueues(includeOriginal: true);
+      final savedIndex = stripped.queue.isEmpty ? -1 : stripped.index;
       final session = PlaybackSession(
-        queue: _queue,
-        originalQueue: _originalQueue,
-        currentIndex: _currentIndex,
-        positionMs: currentPosMs,
+        queue: stripped.queue,
+        originalQueue: stripped.originalQueue,
+        currentIndex: savedIndex,
+        positionMs: isCurrentTrackNarration ? 0 : currentPosMs,
         shuffleEnabled: _shuffleEnabled,
         repeatMode: _repeatMode,
         playbackContext: _playbackContext,
@@ -3320,6 +3558,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _interruptionSubscription?.cancel();
     _becomingNoisySubscription?.cancel();
     AudioCacheManager.instance.removeListener(_handleCacheSettingsChanged);
+    _cleanupTempNarrationFiles(removeAll: true);
     _stopRpcTimer();
     _stopMprisTimer();
     if (disposeDiscordRpc) {

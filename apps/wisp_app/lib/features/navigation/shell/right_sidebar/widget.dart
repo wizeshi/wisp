@@ -11,6 +11,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 
@@ -272,10 +273,12 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
             (data.playbackContextType == PlaybackContextType.playlist ||
                 data.playbackContextType == PlaybackContextType.album ||
                 data.playbackContextType == PlaybackContextType.artist);
-        final trackSource = track?.source ?? 'spotify';
+        final trackSource = track?.source ?? '';
         final cartridge = metadataManager.getCartridgeForSource(trackSource);
         final canUseCanvas =
             useCanvas &&
+            track != null &&
+            !track.isNarration &&
             cartridge != null &&
             cartridge.supports(MetadataCapability.canvas);
 
@@ -470,9 +473,18 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                     children: [
                       AspectRatio(
                         aspectRatio: 1,
-                        child: hasCanvas
-                            ? const _BlankArtwork()
-                            : _TrackArtwork(url: track.thumbnailUrl),
+                        child: track.isNarration
+                            ? Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Selector<WispAudioHandler, bool>(
+                                  selector: (_, p) => p.isPlaying,
+                                  builder: (_, isPlaying, _) =>
+                                      DJArtworkAvatar(isSpeaking: isPlaying),
+                                ),
+                              )
+                            : (hasCanvas
+                                  ? const _BlankArtwork()
+                                  : _TrackArtwork(url: track.thumbnailUrl)),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -500,43 +512,47 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOut,
-                                width: showHoverControls ? 28 : 0,
-                                child: ClipRect(
-                                  child: AnimatedOpacity(
-                                    duration: const Duration(milliseconds: 180),
-                                    opacity: showHoverControls ? 1 : 0,
-                                    alwaysIncludeSemantics: true,
-                                    child: IgnorePointer(
-                                      ignoring: !showHoverControls,
-                                      child: GenericIconButton(
-                                        tooltip: 'Share',
-                                        icon: Icon(
-                                          Icons.share,
-                                          color: primaryText,
+                              if (!track.isNarration) ...[
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOut,
+                                  width: showHoverControls ? 28 : 0,
+                                  child: ClipRect(
+                                    child: AnimatedOpacity(
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      opacity: showHoverControls ? 1 : 0,
+                                      alwaysIncludeSemantics: true,
+                                      child: IgnorePointer(
+                                        ignoring: !showHoverControls,
+                                        child: GenericIconButton(
+                                          tooltip: 'Share',
+                                          icon: Icon(
+                                            Icons.share,
+                                            color: primaryText,
+                                          ),
+                                          iconSize: 18,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
+                                          ),
+                                          onPressed: () async {
+                                            await EntityContextMenus.copyShareUrl(
+                                              context,
+                                              source: track.source,
+                                              type: 'track',
+                                              id: track.id,
+                                            );
+                                          },
                                         ),
-                                        iconSize: 18,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 28,
-                                          minHeight: 28,
-                                        ),
-                                        onPressed: () async {
-                                          await EntityContextMenus.copyShareUrl(
-                                            context,
-                                            source: track.source,
-                                            type: 'track',
-                                            id: track.id,
-                                          );
-                                        },
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
+                                const SizedBox(width: 6),
+                              ],
                               LikeButton(
                                 track: track,
                                 iconSize: 20,
@@ -631,7 +647,8 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
     required Color textColor,
   }) {
     final album = track.album;
-    final hasAlbum = album != null && album.id.isNotEmpty;
+    final hasAlbum = !track.isNarration && album != null && album.id.isNotEmpty;
+    final titleText = track.displayTitle;
     final style = TextStyle(
       color: textColor,
       fontSize: 18,
@@ -639,7 +656,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
     );
 
     return MarqueeText(
-      text: track.title,
+      text: titleText,
       style: style,
       builder: (context, textStyle) => HoverUnderline(
         cursor: hasAlbum ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -652,7 +669,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
           );
         },
         builder: (isHovering) => Text(
-          track.title,
+          titleText,
           style: textStyle.copyWith(
             decoration: isHovering && hasAlbum
                 ? TextDecoration.underline
@@ -677,6 +694,15 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
       fontSize: 13,
       fontWeight: FontWeight.w500,
     );
+
+    if (track.isNarration) {
+      return Text(
+        joinedText,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
 
     return Row(
       children: [
@@ -1085,6 +1111,9 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
           (player.currentTrack, metadata.isAuthenticated),
       builder: (context, data, child) {
         final (track, isAuthenticated) = data;
+        if (track?.isNarration == true) {
+          return const SizedBox.shrink();
+        }
         final metadata = context.read<MetadataManager>();
         final artist = track?.artists.isNotEmpty == true
             ? track!.artists.first
@@ -1424,6 +1453,10 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
           ),
         ),
       );
+    }
+
+    if (track.isNarration) {
+      return const SizedBox.shrink();
     }
 
     final primary = Theme.of(context).colorScheme.primary;

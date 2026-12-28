@@ -87,7 +87,7 @@ class TtmlParser {
             : LyricsSyncMode.unsynced;
 
     return LyricsResult(
-      cartridge: LyricsCartridgeType.custom,
+      cartridge: 'custom',
       customCartridgeName: defaultCartridgeName ?? 'Imported',
       syncMode: syncMode,
       attribution: 'Imported from local TTML file',

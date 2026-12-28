@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/equalizer_graph.dart';
@@ -67,6 +68,24 @@ class _MobilePlaybackSettingsPageState
     }
   }
 
+  Future<void> _pickDJProvider(
+    BuildContext context,
+    String currentProvider,
+    List<MobileSettingsPickerOption<String>> options,
+  ) async {
+    final selected = await showMobileSettingsPickerSheet<String>(
+      context: context,
+      title: 'DJ provider',
+      subtitle: 'Auto-selects the highest-priority available DJ cartridge.',
+      selectedValue: currentProvider,
+      options: options,
+    );
+    if (!context.mounted || selected == null || selected == currentProvider) {
+      return;
+    }
+    await context.read<PreferencesProvider>().setPreferredDJProvider(selected);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.select<
@@ -81,6 +100,8 @@ class _MobilePlaybackSettingsPageState
         bool eqEnabled,
         List<double> eqBands,
         String eqPreset,
+        String djProvider,
+        bool autoSkipDJVoice,
       })
     >(
       (prefs) => (
@@ -93,8 +114,34 @@ class _MobilePlaybackSettingsPageState
         eqEnabled: prefs.equalizerEnabled,
         eqBands: prefs.equalizerBands,
         eqPreset: prefs.equalizerPreset,
+        djProvider: prefs.preferredDJProvider,
+        autoSkipDJVoice: prefs.autoSkipDJVoice,
       ),
     );
+    final metadata = context.watch<MetadataManager?>();
+    final djCartridges = metadata?.djCapableCartridges ?? const [];
+    final djOptions = <MobileSettingsPickerOption<String>>[
+      const MobileSettingsPickerOption(
+        value: 'auto',
+        label: 'Auto (best available)',
+      ),
+      for (final c in djCartridges)
+        MobileSettingsPickerOption(
+          value: c.cartridgeId.toLowerCase(),
+          label: '${c.displayName} DJ',
+        ),
+      const MobileSettingsPickerOption(
+        value: 'builtin',
+        label: 'wisp DJ (Built-in)',
+      ),
+    ];
+    final selectedDJProvider =
+        djOptions.any((o) => o.value == state.djProvider)
+            ? state.djProvider
+            : 'auto';
+    final selectedDJLabel = djOptions
+        .firstWhere((o) => o.value == selectedDJProvider)
+        .label;
     final selectedQuality = state.quality;
     final crossfadeEnabled = state.crossfade;
     final crossfadeDurationSeconds = state.crossfadeSecs;
@@ -227,6 +274,26 @@ class _MobilePlaybackSettingsPageState
                   },
                 )
               : const SizedBox.shrink(),
+        ),
+        MobileSettingsActionTile(
+          title: 'DJ provider',
+          subtitle: selectedDJLabel,
+          showChevron: true,
+          onTap: () =>
+              _pickDJProvider(context, selectedDJProvider, djOptions),
+        ),
+        MobileSettingsToggleTile(
+          title: 'Auto-skip DJ voice',
+          subtitle: 'Skip spoken intros while keeping chat transcripts',
+          value: state.autoSkipDJVoice,
+          onChanged: (value) async {
+            await context
+                .read<PreferencesProvider>()
+                .setAutoSkipDJVoice(value);
+            if (context.mounted) {
+              context.read<WispAudioHandler>().setAutoSkipDJVoice(value);
+            }
+          },
         ),
         if (Platform.isAndroid)
           _buildAndroidBatteryOptimizationTile(context),

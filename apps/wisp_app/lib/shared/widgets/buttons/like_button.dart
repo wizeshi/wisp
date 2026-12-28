@@ -104,6 +104,10 @@ class _LikeButtonState extends State<LikeButton> {
     final likedIcon = widget.likedIcon ?? defaultLikedIcon;
     final notLikedIcon = widget.notLikedIcon ?? defaultNotLikedIcon;
 
+    if (track.isNarration) {
+      return const SizedBox.shrink();
+    }
+
     return Selector<MetadataManager, bool>(
       selector: (context, manager) =>
           manager.isTrackLiked(track.id, source: track.source),

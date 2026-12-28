@@ -83,13 +83,14 @@ class LyricsShareButton extends StatelessWidget {
         track ?? context.select<WispAudioHandler, GenericSong?>((p) => p.currentTrack);
     final resolvedLyrics =
         lyrics ??
-        (resolvedTrack == null
+        ((resolvedTrack == null || resolvedTrack.isNarration)
             ? null
             : context.select<LyricsCartridge, LyricsResult?>(
                 (c) => resolveShareableLyrics(c, resolvedTrack),
               ));
 
     final enabled = resolvedTrack != null &&
+        !resolvedTrack.isNarration &&
         resolvedLyrics != null &&
         resolvedLyrics.lines.isNotEmpty;
     final fg = color ?? Colors.white;

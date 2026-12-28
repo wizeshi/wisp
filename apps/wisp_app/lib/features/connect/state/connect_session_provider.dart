@@ -246,7 +246,14 @@ class ConnectSessionProvider extends ChangeNotifier
 
   HandoffSourceManager? _handoffManager;
   MetadataManager? _metadataManager;
+  void Function(PlaybackContext context)? _onTransferredDJContext;
   String? _activeHandoffCartridgeId;
+
+  void bindOnTransferredDJContext(
+    void Function(PlaybackContext context)? callback,
+  ) {
+    _onTransferredDJContext = callback;
+  }
   String? get activeHandoffCartridgeId => _activeHandoffCartridgeId;
   bool get isCartridgeHandoffActive => _activeHandoffCartridgeId != null;
 
@@ -490,13 +497,9 @@ class ConnectSessionProvider extends ChangeNotifier
     if (audio == null) return null;
     final current = audio.currentTrack;
     HandoffRemoteTrack toRemoteTrack(GenericSong song) {
-      final uri = song.source.toLowerCase() == 'spotify'
-          ? 'spotify:track:${song.id}'
-          : '${song.source}:${song.id}';
       return HandoffRemoteTrack(
         id: song.id,
         source: song.source,
-        uri: uri,
         title: song.title,
         artists: song.artists
             .map((a) => {'id': a.id, 'name': a.name})
@@ -518,15 +521,15 @@ class ConnectSessionProvider extends ChangeNotifier
     final queue = audio.queueTracks;
     final prevTracks = <HandoffRemoteTrack>[];
     if (idx > 0 && idx <= queue.length) {
-      final start = max(0, idx - 5);
-      for (var i = start; i < idx; i++) {
-        prevTracks.add(toRemoteTrack(queue[i]));
+      for (var i = idx - 1; i >= 0 && prevTracks.length < 5; i--) {
+        if (queue[i].isNarration) continue;
+        prevTracks.insert(0, toRemoteTrack(queue[i]));
       }
     }
     final nextTracks = <HandoffRemoteTrack>[];
     if (idx >= 0 && idx + 1 < queue.length) {
-      final end = min(queue.length, idx + 11);
-      for (var i = idx + 1; i < end; i++) {
+      for (var i = idx + 1; i < queue.length && nextTracks.length < 10; i++) {
+        if (queue[i].isNarration) continue;
         nextTracks.add(toRemoteTrack(queue[i]));
       }
     }
@@ -537,7 +540,7 @@ class ConnectSessionProvider extends ChangeNotifier
       RepeatMode.off => 'off',
     };
     final ctx = audio.playbackContext;
-    final contextUri = _formatContextUri(ctx);
+    final serializedCtx = _serializeContext(ctx);
 
     return HandoffLocalState(
       isPlaying: audio.isPlaying,
@@ -551,32 +554,40 @@ class ConnectSessionProvider extends ChangeNotifier
       track: current != null ? toRemoteTrack(current) : null,
       prevTracks: prevTracks,
       nextTracks: nextTracks,
-      contextUri: contextUri,
+      contextType: serializedCtx.type,
+      contextId: serializedCtx.id,
+      contextSource: serializedCtx.source,
       contextName: (ctx != null && ctx.name.isNotEmpty) ? ctx.name : null,
       contextIndex: idx < 0 ? 0 : idx,
       timestampMs: DateTime.now().millisecondsSinceEpoch,
     );
   }
 
-  static String? _formatContextUri(PlaybackContext? ctx) {
-    if (ctx == null || ctx.id.isEmpty) return null;
+  static ({String? type, String? id, String? source}) _serializeContext(
+    PlaybackContext? ctx,
+  ) {
+    if (ctx == null || ctx.id.trim().isEmpty) {
+      return (type: null, id: null, source: null);
+    }
+    final id = ctx.id.trim();
     final src = ctx.source.trim().toLowerCase();
-    if (src.isEmpty) return null;
-    if (ctx.id.startsWith('$src:')) return ctx.id;
+    final source = src.isNotEmpty ? src : null;
     switch (ctx.type) {
       case PlaybackContextType.playlist:
-        if (ctx.id == likedSongsPlaylistId && src == 'spotify') {
-          return 'spotify:collection';
-        }
-        return '$src:playlist:${ctx.id}';
+        return (
+          type: id == likedSongsPlaylistId ? 'liked_songs' : 'playlist',
+          id: id,
+          source: source,
+        );
       case PlaybackContextType.album:
-        return '$src:album:${ctx.id}';
+        return (type: 'album', id: id, source: source);
       case PlaybackContextType.artist:
-        return '$src:artist:${ctx.id}';
-      case PlaybackContextType.searchResults:
+        return (type: 'artist', id: id, source: source);
       case PlaybackContextType.dj:
+        return (type: 'dj', id: id, source: source);
+      case PlaybackContextType.searchResults:
       case PlaybackContextType.unknown:
-        return null;
+        return (type: null, id: null, source: null);
     }
   }
 
@@ -591,6 +602,10 @@ class ConnectSessionProvider extends ChangeNotifier
   Future<void> _publishLocalStateToCartridges() async {
     final manager = _handoffManager;
     if (manager == null || isHost || _startedHandoffCartridges.isEmpty) return;
+    if (_audioHandler?.currentTrack?.isNarration == true) {
+      // Hold outbound cartridge handoff state updates during brief DJ speech clips.
+      return;
+    }
     final state = _buildLocalStateSnapshot();
     if (state == null) return;
     for (final id in _startedHandoffCartridges.toList(growable: false)) {
@@ -1212,8 +1227,9 @@ class ConnectSessionProvider extends ChangeNotifier
         final ctx = ctxMap is Map<String, dynamic>
             ? PlaybackContext.fromJson(ctxMap)
             : null;
-        final contextUri = _formatContextUri(ctx);
-        String? trackUri;
+        final serializedCtx = _serializeContext(ctx);
+        String? trackId;
+        String? trackSource;
         final rawTracks = payload['tracks'];
         final startIdx = (payload['start_index'] as num?)?.toInt() ?? 0;
         if (rawTracks is List &&
@@ -1222,14 +1238,21 @@ class ConnectSessionProvider extends ChangeNotifier
             rawTracks[startIdx] is Map) {
           final tm = (rawTracks[startIdx] as Map).cast<String, dynamic>();
           final tId = tm['id']?.toString() ?? '';
-          final tSrc = tm['source']?.toString().toLowerCase() ?? 'spotify';
+          final tSrc = tm['source']?.toString().toLowerCase() ?? '';
           if (tId.isNotEmpty) {
-            trackUri = '$tSrc:track:$tId';
+            trackId = tId;
+            if (tSrc.isNotEmpty) {
+              trackSource = tSrc;
+            }
           }
         }
         mappedPayload = {
-          'contextUri': ?contextUri,
-          'trackUri': ?trackUri,
+          if (serializedCtx.type != null) 'contextType': serializedCtx.type,
+          if (serializedCtx.id != null) 'contextId': serializedCtx.id,
+          if (serializedCtx.source != null)
+            'contextSource': serializedCtx.source,
+          'trackId': ?trackId,
+          'trackSource': ?trackSource,
           'play': payload['play'] != false,
         };
         break;
@@ -1285,7 +1308,7 @@ class ConnectSessionProvider extends ChangeNotifier
           activeId.isNotEmpty &&
           activeId == localId) {
         logger.i(
-          '[Handoff] Active device moved back to local Wisp device for "${cluster.cartridgeId}".',
+          '[Handoff] Active device moved back to local wisp device for "${cluster.cartridgeId}".',
         );
         unlink(localResumed: true, notifyPeer: false);
         return;
@@ -1414,12 +1437,21 @@ class ConnectSessionProvider extends ChangeNotifier
   }
 
   Future<({List<GenericSong> songs, PlaybackContext context})?>
-  _resolveRemoteContext(
-    String contextUri, {
+  _resolveRemoteContext({
+    String? contextType,
+    String? contextId,
+    String? contextSource,
+    String? contextUri,
     required String fallbackSource,
   }) async {
     final metadata = _metadataManager;
-    if (metadata == null || contextUri.isEmpty) return null;
+    final cleanType = contextType?.trim().toLowerCase() ?? '';
+    final cleanId = contextId?.trim() ?? '';
+    final cleanSource = contextSource?.trim().toLowerCase() ?? '';
+    final cleanUri = contextUri?.trim() ?? '';
+    if (metadata == null || (cleanType.isEmpty && cleanUri.isEmpty)) {
+      return null;
+    }
 
     GenericSong ensureThumb(GenericSong s) {
       if (s.thumbnailUrl.trim().isNotEmpty) return s;
@@ -1455,12 +1487,21 @@ class ConnectSessionProvider extends ChangeNotifier
     }
 
     try {
-      final lower = contextUri.toLowerCase();
-      if (lower == 'spotify:collection' ||
-          (lower.startsWith('spotify:user:') &&
-              lower.endsWith(':collection'))) {
+      String kind = cleanType;
+      String id = cleanId;
+      String source = cleanSource.isNotEmpty ? cleanSource : fallbackSource;
+
+      if (kind.isEmpty && cleanUri.isNotEmpty) {
+        final parts = cleanUri.split(':');
+        if (parts.length < 3) return null;
+        source = parts[0].toLowerCase();
+        kind = parts[1].toLowerCase();
+        id = parts.last;
+      }
+
+      if (kind == 'liked_songs') {
         final items = await metadata
-            .getUserSavedTracks(limit: 100, source: fallbackSource)
+            .getUserSavedTracks(limit: 100, source: source)
             .timeout(const Duration(seconds: 8));
         final songs = items.map(playlistItemToSong).toList();
         return (
@@ -1469,16 +1510,11 @@ class ConnectSessionProvider extends ChangeNotifier
             type: PlaybackContextType.playlist,
             id: likedSongsPlaylistId,
             name: 'Liked Songs',
-            source: fallbackSource,
+            source: source,
           ),
         );
       }
 
-      final parts = contextUri.split(':');
-      if (parts.length < 3) return null;
-      final source = parts[0].toLowerCase();
-      final kind = parts[1].toLowerCase();
-      final id = parts.last;
       if (id.isEmpty) return null;
 
       switch (kind) {
@@ -1546,7 +1582,9 @@ class ConnectSessionProvider extends ChangeNotifier
           return null;
       }
     } catch (e) {
-      logger.w('[Handoff] Failed to resolve remote context $contextUri: $e');
+      logger.w(
+        '[Handoff] Failed to resolve remote context ${cleanUri.isNotEmpty ? cleanUri : '$cleanType:$cleanId'}: $e',
+      );
       return null;
     }
   }
@@ -1687,7 +1725,14 @@ class ConnectSessionProvider extends ChangeNotifier
         case 'play':
         case 'transfer':
           final rawTracks = payload['tracks'] as List?;
+          final contextType =
+              payload['contextType']?.toString().trim().toLowerCase() ?? '';
+          final contextId = payload['contextId']?.toString().trim() ?? '';
+          final contextName = payload['contextName']?.toString().trim() ?? '';
+          final contextSource =
+              payload['contextSource']?.toString().trim().toLowerCase() ?? '';
           final contextUri = payload['contextUri']?.toString() ?? '';
+          final requestedTrackId = payload['trackId']?.toString().trim() ?? '';
           final requestedTrackUri = payload['trackUri']?.toString() ?? '';
           final rawQueueUris = payload['queueUris'] as List?;
           final rawStartIndex =
@@ -1710,10 +1755,23 @@ class ConnectSessionProvider extends ChangeNotifier
           PlaybackContext? resolvedContext;
           var startIndex = rawStartIndex;
 
-          // 1. Resolve full context (playlist / album / artist / collection) first
-          if (contextUri.isNotEmpty) {
+          // 1. Resolve full context (playlist / album / artist / collection) first.
+          // DJ contexts cannot be resolved via getPlaylistInfo — preserve DJ mode directly.
+          if (contextType == 'dj') {
+            final djSource =
+                contextSource.isNotEmpty ? contextSource : fallbackSource;
+            resolvedContext = PlaybackContext(
+              type: PlaybackContextType.dj,
+              id: contextId.isNotEmpty ? contextId : contextUri,
+              name: contextName.isNotEmpty ? contextName : 'DJ',
+              source: djSource,
+            );
+          } else if (contextType.isNotEmpty || contextUri.isNotEmpty) {
             final ctxResult = await _resolveRemoteContext(
-              contextUri,
+              contextType: contextType,
+              contextId: contextId,
+              contextSource: contextSource,
+              contextUri: contextUri,
               fallbackSource: fallbackSource,
             );
             if (ctxResult != null && ctxResult.songs.isNotEmpty) {
@@ -1728,14 +1786,16 @@ class ConnectSessionProvider extends ChangeNotifier
               : (rawTracks != null && rawTracks.isNotEmpty
                     ? rawTracks.first.toString()
                     : '');
-          if (songs.isNotEmpty && targetUri.isNotEmpty) {
-            final targetId = _extractTrackIdFromUri(targetUri);
+          final targetId = requestedTrackId.isNotEmpty
+              ? requestedTrackId
+              : (targetUri.isNotEmpty ? _extractTrackIdFromUri(targetUri) : '');
+          if (songs.isNotEmpty && targetId.isNotEmpty) {
             final matchedIdx = songs.indexWhere((s) => s.id == targetId);
             if (matchedIdx >= 0) {
               startIndex = matchedIdx;
             } else {
               final single = await _resolveRemoteTrack(
-                targetUri,
+                targetUri.isNotEmpty ? targetUri : targetId,
                 fallbackSource: fallbackSource,
               );
               if (single != null) {
@@ -1803,6 +1863,10 @@ class ConnectSessionProvider extends ChangeNotifier
               shuffleEnabled: optShuffle,
               repeatMode: optRepeat,
             );
+            if (resolvedContext != null &&
+                resolvedContext.type == PlaybackContextType.dj) {
+              _onTransferredDJContext?.call(resolvedContext);
+            }
             if (posMs > 0) {
               await audio.seek(Duration(milliseconds: posMs));
             }

@@ -15,6 +15,7 @@ import 'package:wisp/features/playback/widgets/player_bar/components/audio_quali
 import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
@@ -110,8 +111,28 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
   Widget _buildCoverImageBox(
     BuildContext context,
     String imageUrl,
-    double size,
-  ) {
+    double size, {
+    bool isNarration = false,
+  }) {
+    if (isNarration) {
+      final Widget djAvatar = Selector<global_audio_player.WispAudioHandler, bool>(
+        selector: (_, p) => p.isPlaying,
+        builder: (_, isPlaying, _) => DJArtworkAvatar(
+          size: size.isFinite ? size : null,
+          isSpeaking: isPlaying,
+        ),
+      );
+      if (!size.isFinite) {
+        return SizedBox.expand(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: djAvatar,
+          ),
+        );
+      }
+      return SizedBox(width: size, height: size, child: djAvatar);
+    }
+
     final Widget imageContent = ArtworkThumbnail(
       source: ArtworkSource.fromUrl(imageUrl),
       size: (size.isFinite && size <= 88)
@@ -216,6 +237,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                             context,
                             imageUrl,
                             double.infinity,
+                            isNarration: currentTrack?.isNarration ?? false,
                           ),
                         ),
                       ),
@@ -276,6 +298,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                               const SizedBox(height: 2),
                               ClickableArtistNames(
                                 artists: compactArtists,
+                                enabled: !(currentTrack?.isNarration ?? false),
                                 emptyText: 'No Artist',
                                 style: TextStyle(
                                   color: Colors.grey[300],
@@ -336,7 +359,9 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       player: player,
       lyricsCartridge: lyricsCartridge,
     );
-    if (!isMobile || player.currentTrack == null) {
+    if (!isMobile ||
+        player.currentTrack == null ||
+        player.currentTrack!.isNarration) {
       return lyricsSection;
     }
 
@@ -501,7 +526,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null) {
+    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
       return null;
     }
     final trackId = currentTrack.id;
@@ -711,7 +736,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null) {
+    if (currentTrack == null || currentTrack.isNarration) {
       return const SizedBox.shrink();
     }
 
@@ -796,7 +821,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           PlayerArtworkHero(
             enabled: true,
             borderRadius: BorderRadius.circular(8),
-            child: _buildCoverImageBox(context, imageUrl, 48),
+            child: _buildCoverImageBox(
+              context,
+              imageUrl,
+              48,
+              isNarration: currentTrack?.isNarration ?? false,
+            ),
           ),
           const SizedBox(width: 12),
         ],
@@ -834,6 +864,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 child: ClickableArtistNames(
                   artists: artists,
                   album: album,
+                  enabled: !(currentTrack?.isNarration ?? false),
                   emptyText: 'No Artist',
                   style: TextStyle(color: Colors.grey[300], fontSize: 16),
                 ),
@@ -1040,16 +1071,21 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                 ),
               ),
             ),
-            _buildModeActionButton(
-              tooltip: 'Lyrics',
-              icon: CupertinoIcons.quote_bubble,
-              selected: mode == _ApplePlayerViewMode.lyrics,
-              onTap: () => _setMode(
-                mode == _ApplePlayerViewMode.lyrics
-                    ? _ApplePlayerViewMode.nowPlaying
-                    : _ApplePlayerViewMode.lyrics,
+            Selector<global_audio_player.WispAudioHandler, bool>(
+              selector: (context, p) => p.currentTrack?.isNarration ?? false,
+              builder: (context, isNarration, _) => _buildModeActionButton(
+                tooltip: isNarration ? 'Unavailable during DJ speech' : 'Lyrics',
+                icon: CupertinoIcons.quote_bubble,
+                selected: !isNarration && mode == _ApplePlayerViewMode.lyrics,
+                onTap: isNarration
+                    ? null
+                    : () => _setMode(
+                        mode == _ApplePlayerViewMode.lyrics
+                            ? _ApplePlayerViewMode.nowPlaying
+                            : _ApplePlayerViewMode.lyrics,
+                      ),
+                activeColor: btnColor,
               ),
-              activeColor: btnColor,
             ),
           ],
         ),
@@ -1289,12 +1325,14 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       global_audio_player.WispAudioHandler,
       ({
         bool isDJMode,
+        bool isNarration,
         bool shuffleEnabled,
         global_audio_player.RepeatMode repeatMode,
       })
     >(
       selector: (context, p) => (
         isDJMode: p.isDJMode,
+        isNarration: p.isCurrentTrackNarration,
         shuffleEnabled: p.shuffleEnabled,
         repeatMode: p.repeatMode,
       ),
@@ -1398,17 +1436,25 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
           return Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              GenericIconButton(
-                style: AppStyle.AppleMusic,
-                icon: const Icon(CupertinoIcons.quote_bubble),
-                iconSize: 24,
-                color: mode == _ApplePlayerViewMode.lyrics
-                    ? btnColor
-                    : Colors.grey[200],
-                onPressed: () => _setMode(
-                  mode == _ApplePlayerViewMode.lyrics
-                      ? _ApplePlayerViewMode.nowPlaying
-                      : _ApplePlayerViewMode.lyrics,
+              Selector<global_audio_player.WispAudioHandler, bool>(
+                selector: (context, p) => p.currentTrack?.isNarration ?? false,
+                builder: (context, isNarration, _) => GenericIconButton(
+                  style: AppStyle.AppleMusic,
+                  tooltip: isNarration ? 'Unavailable during DJ speech' : null,
+                  icon: const Icon(CupertinoIcons.quote_bubble),
+                  iconSize: 24,
+                  color: isNarration
+                      ? Colors.grey[200]!.withValues(alpha: 0.35)
+                      : (mode == _ApplePlayerViewMode.lyrics
+                            ? btnColor
+                            : Colors.grey[200]),
+                  onPressed: isNarration
+                      ? null
+                      : () => _setMode(
+                          mode == _ApplePlayerViewMode.lyrics
+                              ? _ApplePlayerViewMode.nowPlaying
+                              : _ApplePlayerViewMode.lyrics,
+                        ),
                 ),
               ),
               GenericIconButton(
@@ -1615,6 +1661,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
       global_audio_player.WispAudioHandler,
       ({
         bool isDJMode,
+        bool isNarration,
         bool shuffleEnabled,
         global_audio_player.RepeatMode repeatMode,
         bool hasQueue,
@@ -1622,6 +1669,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     >(
       selector: (context, p) => (
         isDJMode: p.isDJMode,
+        isNarration: p.isCurrentTrackNarration,
         shuffleEnabled: p.shuffleEnabled,
         repeatMode: p.repeatMode,
         hasQueue: p.queueTracks.isNotEmpty,
@@ -1674,6 +1722,7 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
             // Next
             GenericIconButton(
               style: AppStyle.AppleMusic,
+              tooltip: state.isNarration ? 'Skip speech' : null,
               icon: const Icon(CupertinoIcons.forward_fill),
               iconSize: 42,
               color: Colors.white,
@@ -1683,7 +1732,12 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
               onPressed: !state.hasQueue
                   ? null
                   : () {
-                      context.read<PlaybackCoordinator>().skipNext();
+                      final coordinator = context.read<PlaybackCoordinator>();
+                      if (state.isNarration) {
+                        coordinator.skipDJSpeech();
+                      } else {
+                        coordinator.skipNext();
+                      }
                     },
             ),
             // Repeat

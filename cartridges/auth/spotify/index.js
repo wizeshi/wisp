@@ -1451,6 +1451,7 @@ class SpotifyAuthCartridge {
     // Match Spotify Desktop's device-flow token polling (plain Bearer + Client-Token, no DPoP).
     const dialogRes = await wisp.auth.openDeviceLogin({
       title: 'Log in to Spotify',
+      description: 'Open Spotify in your browser and confirm the code below to link your account.',
       userCode: String(device.user_code),
       verificationUri: String(device.verification_uri || 'https://spotify.com/pair'),
       verificationUriComplete: device.verification_uri_complete ? String(device.verification_uri_complete) : null,

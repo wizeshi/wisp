@@ -355,7 +355,7 @@ class _AppShellState extends State<AppShell> {
         : availableSourcesKey.split('\u0001');
     final effectiveSource = availableSources.contains(selectedSource)
         ? selectedSource
-        : (availableSources.isNotEmpty ? availableSources.first : 'spotify');
+        : (availableSources.isNotEmpty ? availableSources.first : '');
     final isDesktopImmersive = _isDesktop && desktopImmersiveMode;
     final enableExitPrompt = Platform.isAndroid;
 

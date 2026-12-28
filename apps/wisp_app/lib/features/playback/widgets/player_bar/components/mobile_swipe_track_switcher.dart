@@ -3,6 +3,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 /// Snapshot of the current horizontal swipe gesture across mobile player bars.
@@ -320,13 +321,17 @@ class MobileSwipeArtworkOverlay extends StatelessWidget {
                 child: IgnorePointer(
                   child: Opacity(
                     opacity: swipe.dragProgress.clamp(0.0, 0.96),
-                    child: ArtworkThumbnail(
-                      source: ArtworkSource.fromUrl(previewTrack.thumbnailUrl),
-                      size: ArtworkSize.small,
-                      sizeOverride: size,
-                      borderRadius: borderRadius,
-                      fallbackIcon: Icons.music_note,
-                    ),
+                    child: previewTrack.isNarration
+                        ? DJArtworkAvatar(size: size)
+                        : ArtworkThumbnail(
+                            source: ArtworkSource.fromUrl(
+                              previewTrack.thumbnailUrl,
+                            ),
+                            size: ArtworkSize.small,
+                            sizeOverride: size,
+                            borderRadius: borderRadius,
+                            fallbackIcon: Icons.music_note,
+                          ),
                   ),
                 ),
               ),

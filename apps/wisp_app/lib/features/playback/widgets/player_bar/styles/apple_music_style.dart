@@ -324,6 +324,7 @@ class _AppleMusicDesktopPlayPauseButton extends StatelessWidget {
               : player.isTrackCached(track.id),
           queueNotEmpty: player.queueTracks.isNotEmpty,
           queueFirstId: queueFirst?.id,
+          isNarration: track?.isNarration ?? false,
         );
       },
       builder: (context, data, child) {
@@ -413,6 +414,7 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
               : player.isTrackCached(track.id),
           queueNotEmpty: player.queueTracks.isNotEmpty,
           queueFirstId: queueFirst?.id,
+          isNarration: track?.isNarration ?? false,
         );
       },
       builder: (context, data, child) {
@@ -443,7 +445,7 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
             children: [
               _PlayerBarCircularProgressRing(
                 ringColor: colors.textPrimary,
-                isLoading: isLoading,
+                isLoading: isLoading || data.isNarration,
               ),
               Container(
                 width: 32,
@@ -632,6 +634,12 @@ class _AppleMusicMobilePlayerBarState
   }
 
   Widget _buildMobileArt(BuildContext context, GenericSong? currentTrack) {
+    if (currentTrack?.isNarration == true) {
+      return PlayerArtworkHero(
+        borderRadius: BorderRadius.circular(23),
+        child: const _LiveDJArtworkAvatar(size: 46),
+      );
+    }
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(10),
@@ -669,8 +677,8 @@ class _AppleMusicMobilePlayerBarState
           children: [
             MarqueeText(
               text: showConnectStatus
-                  ? "${track.title}  •  ${track.artists.map((a) => a.name).join(', ')}"
-                  : track.title,
+                  ? "${track.displayTitle}  •  ${track.artists.map((a) => a.name).join(', ')}"
+                  : track.displayTitle,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 14,
@@ -684,8 +692,9 @@ class _AppleMusicMobilePlayerBarState
                     ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
-                          text:
-                              "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
+                          text: track.isNarration
+                              ? track.artists.map((a) => a.name).join(', ')
+                              : "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12,

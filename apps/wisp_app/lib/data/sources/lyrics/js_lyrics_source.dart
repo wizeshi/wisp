@@ -136,13 +136,9 @@ class JsLyricsSource extends LyricsSource {
         rawTtml,
         defaultCartridgeName: cartridgeName,
       );
-      final matchedType = LyricsCartridgeType.values
-          .where((e) => e.name.toLowerCase() == cartridgeKey)
-          .firstOrNull;
       final result = LyricsResult(
-        cartridge: matchedType ?? LyricsCartridgeType.custom,
-        customCartridgeName:
-            matchedType == null ? cartridgeName : parsed.customCartridgeName,
+        cartridge: cartridgeKey,
+        customCartridgeName: cartridgeName,
         syncMode: parsed.syncMode,
         attribution: data['attribution'] as String? ?? parsed.attribution,
         lines: parsed.lines,
@@ -185,13 +181,9 @@ class JsLyricsSource extends LyricsSource {
           rawTtml,
           defaultCartridgeName: cartridgeName,
         );
-        final matchedType = LyricsCartridgeType.values
-            .where((e) => e.name.toLowerCase() == cartridgeKey)
-            .firstOrNull;
         result = LyricsResult(
-          cartridge: matchedType ?? LyricsCartridgeType.custom,
-          customCartridgeName:
-              matchedType == null ? cartridgeName : parsed.customCartridgeName,
+          cartridge: cartridgeKey,
+          customCartridgeName: cartridgeName,
           syncMode: parsed.syncMode,
           attribution: data['attribution'] as String? ?? parsed.attribution,
           lines: parsed.lines,

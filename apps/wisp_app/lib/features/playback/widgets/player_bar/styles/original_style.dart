@@ -43,6 +43,7 @@ class _OriginalCircularPlayButton extends StatelessWidget {
               : player.isTrackCached(track.id),
           queueNotEmpty: player.queueTracks.isNotEmpty,
           queueFirstId: queueFirst?.id,
+          isNarration: track?.isNarration ?? false,
         );
       },
       builder: (context, data, child) {
@@ -74,7 +75,7 @@ class _OriginalCircularPlayButton extends StatelessWidget {
               // Circular progress ring
               _PlayerBarCircularProgressRing(
                 ringColor: ringColor,
-                isLoading: isLoading,
+                isLoading: isLoading || data.isNarration,
               ),
 
               // Play / Pause Button (M3E)
@@ -411,6 +412,7 @@ class _OriginalDesktopPlayPauseButton extends StatelessWidget {
               : player.isTrackCached(track.id),
           queueNotEmpty: player.queueTracks.isNotEmpty,
           queueFirstId: queueFirst?.id,
+          isNarration: track?.isNarration ?? false,
         );
       },
       builder: (context, data, child) {
@@ -485,6 +487,9 @@ class _OriginalDesktopRightControls extends StatelessWidget {
     final isDesktopImmersive = context.select<NavigationState, bool>(
       (n) => n.desktopImmersiveMode,
     );
+    final isDJMode = context.select<global_audio_player.WispAudioHandler, bool>(
+      (player) => player.isDJMode,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
@@ -499,6 +504,21 @@ class _OriginalDesktopRightControls extends StatelessWidget {
         final colors = context.colors;
         final inactiveColor = colors.textSecondary;
         final tokens = context.tokens;
+
+        void openOrToggleDJ() {
+          if (isFullScreenOpen) {
+            if (isDesktopImmersive) {
+              context.read<NavigationState>().exitDesktopImmersiveMode();
+            } else {
+              NavigationHistory.instance.goBack();
+            }
+            AppNavigation.instance.navigateToDJView(context);
+            return;
+          }
+          NavigationHistory.instance.currentRoute.value?.settings.name == '/dj'
+              ? NavigationHistory.instance.goBack()
+              : AppNavigation.instance.navigateToDJView(context);
+        }
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -520,42 +540,22 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                 final segments = <Widget Function(BorderRadius radius)>[];
 
                 if (!isFullScreenOpen) {
-                  // DJ segment
-                  segments.add(
-                    (radius) =>
-                        Selector<global_audio_player.WispAudioHandler, bool>(
-                          selector: (context, player) =>
-                              player.playbackContext != null &&
-                              player.playbackContext!.id
-                                  .toLowerCase()
-                                  .startsWith('dj'),
-                          builder: (context, isDjActive, child) {
-                            return _buildSegmentItem(
-                              icon: Symbols.headphones,
-                              tooltip: 'DJ',
-                              isActive: isDjActive,
-                              primaryColor: primaryColor,
-                              onPrimaryColor: onPrimaryColor,
-                              inactiveColor: inactiveColor,
-                              colors: colors,
-                              borderRadius: radius,
-                              onPressed: () {
-                                NavigationHistory
-                                            .instance
-                                            .currentRoute
-                                            .value
-                                            ?.settings
-                                            .name ==
-                                        '/dj'
-                                    ? NavigationHistory.instance.goBack()
-                                    : AppNavigation.instance.navigateToDJView(
-                                        context,
-                                      );
-                              },
-                            );
-                          },
-                        ),
-                  );
+                  // DJ segment (hidden here when DJ mode is active because it replaces Queue)
+                  if (!isDJMode) {
+                    segments.add(
+                      (radius) => _buildSegmentItem(
+                        icon: Symbols.headphones,
+                        tooltip: 'DJ',
+                        isActive: false,
+                        primaryColor: primaryColor,
+                        onPrimaryColor: onPrimaryColor,
+                        inactiveColor: inactiveColor,
+                        colors: colors,
+                        borderRadius: radius,
+                        onPressed: openOrToggleDJ,
+                      ),
+                    );
+                  }
 
                   // Sidebar segment
                   segments.add(
@@ -576,19 +576,41 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                   );
                 }
 
-                // Lyrics segment
-                if (showLyricsButton) {
+                if (currentTrack?.isNarration == true) {
                   segments.add(
                     (radius) => _buildSegmentItem(
-                      icon: tokens.lyricsIcon,
-                      tooltip: 'Lyrics',
-                      isActive: isLyricsActive,
+                      icon: Symbols.skip_next,
+                      tooltip: 'Skip speech',
+                      isActive: true,
                       primaryColor: primaryColor,
                       onPrimaryColor: onPrimaryColor,
                       inactiveColor: inactiveColor,
                       colors: colors,
                       borderRadius: radius,
-                      onPressed: currentTrack == null
+                      onPressed: () =>
+                          context.read<PlaybackCoordinator>().skipDJSpeech(),
+                    ),
+                  );
+                }
+
+                // Lyrics segment
+                if (showLyricsButton) {
+                  segments.add(
+                    (radius) => _buildSegmentItem(
+                      icon: tokens.lyricsIcon,
+                      tooltip: currentTrack?.isNarration == true
+                          ? 'Unavailable during DJ speech'
+                          : 'Lyrics',
+                      isActive: isLyricsActive,
+                      primaryColor: primaryColor,
+                      onPrimaryColor: onPrimaryColor,
+                      inactiveColor: currentTrack?.isNarration == true
+                          ? inactiveColor.withValues(alpha: 0.4)
+                          : inactiveColor,
+                      colors: colors,
+                      borderRadius: radius,
+                      onPressed: currentTrack == null ||
+                              currentTrack?.isNarration == true
                           ? null
                           : () {
                               if (isFullScreenOpen) {
@@ -620,44 +642,60 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                   );
                 }
 
-                // Queue segment
+                // Queue segment (replaced by DJ segment when DJ mode is enabled)
                 if (showQueueButton) {
-                  segments.add(
-                    (radius) => _buildSegmentItem(
-                      icon: tokens.queueIcon,
-                      tooltip: 'Queue',
-                      isActive: isQueueActive,
-                      primaryColor: primaryColor,
-                      onPrimaryColor: onPrimaryColor,
-                      inactiveColor: inactiveColor,
-                      colors: colors,
-                      borderRadius: radius,
-                      onPressed: () {
-                        if (isFullScreenOpen) {
-                          if (fullPlayerMode == FullPlayerDesktopMode.queue) {
-                            AppNavigation.instance
-                                .restorePreviousFullPlayerDesktopMode();
-                          } else {
-                            AppNavigation.instance.setFullPlayerDesktopMode(
-                              FullPlayerDesktopMode.queue,
-                            );
+                  if (isDJMode) {
+                    segments.add(
+                      (radius) => _buildSegmentItem(
+                        icon: Symbols.headphones,
+                        tooltip: 'DJ',
+                        isActive: true,
+                        primaryColor: primaryColor,
+                        onPrimaryColor: onPrimaryColor,
+                        inactiveColor: inactiveColor,
+                        colors: colors,
+                        borderRadius: radius,
+                        onPressed: openOrToggleDJ,
+                      ),
+                    );
+                  } else {
+                    segments.add(
+                      (radius) => _buildSegmentItem(
+                        icon: tokens.queueIcon,
+                        tooltip: 'Queue',
+                        isActive: isQueueActive,
+                        primaryColor: primaryColor,
+                        onPrimaryColor: onPrimaryColor,
+                        inactiveColor: inactiveColor,
+                        colors: colors,
+                        borderRadius: radius,
+                        onPressed: () {
+                          if (isFullScreenOpen) {
+                            if (fullPlayerMode == FullPlayerDesktopMode.queue) {
+                              AppNavigation.instance
+                                  .restorePreviousFullPlayerDesktopMode();
+                            } else {
+                              AppNavigation.instance.setFullPlayerDesktopMode(
+                                FullPlayerDesktopMode.queue,
+                              );
+                            }
+                            return;
                           }
-                          return;
-                        }
-                        final currentScreen = NavigationHistory
-                            .instance
-                            .currentRoute
-                            .value
-                            ?.settings
-                            .name;
-                        if (currentScreen == '/queue') {
-                          NavigationHistory.instance.goBack();
-                        } else {
-                          _openQueue(context);
-                        }
-                      },
-                    ),
-                  );
+                          final currentScreen = NavigationHistory
+                              .instance
+                              .currentRoute
+                              .value
+                              ?.settings
+                              .name;
+                          if (currentScreen == '/queue') {
+                            NavigationHistory.instance.goBack();
+                          } else {
+                            _openQueue(context);
+                          }
+                        },
+                      ),
+                    );
+                  }
                 }
 
                 // Connect segment (seamlessly integrated into capsule)
@@ -1103,6 +1141,12 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
   }
 
   Widget _buildMobileArt(BuildContext context, GenericSong? currentTrack) {
+    if (currentTrack?.isNarration == true) {
+      return PlayerArtworkHero(
+        borderRadius: BorderRadius.circular(23),
+        child: const _LiveDJArtworkAvatar(size: 46),
+      );
+    }
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(10),
@@ -1141,8 +1185,8 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
           children: [
             MarqueeText(
               text: showConnectStatus
-                  ? "${track.title} • ${track.artists.map((a) => a.name).join(', ')}"
-                  : track.title,
+                  ? "${track.displayTitle} • ${track.artists.map((a) => a.name).join(', ')}"
+                  : track.displayTitle,
               style: TextStyle(
                 color: fgPrimary,
                 fontSize: 14,
@@ -1156,8 +1200,9 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
                     ? Expanded(child: connectStatusWidget)
                     : Expanded(
                         child: MarqueeText(
-                          text:
-                              "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
+                          text: track.isNarration
+                              ? track.artists.map((a) => a.name).join(', ')
+                              : "${track.artists.map((a) => a.name).join(', ')} • $qualityLabel",
                           style: TextStyle(
                             color: fgSecondary,
                             fontSize: 12,

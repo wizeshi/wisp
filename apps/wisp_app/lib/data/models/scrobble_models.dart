@@ -68,6 +68,9 @@ class NowPlayingPayload {
   final Map<String, String>? album;
   final int durationMs;
   final int startedAtMs;
+  final String? contextType;
+  final String? contextId;
+  final String? contextSource;
   final String? contextUri;
   final int? contextIndex;
   final bool shuffle;
@@ -81,6 +84,9 @@ class NowPlayingPayload {
     this.album,
     required this.durationMs,
     required this.startedAtMs,
+    this.contextType,
+    this.contextId,
+    this.contextSource,
     this.contextUri,
     this.contextIndex,
     this.shuffle = false,
@@ -95,6 +101,9 @@ class NowPlayingPayload {
     if (album != null) 'album': album,
     'durationMs': durationMs,
     'startedAtMs': startedAtMs,
+    if (contextType != null) 'contextType': contextType,
+    if (contextId != null) 'contextId': contextId,
+    if (contextSource != null) 'contextSource': contextSource,
     if (contextUri != null) 'contextUri': contextUri,
     if (contextIndex != null) 'contextIndex': contextIndex,
     'shuffle': shuffle,
@@ -127,6 +136,9 @@ class NowPlayingPayload {
       album: album,
       durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
       startedAtMs: (json['startedAtMs'] as num?)?.toInt() ?? 0,
+      contextType: json['contextType']?.toString(),
+      contextId: json['contextId']?.toString(),
+      contextSource: json['contextSource']?.toString(),
       contextUri: json['contextUri']?.toString(),
       contextIndex: (json['contextIndex'] as num?)?.toInt(),
       shuffle: json['shuffle'] == true,
@@ -149,6 +161,9 @@ class ScrobblePayload extends NowPlayingPayload {
     super.album,
     required super.durationMs,
     required super.startedAtMs,
+    super.contextType,
+    super.contextId,
+    super.contextSource,
     super.contextUri,
     super.contextIndex,
     super.shuffle = false,
@@ -178,6 +193,9 @@ class ScrobblePayload extends NowPlayingPayload {
       album: base.album,
       durationMs: base.durationMs,
       startedAtMs: base.startedAtMs,
+      contextType: base.contextType,
+      contextId: base.contextId,
+      contextSource: base.contextSource,
       contextUri: base.contextUri,
       contextIndex: base.contextIndex,
       shuffle: base.shuffle,

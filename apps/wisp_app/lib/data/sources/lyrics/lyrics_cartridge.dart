@@ -100,6 +100,9 @@ class LyricsCartridge extends ChangeNotifier {
   bool get isInitialized => _sourceManager.isInitialized;
 
   LyricsFetchState getState(GenericSong track, LyricsSyncMode mode) {
+    if (track.isNarration) {
+      return const LyricsFetchState(isLoading: false, hasFetched: true);
+    }
     final direct = _getFromCache(_key(track.id, mode));
     if (direct != null && direct.lyrics != null) return direct;
     if (mode == LyricsSyncMode.line) {
@@ -114,6 +117,7 @@ class LyricsCartridge extends ChangeNotifier {
   }
 
   Future<void> ensureLyrics(GenericSong track, LyricsSyncMode mode) async {
+    if (track.isNarration) return;
     final key = _key(track.id, mode);
     final current = _getFromCache(key);
     if (current?.isLoading == true || _lyricsInFlight.contains(key)) {

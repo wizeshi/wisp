@@ -199,8 +199,6 @@ class _CartridgeIconState extends State<CartridgeIcon> {
       cleanId,
       cleanId.replaceAll('_', '-'),
       cleanId.replaceAll('-', ''),
-      if (cleanId == 'spicylyrics') 'spicy-lyrics',
-      if (cleanId == 'spicy-lyrics') 'spicylyrics',
     };
 
     for (final baseDir in searchDirs) {
@@ -302,13 +300,7 @@ class _CartridgeIconState extends State<CartridgeIcon> {
 
   Widget _buildFallbackIcon() {
     final cleanId = widget.cartridgeId.toLowerCase();
-    if (cleanId == 'spotify') {
-      return Icon(
-        Icons.graphic_eq_rounded,
-        size: widget.size,
-        color: const Color(0xFF1DB954),
-      );
-    } else if (cleanId == 'youtube') {
+    if (cleanId == 'youtube') {
       return Icon(
         Icons.play_circle_fill,
         size: widget.size,

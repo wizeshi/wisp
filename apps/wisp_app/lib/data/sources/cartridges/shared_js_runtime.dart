@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_js/flutter_js.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/cartridges/js_cartridge_bridge.dart';
@@ -180,8 +181,28 @@ class SharedJsRuntime {
     });
 
     // 7. Inject global invocation polyfills
-    const globalPolyfills = '''
+    final polyRes = rt.evaluate(globalPolyfillsSource);
+    final polyErr = polyRes.isError ? polyRes.stringResult : null;
+    _freeJsResultIfQuickJs(rt, polyRes);
+    if (polyErr != null) {
+      throw StateError(
+        'Failed to evaluate SharedJsRuntime globalPolyfills: $polyErr',
+      );
+    }
+  }
+
+  /// Global invocation polyfills evaluated into the shared QuickJS runtime.
+  /// Stored as a raw Dart string so JS regex/escape sequences like
+  /// `/[\u007f-\uffff]/g` and `'\\u'` reach QuickJS intact.
+  @visibleForTesting
+  static const String globalPolyfillsSource = r'''
       globalThis.__wisp_cartridges = globalThis.__wisp_cartridges || {};
+
+      globalThis.__wisp_ascii_json = function(obj) {
+        return JSON.stringify(obj).replace(/[\u007f-\uffff]/g, function(ch) {
+          return '\\u' + ('0000' + ch.charCodeAt(0).toString(16)).slice(-4);
+        });
+      };
 
       globalThis.__wisp_resolve_cartridge = function(type, id) {
         var map = globalThis.__wisp_cartridges || {};
@@ -196,25 +217,25 @@ class SharedJsRuntime {
           var query = typeof queryStr === 'string' ? JSON.parse(queryStr) : queryStr;
           var cartridge = globalThis.__wisp_resolve_cartridge('audio', id);
           if (!cartridge || typeof cartridge.searchAudio !== 'function') {
-            sendMessage('wisp_audio_search_result', JSON.stringify({
+            sendMessage('wisp_audio_search_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Cartridge ' + id + '.searchAudio is not a function'
             }));
             return;
           }
           Promise.resolve(cartridge.searchAudio(query)).then(function(result) {
-            sendMessage('wisp_audio_search_result', JSON.stringify({
+            sendMessage('wisp_audio_search_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result || []
             }));
           }).catch(function(err) {
-            sendMessage('wisp_audio_search_result', JSON.stringify({
+            sendMessage('wisp_audio_search_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_audio_search_result', JSON.stringify({
+          sendMessage('wisp_audio_search_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -226,25 +247,25 @@ class SharedJsRuntime {
           var options = typeof optionsStr === 'string' ? JSON.parse(optionsStr) : optionsStr;
           var cartridge = globalThis.__wisp_resolve_cartridge('audio', id);
           if (!cartridge || typeof cartridge.getStreamUrl !== 'function') {
-            sendMessage('wisp_audio_stream_result', JSON.stringify({
+            sendMessage('wisp_audio_stream_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Cartridge ' + id + '.getStreamUrl is not a function'
             }));
             return;
           }
           Promise.resolve(cartridge.getStreamUrl(mediaId, options)).then(function(result) {
-            sendMessage('wisp_audio_stream_result', JSON.stringify({
+            sendMessage('wisp_audio_stream_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result || null
             }));
           }).catch(function(err) {
-            sendMessage('wisp_audio_stream_result', JSON.stringify({
+            sendMessage('wisp_audio_stream_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_audio_stream_result', JSON.stringify({
+          sendMessage('wisp_audio_stream_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -256,25 +277,25 @@ class SharedJsRuntime {
           var query = typeof queryStr === 'string' ? JSON.parse(queryStr) : queryStr;
           var cartridge = globalThis.__wisp_resolve_cartridge('lyrics', id);
           if (!cartridge || typeof cartridge.getLyrics !== 'function') {
-            sendMessage('wisp_lyrics_result', JSON.stringify({
+            sendMessage('wisp_lyrics_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Cartridge ' + id + '.getLyrics is not a function'
             }));
             return;
           }
           Promise.resolve(cartridge.getLyrics(query)).then(function(result) {
-            sendMessage('wisp_lyrics_result', JSON.stringify({
+            sendMessage('wisp_lyrics_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result || null
             }));
           }).catch(function(err) {
-            sendMessage('wisp_lyrics_result', JSON.stringify({
+            sendMessage('wisp_lyrics_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_lyrics_result', JSON.stringify({
+          sendMessage('wisp_lyrics_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -287,25 +308,25 @@ class SharedJsRuntime {
           var cartridge = globalThis.__wisp_resolve_cartridge('metadata', id);
           var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
           if (typeof fn !== 'function') {
-            sendMessage('wisp_metadata_result', JSON.stringify({
+            sendMessage('wisp_metadata_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
             }));
             return;
           }
           Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
-            sendMessage('wisp_metadata_result', JSON.stringify({
+            sendMessage('wisp_metadata_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result
             }));
           }).catch(function(err) {
-            sendMessage('wisp_metadata_result', JSON.stringify({
+            sendMessage('wisp_metadata_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_metadata_result', JSON.stringify({
+          sendMessage('wisp_metadata_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -318,25 +339,25 @@ class SharedJsRuntime {
           var cartridge = globalThis.__wisp_resolve_cartridge('auth', id);
           var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
           if (typeof fn !== 'function') {
-            sendMessage('wisp_auth_result', JSON.stringify({
+            sendMessage('wisp_auth_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
             }));
             return;
           }
           Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
-            sendMessage('wisp_auth_result', JSON.stringify({
+            sendMessage('wisp_auth_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result
             }));
           }).catch(function(err) {
-            sendMessage('wisp_auth_result', JSON.stringify({
+            sendMessage('wisp_auth_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_auth_result', JSON.stringify({
+          sendMessage('wisp_auth_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -349,25 +370,25 @@ class SharedJsRuntime {
           var cartridge = globalThis.__wisp_resolve_cartridge('scrobbling', id);
           var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
           if (typeof fn !== 'function') {
-            sendMessage('wisp_scrobbling_result', JSON.stringify({
+            sendMessage('wisp_scrobbling_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
             }));
             return;
           }
           Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
-            sendMessage('wisp_scrobbling_result', JSON.stringify({
+            sendMessage('wisp_scrobbling_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result
             }));
           }).catch(function(err) {
-            sendMessage('wisp_scrobbling_result', JSON.stringify({
+            sendMessage('wisp_scrobbling_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_scrobbling_result', JSON.stringify({
+          sendMessage('wisp_scrobbling_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
@@ -380,34 +401,31 @@ class SharedJsRuntime {
           var cartridge = globalThis.__wisp_resolve_cartridge('handoff', id);
           var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
           if (typeof fn !== 'function') {
-            sendMessage('wisp_handoff_result', JSON.stringify({
+            sendMessage('wisp_handoff_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
             }));
             return;
           }
           Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
-            sendMessage('wisp_handoff_result', JSON.stringify({
+            sendMessage('wisp_handoff_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               result: result
             }));
           }).catch(function(err) {
-            sendMessage('wisp_handoff_result', JSON.stringify({
+            sendMessage('wisp_handoff_result', globalThis.__wisp_ascii_json({
               reqId: reqId,
               error: String(err)
             }));
           });
         } catch (e) {
-          sendMessage('wisp_handoff_result', JSON.stringify({
+          sendMessage('wisp_handoff_result', globalThis.__wisp_ascii_json({
             reqId: reqId,
             error: String(e)
           }));
         }
       };
     ''';
-    final polyRes = rt.evaluate(globalPolyfills);
-    _freeJsResultIfQuickJs(rt, polyRes);
-  }
 
   void _handleResultChannel(String channel, dynamic args) {
     try {
@@ -653,7 +671,7 @@ class SharedJsRuntime {
 
   Future<dynamic> searchAudio(String cartridgeId, Map<String, dynamic> query) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_searchAudio(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(query)});',
+      'globalThis.__wisp_invoke_searchAudio(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(query)});',
       timeout: const Duration(seconds: 20),
     );
   }
@@ -664,14 +682,14 @@ class SharedJsRuntime {
     Map<String, dynamic> options,
   ) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_getStreamUrl(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(mediaId)}, ${jsonEncode(options)});',
+      'globalThis.__wisp_invoke_getStreamUrl(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(mediaId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(options)});',
       timeout: const Duration(seconds: 25),
     );
   }
 
   Future<dynamic> getLyrics(String cartridgeId, Map<String, dynamic> query) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_getLyrics(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(query)});',
+      'globalThis.__wisp_invoke_getLyrics(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(query)});',
       timeout: const Duration(seconds: 15),
     );
   }
@@ -679,11 +697,12 @@ class SharedJsRuntime {
   Future<dynamic> invokeMetadata(
     String cartridgeId,
     String method,
-    List<dynamic> args,
-  ) {
+    List<dynamic> args, {
+    Duration timeout = const Duration(seconds: 25),
+  }) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_metadata(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
-      timeout: const Duration(seconds: 25),
+      'globalThis.__wisp_invoke_metadata(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(method)}, ${JsCartridgeBridge.toAsciiJsonLiteral(args)});',
+      timeout: timeout,
     );
   }
 
@@ -693,7 +712,7 @@ class SharedJsRuntime {
     List<dynamic> args,
   ) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_auth(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
+      'globalThis.__wisp_invoke_auth(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(method)}, ${JsCartridgeBridge.toAsciiJsonLiteral(args)});',
       timeout: method == 'login' ? null : const Duration(seconds: 30),
     );
   }
@@ -704,7 +723,7 @@ class SharedJsRuntime {
     List<dynamic> args,
   ) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_scrobbling(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
+      'globalThis.__wisp_invoke_scrobbling(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(method)}, ${JsCartridgeBridge.toAsciiJsonLiteral(args)});',
       timeout: const Duration(seconds: 20),
     );
   }
@@ -715,7 +734,7 @@ class SharedJsRuntime {
     List<dynamic> args,
   ) {
     return _invokeJs(
-      'globalThis.__wisp_invoke_handoff(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
+      'globalThis.__wisp_invoke_handoff(__REQ_ID__, ${JsCartridgeBridge.toAsciiJsonLiteral(cartridgeId)}, ${JsCartridgeBridge.toAsciiJsonLiteral(method)}, ${JsCartridgeBridge.toAsciiJsonLiteral(args)});',
       timeout: const Duration(seconds: 20),
     );
   }

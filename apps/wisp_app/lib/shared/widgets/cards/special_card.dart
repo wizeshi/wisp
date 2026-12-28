@@ -112,20 +112,14 @@ class _SpecialCardState extends State<SpecialCard> {
           source: album.source,
         );
       case final GenericPlaylist playlist:
-        if (playlist.source.toLowerCase() == 'spotify' &&
-            playlist.title == 'DJ' &&
-            playlist.author.displayName == 'Spotify') {
-          AppNavigation.instance.navigateToDJView(context);
-        } else {
-          AppNavigation.instance.openSharedList(
-            context,
-            id: playlist.id,
-            type: SharedListType.playlist,
-            initialTitle: playlist.title,
-            initialThumbnailUrl: playlist.thumbnailUrl,
-            source: playlist.source,
-          );
-        }
+        AppNavigation.instance.openSharedList(
+          context,
+          id: playlist.id,
+          type: SharedListType.playlist,
+          initialTitle: playlist.title,
+          initialThumbnailUrl: playlist.thumbnailUrl,
+          source: playlist.source,
+        );
       case final GenericSimpleArtist artist:
         AppNavigation.instance.openArtist(
           context,

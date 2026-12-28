@@ -349,7 +349,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                 _buildSectionLabel(context, 'PRIORITY & ENGINES'),
                 const SizedBox(height: 4),
                 Text(
-                  'Drag engines to change fallback order. Wisp tries enabled engines from top to bottom until a valid audio stream is returned.',
+                  'Drag engines to change fallback order. wisp tries enabled engines from top to bottom until a valid audio stream is returned.',
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 12,

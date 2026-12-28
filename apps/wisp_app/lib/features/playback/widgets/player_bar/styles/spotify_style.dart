@@ -241,6 +241,12 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
   }
 
   Widget _buildMobileAlbumArt(BuildContext context, GenericSong? currentTrack) {
+    if (currentTrack?.isNarration == true) {
+      return PlayerArtworkHero(
+        borderRadius: BorderRadius.circular(22),
+        child: const _LiveDJArtworkAvatar(size: 44),
+      );
+    }
     final imageUrl = currentTrack?.thumbnailUrl ?? '';
     return PlayerArtworkHero(
       borderRadius: BorderRadius.circular(6),
@@ -295,8 +301,8 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
                     Expanded(
                       child: MarqueeText(
                         text: showConnectStatus
-                            ? "${track.title}  •  ${track.artists.map((a) => a.name).join(', ')}"
-                            : track.title,
+                            ? "${track.displayTitle}  •  ${track.artists.map((a) => a.name).join(', ')}"
+                            : track.displayTitle,
                         style: TextStyle(
                           color: fgPrimary,
                           fontSize: 14,
@@ -470,8 +476,9 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
       selector: (context, player, coord) => (
         duration: player.duration,
         isLoading:
-            !coord.useLinkedPlaybackState &&
-            (player.isLoading || player.isBuffering),
+            (!coord.useLinkedPlaybackState &&
+                (player.isLoading || player.isBuffering)) ||
+            (player.currentTrack?.isNarration ?? false),
       ),
       builder: (context, meta, _) {
         if (meta.isLoading) {
@@ -738,13 +745,15 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ArtworkThumbnail(
-          source: ArtworkSource.fromUrl(track.thumbnailUrl),
-          size: ArtworkSize.small,
-          sizeOverride: 56,
-          borderRadius: BorderRadius.circular(4),
-          fallbackIcon: Icons.music_note,
-        ),
+        track.isNarration
+            ? const _LiveDJArtworkAvatar(size: 56)
+            : ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(track.thumbnailUrl),
+                size: ArtworkSize.small,
+                sizeOverride: 56,
+                borderRadius: BorderRadius.circular(4),
+                fallbackIcon: Icons.music_note,
+              ),
         SizedBox(width: 12),
         Flexible(
           fit: FlexFit.loose,
@@ -838,6 +847,10 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
           padding: const EdgeInsets.all(2),
           constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
           color: Theme.of(context).colorScheme.primary,
+        ),
+        _DesktopSwitchVibeButton(
+          appStyle: AppStyle.Spotify,
+          hasLeadingSibling: !track.isNarration,
         ),
       ],
     );

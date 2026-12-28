@@ -92,7 +92,7 @@ void main() {
     test('wlf_word.json parses with LyricsResult.fromWlfJson', () {
       final lyrics = LyricsResult.fromWlfJson(loadMap('wlf_word.json'));
       expect(lyrics.syncMode, LyricsSyncMode.word);
-      expect(lyrics.cartridge, LyricsCartridgeType.custom);
+      expect(lyrics.cartridge, 'custom');
       expect(lyrics.customCartridgeName, 'spicylyrics');
       expect(lyrics.lines.single.words, hasLength(3));
       expect(lyrics.lines.single.background.single.content, 'Gonna celebrate');

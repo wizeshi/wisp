@@ -10,6 +10,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -1041,6 +1042,45 @@ class _LyricsViewState extends State<LyricsView>
     Color backgroundColor,
     Color ink,
   ) {
+    if (track.isNarration) {
+      _stopPositionTimer();
+      final transcript = track.narrationText?.trim();
+      final hasTranscript = transcript != null && transcript.isNotEmpty;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Symbols.headphones,
+                size: 32,
+                color: ink.withValues(alpha: 0.7),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                hasTranscript
+                    ? transcript
+                    : 'Lyrics are unavailable during DJ commentary',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: ink.withValues(alpha: hasTranscript ? 0.9 : 0.65),
+                  fontSize: hasTranscript ? 20 : 16,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              GenericFilledButton.icon(
+                icon: const Icon(Symbols.skip_next, size: 18),
+                label: const Text('Skip speech'),
+                onPressed: () => unawaited(player.skipDJSpeech()),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final lyricsCartridge = context.read<LyricsCartridge>();
     context.select<LyricsCartridge, (bool, bool, LyricsFetchState, double)>(
       (c) => (
@@ -1575,7 +1615,7 @@ class _LyricsViewState extends State<LyricsView>
     bool isCompact = false,
     required Color ink,
   }) {
-    if (widget.hideHeader) return const SizedBox.shrink();
+    if (widget.hideHeader || track.isNarration) return const SizedBox.shrink();
     final wordState = lyricsCartridge.getState(track, LyricsSyncMode.word);
     final lineState = lyricsCartridge.getState(track, LyricsSyncMode.line);
     final wordAvailable =

@@ -143,6 +143,29 @@ Future<String> _runBase64EncodeIsolate(Uint8List bytes) {
 class JsCartridgeBridge {
   JsCartridgeBridge._();
 
+  /// Decodes HTTP response bodies as UTF-8 when the server omits a charset
+  /// or declares JSON (avoiding package:http's Latin-1 fallback mojibake).
+  @visibleForTesting
+  static String decodeResponseBody(http.Response response) {
+    String contentType = '';
+    for (final entry in response.headers.entries) {
+      if (entry.key.toLowerCase() == 'content-type') {
+        contentType = entry.value.toLowerCase();
+        break;
+      }
+    }
+    final match = RegExp(r'charset\s*=\s*([^\s;]+)').firstMatch(contentType);
+    final charset = match?.group(1)?.replaceAll('"', '').replaceAll("'", '');
+    if (charset == null ||
+        charset.isEmpty ||
+        charset == 'utf-8' ||
+        charset == 'utf8' ||
+        contentType.contains('json')) {
+      return utf8.decode(response.bodyBytes, allowMalformed: true);
+    }
+    return response.body;
+  }
+
   static final Random _secureRandom = Random.secure();
   static final Expando<Map<String, CartridgeSecurityPolicy>> _runtimePolicies =
       Expando<Map<String, CartridgeSecurityPolicy>>('wispCartridgePolicies');
@@ -336,15 +359,31 @@ class JsCartridgeBridge {
     } catch (_) {}
   }
 
+  /// Encodes [data] as a pure 7-bit ASCII JSON literal by escaping every
+  /// code unit above `0x7F` as `\uXXXX` (including U+2028/U+2029). This
+  /// guarantees lossless Unicode transport into QuickJS across platforms.
+  static String toAsciiJsonLiteral(dynamic data) {
+    final encoded = jsonEncode(data);
+    final buffer = StringBuffer();
+    for (var i = 0; i < encoded.length; i++) {
+      final unit = encoded.codeUnitAt(i);
+      if (unit > 0x7F) {
+        buffer.write(r'\u');
+        buffer.write(unit.toRadixString(16).padLeft(4, '0'));
+      } else {
+        buffer.writeCharCode(unit);
+      }
+    }
+    return buffer.toString();
+  }
+
   static void resolveJsCallback(
     JavascriptRuntime runtime,
     int cbId,
     Map<String, dynamic> data,
   ) {
     try {
-      final safeJsonLiteral = jsonEncode(data)
-          .replaceAll('\u2028', r'\u2028')
-          .replaceAll('\u2029', r'\u2029');
+      final safeJsonLiteral = toAsciiJsonLiteral(data);
       final res = runtime.evaluate(
         'globalThis.__wisp_resolve_callback($cbId, $safeJsonLiteral); undefined;',
       );
@@ -363,9 +402,7 @@ class JsCartridgeBridge {
     Map<String, dynamic> event,
   ) {
     try {
-      final safeJsonLiteral = jsonEncode(event)
-          .replaceAll('\u2028', r'\u2028')
-          .replaceAll('\u2029', r'\u2029');
+      final safeJsonLiteral = toAsciiJsonLiteral(event);
       final res = runtime.evaluate(
         'globalThis.__wisp_dispatch_ws_event && globalThis.__wisp_dispatch_ws_event($wsId, $safeJsonLiteral); undefined;',
       );
@@ -488,6 +525,11 @@ class JsCartridgeBridge {
           final bodyBase64 = map['bodyBase64'] as String?;
           final responseType = map['responseType'] as String?;
           final label = map['label'] as String?;
+          final redirect = (map['redirect'] as String?)?.toLowerCase();
+          final followRedirectsFlag = map['followRedirects'] as bool?;
+          final followRedirects = redirect == 'manual'
+              ? false
+              : (followRedirectsFlag ?? true);
 
           if (url == null || cbId == null) {
             throw ArgumentError('url and cbId are required for wisp_fetch');
@@ -530,6 +572,7 @@ class JsCartridgeBridge {
           final uri = Uri.parse(url);
           final client = _getSharedHttpClient();
           final request = http.Request(method, uri);
+          request.followRedirects = followRedirects;
           request.headers.addAll(headers);
           if (bodyBase64 != null && bodyBase64.isNotEmpty) {
             request.bodyBytes = bodyBase64.length > 32768
@@ -564,7 +607,7 @@ class JsCartridgeBridge {
 
           resolveJsCallback(runtime, cbId, {
             'status': response.statusCode,
-            'body': includeBase64 ? '' : response.body,
+            'body': includeBase64 ? '' : decodeResponseBody(response),
             'bodyBase64': ?encodedBodyBase64,
             'headers': response.headers,
           });
@@ -1165,7 +1208,8 @@ class JsCartridgeBridge {
           final clientId = map['clientId'] as String? ?? '';
           final intervalSecs = (map['intervalSecs'] as num?)?.toInt() ?? 5;
           final expiresInSecs = (map['expiresInSecs'] as num?)?.toInt() ?? 300;
-          final userAgent = map['userAgent'] as String? ?? 'Spotify/1.3.14.3042';
+          final userAgent = map['userAgent'] as String? ?? 'wisp';
+          final description = map['description'] as String?;
           final clientToken = map['clientToken'] as String?;
           final dpopPrivateKeyHex = map['dpopPrivateKeyHex'] as String?;
           final dpopPublicKey = map['dpopPublicKey'] as String?;
@@ -1199,6 +1243,7 @@ class JsCartridgeBridge {
               intervalSecs: intervalSecs,
               expiresInSecs: expiresInSecs,
               userAgent: userAgent,
+              description: description,
               clientToken: clientToken,
               dpopPrivateKeyHex: dpopPrivateKeyHex,
               dpopPublicKey: dpopPublicKey,
@@ -2108,6 +2153,97 @@ class JsCartridgeBridge {
         })();
       }
 
+      globalThis.__wisp_b64_to_utf8 = function(b64) {
+        if (!b64) return '';
+        var raw = atob(String(b64));
+        var len = raw.length;
+        var out = '';
+        var rep = String.fromCharCode(0xFFFD);
+        var i = 0;
+        while (i < len) {
+          var b0 = raw.charCodeAt(i++) & 0xFF;
+          if (b0 < 0x80) {
+            out += String.fromCharCode(b0);
+          } else if ((b0 & 0xE0) === 0xC0) {
+            if (i >= len) { out += rep; break; }
+            var b1 = raw.charCodeAt(i) & 0xFF;
+            if ((b1 & 0xC0) !== 0x80) { out += rep; continue; }
+            i++;
+            var cp2 = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+            out += cp2 < 0x80 ? rep : String.fromCharCode(cp2);
+          } else if ((b0 & 0xF0) === 0xE0) {
+            if (i + 1 >= len) { out += rep; break; }
+            var c1 = raw.charCodeAt(i) & 0xFF;
+            var c2 = raw.charCodeAt(i + 1) & 0xFF;
+            if ((c1 & 0xC0) !== 0x80 || (c2 & 0xC0) !== 0x80) { out += rep; continue; }
+            i += 2;
+            var cp3 = ((b0 & 0x0F) << 12) | ((c1 & 0x3F) << 6) | (c2 & 0x3F);
+            if (cp3 < 0x800 || (cp3 >= 0xD800 && cp3 <= 0xDFFF)) {
+              out += rep;
+            } else {
+              out += String.fromCharCode(cp3);
+            }
+          } else if ((b0 & 0xF8) === 0xF0) {
+            if (i + 2 >= len) { out += rep; break; }
+            var d1 = raw.charCodeAt(i) & 0xFF;
+            var d2 = raw.charCodeAt(i + 1) & 0xFF;
+            var d3 = raw.charCodeAt(i + 2) & 0xFF;
+            if ((d1 & 0xC0) !== 0x80 || (d2 & 0xC0) !== 0x80 || (d3 & 0xC0) !== 0x80) { out += rep; continue; }
+            i += 3;
+            var cp4 = ((b0 & 0x07) << 18) | ((d1 & 0x3F) << 12) | ((d2 & 0x3F) << 6) | (d3 & 0x3F);
+            if (cp4 < 0x10000 || cp4 > 0x10FFFF) {
+              out += rep;
+            } else {
+              cp4 -= 0x10000;
+              out += String.fromCharCode(0xD800 + (cp4 >> 10), 0xDC00 + (cp4 & 0x3FF));
+            }
+          } else {
+            out += rep;
+          }
+        }
+        return out;
+      };
+
+      globalThis.__wisp_utf8_to_b64 = function(str) {
+        if (str === null || str === undefined) return '';
+        var s = String(str);
+        var bytes = [];
+        for (var i = 0; i < s.length; i++) {
+          var cp = s.charCodeAt(i);
+          if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < s.length) {
+            var next = s.charCodeAt(i + 1);
+            if (next >= 0xDC00 && next <= 0xDFFF) {
+              cp = 0x10000 + (((cp - 0xD800) << 10) | (next - 0xDC00));
+              i++;
+            } else {
+              cp = 0xFFFD;
+            }
+          } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+            cp = 0xFFFD;
+          }
+          if (cp < 0x80) {
+            bytes.push(cp);
+          } else if (cp < 0x800) {
+            bytes.push(0xC0 | (cp >> 6), 0x80 | (cp & 0x3F));
+          } else if (cp < 0x10000) {
+            bytes.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));
+          } else {
+            bytes.push(
+              0xF0 | (cp >> 18),
+              0x80 | ((cp >> 12) & 0x3F),
+              0x80 | ((cp >> 6) & 0x3F),
+              0x80 | (cp & 0x3F)
+            );
+          }
+        }
+        var parts = [];
+        for (var j = 0; j < bytes.length; j += 4096) {
+          var end = j + 4096 < bytes.length ? j + 4096 : bytes.length;
+          parts.push(String.fromCharCode.apply(null, bytes.slice(j, end)));
+        }
+        return btoa(parts.join(''));
+      };
+
       if (typeof Intl === 'undefined') {
         globalThis.Intl = {
           DateTimeFormat: function() {
@@ -2246,20 +2382,20 @@ class JsCartridgeBridge {
                 headers: res.headers || {},
                 text: async function() {
                   if (res.body) return res.body;
-                  if (res.bodyBase64) return atob(res.bodyBase64);
+                  if (res.bodyBase64) return globalThis.__wisp_b64_to_utf8(res.bodyBase64);
                   return '';
                 },
                 json: async function() {
-                  var txt = res.body || (res.bodyBase64 ? atob(res.bodyBase64) : '{}');
+                  var txt = res.body || (res.bodyBase64 ? globalThis.__wisp_b64_to_utf8(res.bodyBase64) : '{}');
                   return JSON.parse(txt || '{}');
                 },
                 base64: async function() {
                   if (res.bodyBase64) return res.bodyBase64;
-                  if (res.body) return btoa(res.body);
+                  if (res.body) return globalThis.__wisp_utf8_to_b64(res.body);
                   return '';
                 },
                 bytes: async function() {
-                  var b64 = res.bodyBase64 || (res.body ? btoa(res.body) : '');
+                  var b64 = res.bodyBase64 || (res.body ? globalThis.__wisp_utf8_to_b64(res.body) : '');
                   if (!b64) return new Uint8Array(0);
                   var raw = atob(b64);
                   var arr = new Uint8Array(raw.length);
@@ -2289,6 +2425,9 @@ class JsCartridgeBridge {
               bodyBase64: bodyBase64,
               responseType: (options && options.responseType) || null,
               label: (options && options.label) || null,
+              redirect: (options && options.redirect) || null,
+              followRedirects: (options && typeof options.followRedirects === 'boolean') ? options.followRedirects : null,
+              timeoutMs: (options && options.timeoutMs) || null,
               cartridgeId: (options && options.__cartridgeId) || null,
               cartridgeName: (options && options.__cartridgeName) || null
             };
@@ -2914,7 +3053,8 @@ class JsCartridgeBridge {
                 clientId: options && options.clientId,
                 intervalSecs: (options && options.intervalSecs) || 5,
                 expiresInSecs: (options && options.expiresInSecs) || 300,
-                userAgent: (options && options.userAgent) || 'Spotify/1.3.14.3042',
+                userAgent: (options && options.userAgent) || 'wisp',
+                description: (options && options.description) || null,
                 clientToken: (options && options.clientToken) || null,
                 dpopPrivateKeyHex: (options && options.dpopPrivateKeyHex) || null,
                 dpopPublicKey: (options && options.dpopPublicKey) || null
@@ -2968,6 +3108,11 @@ class JsCartridgeBridge {
         }
       };
     ''');
+    if (initEvalRes.isError) {
+      logger.e(
+        '[JsCartridgeBridge] Failed to evaluate bridge bootstrap: ${initEvalRes.stringResult}',
+      );
+    }
     if (runtime is QuickJsRuntime2) {
       JSRef.freeRecursive(initEvalRes.rawResult);
     }

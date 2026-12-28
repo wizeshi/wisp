@@ -6,7 +6,10 @@ import 'dart:async' show unawaited;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/features/dj/services/dj_session_controller.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 
@@ -84,7 +87,7 @@ class EntityContextMenus {
       onBeforeNavigate: () =>
           AppNavigation.instance.disableFullPlayerDesktopMode(),
       additionalActions: [
-        if (supportsCanvas)
+        if (supportsCanvas && !track.isNarration)
           ContextMenuAction(
             id: 'toggle-animated-canvas-pref',
             label: canvasEnabled
@@ -637,6 +640,111 @@ class EntityContextMenus {
           );
         }
       }
+    }
+
+    if (track.isNarration) {
+      DJSessionController? djController;
+      try {
+        djController = context.read<DJSessionController>();
+      } on ProviderNotFoundException {
+        djController = null;
+      }
+      final isDebugMode =
+          context.read<PreferencesProvider>().debugModeEnabled;
+      final canSwitchVibe =
+          djController != null &&
+          djController.activeCapabilities.supportsVibeSwitch;
+      final djActions = <ContextMenuAction>[
+        ContextMenuAction(
+          id: 'dj-skip-speech',
+          label: 'Skip speech',
+          icon: Symbols.skip_next,
+          onSelected: (_) {
+            unawaited(
+              context.read<global_audio_player.WispAudioHandler>().skipDJSpeech(),
+            );
+          },
+        ),
+        if (canSwitchVibe)
+          ContextMenuAction(
+            id: 'dj-switch-vibe',
+            label: 'Switch vibe',
+            icon: Symbols.refresh,
+            onSelected: (_) {
+              unawaited(djController!.switchVibe());
+            },
+          ),
+        ContextMenuAction(
+          id: 'dj-open',
+          label: 'Open DJ',
+          icon: Symbols.headphones,
+          onSelected: (_) async {
+            if (onBeforeNavigate != null) {
+              await onBeforeNavigate();
+              if (!context.mounted) return;
+            }
+            AppNavigation.instance.navigateToDJView(context);
+          },
+        ),
+        if (isDebugMode)
+          ContextMenuAction(
+            id: 'inspect-element',
+            label: 'Inspect Element',
+            icon: Icons.code,
+            onSelected: (_) => InspectDialog.show(
+              context,
+              data: track.toJson(),
+              title: 'Inspect Track',
+            ),
+          ),
+      ];
+
+      await showAdaptiveContextMenu(
+        context: context,
+        actions: djActions,
+        anchorRect: effectiveAnchorRect,
+        globalPosition: globalPosition,
+        mobileHeaderBuilder: (headerContext) {
+          final artistNames = track.artists.map((a) => a.name).join(', ');
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                const DJArtworkAvatar(size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        track.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(headerContext).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      if (artistNames.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          artistNames,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(headerContext).textTheme.bodySmall
+                              ?.copyWith(
+                                color: headerContext.colors.textSecondary,
+                              ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      return;
     }
 
     final metadataManager = context.read<MetadataManager>();

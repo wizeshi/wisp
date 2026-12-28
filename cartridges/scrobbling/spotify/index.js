@@ -32,6 +32,7 @@ const TIMESTAMP_NS_CONST = 6007200000000000;
 const STORAGE_INSTALL_KEY = 'spotify_scrobble_install_id';
 const STORAGE_SEQ_KEY = 'spotify_scrobble_sequence';
 const STORAGE_USERNAME_KEY = 'spotify_scrobble_username';
+const SPOTIFY_DJ_PLAYLIST_ID = '37i9dQZF1EYkqdzj48dyYq';
 
 // ---------------------------------------------------------------------------
 // Byte & Safe-Integer Protobuf Helpers (compatible with flutter_js QuickJS)
@@ -168,11 +169,34 @@ function _isReportableUri(uri) {
 }
 
 function _normalizeContextUri(payload, trackUri) {
-  const raw = String((payload && payload.contextUri) || '').trim();
+  if (!payload) return trackUri;
+  const raw = String(payload.contextUri || '').trim();
   if (raw.startsWith('spotify:') && !raw.startsWith('spotify:local')) {
     return raw;
   }
-  return trackUri;
+  const ctxSource = String(payload.contextSource || '').trim().toLowerCase();
+  if (ctxSource && ctxSource !== 'spotify') {
+    return trackUri;
+  }
+  const ctxId = String(payload.contextId || '').trim();
+  const ctxType = String(payload.contextType || '').trim().toLowerCase();
+  if (ctxId.startsWith('spotify:') && !ctxId.startsWith('spotify:local')) {
+    return ctxId;
+  }
+  switch (ctxType) {
+    case 'liked_songs':
+      return 'spotify:collection';
+    case 'playlist':
+      return ctxId ? 'spotify:playlist:' + ctxId : trackUri;
+    case 'album':
+      return ctxId ? 'spotify:album:' + ctxId : trackUri;
+    case 'artist':
+      return ctxId ? 'spotify:artist:' + ctxId : trackUri;
+    case 'dj':
+      return 'spotify:playlist:' + (ctxId || SPOTIFY_DJ_PLAYLIST_ID);
+    default:
+      return trackUri;
+  }
 }
 
 function _appDesktop() {

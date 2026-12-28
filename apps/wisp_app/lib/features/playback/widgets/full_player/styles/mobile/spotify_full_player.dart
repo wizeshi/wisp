@@ -15,6 +15,7 @@ import 'package:wisp/features/playback/widgets/player_bar/components/playback_sp
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
@@ -142,7 +143,7 @@ class _SpotifyMobileFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null) {
+    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
       return null;
     }
     final trackId = currentTrack.id;
@@ -177,6 +178,9 @@ class _SpotifyMobileFullScreenPlayerState
   }
 
   Widget _buildArtistInfoSection(GenericSong? currentTrack) {
+    if (currentTrack?.isNarration == true) {
+      return const SizedBox.shrink();
+    }
     final artist = currentTrack != null && currentTrack.artists.isNotEmpty
         ? currentTrack.artists.first
         : null;
@@ -368,12 +372,35 @@ class _SpotifyMobileFullScreenPlayerState
     );
   }
 
-  Widget _buildAlbumArt(BuildContext context, String imageUrl) {
+  Widget _buildAlbumArt(
+    BuildContext context,
+    String imageUrl, {
+    bool isNarration = false,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.hasBoundedHeight
             ? math.min(constraints.maxWidth, constraints.maxHeight)
             : constraints.maxWidth;
+        if (isNarration) {
+          return Center(
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: PlayerArtworkHero(
+                borderRadius: BorderRadius.circular(size / 2),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Selector<global_audio_player.WispAudioHandler, bool>(
+                    selector: (_, p) => p.isPlaying,
+                    builder: (_, isPlaying, _) =>
+                        DJArtworkAvatar(isSpeaking: isPlaying),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         return Center(
           child: SizedBox(
             width: size,
@@ -441,7 +468,7 @@ class _SpotifyMobileFullScreenPlayerState
     LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null) {
+    if (currentTrack == null || currentTrack.isNarration) {
       return const SizedBox.shrink();
     }
 
@@ -523,23 +550,36 @@ class _SpotifyMobileFullScreenPlayerState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (useCoverArt && currentTrack != null) ...[
-          PlayerArtworkHero(
-            borderRadius: BorderRadius.circular(6),
-            child: SizedBox(
-              width: 56,
-              height: 56,
-              child: ArtworkThumbnail(
-                source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl),
-                size: ArtworkSize.small,
-                width: double.infinity,
-                height: double.infinity,
-                borderRadius: BorderRadius.circular(6),
-                fadeInDuration: Duration.zero,
-                fadeOutDuration: Duration.zero,
-                useOldImageOnUrlChange: true,
-              ),
-            ),
-          ),
+          currentTrack.isNarration
+              ? PlayerArtworkHero(
+                  borderRadius: BorderRadius.circular(28),
+                  child: SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: Selector<global_audio_player.WispAudioHandler, bool>(
+                      selector: (_, p) => p.isPlaying,
+                      builder: (_, isPlaying, _) =>
+                          DJArtworkAvatar(size: 56, isSpeaking: isPlaying),
+                    ),
+                  ),
+                )
+              : PlayerArtworkHero(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: ArtworkThumbnail(
+                      source: ArtworkSource.fromUrl(currentTrack.thumbnailUrl),
+                      size: ArtworkSize.small,
+                      width: double.infinity,
+                      height: double.infinity,
+                      borderRadius: BorderRadius.circular(6),
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
+                      useOldImageOnUrlChange: true,
+                    ),
+                  ),
+                ),
           const SizedBox(width: 12),
         ],
         Expanded(
@@ -581,6 +621,7 @@ class _SpotifyMobileFullScreenPlayerState
                     child: ClickableArtistNames(
                       artists: artists,
                       album: album,
+                      enabled: !(currentTrack?.isNarration ?? false),
                       emptyText: 'No Artist',
                       style: TextStyle(color: Colors.grey[400], fontSize: 16),
                     ),
@@ -610,7 +651,7 @@ class _SpotifyMobileFullScreenPlayerState
     Color? btnColor,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null) {
+    if (currentTrack == null || currentTrack.isNarration) {
       return const SizedBox.shrink();
     }
 
@@ -920,6 +961,7 @@ class _SpotifyMobileFullScreenPlayerState
       global_audio_player.WispAudioHandler,
       ({
         bool isDJMode,
+        bool isNarration,
         bool shuffleEnabled,
         global_audio_player.RepeatMode repeatMode,
         bool hasQueue,
@@ -927,6 +969,7 @@ class _SpotifyMobileFullScreenPlayerState
     >(
       selector: (context, p) => (
         isDJMode: p.isDJMode,
+        isNarration: p.isCurrentTrackNarration,
         shuffleEnabled: p.shuffleEnabled,
         repeatMode: p.repeatMode,
         hasQueue: p.queueTracks.isNotEmpty,
@@ -969,6 +1012,7 @@ class _SpotifyMobileFullScreenPlayerState
             // Next
             GenericIconButton(
               style: AppStyle.Spotify,
+              tooltip: state.isNarration ? 'Skip speech' : null,
               icon: const Icon(Icons.skip_next),
               iconSize: 36,
               color: Colors.white,
@@ -976,7 +1020,12 @@ class _SpotifyMobileFullScreenPlayerState
               onPressed: !state.hasQueue
                   ? null
                   : () {
-                      context.read<PlaybackCoordinator>().skipNext();
+                      final coordinator = context.read<PlaybackCoordinator>();
+                      if (state.isNarration) {
+                        coordinator.skipDJSpeech();
+                      } else {
+                        coordinator.skipNext();
+                      }
                     },
             ),
             // Repeat
@@ -1286,6 +1335,10 @@ class _SpotifyMobileFullScreenPlayerState
                                                             : _buildAlbumArt(
                                                                 ctx,
                                                                 imageUrl,
+                                                                isNarration:
+                                                                    currentTrack
+                                                                        ?.isNarration ??
+                                                                    false,
                                                               ),
                                                       ),
                                                     ),
@@ -2017,7 +2070,14 @@ class _SpotifyPreviewPositionGateState
                   GenericIconButton(
                     style: AppStyle.Spotify,
                     tooltip: 'Open lyrics',
-                    onPressed: lyrics == null ? null : widget.openLyrics,
+                    onPressed: lyrics == null ||
+                            context
+                                    .read<global_audio_player.WispAudioHandler>()
+                                    .currentTrack
+                                    ?.isNarration ==
+                                true
+                        ? null
+                        : widget.openLyrics,
                     icon: const Icon(Icons.lyrics_outlined),
                     iconSize: 20,
                     color: Colors.white,

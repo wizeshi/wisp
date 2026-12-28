@@ -38,6 +38,7 @@ import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
+import 'package:wisp/features/dj/services/dj_session_controller.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -631,6 +632,29 @@ class _WispAppState extends State<WispApp> with WindowListener {
             provider.bindMetadataManager(metadata);
             provider.bindHandoffSourceManager(HandoffSourceManager.instance);
             return provider;
+          },
+        ),
+        ChangeNotifierProxyProvider5<
+          MetadataManager,
+          PreferencesProvider,
+          WispAudioHandler,
+          PlaybackCoordinator,
+          ConnectSessionProvider,
+          DJSessionController
+        >(
+          create: (_) => DJSessionController(),
+          update: (_, metadata, preferences, audio, coordinator, connect, dj) {
+            final controller = dj ?? DJSessionController();
+            controller.bind(
+              metadataManager: metadata,
+              preferences: preferences,
+              audioHandler: audio,
+              coordinator: coordinator,
+            );
+            connect.bindOnTransferredDJContext(
+              controller.attachTransferredDJContext,
+            );
+            return controller;
           },
         ),
         ChangeNotifierProvider(create: (_) => SearchState()),

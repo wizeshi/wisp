@@ -559,7 +559,9 @@ void main() {
         cartridgeId: 'spotify',
         action: 'play',
         payload: {
-          'contextUri': 'spotify:playlist:pl123',
+          'contextType': 'playlist',
+          'contextId': 'pl123',
+          'contextSource': 'spotify',
           'trackUri': 'spotify:track:t2',
           'play': true,
           'options': {'shuffle': true, 'repeatMode': 'context'},
@@ -575,14 +577,17 @@ void main() {
     expect(fakeAudio.shuffleEnabled, isTrue);
     expect(fakeAudio.repeatMode, RepeatMode.all);
 
-    // Outbound snapshot formats PlaybackContextType.playlist as spotify:playlist:pl123
+    // Outbound snapshot emits structured playlist context instead of hardcoded spotify: URI
     final snap = connect.buildLocalStateSnapshotForTesting();
-    expect(snap?.contextUri, 'spotify:playlist:pl123');
+    expect(snap?.contextUri, isNull);
+    expect(snap?.contextType, 'playlist');
+    expect(snap?.contextId, 'pl123');
+    expect(snap?.contextSource, 'spotify');
     expect(snap?.contextName, 'My Playlist');
     expect(snap?.contextIndex, 1);
     expect(snap?.prevTracks.map((t) => t.id).toList(), ['t1']);
 
-    // Liked songs maps to spotify:collection
+    // Liked songs emits structured liked_songs context
     await fakeAudio.setQueue(
       [
         GenericSong(
@@ -604,10 +609,11 @@ void main() {
         source: 'spotify',
       ),
     );
-    expect(
-      connect.buildLocalStateSnapshotForTesting()?.contextUri,
-      'spotify:collection',
-    );
+    final likedSnap = connect.buildLocalStateSnapshotForTesting();
+    expect(likedSnap?.contextUri, isNull);
+    expect(likedSnap?.contextType, 'liked_songs');
+    expect(likedSnap?.contextId, 'liked_songs');
+    expect(likedSnap?.contextSource, 'spotify');
 
     await connect.shutdown();
   });

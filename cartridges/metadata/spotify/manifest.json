@@ -1,11 +1,11 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "1.4.0",
+  "version": "1.5.3",
   "type": "metadata",
   "entry": "index.js",
   "author": "wizeshi",
-  "description": "Spotify catalog, search, albums, artists, playlists, user library, and canvas metadata cartridge.",
+  "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
   "service": "spotify",
   "dependencies": ["auth/spotify"],
   "capabilities": [
@@ -16,7 +16,8 @@
     "library",
     "playlist_management",
     "recommendations",
-    "user_profile"
+    "user_profile",
+    "dj"
   ],
   "priority": 100,
   "homepage": "https://spotify.com"

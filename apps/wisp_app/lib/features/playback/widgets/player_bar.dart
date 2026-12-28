@@ -9,7 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
+import 'package:wisp/features/dj/services/dj_session_controller.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -250,7 +253,7 @@ class _DesktopProgressBarState extends State<_DesktopProgressBar> {
       child: Selector<global_audio_player.WispAudioHandler, ({Duration duration, bool isLoading})>(
         selector: (context, p) => (
           duration: p.duration,
-          isLoading: p.isLoading || p.isBuffering,
+          isLoading: p.isLoading || p.isBuffering || (p.currentTrack?.isNarration ?? false),
         ),
         builder: (context, meta, child) {
           if (meta.isLoading) {
@@ -435,6 +438,75 @@ String _formatDuration(Duration duration) {
   return '$minutes:${twoDigits(seconds)}';
 }
 
+class _LiveDJArtworkAvatar extends StatelessWidget {
+  final double? size;
+
+  const _LiveDJArtworkAvatar({this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Selector<global_audio_player.WispAudioHandler, bool>(
+      selector: (context, player) => player.isPlaying,
+      builder: (context, isPlaying, _) =>
+          DJArtworkAvatar(size: size, isSpeaking: isPlaying),
+    );
+  }
+}
+
+class _DesktopSwitchVibeButton extends StatelessWidget {
+  final AppStyle appStyle;
+  final bool hasLeadingSibling;
+
+  const _DesktopSwitchVibeButton({
+    required this.appStyle,
+    required this.hasLeadingSibling,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDJMode = context.select<global_audio_player.WispAudioHandler, bool>(
+      (p) => p.isDJMode,
+    );
+    if (!isDJMode) {
+      return const SizedBox.shrink();
+    }
+    DJSessionController? dj;
+    try {
+      dj = context.watch<DJSessionController>();
+    } on ProviderNotFoundException {
+      dj = null;
+    }
+    if (dj == null || !dj.activeCapabilities.supportsVibeSwitch) {
+      return const SizedBox.shrink();
+    }
+    final activeDj = dj;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (hasLeadingSibling) const SizedBox(width: 6),
+        GenericIconButton(
+          style: appStyle,
+          tooltip: 'Switch vibe',
+          padding: const EdgeInsets.all(2),
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          icon: activeDj.isBusy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: WispSpinner(size: 16, strokeWidth: 2),
+                )
+              : Icon(
+                  Symbols.refresh,
+                  size: 18,
+                  color: context.colors.textSecondary,
+                ),
+          onPressed: activeDj.isBusy ? null : () => activeDj.switchVibe(),
+        ),
+      ],
+    );
+  }
+}
+
 class _DesktopTrackName extends StatelessWidget {
   final GenericSong track;
 
@@ -443,7 +515,8 @@ class _DesktopTrackName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final album = track.album;
-    final hasAlbum = album != null && album.id.isNotEmpty;
+    final hasAlbum = !track.isNarration && album != null && album.id.isNotEmpty;
+    final displayTitle = track.displayTitle;
     final style = TextStyle(
       color: context.colors.textPrimary,
       fontSize: 14,
@@ -451,7 +524,7 @@ class _DesktopTrackName extends StatelessWidget {
     );
 
     return MarqueeText(
-      text: track.title,
+      text: displayTitle,
       style: style,
       builder: (context, textStyle) => HoverUnderline(
         cursor: hasAlbum ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -474,7 +547,7 @@ class _DesktopTrackName extends StatelessWidget {
           );
         },
         builder: (isHovering) => Text(
-          track.title,
+          displayTitle,
           style: textStyle.copyWith(
             decoration: isHovering && hasAlbum
                 ? TextDecoration.underline
@@ -601,13 +674,15 @@ class _DesktopTrackInfo extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ArtworkThumbnail(
-          source: ArtworkSource.fromUrl(currentTrack!.thumbnailUrl),
-          size: ArtworkSize.small,
-          sizeOverride: 56,
-          borderRadius: BorderRadius.circular(4),
-          fallbackIcon: Icons.music_note,
-        ),
+        track.isNarration
+            ? const _LiveDJArtworkAvatar(size: 56)
+            : ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(currentTrack!.thumbnailUrl),
+                size: ArtworkSize.small,
+                sizeOverride: 56,
+                borderRadius: BorderRadius.circular(4),
+                fallbackIcon: Icons.music_note,
+              ),
         SizedBox(width: 12),
         Flexible(
           fit: FlexFit.loose,
@@ -636,6 +711,10 @@ class _DesktopTrackInfo extends StatelessWidget {
           padding: const EdgeInsets.all(2),
           constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
           color: Theme.of(context).colorScheme.primary,
+        ),
+        _DesktopSwitchVibeButton(
+          appStyle: appStyle,
+          hasLeadingSibling: !track.isNarration,
         ),
       ],
     );
@@ -898,6 +977,9 @@ class _DesktopRightControls extends StatelessWidget {
     final isDesktopImmersive = context.select<NavigationState, bool>(
       (n) => n.desktopImmersiveMode,
     );
+    final isDJMode = context.select<global_audio_player.WispAudioHandler, bool>(
+      (player) => player.isDJMode,
+    );
     return ValueListenableBuilder<Route<dynamic>?>(
       valueListenable: NavigationHistory.instance.currentRoute,
       builder: (context, route, child) {
@@ -913,6 +995,21 @@ class _DesktopRightControls extends StatelessWidget {
         final activeColor = Theme.of(context).colorScheme.primary;
         final inactiveColor = context.colors.textSecondary;
 
+        void openOrToggleDJ() {
+          if (isFullScreenOpen) {
+            if (isDesktopImmersive) {
+              context.read<NavigationState>().exitDesktopImmersiveMode();
+            } else {
+              NavigationHistory.instance.goBack();
+            }
+            AppNavigation.instance.navigateToDJView(context);
+            return;
+          }
+          NavigationHistory.instance.currentRoute.value?.settings.name == '/dj'
+              ? NavigationHistory.instance.goBack()
+              : AppNavigation.instance.navigateToDJView(context);
+        }
+
         return LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
@@ -923,43 +1020,19 @@ class _DesktopRightControls extends StatelessWidget {
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!isFullScreenOpen)
-                  Selector<global_audio_player.WispAudioHandler, bool>(
-                    selector: (context, player) {
-                      return player.playbackContext != null &&
-                          player.playbackContext!.id.toLowerCase().startsWith(
-                            "dj",
-                          );
-                    },
-                    builder: (context, value, child) {
-                      return Row(
-                        children: [
-                          GenericIconButton(
-                            style: appStyle,
-                            icon: Icon(
-                              Symbols.headphones,
-                              color: value ? activeColor : inactiveColor,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              NavigationHistory
-                                          .instance
-                                          .currentRoute
-                                          .value
-                                          ?.settings
-                                          .name ==
-                                      '/dj'
-                                  ? NavigationHistory.instance.goBack()
-                                  : AppNavigation.instance.navigateToDJView(
-                                      context,
-                                    );
-                            },
-                          ),
-                          SizedBox(width: controlSpacing),
-                        ],
-                      );
-                    },
+                if (!isFullScreenOpen && !isDJMode) ...[
+                  GenericIconButton(
+                    style: appStyle,
+                    tooltip: 'DJ',
+                    icon: Icon(
+                      Symbols.headphones,
+                      color: inactiveColor,
+                      size: 20,
+                    ),
+                    onPressed: openOrToggleDJ,
                   ),
+                  SizedBox(width: controlSpacing),
+                ],
                 if (!isFullScreenOpen) ...[
                   GenericIconButton(
                     style: appStyle,
@@ -981,12 +1054,31 @@ class _DesktopRightControls extends StatelessWidget {
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (currentTrack?.isNarration == true) ...[
+                          GenericIconButton(
+                            style: appStyle,
+                            tooltip: 'Skip speech',
+                            icon: Icon(
+                              Symbols.skip_next,
+                              color: activeColor,
+                              size: 20,
+                            ),
+                            onPressed: () =>
+                                context.read<PlaybackCoordinator>().skipDJSpeech(),
+                          ),
+                          SizedBox(width: controlSpacing),
+                        ],
                         if (showLyricsButton) ...[
                           GenericIconButton(
                             style: appStyle,
+                            tooltip: currentTrack?.isNarration == true
+                                ? 'Unavailable during DJ speech'
+                                : null,
                             icon: Icon(
                               tokens.lyricsIcon,
-                              color: isFullScreenOpen
+                              color: currentTrack?.isNarration == true
+                                  ? inactiveColor.withValues(alpha: 0.4)
+                                  : isFullScreenOpen
                                   ? fullPlayerMode ==
                                             FullPlayerDesktopMode.lyrics
                                         ? activeColor
@@ -996,7 +1088,8 @@ class _DesktopRightControls extends StatelessWidget {
                                   : inactiveColor,
                               size: 20,
                             ),
-                            onPressed: currentTrack == null
+                            onPressed: currentTrack == null ||
+                                    currentTrack?.isNarration == true
                                 ? null
                                 : () {
                                     if (isFullScreenOpen) {
@@ -1029,48 +1122,60 @@ class _DesktopRightControls extends StatelessWidget {
                           SizedBox(width: controlSpacing),
                         ],
                         if (showQueueButton) ...[
-                          GenericIconButton(
-                            style: appStyle,
-                            icon: Icon(
-                              tokens.queueIcon,
-                              color: isFullScreenOpen
-                                  ? fullPlayerMode ==
-                                            FullPlayerDesktopMode.queue
-                                        ? activeColor
-                                        : inactiveColor
-                                  : isQueueOpen
-                                  ? activeColor
-                                  : inactiveColor,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              if (isFullScreenOpen) {
-                                if (fullPlayerMode ==
-                                    FullPlayerDesktopMode.queue) {
-                                  AppNavigation.instance
-                                      .restorePreviousFullPlayerDesktopMode();
-                                } else {
-                                  AppNavigation.instance
-                                      .setFullPlayerDesktopMode(
-                                        FullPlayerDesktopMode.queue,
-                                      );
+                          if (isDJMode)
+                            GenericIconButton(
+                              style: appStyle,
+                              tooltip: 'DJ',
+                              icon: Icon(
+                                Symbols.headphones,
+                                color: activeColor,
+                                size: 20,
+                              ),
+                              onPressed: openOrToggleDJ,
+                            )
+                          else
+                            GenericIconButton(
+                              style: appStyle,
+                              icon: Icon(
+                                tokens.queueIcon,
+                                color: isFullScreenOpen
+                                    ? fullPlayerMode ==
+                                              FullPlayerDesktopMode.queue
+                                          ? activeColor
+                                          : inactiveColor
+                                    : isQueueOpen
+                                    ? activeColor
+                                    : inactiveColor,
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                if (isFullScreenOpen) {
+                                  if (fullPlayerMode ==
+                                      FullPlayerDesktopMode.queue) {
+                                    AppNavigation.instance
+                                        .restorePreviousFullPlayerDesktopMode();
+                                  } else {
+                                    AppNavigation.instance
+                                        .setFullPlayerDesktopMode(
+                                          FullPlayerDesktopMode.queue,
+                                        );
+                                  }
+                                  return;
                                 }
-                                return;
-                              }
 
-                              final currentScreen = NavigationHistory
-                                  .instance
-                                  .currentRoute
-                                  .value
-                                  ?.settings
-                                  .name;
-                              if (currentScreen == '/queue') {
-                                NavigationHistory.instance.goBack();
-                              } else {
-                                _openQueue(context);
-                              }
-                            },
-                          ),
+                                final currentScreen = NavigationHistory
+                                    .instance
+                                    .currentRoute
+                                    .value
+                                    ?.settings
+                                    .name;
+                                if (currentScreen == '/queue') {
+                                  NavigationHistory.instance.goBack();
+                                } else {
+                                  _openQueue(context);
+                                }
+                              },
+                            ),
                           SizedBox(width: controlSpacing),
                         ],
                       ],
@@ -1622,6 +1727,7 @@ class _PlayPauseData {
   final bool shuffleEnabled;
   final global_audio_player.RepeatMode? repeatMode;
   final bool isDJMode;
+  final bool isNarration;
 
   const _PlayPauseData({
     required this.isPlaying,
@@ -1636,6 +1742,7 @@ class _PlayPauseData {
     this.shuffleEnabled = false,
     this.repeatMode,
     this.isDJMode = false,
+    this.isNarration = false,
   });
 
   @override
@@ -1652,7 +1759,8 @@ class _PlayPauseData {
       other.queueFirstId == queueFirstId &&
       other.shuffleEnabled == shuffleEnabled &&
       other.repeatMode == repeatMode &&
-      other.isDJMode == isDJMode;
+      other.isDJMode == isDJMode &&
+      other.isNarration == isNarration;
 
   @override
   int get hashCode => Object.hash(
@@ -1668,5 +1776,6 @@ class _PlayPauseData {
     shuffleEnabled,
     repeatMode,
     isDJMode,
+    isNarration,
   );
 }

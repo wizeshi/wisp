@@ -86,7 +86,9 @@ class _DesktopLyricsPreviewWidgetState
   @override
   Widget build(BuildContext context) {
     final currentTrack = widget.player.currentTrack;
-    if (currentTrack == null) return const SizedBox.shrink();
+    if (currentTrack == null || currentTrack.isNarration) {
+      return const SizedBox.shrink();
+    }
     _ensureDelayLoadedForTrack(currentTrack);
 
     final lyricsSlice = context.select<

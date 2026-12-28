@@ -1407,6 +1407,74 @@ class MetadataManager extends ChangeNotifier {
     return cartridge.getTrackIsrc(trackId);
   }
 
+  /// Enabled metadata cartridges declaring [MetadataCapability.dj], in priority order.
+  List<MetadataCartridge> get djCapableCartridges => availableCartridges
+      .where((c) => c.supports(MetadataCapability.dj))
+      .toList(growable: false);
+
+  /// Resolves the DJ-capable cartridge for [preferredId], or the highest-priority enabled one.
+  MetadataCartridge? getDJCartridge([String? preferredId]) {
+    final capable = djCapableCartridges;
+    if (capable.isEmpty) return null;
+    final clean = preferredId?.trim().toLowerCase() ?? '';
+    if (clean.isNotEmpty && clean != 'auto' && clean != 'builtin') {
+      for (final c in capable) {
+        if (c.cartridgeId.toLowerCase() == clean ||
+            c.name.toLowerCase() == clean) {
+          return c;
+        }
+      }
+      return null;
+    }
+    return capable.first;
+  }
+
+  Future<DJCapabilities?> getDJCapabilities({String? source}) async {
+    final cartridge = getDJCartridge(source);
+    if (cartridge == null) return null;
+    return cartridge.getDJCapabilities();
+  }
+
+  Future<DJSessionPage> startDJSession({
+    String? source,
+    String? prompt,
+    String? language,
+    String? market,
+  }) async {
+    final cartridge = getDJCartridge(source);
+    if (cartridge == null) {
+      throw UnsupportedError('No DJ-capable metadata cartridge available');
+    }
+    return cartridge.startDJSession(
+      prompt: prompt,
+      language: language,
+      market: market,
+    );
+  }
+
+  Future<DJSessionPage> nextDJSegment({
+    String? source,
+    required String sessionId,
+    required Map<String, dynamic> cursor,
+    DJSegmentReason reason = DJSegmentReason.continueSession,
+    String? prompt,
+    String? language,
+    String? market,
+  }) async {
+    final cartridge = getDJCartridge(source);
+    if (cartridge == null) {
+      throw UnsupportedError('No DJ-capable metadata cartridge available');
+    }
+    return cartridge.nextDJSegment(
+      sessionId: sessionId,
+      cursor: cursor,
+      reason: reason,
+      prompt: prompt,
+      language: language,
+      market: market,
+    );
+  }
+
   Future<dynamic> getNpvArtistInfo(
     String artistId,
     String trackId, {

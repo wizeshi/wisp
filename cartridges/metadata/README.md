@@ -48,6 +48,7 @@ wisp recognizes the following capability flags in `manifest.json`:
 | `"playlist_management"` | `MetadataCapability.playlistManagement` | Creates, renames, deletes, and edits tracks in playlists. |
 | `"recommendations"` | `MetadataCapability.recommendations` | Provides radio and track recommendations (`getRecommended()`, `getSimilarTracks()`). |
 | `"user_profile"` | `MetadataCapability.userProfile` | User profile avatar, following, and followers metadata. |
+| `"dj"` | `MetadataCapability.dj` | Overrides wisp's built-in DJ with a cartridge-backed DJ session (`getDJCapabilities()`, `startDJSession()`, `nextDJSegment()`). |
 
 ### Example Manifest
 ```json
@@ -161,6 +162,38 @@ async function reorderPlaylistTracks(playlistId, oldIndex, newIndex) { ... }
 async function getRecommended({ seedTracks, seedArtists, limit }) { ... }
 async function getSimilarTracks(trackId, limit) { ... }
 
+// Capability: "dj"
+async function getDJCapabilities(options = {}) {
+  // Returns: {
+  //   available: boolean,
+  //   providerId: string,
+  //   displayName: string,
+  //   supportsPrompts: boolean,
+  //   supportsVibeSwitch: boolean,
+  //   supportsCommentary: boolean,
+  //   suggestions: string[],
+  //   transientError?: boolean,
+  //   unavailableReason?: string
+  // }
+}
+
+async function startDJSession({ prompt, language, market } = {}) {
+  // Returns DJSessionPage: {
+  //   sessionId: string,
+  //   providerId: string,
+  //   tracks: GenericSong[], // may include narration clips (is_narration: true)
+  //   nextCursor: object | null,
+  //   message?: string,
+  //   missedVoice?: boolean,
+  //   hasMore: boolean
+  // }
+}
+
+async function nextDJSegment({ sessionId, cursor, reason, prompt, language, market }) {
+  // reason: 'continue' | 'switch_vibe' | 'prompt'
+  // Returns DJSessionPage
+}
+
 // Track favorites & library mutations
 async function likeTrack(id) { ... }
 async function unlikeTrack(id) { ... }
@@ -187,7 +220,11 @@ async function getCuratedStatus(trackIds) {
   "explicit": false,
   "artists": [
     { "id": "artist_id", "name": "Artist Name", "thumbnail_url": "https://..." }
-  ]
+  ],
+  "is_narration": false,
+  "narration_text": "Optional stripped transcript when is_narration is true",
+  "direct_stream_url": "Optional unauthenticated MP3/audio URL for narration",
+  "narration_audio_base64": "Optional base64 audio fallback for narration"
 }
 ```
 

@@ -5,6 +5,7 @@
 /// Generic metadata models for multi-source music cartridges
 library;
 
+export 'package:wisp/data/models/dj_models.dart';
 export 'package:wisp/data/models/metadata_capability.dart';
 
 String normalizeSource(dynamic source, {String fallback = ''}) {
@@ -321,6 +322,10 @@ class GenericSong {
   final GenericSimpleAlbum? album;
   final int durationSecs;
   final List<String>? languages;
+  final bool isNarration;
+  final String? narrationText;
+  final String? directStreamUrl;
+  final String? narrationAudioBase64;
 
   GenericSong({
     required this.id,
@@ -332,7 +337,53 @@ class GenericSong {
     required this.durationSecs,
     this.album,
     this.languages,
+    this.isNarration = false,
+    this.narrationText,
+    this.directStreamUrl,
+    this.narrationAudioBase64,
   });
+
+  /// Returns the spoken narration caption when this is a DJ speech clip with
+  /// transcript text; otherwise returns [title].
+  String get displayTitle =>
+      (isNarration &&
+              narrationText != null &&
+              narrationText!.trim().isNotEmpty)
+          ? narrationText!.trim()
+          : title;
+
+  GenericSong copyWith({
+    String? id,
+    String? source,
+    String? title,
+    List<GenericSimpleArtist>? artists,
+    String? thumbnailUrl,
+    bool? explicit,
+    GenericSimpleAlbum? album,
+    int? durationSecs,
+    List<String>? languages,
+    bool? isNarration,
+    String? narrationText,
+    String? directStreamUrl,
+    String? narrationAudioBase64,
+  }) {
+    return GenericSong(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      title: title ?? this.title,
+      artists: artists ?? this.artists,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      explicit: explicit ?? this.explicit,
+      album: album ?? this.album,
+      durationSecs: durationSecs ?? this.durationSecs,
+      languages: languages ?? this.languages,
+      isNarration: isNarration ?? this.isNarration,
+      narrationText: narrationText ?? this.narrationText,
+      directStreamUrl: directStreamUrl ?? this.directStreamUrl,
+      narrationAudioBase64:
+          narrationAudioBase64 ?? this.narrationAudioBase64,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -344,26 +395,43 @@ class GenericSong {
     'album': album?.toJson(),
     'duration_secs': durationSecs,
     'languages': languages,
+    if (isNarration) 'is_narration': true,
+    if (narrationText != null) 'narration_text': narrationText,
+    if (directStreamUrl != null) 'direct_stream_url': directStreamUrl,
+    if (narrationAudioBase64 != null)
+      'narration_audio_base64': narrationAudioBase64,
   };
 
   factory GenericSong.fromJson(Map<String, dynamic> json) {
+    final isNarration = (json['is_narration'] ?? json['isNarration']) == true;
     return GenericSong(
       id: json['id'] as String,
       source: normalizeSource(json['source']),
       title: json['title'] as String,
-      artists: (json['artists'] as List)
-          .map((a) => GenericSimpleArtist.fromJson(a as Map<String, dynamic>))
+      artists: (json['artists'] as List? ?? const [])
+          .whereType<Map>()
+          .map((a) => GenericSimpleArtist.fromJson(a.cast<String, dynamic>()))
           .toList(),
-      thumbnailUrl: json['thumbnail_url'] as String,
-      explicit: json['explicit'] as bool,
+      thumbnailUrl: json['thumbnail_url'] as String? ?? '',
+      explicit: json['explicit'] as bool? ?? false,
       album: json['album'] != null
-          ? GenericSimpleAlbum.fromJson(json['album'] as Map<String, dynamic>)
+          ? GenericSimpleAlbum.fromJson(
+              (json['album'] as Map).cast<String, dynamic>(),
+            )
           : null,
       durationSecs: (json['duration_secs'] as num?)?.toInt() ??
           (((json['duration_ms'] ?? json['durationMs'] ?? json['duration']) as num?)?.toInt() ?? 0) ~/ 1000,
       languages: json['languages'] != null
           ? (json['languages'] as List).map((l) => l as String).toList()
           : null,
+      isNarration: isNarration,
+      narrationText: (json['narration_text'] ?? json['narrationText'])
+          ?.toString(),
+      directStreamUrl: (json['direct_stream_url'] ?? json['directStreamUrl'])
+          ?.toString(),
+      narrationAudioBase64:
+          (json['narration_audio_base64'] ?? json['narrationAudioBase64'])
+              ?.toString(),
     );
   }
 
@@ -496,6 +564,7 @@ class GenericSimpleUser {
   final bool? isFollowed;
   final int? color;
   final String? profileUrl;
+  final bool isArtist;
 
   GenericSimpleUser({
     required this.id,
@@ -507,6 +576,7 @@ class GenericSimpleUser {
     this.isFollowed,
     this.color,
     this.profileUrl,
+    this.isArtist = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -519,6 +589,7 @@ class GenericSimpleUser {
     'is_followed': isFollowed,
     'color': color,
     'profile_url': profileUrl,
+    'is_artist': isArtist,
   };
 
   factory GenericSimpleUser.fromJson(Map<String, dynamic> json) {
@@ -532,6 +603,7 @@ class GenericSimpleUser {
       isFollowed: json['is_followed'] as bool?,
       color: json['color'] as int?,
       profileUrl: json['profile_url'] as String?,
+      isArtist: json['is_artist'] == true,
     );
   }
 }
@@ -956,29 +1028,6 @@ class GenericArtist {
   }
 }
 
-enum LyricsCartridgeType {
-  betterlyrics,
-  spotify,
-  lrclib,
-  spicylyrics,
-  custom;
-
-  String get label {
-    switch (this) {
-      case LyricsCartridgeType.betterlyrics:
-        return 'BetterLyrics';
-      case LyricsCartridgeType.spotify:
-        return 'Spotify';
-      case LyricsCartridgeType.lrclib:
-        return 'LRCLIB';
-      case LyricsCartridgeType.spicylyrics:
-        return 'SpicyLyrics';
-      case LyricsCartridgeType.custom:
-        return 'Custom';
-    }
-  }
-}
-
 enum LyricsSyncMode {
   word,
   line,
@@ -1128,7 +1177,7 @@ class LyricsLine {
 }
 
 class LyricsResult {
-  final LyricsCartridgeType cartridge;
+  final String cartridge;
   final String? customCartridgeName;
   final LyricsSyncMode syncMode;
   final String? attribution;
@@ -1148,7 +1197,11 @@ class LyricsResult {
         customCartridgeName != 'Custom') {
       return customCartridgeName!;
     }
-    return cartridge.label;
+    final trimmed = cartridge.trim();
+    if (trimmed.isNotEmpty && trimmed.toLowerCase() != 'custom') {
+      return trimmed[0].toUpperCase() + trimmed.substring(1);
+    }
+    return 'Custom';
   }
 
   bool get hasWordTiming => lines.any((line) => line.hasWordTiming);
@@ -1163,10 +1216,10 @@ class LyricsResult {
 
   Map<String, dynamic> toWlfJson() => {
     'version': '1.0',
-    'cartridge': cartridge.name,
+    'cartridge': cartridge,
     if (customCartridgeName != null &&
         customCartridgeName!.trim().isNotEmpty &&
-        customCartridgeName != cartridge.label &&
+        customCartridgeName != cartridgeLabel &&
         customCartridgeName != 'Custom')
       'customCartridgeName': customCartridgeName,
     'syncMode': syncMode.name,
@@ -1174,8 +1227,6 @@ class LyricsResult {
       'attribution': attribution,
     'lines': lines.map((l) => l.toJson()).toList(),
   };
-
-  static final RegExp _cartridgeNormRegex = RegExp(r'[\s\-_]');
 
   factory LyricsResult.fromWlfJson(
     Map<String, dynamic> json, {
@@ -1186,13 +1237,9 @@ class LyricsResult {
         (json['cartridge'] as String?) ??
         fallbackCartridge ??
         'custom';
-    final normalizedCartridge =
-        rawCartridgeStr.toLowerCase().replaceAll(_cartridgeNormRegex, '');
-
-    final matchedType = LyricsCartridgeType.values.firstWhere(
-      (t) => t.name.toLowerCase() == normalizedCartridge,
-      orElse: () => LyricsCartridgeType.custom,
-    );
+    final cartridgeId = rawCartridgeStr.trim().isEmpty
+        ? 'custom'
+        : rawCartridgeStr.trim().toLowerCase();
 
     final rawCustomName = json['customCartridgeName'] as String?;
     final String? customName;
@@ -1204,10 +1251,8 @@ class LyricsResult {
         fallbackName.trim().isNotEmpty &&
         fallbackName != 'Custom') {
       customName = fallbackName.trim();
-    } else if (matchedType != LyricsCartridgeType.custom) {
-      customName = matchedType.label;
-    } else if (rawCartridgeStr.toLowerCase() != 'custom') {
-      customName = rawCartridgeStr;
+    } else if (cartridgeId != 'custom') {
+      customName = rawCartridgeStr.trim();
     } else {
       customName = null;
     }
@@ -1234,7 +1279,7 @@ class LyricsResult {
     }
 
     return LyricsResult(
-      cartridge: matchedType,
+      cartridge: cartridgeId,
       customCartridgeName: customName,
       syncMode: syncMode,
       attribution: attribution,

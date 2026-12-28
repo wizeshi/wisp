@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -87,13 +88,15 @@ class SongRow extends StatelessWidget {
       trailing: trailing,
       title: song.title,
       subtitle: subtitleText.isNotEmpty ? subtitleText : null,
-      artwork: ArtworkThumbnail(
-        source: ArtworkSource.fromUrl(song.thumbnailUrl),
-        size: ArtworkSize.small,
-        sizeOverride: height,
-        fallbackIcon: Icons.music_note,
-        semanticLabel: 'Artwork for ${song.title}',
-      ),
+      artwork: song.isNarration
+          ? DJArtworkAvatar(size: height)
+          : ArtworkThumbnail(
+              source: ArtworkSource.fromUrl(song.thumbnailUrl),
+              size: ArtworkSize.small,
+              sizeOverride: height,
+              fallbackIcon: Icons.music_note,
+              semanticLabel: 'Artwork for ${song.title}',
+            ),
       isPlayingSelector: (context) => context.watchIsPlayingTrack(song.id),
       onTap: onTap ?? () => toggleSongPlayback(context, song),
       onPlay: onPlay ?? () => toggleSongPlayback(context, song),

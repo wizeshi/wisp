@@ -30,6 +30,7 @@ class AuthDeviceCodeDialog extends StatefulWidget {
   final int intervalSecs;
   final int expiresInSecs;
   final String userAgent;
+  final String? description;
   final String? clientToken;
   final String? dpopPrivateKeyHex;
   final String? dpopPublicKey;
@@ -45,7 +46,8 @@ class AuthDeviceCodeDialog extends StatefulWidget {
     required this.clientId,
     this.intervalSecs = 5,
     this.expiresInSecs = 300,
-    this.userAgent = 'Spotify/1.3.14.3042',
+    this.userAgent = 'wisp',
+    this.description,
     this.clientToken,
     this.dpopPrivateKeyHex,
     this.dpopPublicKey,
@@ -359,7 +361,8 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Open Spotify in your browser and confirm the code below to link your account.',
+                widget.description ??
+                    'Open the verification link in your browser and confirm the code below to link your account.',
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 16),

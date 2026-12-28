@@ -112,11 +112,15 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyLoudnessNormalizationEnabled =
       'loudness_normalization_enabled';
   static const _keyPlaybackSpeed = 'playback_speed';
+  static const _keyPreferredDJProvider = 'preferred_dj_provider';
+  static const _keyAutoSkipDJVoice = 'auto_skip_dj_voice';
 
   static const bool _defaultEqualizerEnabled = false;
   static const String _defaultEqualizerPreset = 'Flat';
   static const bool _defaultLoudnessNormalizationEnabled = false;
   static const double _defaultPlaybackSpeed = 1.0;
+  static const String _defaultPreferredDJProvider = 'auto';
+  static const bool _defaultAutoSkipDJVoice = false;
 
   /// Preset gains (dB) matching the 5 standard bands:
   /// `[60, 230, 910, 3600, 14000]` Hz.
@@ -286,6 +290,12 @@ class PreferencesProvider extends ChangeNotifier {
   double _playbackSpeed = _defaultPlaybackSpeed;
   double get playbackSpeed => _playbackSpeed;
 
+  String _preferredDJProvider = _defaultPreferredDJProvider;
+  String get preferredDJProvider => _preferredDJProvider;
+
+  bool _autoSkipDJVoice = _defaultAutoSkipDJVoice;
+  bool get autoSkipDJVoice => _autoSkipDJVoice;
+
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
 
@@ -393,6 +403,10 @@ class PreferencesProvider extends ChangeNotifier {
       _playbackSpeed = _clampPlaybackSpeed(
         prefs.getDouble(_keyPlaybackSpeed) ?? _defaultPlaybackSpeed,
       );
+      _preferredDJProvider =
+          _normalizeDJProvider(prefs.getString(_keyPreferredDJProvider));
+      _autoSkipDJVoice =
+          prefs.getBool(_keyAutoSkipDJVoice) ?? _defaultAutoSkipDJVoice;
       _trustedDevices = List.unmodifiable(
         _decodeTrustedDevices(prefs.getString(_keyTrustedDevices)),
       );
@@ -821,6 +835,29 @@ class PreferencesProvider extends ChangeNotifier {
     } catch (_) {
       return _defaultPlaybackSpeed;
     }
+  }
+
+  static Future<String> getPreferredDJProviderStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return _normalizeDJProvider(prefs.getString(_keyPreferredDJProvider));
+    } catch (_) {
+      return _defaultPreferredDJProvider;
+    }
+  }
+
+  static Future<bool> isAutoSkipDJVoiceEnabledStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_keyAutoSkipDJVoice) ?? _defaultAutoSkipDJVoice;
+    } catch (_) {
+      return _defaultAutoSkipDJVoice;
+    }
+  }
+
+  static String _normalizeDJProvider(String? raw) {
+    final trimmed = raw?.trim().toLowerCase() ?? '';
+    return trimmed.isEmpty ? _defaultPreferredDJProvider : trimmed;
   }
 
   static List<double> _decodeEqualizerBands(List<String>? raw) {
@@ -1270,6 +1307,27 @@ class PreferencesProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_keyPlaybackSpeed, normalized);
+    } catch (_) {}
+  }
+
+  Future<void> setPreferredDJProvider(String providerId) async {
+    final normalized = _normalizeDJProvider(providerId);
+    if (normalized == _preferredDJProvider) return;
+    _preferredDJProvider = normalized;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyPreferredDJProvider, normalized);
+    } catch (_) {}
+  }
+
+  Future<void> setAutoSkipDJVoice(bool enabled) async {
+    if (enabled == _autoSkipDJVoice) return;
+    _autoSkipDJVoice = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyAutoSkipDJVoice, enabled);
     } catch (_) {}
   }
 

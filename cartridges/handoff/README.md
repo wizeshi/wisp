@@ -39,7 +39,7 @@ Handoff cartridges integrate cloud or external remote-playback ecosystems (such 
 | `transferTo(deviceId, opts)` | Yes | Transfers active playback to `deviceId` (`opts: { play?: boolean }`). |
 | `sendCommand(cmd)` | Yes | Sends `{ action, payload, targetDeviceId? }` to the active or targeted device. |
 | `refresh()` | Optional | Refreshes cluster state and device list on demand. |
-| `publishLocalState(state)` | Optional | Publishes Wisp's local playback state while Wisp is the active device. |
+| `publishLocalState(state)` | Optional | Publishes wisp's local playback state while wisp is the active device. |
 | `setVolume(deviceId, volume01)` | Optional | Sets remote device volume (`0.0..1.0`). |
 | `isConfigured()` | Optional | Returns `boolean`. Defaults to `true` if omitted. |
 
@@ -52,4 +52,4 @@ Handoff cartridges integrate cloud or external remote-playback ecosystems (such 
 - `{ type: "cluster", data: { activeDeviceId?, localDeviceId?, devices: [...], remotePlayer?: {...}, updatedAtMs } }`.
 - `{ type: "command", data: { action, payload, senderDeviceId?, messageIdent? } }`
   where `action` is `"play" | "pause" | "resume" | "seek" | "skip_next" | "skip_prev" | "set_shuffle" | "set_repeat" | "set_volume" | "add_to_queue" | "play_next" | "transfer"`.
-- `{ type: "yield", reason: "..." }` when another device takes over playback and Wisp should pause local audio.
+- `{ type: "yield", reason: "..." }` when another device takes over playback and wisp should pause local audio.

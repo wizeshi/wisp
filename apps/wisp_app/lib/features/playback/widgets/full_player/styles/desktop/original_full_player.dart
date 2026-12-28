@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_3_expressive/material_3_expressive.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,7 +72,10 @@ class _OriginalDesktopFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null || currentTrack.id.isEmpty) {
+    if (!canUseCanvas ||
+        currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.id.isEmpty) {
       return null;
     }
     final cached = _canvasUrlFutureCache[currentTrack.id];
@@ -582,29 +586,38 @@ class _OriginalDesktopFullScreenPlayerState
             child: AspectRatio(
               aspectRatio: 1,
               child: RepaintBoundary(
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        blurRadius: 32,
-                        offset: const Offset(0, 16),
+                child: track?.isNarration == true
+                    ? Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Selector<global_audio_player.WispAudioHandler, bool>(
+                          selector: (_, p) => p.isPlaying,
+                          builder: (_, isPlaying, _) =>
+                              DJArtworkAvatar(isSpeaking: isPlaying),
+                        ),
+                      )
+                    : Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 32,
+                              offset: const Offset(0, 16),
+                            ),
+                          ],
+                        ),
+                        child: ArtworkThumbnail(
+                          source: ArtworkSource.fromUrl(imageUrl),
+                          size: ArtworkSize.full,
+                          width: double.infinity,
+                          height: double.infinity,
+                          borderRadius: BorderRadius.circular(16),
+                          fadeInDuration: Duration.zero,
+                          fadeOutDuration: Duration.zero,
+                          useOldImageOnUrlChange: true,
+                          errorWidget: _buildPlaceholderCover(),
+                        ),
                       ),
-                    ],
-                  ),
-                  child: ArtworkThumbnail(
-                    source: ArtworkSource.fromUrl(imageUrl),
-                    size: ArtworkSize.full,
-                    width: double.infinity,
-                    height: double.infinity,
-                    borderRadius: BorderRadius.circular(16),
-                    fadeInDuration: Duration.zero,
-                    fadeOutDuration: Duration.zero,
-                    useOldImageOnUrlChange: true,
-                    errorWidget: _buildPlaceholderCover(),
-                  ),
-                ),
               ),
             ),
           ),
@@ -642,6 +655,7 @@ class _OriginalDesktopFullScreenPlayerState
                       const SizedBox(height: 4),
                       ClickableArtistNames(
                         artists: artists,
+                        enabled: !(track?.isNarration ?? false),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
@@ -798,6 +812,10 @@ class _OriginalDesktopFullScreenPlayerState
   Widget _buildModeSelector(BuildContext context) {
     final theme = Theme.of(context);
     final primaryColor = theme.colorScheme.primary;
+    final isNarration = context
+        .select<global_audio_player.WispAudioHandler, bool>(
+          (p) => p.currentTrack?.isNarration ?? false,
+        );
 
     return Container(
       padding: const EdgeInsets.all(4),
@@ -829,6 +847,8 @@ class _OriginalDesktopFullScreenPlayerState
             label: 'Lyrics',
             icon: Symbols.lyrics,
             primaryColor: primaryColor,
+            enabled: !isNarration,
+            tooltip: isNarration ? 'Unavailable during DJ speech' : null,
           ),
         ],
       ),
@@ -840,13 +860,18 @@ class _OriginalDesktopFullScreenPlayerState
     required String label,
     required IconData icon,
     required Color primaryColor,
+    bool enabled = true,
+    String? tooltip,
   }) {
-    final isSelected = _currentMode == mode;
+    final isSelected = enabled && _currentMode == mode;
+    final fg = !enabled
+        ? Colors.white.withValues(alpha: 0.3)
+        : (isSelected ? context.colors.onColor(primaryColor) : Colors.white70);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    final tab = MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
-        onTap: () => _onModeChanged(mode),
+        onTap: enabled ? () => _onModeChanged(mode) : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
@@ -860,22 +885,14 @@ class _OriginalDesktopFullScreenPlayerState
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: isSelected
-                    ? context.colors.onColor(primaryColor)
-                    : Colors.white70,
-              ),
+              Icon(icon, size: 18, color: fg),
               const SizedBox(width: 8),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected
-                      ? context.colors.onColor(primaryColor)
-                      : Colors.white70,
+                  color: fg,
                 ),
               ),
             ],
@@ -883,6 +900,11 @@ class _OriginalDesktopFullScreenPlayerState
         ),
       ),
     );
+
+    if (tooltip != null) {
+      return Tooltip(message: tooltip, child: tab);
+    }
+    return tab;
   }
 
   Widget _buildCurrentModeContent(BuildContext context, GenericSong? track) {
@@ -891,6 +913,7 @@ class _OriginalDesktopFullScreenPlayerState
         return Center(
           child: _VinylDiscWidget(
             thumbnailUrl: track?.thumbnailUrl ?? '',
+            isNarration: track?.isNarration ?? false,
             rotationController: _vinylRotationController,
             tonearmAnimation: _tonearmAnimation,
           ),
@@ -910,6 +933,7 @@ class _OriginalDesktopFullScreenPlayerState
         final lyricsCartridge = context.read<LyricsCartridge>();
         return _OriginalLyricsContainer(
           trackId: track?.id,
+          isNarration: track?.isNarration ?? false,
           lyricsCartridge: lyricsCartridge,
         );
     }
@@ -919,10 +943,12 @@ class _OriginalDesktopFullScreenPlayerState
 /// Container for lyrics mode with hoverable inline delay editor.
 class _OriginalLyricsContainer extends StatefulWidget {
   final String? trackId;
+  final bool isNarration;
   final LyricsCartridge lyricsCartridge;
 
   const _OriginalLyricsContainer({
     required this.trackId,
+    this.isNarration = false,
     required this.lyricsCartridge,
   });
 
@@ -949,7 +975,7 @@ class _OriginalLyricsContainerState extends State<_OriginalLyricsContainer> {
               transparentBackground: true,
             ),
           ),
-          if (widget.trackId != null)
+          if (widget.trackId != null && !widget.isNarration)
             Positioned(
               top: 8,
               right: 16,
@@ -980,11 +1006,13 @@ class _OriginalLyricsContainerState extends State<_OriginalLyricsContainer> {
 /// Features FocusFreezeBuilder caching when unfocused based on user preferences.
 class _VinylDiscWidget extends StatelessWidget {
   final String thumbnailUrl;
+  final bool isNarration;
   final AnimationController rotationController;
   final Animation<double> tonearmAnimation;
 
   const _VinylDiscWidget({
     required this.thumbnailUrl,
+    this.isNarration = false,
     required this.rotationController,
     required this.tonearmAnimation,
   });
@@ -1154,13 +1182,15 @@ class _VinylDiscWidget extends StatelessWidget {
           ),
         ],
       ),
-      child: ArtworkThumbnail(
-        source: ArtworkSource.fromUrl(thumbnailUrl),
-        size: ArtworkSize.medium,
-        sizeOverride: labelSize,
-        shape: ArtworkShape.circle,
-        errorWidget: _buildPlaceholderLabel(),
-      ),
+      child: isNarration
+          ? DJArtworkAvatar(size: labelSize)
+          : ArtworkThumbnail(
+              source: ArtworkSource.fromUrl(thumbnailUrl),
+              size: ArtworkSize.medium,
+              sizeOverride: labelSize,
+              shape: ArtworkShape.circle,
+              errorWidget: _buildPlaceholderLabel(),
+            ),
     );
   }
 

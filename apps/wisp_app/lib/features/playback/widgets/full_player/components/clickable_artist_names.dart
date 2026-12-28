@@ -20,6 +20,7 @@ class ClickableArtistNames extends StatefulWidget {
   final bool closeFullPlayerFirst;
   final Future<void> Function()? onBeforeNavigate;
   final TextAlign textAlign;
+  final bool enabled;
 
   const ClickableArtistNames({
     super.key,
@@ -31,6 +32,7 @@ class ClickableArtistNames extends StatefulWidget {
     this.closeFullPlayerFirst = true,
     this.onBeforeNavigate,
     this.textAlign = TextAlign.start,
+    this.enabled = true,
   });
 
   @override
@@ -52,7 +54,8 @@ class _ClickableArtistNamesState extends State<ClickableArtistNames> {
     if (oldWidget.artists != widget.artists ||
         oldWidget.album != widget.album ||
         oldWidget.closeFullPlayerFirst != widget.closeFullPlayerFirst ||
-        oldWidget.onBeforeNavigate != widget.onBeforeNavigate) {
+        oldWidget.onBeforeNavigate != widget.onBeforeNavigate ||
+        oldWidget.enabled != widget.enabled) {
       _rebuildRecognizers();
     }
   }
@@ -72,6 +75,7 @@ class _ClickableArtistNamesState extends State<ClickableArtistNames> {
 
   void _rebuildRecognizers() {
     _disposeRecognizers();
+    if (!widget.enabled) return;
 
     for (final artist in widget.artists) {
       if (artist.id.isNotEmpty) {
@@ -144,7 +148,7 @@ class _ClickableArtistNamesState extends State<ClickableArtistNames> {
     } else {
       for (var i = 0; i < artists.length; i++) {
         final artist = artists[i];
-        final isClickable = artist.id.isNotEmpty;
+        final isClickable = widget.enabled && artist.id.isNotEmpty;
         TapGestureRecognizer? recognizer;
         if (isClickable && recognizerIndex < _recognizers.length) {
           recognizer = _recognizers[recognizerIndex++];
@@ -169,7 +173,7 @@ class _ClickableArtistNamesState extends State<ClickableArtistNames> {
 
     if (hasAlbum) {
       spans.add(TextSpan(text: ' — ', style: widget.style));
-      final isAlbumClickable = album.id.isNotEmpty;
+      final isAlbumClickable = widget.enabled && album.id.isNotEmpty;
       TapGestureRecognizer? albumRecognizer;
       if (isAlbumClickable && recognizerIndex < _recognizers.length) {
         albumRecognizer = _recognizers[recognizerIndex++];

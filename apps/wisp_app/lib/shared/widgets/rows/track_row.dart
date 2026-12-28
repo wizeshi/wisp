@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/overlay/cover_play_button.dart';
 import 'package:wisp/shared/widgets/overlay/hover.dart';
@@ -275,12 +276,14 @@ class TrackRow extends StatelessWidget {
 
   String get _artistNames => track.artists.map((a) => a.name).join(', ');
 
-  Widget get _artwork => ArtworkThumbnail(
-    source: ArtworkSource.fromUrl(track.thumbnailUrl),
-    size: artworkSize,
-    sizeOverride: height,
-    semanticLabel: 'Artwork for ${track.title}',
-  );
+  Widget get _artwork => track.isNarration
+      ? DJArtworkAvatar(size: height)
+      : ArtworkThumbnail(
+          source: ArtworkSource.fromUrl(track.thumbnailUrl),
+          size: artworkSize,
+          sizeOverride: height,
+          semanticLabel: 'Artwork for ${track.title}',
+        );
 
   double get _fontScaling => height / 48.0;
 

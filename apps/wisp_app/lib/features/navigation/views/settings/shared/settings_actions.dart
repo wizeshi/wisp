@@ -103,7 +103,7 @@ Future<bool?> fetchIsAppUpToDate() async {
         ),
         headers: const {
           'Accept': 'application/vnd.github+json',
-          'User-Agent': 'Wisp',
+          'User-Agent': 'wisp',
         },
       )
       .timeout(const Duration(seconds: 10));

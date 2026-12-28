@@ -73,18 +73,14 @@ class PlaylistRow extends StatelessWidget {
         playlistTitle: playlist.title,
       ),
       onTap: onTap ?? () {
-        if (playlist.source.toLowerCase() == 'spotify' && playlist.title == "DJ" && playlist.author.displayName == "Spotify") {
-          AppNavigation.instance.navigateToDJView(context);
-        } else {
-          AppNavigation.instance.openSharedList(
-            context,
-            id: playlist.id,
-            type: SharedListType.playlist,
-            initialTitle: playlist.title,
-            initialThumbnailUrl: playlist.thumbnailUrl,
-            source: playlist.source,
-          );
-        }
+        AppNavigation.instance.openSharedList(
+          context,
+          id: playlist.id,
+          type: SharedListType.playlist,
+          initialTitle: playlist.title,
+          initialThumbnailUrl: playlist.thumbnailUrl,
+          source: playlist.source,
+        );
       },
       onPlay: () => PlaylistPlaybackHelper.togglePlaylistPlayback(context, playlist),
       onDoubleTap: () => PlaylistPlaybackHelper.playPlaylist(context, playlist),

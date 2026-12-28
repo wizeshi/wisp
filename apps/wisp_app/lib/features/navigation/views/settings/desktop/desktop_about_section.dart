@@ -131,7 +131,7 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
           subtitle: SettingsCategory.about.subtitle,
         ),
         DesktopSettingsGroup(
-          title: 'Wisp',
+          title: 'wisp',
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),

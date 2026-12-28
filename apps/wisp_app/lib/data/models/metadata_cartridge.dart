@@ -361,6 +361,28 @@ abstract class MetadataCartridge extends ChangeNotifier {
 
   Future<List<PlaylistItem>?> getSimilarTracks(String trackId) async => null;
 
+  /// Returns DJ availability and capabilities if this cartridge supports [MetadataCapability.dj].
+  Future<DJCapabilities?> getDJCapabilities() async => null;
+
+  /// Starts a new DJ session for this cartridge.
+  Future<DJSessionPage> startDJSession({
+    String? prompt,
+    String? language,
+    String? market,
+  }) async =>
+      throw UnsupportedError('DJ not supported by $displayName');
+
+  /// Fetches the next segment/page of an active DJ session.
+  Future<DJSessionPage> nextDJSegment({
+    required String sessionId,
+    required Map<String, dynamic> cursor,
+    DJSegmentReason reason = DJSegmentReason.continueSession,
+    String? prompt,
+    String? language,
+    String? market,
+  }) async =>
+      throw UnsupportedError('DJ not supported by $displayName');
+
   Future<GenericHome?> getUserHome({
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async => null;

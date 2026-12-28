@@ -17,7 +17,7 @@ import 'package:wisp/data/sources/handoff/js_handoff_source.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 /// Central manager that discovers, loads, and coordinates modular `"handoff"`
-/// cartridges (e.g. Spotify Connect) alongside Wisp's built-in LAN Handoff.
+/// cartridges (e.g. Spotify Connect) alongside wisp's built-in LAN Handoff.
 class HandoffSourceManager extends ChangeNotifier {
   static final HandoffSourceManager instance = HandoffSourceManager._();
 

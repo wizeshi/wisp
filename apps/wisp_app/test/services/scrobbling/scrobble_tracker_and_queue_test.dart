@@ -71,6 +71,7 @@ GenericSong _song(
   String source = 'spotify',
   int durationSecs = 200,
   String title = 'Test Song',
+  bool isNarration = false,
 }) {
   return GenericSong(
     id: id,
@@ -96,6 +97,7 @@ GenericSong _song(
     thumbnailUrl: '',
     explicit: false,
     durationSecs: durationSecs,
+    isNarration: isNarration,
   );
 }
 
@@ -201,8 +203,11 @@ void main() {
       expect(allSource.scrobbles, hasLength(1));
       final sent = spotifySource.scrobbles.single;
       expect(sent.trackId, 'track1');
-      expect(sent.uri, 'spotify:track:track1');
-      expect(sent.contextUri, 'spotify:playlist:pl123');
+      expect(sent.uri, isNull);
+      expect(sent.contextUri, isNull);
+      expect(sent.contextType, 'playlist');
+      expect(sent.contextId, 'pl123');
+      expect(sent.contextSource, 'spotify');
       expect(sent.contextIndex, 2);
       // Paused time must NOT be counted
       expect(sent.listenedMs, 35000);
@@ -331,7 +336,7 @@ void main() {
 
     test('narration tracks are never scrobbled', () async {
       final narration = _song('dj_intro', source: 'narration', durationSecs: 15);
-      final djId = _song('rustify:dj:1', source: 'spotify', durationSecs: 15);
+      final djId = _song('dj_clip_1', source: 'spotify', durationSecs: 15, isNarration: true);
       for (final t in [narration, djId]) {
         tracker.observePlaybackState(
           track: t,

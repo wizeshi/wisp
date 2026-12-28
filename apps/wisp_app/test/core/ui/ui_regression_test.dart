@@ -492,7 +492,7 @@ void main() {
       expect(
         isAppVersionUpToDate(
           currentVersion: '26.12.1',
-          latestVersion: 'Wisp v26.12.2 (Hotfix)',
+          latestVersion: 'wisp v26.12.2 (Hotfix)',
         ),
         isFalse,
       );
@@ -641,7 +641,7 @@ void main() {
           thumbnailUrl: '',
           author: GenericSimpleUser(
             id: 'u1',
-            displayName: 'Wisp Curator',
+            displayName: 'wisp Curator',
             source: 'spotify',
           ),
           total: 40,

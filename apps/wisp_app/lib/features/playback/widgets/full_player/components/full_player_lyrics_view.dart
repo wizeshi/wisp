@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -21,6 +22,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 
 /// Dedicated full-player lyrics container that resolves synced/unsynced lyrics
@@ -53,6 +55,44 @@ class FullPlayerLyricsSection extends StatelessWidget {
         child: Text(
           'No track playing',
           style: TextStyle(color: Colors.grey[400], fontSize: 16),
+        ),
+      );
+    }
+
+    if (currentTrack.isNarration) {
+      final transcript = currentTrack.narrationText?.trim();
+      final hasTranscript = transcript != null && transcript.isNotEmpty;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Symbols.headphones,
+                size: 32,
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                hasTranscript
+                    ? transcript
+                    : 'Lyrics are unavailable during DJ commentary',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: hasTranscript ? Colors.grey[300] : Colors.grey[400],
+                  fontSize: 16,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              GenericFilledButton.icon(
+                icon: const Icon(Symbols.skip_next, size: 18),
+                label: const Text('Skip speech'),
+                onPressed: () => unawaited(player.skipDJSpeech()),
+              ),
+            ],
+          ),
         ),
       );
     }

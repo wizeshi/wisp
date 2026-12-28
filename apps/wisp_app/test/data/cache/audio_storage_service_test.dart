@@ -161,28 +161,32 @@ void main() {
       );
       expect(flacInferred.format, 'FLAC');
       expect(flacInferred.isLossless, isTrue);
-      expect(flacInferred.cartridgeName, 'Qobuz');
+      expect(flacInferred.cartridgeId, 'cache');
+      expect(flacInferred.cartridgeName, 'Offline Cache');
 
       final oggInferred = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.ogg',
         trackId: '1234567890123456789012',
       );
       expect(oggInferred.format, 'OGG');
-      expect(oggInferred.cartridgeName, 'Spotify');
+      expect(oggInferred.cartridgeId, 'cache');
+      expect(oggInferred.cartridgeName, 'Offline Cache');
 
       final ytInferred = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.m4a',
         videoId: 'dQw4w9WgXcQ',
       );
       expect(ytInferred.format, 'AAC');
-      expect(ytInferred.cartridgeName, 'YouTube');
+      expect(ytInferred.cartridgeId, 'cache');
+      expect(ytInferred.cartridgeName, 'Offline Cache');
 
       final ytInferredWithSpotifyTrackId = ActiveTrackQualityInfo.inferFromCachedPath(
         filePath: '/storage/audio_cache/song.m4a',
         trackId: '4zww0H1u0yYvyBGixrRCb9',
       );
       expect(ytInferredWithSpotifyTrackId.format, 'AAC');
-      expect(ytInferredWithSpotifyTrackId.cartridgeName, 'YouTube');
+      expect(ytInferredWithSpotifyTrackId.cartridgeId, 'cache');
+      expect(ytInferredWithSpotifyTrackId.cartridgeName, 'Offline Cache');
     });
   });
 

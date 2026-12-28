@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'package:flutter/widgets.dart';
+import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/models/scrobble_models.dart';
@@ -113,48 +114,29 @@ class ScrobbleTrackerService extends ChangeNotifier
   }
 
   static bool isScrobbleableTrack(GenericSong track) {
+    if (track.isNarration) return false;
     final id = track.id.trim();
     if (id.isEmpty) return false;
     final src = track.source.trim().toLowerCase();
     if (src == 'narration') return false;
-    if (id.startsWith('rustify:dj:') || id.startsWith('wisp:dj:')) {
-      return false;
-    }
     return true;
   }
 
-  static String? buildCanonicalUri(GenericSong track) {
-    if (track.id.startsWith('spotify:')) return track.id;
-    if (track.source.trim().toLowerCase() == 'spotify' &&
-        track.id.trim().isNotEmpty) {
-      return 'spotify:track:${track.id.trim()}';
+  static String? _contextTypeString(PlaybackContext? ctx) {
+    if (ctx == null || ctx.id.trim().isEmpty) return null;
+    switch (ctx.type) {
+      case PlaybackContextType.playlist:
+        return ctx.id.trim() == likedSongsPlaylistId ? 'liked_songs' : 'playlist';
+      case PlaybackContextType.album:
+        return 'album';
+      case PlaybackContextType.artist:
+        return 'artist';
+      case PlaybackContextType.dj:
+        return 'dj';
+      case PlaybackContextType.searchResults:
+      case PlaybackContextType.unknown:
+        return null;
     }
-    return null;
-  }
-
-  static String? buildContextUri(
-    PlaybackContext? ctx,
-    String? fallbackTrackUri,
-  ) {
-    if (ctx != null &&
-        ctx.source.trim().toLowerCase() == 'spotify' &&
-        ctx.id.trim().isNotEmpty) {
-      final id = ctx.id.trim();
-      if (id.startsWith('spotify:')) return id;
-      switch (ctx.type) {
-        case PlaybackContextType.playlist:
-          return 'spotify:playlist:$id';
-        case PlaybackContextType.album:
-          return 'spotify:album:$id';
-        case PlaybackContextType.artist:
-          return 'spotify:artist:$id';
-        case PlaybackContextType.dj:
-        case PlaybackContextType.searchResults:
-        case PlaybackContextType.unknown:
-          break;
-      }
-    }
-    return fallbackTrackUri;
   }
 
   Future<void> initialize() async {
@@ -408,12 +390,12 @@ class ScrobbleTrackerService extends ChangeNotifier
 
   NowPlayingPayload _buildNowPlayingPayload(_ActivePlaySession session) {
     final track = session.track;
-    final uri = buildCanonicalUri(track);
-    final contextUri = buildContextUri(session.playbackContext, uri);
+    final ctx = session.playbackContext;
+    final rawCtxId = ctx?.id.trim() ?? '';
+    final rawCtxSource = ctx?.source.trim().toLowerCase() ?? '';
     return NowPlayingPayload(
       trackId: track.id,
       source: track.source.trim().toLowerCase(),
-      uri: uri,
       title: track.title,
       artists: track.artists
           .map((a) => {'id': a.id, 'name': a.name})
@@ -423,7 +405,9 @@ class ScrobbleTrackerService extends ChangeNotifier
           : null,
       durationMs: session.durationMs,
       startedAtMs: session.startedAtMs,
-      contextUri: contextUri,
+      contextType: _contextTypeString(ctx),
+      contextId: rawCtxId.isNotEmpty ? rawCtxId : null,
+      contextSource: rawCtxSource.isNotEmpty ? rawCtxSource : null,
       contextIndex: session.contextIndex,
       shuffle: session.shuffle,
     );
@@ -444,6 +428,9 @@ class ScrobbleTrackerService extends ChangeNotifier
       album: base.album,
       durationMs: base.durationMs,
       startedAtMs: base.startedAtMs,
+      contextType: base.contextType,
+      contextId: base.contextId,
+      contextSource: base.contextSource,
       contextUri: base.contextUri,
       contextIndex: base.contextIndex,
       shuffle: base.shuffle,

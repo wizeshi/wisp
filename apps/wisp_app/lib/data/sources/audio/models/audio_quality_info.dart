@@ -96,11 +96,7 @@ class ActiveTrackQualityInfo {
     int? sampleRate,
     int? bitrate,
   }) {
-    final formatStr = (format ??
-            (cartridgeId.toLowerCase() == 'qobuz'
-                ? 'FLAC'
-                : (cartridgeId.toLowerCase() == 'spotify' ? 'OGG' : 'M4A')))
-        .toUpperCase();
+    final formatStr = (format ?? 'M4A').toUpperCase();
     final isLossless = (bitDepth != null && bitDepth >= 16) || formatStr == 'FLAC';
     final isHiRes =
         (bitDepth != null && bitDepth > 16) || ((sampleRate ?? 0) > 48000);
@@ -160,26 +156,9 @@ class ActiveTrackQualityInfo {
       quality = AudioQuality.standard;
     }
 
-    // Infer cartridge from media identifiers or format
-    final idToCheck = (videoId != null && videoId.isNotEmpty)
-        ? videoId
-        : (trackId ?? '');
-    String cartridgeId = 'cache';
-    String cartridgeName = 'Offline Cache';
-
-    if (format == 'FLAC') {
-      cartridgeId = 'qobuz';
-      cartridgeName = 'Qobuz';
-    } else if (format == 'OGG') {
-      cartridgeId = 'spotify';
-      cartridgeName = 'Spotify';
-    } else if (format == 'AAC' || format == 'M4A' || idToCheck.length == 11) {
-      cartridgeId = 'youtube';
-      cartridgeName = 'YouTube';
-    } else if (idToCheck.length == 22) {
-      cartridgeId = 'spotify';
-      cartridgeName = 'Spotify';
-    }
+    // Keep provider attribution generic for legacy cached files without metadata.
+    const String cartridgeId = 'cache';
+    const String cartridgeName = 'Offline Cache';
 
     return ActiveTrackQualityInfo.create(
       cartridgeId: cartridgeId,

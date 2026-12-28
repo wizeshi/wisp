@@ -17,6 +17,7 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
@@ -90,7 +91,7 @@ class _OriginalMobileFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null) {
+    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
       return null;
     }
     final cached = _canvasUrlFutureCache[currentTrack.id];
@@ -341,7 +342,24 @@ class _OriginalMobileFullScreenPlayerState
     );
   }
 
-  Widget _buildCoverImage(String imageUrl, double radius, {bool isLarge = true}) {
+  Widget _buildCoverImage(
+    String imageUrl,
+    double radius, {
+    bool isLarge = true,
+    bool isNarration = false,
+  }) {
+    if (isNarration) {
+      return Selector<global_audio_player.WispAudioHandler, bool>(
+        selector: (_, p) => p.isPlaying,
+        builder: (_, isPlaying, _) => isLarge
+            ? Padding(
+                padding: const EdgeInsets.all(16),
+                child: DJArtworkAvatar(isSpeaking: isPlaying),
+              )
+            : DJArtworkAvatar(size: 48, isSpeaking: isPlaying),
+      );
+    }
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 320),
       curve: Curves.easeInOutCubic,
@@ -434,6 +452,7 @@ class _OriginalMobileFullScreenPlayerState
                           imageUrl,
                           targetRadius,
                           isLarge: isPlayerMode,
+                          isNarration: currentTrack?.isNarration ?? false,
                         ),
                       ),
                     ),
@@ -485,6 +504,7 @@ class _OriginalMobileFullScreenPlayerState
                             const SizedBox(height: 2),
                             ClickableArtistNames(
                               artists: artists,
+                              enabled: !(currentTrack?.isNarration ?? false),
                               emptyText: 'No Artist',
                               style: const TextStyle(
                                 color: Colors.white70,
@@ -496,7 +516,8 @@ class _OriginalMobileFullScreenPlayerState
                         ),
                       ),
                       if (_mode == OriginalMobilePlayerMode.lyrics &&
-                          currentTrack != null) ...[
+                          currentTrack != null &&
+                          !currentTrack.isNarration) ...[
                         LyricsShareButton(
                           track: currentTrack,
                           color: Colors.white,
@@ -540,7 +561,7 @@ class _OriginalMobileFullScreenPlayerState
     LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null) {
+    if (currentTrack == null || currentTrack.isNarration) {
       return const SizedBox.shrink();
     }
 
@@ -625,7 +646,12 @@ class _OriginalMobileFullScreenPlayerState
             child: SizedBox(
               width: 48,
               height: 48,
-              child: _buildCoverImage(imageUrl, 10, isLarge: false),
+              child: _buildCoverImage(
+                imageUrl,
+                10,
+                isLarge: false,
+                isNarration: currentTrack?.isNarration ?? false,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -663,6 +689,7 @@ class _OriginalMobileFullScreenPlayerState
               ClickableArtistNames(
                 artists: artists,
                 album: album,
+                enabled: !(currentTrack?.isNarration ?? false),
                 emptyText: 'No Artist',
                 style: const TextStyle(
                   color: Colors.white70,
@@ -826,6 +853,7 @@ class _OriginalMobileFullScreenPlayerState
       global_audio_player.WispAudioHandler,
       ({
         bool isDJMode,
+        bool isNarration,
         bool shuffleEnabled,
         global_audio_player.RepeatMode repeatMode,
         bool hasQueue,
@@ -839,6 +867,7 @@ class _OriginalMobileFullScreenPlayerState
     >(
       selector: (context, p) => (
         isDJMode: p.isDJMode,
+        isNarration: p.isCurrentTrackNarration,
         shuffleEnabled: p.shuffleEnabled,
         repeatMode: p.repeatMode,
         hasQueue: p.queueTracks.isNotEmpty,
@@ -906,13 +935,17 @@ class _OriginalMobileFullScreenPlayerState
               decoration: tonalDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.md,
-              tooltip: 'Next',
+              tooltip: state.isNarration ? 'Skip speech' : 'Next',
               icon: Icon(
                 tokens.playNextIcon,
                 color: !state.hasQueue ? Colors.white30 : Colors.white,
                 size: 28,
               ),
-              onPressed: !state.hasQueue ? null : coordinator.skipNext,
+              onPressed: !state.hasQueue
+                  ? null
+                  : (state.isNarration
+                        ? coordinator.skipDJSpeech
+                        : coordinator.skipNext),
             ),
             M3EIconButton(
               variant: repeatActive
@@ -1323,12 +1356,18 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
                 primaryColor: primaryColor,
                 onPrimary: onPrimary,
               ),
-              _buildModeTab(
-                mode: OriginalMobilePlayerMode.lyrics,
-                tooltip: 'Lyrics',
-                icon: Symbols.lyrics,
-                primaryColor: primaryColor,
-                onPrimary: onPrimary,
+              Selector<global_audio_player.WispAudioHandler, bool>(
+                selector: (context, p) => p.currentTrack?.isNarration ?? false,
+                builder: (context, isNarration, _) => _buildModeTab(
+                  mode: OriginalMobilePlayerMode.lyrics,
+                  tooltip: isNarration
+                      ? 'Unavailable during DJ speech'
+                      : 'Lyrics',
+                  icon: Symbols.lyrics,
+                  primaryColor: primaryColor,
+                  onPrimary: onPrimary,
+                  enabled: !isNarration,
+                ),
               ),
               _buildModeTab(
                 mode: OriginalMobilePlayerMode.queue,
@@ -1350,14 +1389,17 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
     required IconData icon,
     required Color primaryColor,
     required Color onPrimary,
+    bool enabled = true,
   }) {
-    final isSelected = selectedMode == mode;
-    final fg = isSelected ? onPrimary : Colors.white70;
+    final isSelected = enabled && selectedMode == mode;
+    final fg = !enabled
+        ? Colors.white.withValues(alpha: 0.3)
+        : (isSelected ? onPrimary : Colors.white70);
 
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
-        onTap: () => onModeChanged(mode),
+        onTap: enabled ? () => onModeChanged(mode) : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,

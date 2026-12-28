@@ -217,7 +217,7 @@ class HandoffRemoteTrack {
 
   factory HandoffRemoteTrack.fromJson(
     Map<String, dynamic> json, {
-    String fallbackSource = 'spotify',
+    String fallbackSource = '',
   }) {
     final uri = json['uri']?.toString();
     var id = (json['id'] ?? '').toString();
@@ -372,7 +372,7 @@ class HandoffRemotePlayerState {
 
   factory HandoffRemotePlayerState.fromJson(
     Map<String, dynamic> json, {
-    String fallbackSource = 'spotify',
+    String fallbackSource = '',
   }) {
     final rawTrack = json['track'];
     final rawQueue = json['queue'] as List? ?? const [];
@@ -437,7 +437,7 @@ class HandoffClusterSnapshot {
   factory HandoffClusterSnapshot.fromJson(
     Map<String, dynamic> json, {
     required String cartridgeId,
-    String fallbackSource = 'spotify',
+    String fallbackSource = '',
   }) {
     final rawDevices = json['devices'] as List? ?? const [];
     final rawPlayer = json['remotePlayer'];
@@ -511,7 +511,7 @@ class HandoffConnectionStatus {
   }
 }
 
-/// Normalized inbound playback command targeting this Wisp device.
+/// Normalized inbound playback command targeting this wisp device.
 class HandoffIncomingCommand {
   final String cartridgeId;
   final String action;
@@ -557,6 +557,9 @@ class HandoffLocalState {
   final HandoffRemoteTrack? track;
   final List<HandoffRemoteTrack> prevTracks;
   final List<HandoffRemoteTrack> nextTracks;
+  final String? contextType;
+  final String? contextId;
+  final String? contextSource;
   final String? contextUri;
   final String? contextName;
   final int contextIndex;
@@ -574,6 +577,9 @@ class HandoffLocalState {
     this.track,
     this.prevTracks = const [],
     this.nextTracks = const [],
+    this.contextType,
+    this.contextId,
+    this.contextSource,
     this.contextUri,
     this.contextName,
     this.contextIndex = 0,
@@ -592,6 +598,9 @@ class HandoffLocalState {
     if (track != null) 'track': track!.toJson(),
     'prevTracks': prevTracks.map((t) => t.toJson()).toList(),
     'nextTracks': nextTracks.map((t) => t.toJson()).toList(),
+    if (contextType != null) 'contextType': contextType,
+    if (contextId != null) 'contextId': contextId,
+    if (contextSource != null) 'contextSource': contextSource,
     if (contextUri != null) 'contextUri': contextUri,
     if (contextName != null && contextName!.isNotEmpty)
       'contextName': contextName,

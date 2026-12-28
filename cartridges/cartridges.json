@@ -1,8 +1,6 @@
 {
   "indexVersion": 1,
-  "name": "Official Wisp Cartridges",
-  "author": "wisp",
-  "updatedAt": "2026-12-28T14:02:23.981Z",
+  "updatedAt": "2026-12-28T20:01:36.746Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -144,7 +142,7 @@
       "id": "spotify",
       "name": "Spotify Auth",
       "type": "auth",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",
       "author": "wisp",
       "service": "spotify",
@@ -164,7 +162,7 @@
       "id": "spotify",
       "name": "Spotify Connect",
       "type": "handoff",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Two-way Spotify Connect device discovery, transfer, and remote playback control.",
       "author": "wisp",
       "service": "spotify",
@@ -264,8 +262,8 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.4.0",
-      "description": "Spotify catalog, search, albums, artists, playlists, user library, and canvas metadata cartridge.",
+      "version": "1.5.3",
+      "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",
       "capabilities": [
@@ -276,7 +274,8 @@
         "library",
         "playlist_management",
         "recommendations",
-        "user_profile"
+        "user_profile",
+        "dj"
       ],
       "dependencies": [
         "auth/spotify"
@@ -319,7 +318,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "scrobbling",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Reports listening history, stream stats, and listening-activity presence to Spotify.",
       "author": "wisp",
       "service": "spotify",

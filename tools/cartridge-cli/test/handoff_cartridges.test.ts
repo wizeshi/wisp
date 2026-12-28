@@ -149,7 +149,7 @@ describe('Spotify Connect handoff cartridge', () => {
           spotify: {
             accessToken: 'tok_connect_123',
             deviceId: 'wisp-dev-1',
-            deviceName: 'Wisp Desktop',
+            deviceName: 'wisp Desktop',
           },
         },
         mockFetch: [

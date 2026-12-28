@@ -245,6 +245,7 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                     context,
                     imageUrl,
                     double.infinity,
+                    isNarration: currentTrack?.isNarration ?? false,
                   ),
                 ),
               ),
@@ -306,7 +307,8 @@ extension _AppleMusicDesktopLayout on AppleMusicFullScreenPlayer {
                     final modePanel = _AppleDesktopModePanel(
                       showDelay:
                           mode == _ApplePlayerViewMode.lyrics &&
-                          currentTrack != null,
+                          currentTrack != null &&
+                          !currentTrack.isNarration,
                       lyricsCartridge: lyricsCartridge,
                       trackId: currentTrack?.id,
                       child: modeContent,

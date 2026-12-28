@@ -211,8 +211,6 @@ class DiscordActivityMapper {
       return cartridgeName;
     }
     switch (normalizedSource) {
-      case 'spotify':
-        return 'Spotify';
       case 'youtube':
         return 'YouTube Music';
       default:
@@ -253,11 +251,6 @@ class DiscordActivityMapper {
     if (cleanId.isEmpty) return null;
 
     switch (source) {
-      case 'spotify':
-        if (type == 'track' || type == 'album' || type == 'playlist') {
-          return 'https://open.spotify.com/$type/$cleanId';
-        }
-        return null;
       case 'youtube':
         if (type == 'track') {
           return 'https://www.youtube.com/watch?v=$cleanId';

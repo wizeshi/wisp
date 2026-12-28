@@ -32,8 +32,7 @@ class MetadataSourceManager extends ChangeNotifier {
   Map<String, JsMetadataSource> get sources => Map.unmodifiable(_sources);
 
   JsMetadataSource? get defaultSource =>
-      _sources['spotify'] ??
-      (_sources.isNotEmpty ? _sources.values.first : null);
+      _sources.isNotEmpty ? _sources.values.first : null;
 
   /// Unregister and dispose a cartridge in memory and mark it as explicitly uninstalled
   void unregisterSource(String id) {

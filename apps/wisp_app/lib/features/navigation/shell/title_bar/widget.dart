@@ -6,11 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
 import 'package:provider/provider.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/features/navigation/router/app_routes.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp_assets/wisp_assets.dart';
@@ -163,8 +166,8 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
           final isMac = Platform.isMacOS;
           final leadingReserved = isMac ? 84.0 : 204.0;
           final trailingReserved = isMac
-              ? (debugModeEnabled ? 236.0 : 204.0)
-              : (debugModeEnabled ? 256.0 : 224.0);
+              ? (debugModeEnabled ? 268.0 : 236.0)
+              : (debugModeEnabled ? 288.0 : 256.0);
           final barWidth = constraints.maxWidth;
           final canCenterGlobally =
               (barWidth - 400.0) / 2.0 >=
@@ -234,6 +237,10 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
 
                     _buildHabitsButton(context),
 
+                    const SizedBox(width: 8),
+
+                    _buildDJButton(context),
+
                     if (debugModeEnabled) ...[
                       const SizedBox(width: 8),
                       _buildDebugButton(context),
@@ -291,6 +298,36 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
       child: _buildActionButton(context, Icons.insights_rounded, () {
         AppNavigation.instance.openHabits(context);
       }),
+    );
+  }
+
+  Widget _buildDJButton(BuildContext context) {
+    final isDJMode = context.select<WispAudioHandler, bool>(
+      (handler) => handler.isDJMode,
+    );
+    return ValueListenableBuilder<Route<dynamic>?>(
+      valueListenable: NavigationHistory.instance.currentRoute,
+      builder: (context, route, _) {
+        final isOnDJRoute = route?.settings.name == AppRoutes.dj;
+        final isActive = isOnDJRoute || isDJMode;
+        return Tooltip(
+          message: 'DJ',
+          child: GenericIconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+            icon: Icon(
+              Symbols.headphones,
+              color: isActive
+                  ? Theme.of(context).colorScheme.primary
+                  : context.colors.textSecondary,
+              size: 16,
+            ),
+            onPressed: () {
+              AppNavigation.instance.navigateToDJView(context);
+            },
+          ),
+        );
+      },
     );
   }
 

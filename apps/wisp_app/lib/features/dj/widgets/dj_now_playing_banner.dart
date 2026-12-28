@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 
 /// Compact "Now Playing" banner shown at the top of the DJ view.
@@ -13,11 +14,15 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 class DJNowPlayingBanner extends StatefulWidget {
   final GenericSong? track;
   final bool isPlaying;
+  final String? badgeLabel;
+  final VoidCallback? onSkipSpeech;
 
   const DJNowPlayingBanner({
     super.key,
     required this.track,
     required this.isPlaying,
+    this.badgeLabel,
+    this.onSkipSpeech,
   });
 
   @override
@@ -79,28 +84,30 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
         child: Row(
           children: [
             // Thumbnail
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: track != null
-                  ? ArtworkThumbnail(
-                      source: ArtworkSource.fromUrl(track.thumbnailUrl),
-                      size: ArtworkSize.small,
-                      sizeOverride: 56,
-                    )
-                  : Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        Symbols.music_note,
-                        size: 28,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-            ),
+            track != null && track.isNarration
+                ? DJArtworkAvatar(size: 56, isSpeaking: widget.isPlaying)
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: track != null
+                        ? ArtworkThumbnail(
+                            source: ArtworkSource.fromUrl(track.thumbnailUrl),
+                            size: ArtworkSize.small,
+                            sizeOverride: 56,
+                          )
+                        : Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Symbols.music_note,
+                              size: 28,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
             const SizedBox(width: 12),
             // Text info
             Expanded(
@@ -148,7 +155,10 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
                                   const SizedBox(width: 5),
                                 ],
                                 Text(
-                                  'DJ Mode',
+                                  widget.badgeLabel ??
+                                      (track?.isNarration == true
+                                          ? 'DJ is speaking'
+                                          : 'DJ Mode'),
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -165,8 +175,8 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
                   const SizedBox(height: 4),
                   if (track != null) ...[
                     Text(
-                      track.title,
-                      maxLines: 1,
+                      track.displayTitle,
+                      maxLines: track.isNarration ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
@@ -193,6 +203,21 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
                 ],
               ),
             ),
+            if (track?.isNarration == true && widget.onSkipSpeech != null) ...[
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                onPressed: widget.onSkipSpeech,
+                icon: const Icon(Symbols.skip_next, size: 18),
+                label: const Text('Skip speech'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  minimumSize: const Size(0, 36),
+                ),
+              ),
+            ],
           ],
         ),
       ),

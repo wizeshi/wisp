@@ -150,10 +150,7 @@ class JsMetadataSource extends MetadataCartridge {
        _logoURL = logoURL ?? '',
        _iconURL = iconURL ?? '',
        _supportsAuth = supportsAuth ?? true,
-       _capabilities = capabilities ??
-           (cartridgeId == 'spotify'
-               ? MetadataCapability.values.toSet()
-               : const {MetadataCapability.search}) {
+       _capabilities = capabilities ?? const {MetadataCapability.search} {
     _sessionManager.addListener(this.serviceId, _sessionListener);
     _initSessionState();
   }
@@ -294,12 +291,14 @@ class JsMetadataSource extends MetadataCartridge {
   Future<dynamic> _invoke(
     String method, [
     List<dynamic> args = const [],
+    Duration timeout = const Duration(seconds: 25),
   ]) async {
     await _ensureLoaded();
     return await SharedJsRuntime.instance.invokeMetadata(
       cartridgeId,
       method,
       args,
+      timeout: timeout,
     );
   }
 
@@ -1199,6 +1198,102 @@ class JsMetadataSource extends MetadataCartridge {
       );
       return null;
     }
+  }
+
+  @override
+  Future<DJCapabilities?> getDJCapabilities() async {
+    if (!supports(MetadataCapability.dj)) return null;
+    try {
+      final res = await _invoke('getDJCapabilities', [const <String, dynamic>{}]);
+      if (res is Map) {
+        return DJCapabilities.fromJson(
+          res.cast<String, dynamic>(),
+          fallbackProviderId: cartridgeId,
+          fallbackDisplayName: displayName,
+        );
+      }
+      return null;
+    } catch (e) {
+      logger.w(
+        '[JsMetadataSource/$cartridgeId] getDJCapabilities failed',
+        error: e,
+      );
+      return DJCapabilities(
+        available: false,
+        providerId: cartridgeId,
+        displayName: displayName,
+        transientError: true,
+        unavailableReason: e.toString(),
+      );
+    }
+  }
+
+  @override
+  Future<DJSessionPage> startDJSession({
+    String? prompt,
+    String? language,
+    String? market,
+  }) async {
+    if (!supports(MetadataCapability.dj)) {
+      throw UnsupportedError('DJ not supported by $displayName');
+    }
+    final options = <String, dynamic>{
+      if (prompt != null && prompt.trim().isNotEmpty) 'prompt': prompt.trim(),
+      if (language != null && language.trim().isNotEmpty)
+        'language': language.trim(),
+      if (market != null && market.trim().isNotEmpty) 'market': market.trim(),
+    };
+    final res = await _invoke(
+      'startDJSession',
+      [options],
+      const Duration(seconds: 45),
+    );
+    if (res is! Map) {
+      throw StateError(
+        '[$cartridgeId] startDJSession returned unexpected payload',
+      );
+    }
+    return DJSessionPage.fromJson(
+      res.cast<String, dynamic>(),
+      fallbackProviderId: cartridgeId,
+    );
+  }
+
+  @override
+  Future<DJSessionPage> nextDJSegment({
+    required String sessionId,
+    required Map<String, dynamic> cursor,
+    DJSegmentReason reason = DJSegmentReason.continueSession,
+    String? prompt,
+    String? language,
+    String? market,
+  }) async {
+    if (!supports(MetadataCapability.dj)) {
+      throw UnsupportedError('DJ not supported by $displayName');
+    }
+    final options = <String, dynamic>{
+      'sessionId': sessionId,
+      'cursor': cursor,
+      'reason': reason.id,
+      if (prompt != null && prompt.trim().isNotEmpty) 'prompt': prompt.trim(),
+      if (language != null && language.trim().isNotEmpty)
+        'language': language.trim(),
+      if (market != null && market.trim().isNotEmpty) 'market': market.trim(),
+    };
+    final res = await _invoke(
+      'nextDJSegment',
+      [options],
+      const Duration(seconds: 45),
+    );
+    if (res is! Map) {
+      throw StateError(
+        '[$cartridgeId] nextDJSegment returned unexpected payload',
+      );
+    }
+    return DJSessionPage.fromJson(
+      res.cast<String, dynamic>(),
+      fallbackProviderId: cartridgeId,
+    );
   }
 
   @override

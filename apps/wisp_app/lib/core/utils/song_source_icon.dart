@@ -15,8 +15,5 @@ IconData songSourceIcon(String source) {
   if (clean == 'youtube') {
     return Icons.ondemand_video;
   }
-  if (clean == 'soundcloud') {
-    return Icons.cloud;
-  }
   return Icons.music_note;
 }

@@ -164,6 +164,19 @@ class PlaybackCoordinator extends ChangeNotifier {
     await audio.skipNext();
   }
 
+  Future<void> skipDJSpeech() async {
+    final audio = _audioHandler;
+    if (audio == null) return;
+
+    final transport = _transport;
+    if (transport?.isHost ?? false) {
+      await transport!.sendSkipNextCommand();
+      return;
+    }
+
+    await audio.skipDJSpeech();
+  }
+
   Future<void> skipPrevious() async {
     final audio = _audioHandler;
     if (audio == null) return;

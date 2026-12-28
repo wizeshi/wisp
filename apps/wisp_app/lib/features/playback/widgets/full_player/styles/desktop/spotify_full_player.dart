@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart' as global_audio_player;
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
@@ -136,7 +137,7 @@ class _SpotifyDesktopFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null) {
+    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
       return null;
     }
     final trackId = currentTrack.id;
@@ -496,6 +497,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                                 Flexible(
                                   child: ClickableArtistNames(
                                     artists: song.artists,
+                                    enabled: !song.isNarration,
                                     style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w400,
@@ -521,7 +523,8 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
 
                   // Small lyrics delay control (inline TextField) shown in lyrics mode.
                   if (desktopState.preferredMode == _SpotifyDisplayMode.lyrics &&
-                      song != null)
+                      song != null &&
+                      !song.isNarration)
                     Positioned(
                       right: 24,
                       bottom: bottomBarHeight + 12,
@@ -862,26 +865,39 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
   Widget _buildArtworkMode(String imageUrl) {
     return _buildMainVisualViewport(
       aspectRatio: 1.0,
-      child: ArtworkThumbnail(
-        source: ArtworkSource.fromUrl(imageUrl),
-        size: ArtworkSize.full,
-        width: double.infinity,
-        height: double.infinity,
-        borderRadius: BorderRadius.circular(16),
-        fadeInDuration: Duration.zero,
-        fadeOutDuration: Duration.zero,
-        useOldImageOnUrlChange: true,
-        placeholder: Container(
-          color: Colors.grey[900],
-          child: const Center(
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-        errorWidget: Container(
-          color: Colors.grey[900],
-          child: const Icon(Icons.music_note, size: 120, color: Colors.grey),
-        ),
-      ),
+      child: currentTrack?.isNarration == true
+          ? Padding(
+              padding: const EdgeInsets.all(24),
+              child: Selector<global_audio_player.WispAudioHandler, bool>(
+                selector: (_, p) => p.isPlaying,
+                builder: (_, isPlaying, _) =>
+                    DJArtworkAvatar(isSpeaking: isPlaying),
+              ),
+            )
+          : ArtworkThumbnail(
+              source: ArtworkSource.fromUrl(imageUrl),
+              size: ArtworkSize.full,
+              width: double.infinity,
+              height: double.infinity,
+              borderRadius: BorderRadius.circular(16),
+              fadeInDuration: Duration.zero,
+              fadeOutDuration: Duration.zero,
+              useOldImageOnUrlChange: true,
+              placeholder: Container(
+                color: Colors.grey[900],
+                child: const Center(
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+              errorWidget: Container(
+                color: Colors.grey[900],
+                child: const Icon(
+                  Icons.music_note,
+                  size: 120,
+                  color: Colors.grey,
+                ),
+              ),
+            ),
     );
   }
 

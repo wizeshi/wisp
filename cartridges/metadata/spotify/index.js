@@ -5,6 +5,15 @@
 const SPOTIFY_BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
 const APP_VERSION = '1.2.96.238.g5c95ebca';
+const SPOTIFY_DJ_PLAYLIST_ID = '37i9dQZF1EYkqdzj48dyYq';
+
+function isSpotifyDjUri(uriOrId) {
+  if (!uriOrId) return false;
+  const s = String(uriOrId);
+  return s === SPOTIFY_DJ_PLAYLIST_ID ||
+    s === 'spotify:playlist:' + SPOTIFY_DJ_PLAYLIST_ID ||
+    s.includes(SPOTIFY_DJ_PLAYLIST_ID);
+}
 
 // ---------------------------------------------------------------------------
 // Base62 <-> Hex GID conversion
@@ -1044,27 +1053,36 @@ async function getTrack(trackId) {
 
 async function getTracks(trackIds) {
   if (!Array.isArray(trackIds) || trackIds.length === 0) return [];
-  const cleanIds = trackIds.map(id => id.includes(':') ? id.split(':').pop() : id);
+  const seen = new Set();
+  const cleanIds = [];
+  for (let i = 0; i < trackIds.length; i++) {
+    const raw = String(trackIds[i] || '').trim();
+    if (!raw) continue;
+    const clean = raw.includes(':') ? raw.split(':').pop() : raw;
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      cleanIds.push(clean);
+    }
+  }
+  if (cleanIds.length === 0) return [];
+
   const results = [];
-  const chunkSize = 50;
+  const chunkSize = 8;
 
   for (let i = 0; i < cleanIds.length; i += chunkSize) {
     const chunk = cleanIds.slice(i, i + chunkSize);
-    try {
-      const res = await fetchWebApi('tracks?ids=' + encodeURIComponent(chunk.join(',')));
-      if (res && res.status === 200) {
-        const data = await res.json();
-        if (data && Array.isArray(data.tracks)) {
-          for (const t of data.tracks) {
-            if (t) {
-              const generic = trackToGeneric(t);
-              if (generic) results.push(generic);
-            }
-          }
+    const hydrated = await Promise.all(
+      chunk.map(async (id) => {
+        try {
+          return await getTrack(id);
+        } catch (e) {
+          console.warn('[Spotify/Metadata] getTracks item failed for ' + id + ': ' + e);
+          return null;
         }
-      }
-    } catch (e) {
-      // Continue next chunk if any error
+      })
+    );
+    for (let j = 0; j < hydrated.length; j++) {
+      if (hydrated[j]) results.push(hydrated[j]);
     }
   }
   return results;
@@ -1231,8 +1249,10 @@ async function search(query, options = {}) {
     const itemData = (item.data) || item;
     const uri = itemData.uri || '';
     const owner = itemData.ownerV2 || {};
+    const id = uri.includes(':') ? uri.split(':').pop() : (itemData.id || '');
+    if (isSpotifyDjUri(uri || id)) return null;
     return {
-      id: uri.includes(':') ? uri.split(':').pop() : (itemData.id || ''),
+      id: id,
       source: 'spotify',
       title: itemData.name || '',
       description: itemData.description || '',
@@ -1245,7 +1265,7 @@ async function search(query, options = {}) {
       },
       duration_secs: 0
     };
-  });
+  }).filter(Boolean);
 
   let bestMatch = null;
   const topResult = (searchData.topResultsV2 && searchData.topResultsV2.items && searchData.topResultsV2.items[0]);
@@ -1271,7 +1291,9 @@ async function search(query, options = {}) {
       if (a) bestMatch = { kind: 'album', album: a };
     } else if (typename === 'PlaylistResponseWrapper' || typename === 'Playlist') {
       const p = fullPlaylistToGeneric(topData);
-      if (p) bestMatch = { kind: 'playlist', playlist: p };
+      if (p && !isSpotifyDjUri(topData.uri || topData.id || p.id)) {
+        bestMatch = { kind: 'playlist', playlist: p };
+      }
     }
   }
 
@@ -1381,7 +1403,10 @@ async function getUserHome(options = {}) {
       const itemData = (items[j].content && items[j].content.data) || items[j].data || items[j];
       const typename = itemData.__typename;
       if (typename === 'Playlist' || typename === 'PlaylistResponseWrapper') {
-        convertedItems.push({ __wispType: 'GenericPlaylist', data: fullPlaylistToGeneric(itemData) });
+        const pl = fullPlaylistToGeneric(itemData);
+        if (!isSpotifyDjUri(itemData.uri || itemData.id || (pl && pl.id))) {
+          convertedItems.push({ __wispType: 'GenericPlaylist', data: pl });
+        }
       } else if (typename === 'Album' || typename === 'AlbumResponseWrapper') {
         convertedItems.push({ __wispType: 'GenericAlbum', data: fullAlbumToGeneric(itemData) });
       } else if (typename === 'Artist' || typename === 'ArtistResponseWrapper') {
@@ -1591,6 +1616,9 @@ async function getUserLibrary(options = {}) {
 
     if (typename === 'Playlist' || typename === 'PlaylistResponseWrapper') {
       const pl = fullPlaylistToGeneric(itemData);
+      if (isSpotifyDjUri(itemData.uri || itemData.id || (pl && pl.id))) {
+        continue;
+      }
       pl.is_pinned = wrapper.pinned === true;
       savedPlaylists.push(pl);
       allOrganized.push({ __wispType: 'GenericPlaylist', data: pl });
@@ -2757,6 +2785,7 @@ async function getUserFollowers(userId) {
       avatar_url: avatar || null,
       thumbnail_url: avatar || '',
       profile_url: profileUri || null,
+      is_artist: profileUri.startsWith('spotify:artist:'),
       follower_count: followerCount
     };
   });
@@ -2831,6 +2860,7 @@ async function getUserFollowing(userId) {
       avatar_url: avatar || null,
       thumbnail_url: avatar || '',
       profile_url: profileUri || null,
+      is_artist: profileUri.startsWith('spotify:artist:'),
       follower_count: followerCount
     };
   });
@@ -3136,6 +3166,868 @@ async function getShareUrl(type, id) {
 }
 
 // ---------------------------------------------------------------------------
+// Spotify AI DJ X (Lexicon radio pages + playlist v2 signals + TTS clips)
+// Modeled on Davidonchik/rustify (`crates/rustify-core/src/dj.rs`).
+// Uses pure IEEE-754 safe-integer math (zero BigInt) for QuickJS compatibility.
+// ---------------------------------------------------------------------------
+const SPOTIFY_DJ_URI = 'spotify:playlist:' + SPOTIFY_DJ_PLAYLIST_ID;
+const SPOTIFY_DJ_SESSION_PATH = 'lexicon-session-provider/context-resolve/v2/session';
+const SPOTIFY_DJ_NEXT_SIGNAL = 'list-next-page';
+const SPOTIFY_DJ_SPCLIENT_BASE = 'https://spclient.wg.spotify.com';
+const SPOTIFY_DJ_DESKTOP_VERSION = '1.3.14.3042';
+const SPOTIFY_DJ_USER_AGENT = 'Spotify/' + SPOTIFY_DJ_DESKTOP_VERSION;
+const SPOTIFY_DJ_UNAVAILABLE = 'DJ is unavailable for this account or region.';
+const SPOTIFY_DJ_MAX_CLIPS_PER_PAGE = 12;
+const SPOTIFY_DJ_MAX_AUDIO_BYTES = 8000000;
+const SPOTIFY_DJ_SUGGESTIONS = [
+  'Melodic techno for a morning workout',
+  'Play my old favorites',
+  'Late night synthwave',
+  'Find new artists I might like',
+  'Chill jazz for cooking',
+  'Upbeat hits for a road trip',
+  'Focus music without words',
+  'Throwback hits from the 2000s',
+  'Something calm before sleep'
+];
+
+let _djNarrationSeq = 0;
+
+function djPbVarint(buf, value) {
+  let v = Math.floor(Number(value));
+  if (!isFinite(v) || v < 0) v = 0;
+  while (v >= 0x80) {
+    buf.push((v % 0x80) | 0x80);
+    v = Math.floor(v / 0x80);
+  }
+  buf.push(v & 0x7f);
+}
+
+function djPbFieldVarint(buf, num, value) {
+  djPbVarint(buf, (num * 8) + 0);
+  djPbVarint(buf, value);
+}
+
+function djPbFieldBytes(buf, num, bytes) {
+  djPbVarint(buf, (num * 8) + 2);
+  djPbVarint(buf, bytes.length);
+  for (let i = 0; i < bytes.length; i++) buf.push(bytes[i] & 0xff);
+}
+
+function djUtf8Encode(str) {
+  const s = String(str || '');
+  const bytes = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 0x80) {
+      bytes.push(c);
+    } else if (c < 0x800) {
+      bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const next = s.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        c = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+        i++;
+        bytes.push(
+          0xf0 | (c >> 18),
+          0x80 | ((c >> 12) & 0x3f),
+          0x80 | ((c >> 6) & 0x3f),
+          0x80 | (c & 0x3f)
+        );
+      } else {
+        bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
+    } else {
+      bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+  }
+  return bytes;
+}
+
+function djPbFieldString(buf, num, str) {
+  djPbFieldBytes(buf, num, djUtf8Encode(str));
+}
+
+function djPbParseFields(bytes) {
+  if (!bytes || !bytes.length) return [];
+  const out = [];
+  let pos = 0;
+  function readVarint() {
+    let result = 0;
+    let mul = 1;
+    while (pos < bytes.length) {
+      const b = bytes[pos++];
+      result += (b & 0x7f) * mul;
+      if ((b & 0x80) === 0) break;
+      mul *= 128;
+    }
+    return result;
+  }
+  while (pos < bytes.length) {
+    const key = readVarint();
+    const num = Math.floor(key / 8);
+    const wire = key % 8;
+    if (wire === 0) {
+      out.push({ num: num, wire: wire, varint: readVarint() });
+    } else if (wire === 1) {
+      if (pos + 8 > bytes.length) break;
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 8) });
+      pos += 8;
+    } else if (wire === 2) {
+      const len = readVarint();
+      if (len < 0 || pos + len > bytes.length) break;
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + len) });
+      pos += len;
+    } else if (wire === 5) {
+      if (pos + 4 > bytes.length) break;
+      out.push({ num: num, wire: wire, bytes: bytes.subarray(pos, pos + 4) });
+      pos += 4;
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
+function djPbFirstBytes(fields, num) {
+  for (let i = 0; i < fields.length; i++) {
+    if (fields[i].num === num && fields[i].wire === 2) return fields[i].bytes;
+  }
+  return null;
+}
+
+function djPbNested(bytes, tag) {
+  if (!bytes) return null;
+  const fields = djPbParseFields(bytes);
+  return djPbFirstBytes(fields, tag);
+}
+
+function djBytesToUtf8(bytes) {
+  if (!bytes || !bytes.length) return '';
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
+      const b1 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      const cp = (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
+
+function djBase64EncodeBytes(bytes) {
+  if (!bytes || !bytes.length) return '';
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 4096) {
+    const end = i + 4096 < bytes.length ? i + 4096 : bytes.length;
+    const chunk = bytes instanceof Uint8Array
+      ? bytes.subarray(i, end)
+      : bytes.slice(i, end);
+    parts.push(String.fromCharCode.apply(null, chunk));
+  }
+  return btoa(parts.join(''));
+}
+
+function djBase64DecodeBytes(b64) {
+  if (!b64) return new Uint8Array(0);
+  const raw = atob(String(b64));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i) & 0xff;
+  }
+  return out;
+}
+
+function stripSsml(ssml) {
+  return String(ssml || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function djHeaderIgnoreCase(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = String(name || '').toLowerCase();
+  const keys = Object.keys(headers);
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === target) {
+      return String(headers[keys[i]] || '');
+    }
+  }
+  return '';
+}
+
+function djWithTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('TIMEOUT'));
+    }, ms);
+    Promise.resolve(promise).then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        if (typeof clearTimeout === 'function') clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        if (typeof clearTimeout === 'function') clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function extractDjSongUri(item) {
+  const uri = item && item.uri;
+  if (typeof uri !== 'string') return null;
+  if (!uri.startsWith('spotify:track:')) return null;
+  const id = uri.slice('spotify:track:'.length);
+  if (id.length === 22 && /^[0-9A-Za-z]+$/.test(id)) return uri;
+  return null;
+}
+
+function parseTrustedDjPageUrl(pageObj) {
+  if (!pageObj || typeof pageObj.next_page_url !== 'string') return null;
+  const raw = pageObj.next_page_url;
+  if (!raw.startsWith('hm://')) return null;
+  const path = raw.slice('hm://'.length);
+  const prefix = SPOTIFY_DJ_SESSION_PATH + '/';
+  if (!path.startsWith(prefix)) return null;
+  const tail = path.slice(prefix.length);
+  if (!tail) return null;
+  const pathPart = tail.split('?')[0];
+  if (!pathPart || pathPart.includes('..')) return null;
+  return SPOTIFY_DJ_SPCLIENT_BASE + '/' + path;
+}
+
+function extractNarrationMetadata(metadata, slot) {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const ssml = String(metadata['narration.' + slot + '.ssml'] || '').trim();
+  if (!ssml) return null;
+  return {
+    ssml: ssml,
+    provider: String(metadata['narration.' + slot + '.tts_provider'] || ''),
+    voice: String(metadata['narration.' + slot + '.voice'] || ''),
+    image: String(metadata['narration.' + slot + '.image'] || '')
+  };
+}
+
+function extractAuxiliaryNarration(attrs, slot) {
+  if (!attrs || !Array.isArray(attrs.formatAttributes)) return null;
+  let encoded = '';
+  for (let i = 0; i < attrs.formatAttributes.length; i++) {
+    const kv = attrs.formatAttributes[i];
+    if (kv && kv.key === 'auxiliary_media' && typeof kv.value === 'string') {
+      encoded = kv.value;
+      break;
+    }
+  }
+  if (!encoded || encoded.length > 200000) return null;
+  try {
+    const data = djBase64DecodeBytes(encoded);
+    const slotBytes = djPbNested(data, slot);
+    const item = djPbNested(slotBytes, 1);
+    const wrapper = djPbNested(item, 2);
+    const tts = djPbNested(wrapper, 1);
+    if (!tts) return null;
+    const ssml = djBytesToUtf8(djPbNested(tts, 2) || new Uint8Array(0)).trim();
+    if (!ssml) return null;
+    return {
+      ssml: ssml,
+      voice: djBytesToUtf8(djPbNested(tts, 3) || new Uint8Array(0)),
+      provider: djBytesToUtf8(djPbNested(tts, 4) || new Uint8Array(0)),
+      image: ''
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function djTtsProviderEnum(providerName) {
+  switch (String(providerName || '').toUpperCase()) {
+    case 'CLOUD_TTS': return 1;
+    case 'READSPEAKER': return 2;
+    case 'POLLY': return 3;
+    case 'WELL_SAID': return 4;
+    case 'SONANTIC_DEPRECATED': return 5;
+    case 'OPENAI': return 7;
+    case 'SONANTIC_LARGE': return 8;
+    case 'ELEVEN_LABS': return 9;
+    default: return 6;
+  }
+}
+
+function encodeTtsRequest(line) {
+  const b = [];
+  djPbFieldString(b, 2, line.ssml);
+  djPbFieldVarint(b, 3, 5); // MP3
+  const parsedVoice = parseInt(String(line.voice || '').replace(/^VOICE/, ''), 10);
+  djPbFieldVarint(b, 5, isFinite(parsedVoice) && parsedVoice > 0 ? parsedVoice : 1);
+  djPbFieldVarint(b, 6, djTtsProviderEnum(line.provider));
+  djPbFieldVarint(b, 7, 44100);
+  return b;
+}
+
+function encodeDjPromptPayload(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length > 500 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error('Enter a request of 1–500 characters.');
+  }
+  const b = [];
+  djPbFieldString(b, 1, trimmed);
+  djPbFieldVarint(b, 2, 2);
+  const innerB64 = djBase64EncodeBytes(new Uint8Array(b));
+  // Signal.client_payload is a bytes field containing a base64 string.
+  return djBase64EncodeBytes(djUtf8Encode(innerB64));
+}
+
+async function fetchDjSpClient(endpoint, options = {}) {
+  let tokens = await authManager.getTokens();
+  if (!tokens || !tokens.accessToken) {
+    throw new Error('NOT_AUTHENTICATED: No Spotify tokens available');
+  }
+
+  if (options.includeClientToken && !(tokens.desktopClientToken || tokens.clientToken)) {
+    const refreshed = await authManager.getTokens(true);
+    if (refreshed && refreshed.accessToken) {
+      tokens = refreshed;
+    }
+  }
+
+  const url = endpoint.startsWith('http')
+    ? endpoint
+    : (SPOTIFY_DJ_SPCLIENT_BASE + endpoint);
+
+  const buildHeaders = (t) => {
+    const base = {
+      'Authorization': 'Bearer ' + t.accessToken,
+      'Accept': 'application/json',
+      'User-Agent': SPOTIFY_DJ_USER_AGENT,
+      'App-Platform': 'Win32',
+      'Spotify-App-Version': SPOTIFY_DJ_DESKTOP_VERSION
+    };
+    if (options.includeClientToken) {
+      const ct = t.desktopClientToken || t.clientToken || '';
+      if (ct) base['client-token'] = ct;
+    }
+    return Object.assign(base, options.headers || {});
+  };
+
+  const doRequest = (t) => wisp.fetch(url, {
+    method: options.method || 'GET',
+    headers: buildHeaders(t),
+    body: options.body !== undefined ? options.body : null,
+    redirect: options.redirect || null,
+    responseType: options.responseType || null,
+    timeoutMs: options.timeoutMs || 20000
+  });
+
+  let res = await doRequest(tokens);
+  const shouldRetryAuth =
+    res.status === 401 ||
+    (Boolean(options.includeClientToken) && (res.status === 400 || res.status === 403));
+  if (shouldRetryAuth) {
+    const refreshed = await authManager.getTokens(true);
+    if (refreshed && refreshed.accessToken) {
+      tokens = refreshed;
+      res = await doRequest(tokens);
+    } else if (res.status === 401) {
+      throw new Error('TOKEN_REFRESH_FAILED');
+    }
+  }
+  return res;
+}
+
+function mapDjStatusError(status) {
+  if (status === 403 || status === 404) {
+    const err = new Error(SPOTIFY_DJ_UNAVAILABLE);
+    err.code = 'UNAVAILABLE';
+    err.status = status;
+    return err;
+  }
+  if (status === 429) {
+    const err = new Error('Spotify is busy. Try again in a minute.');
+    err.code = 'RATE_LIMITED';
+    err.status = status;
+    return err;
+  }
+  const err = new Error('Couldn’t reach Spotify DJ. Try again.');
+  err.code = 'NETWORK';
+  err.status = status;
+  return err;
+}
+
+async function fetchDjPlaylistV2(market, signal) {
+  const path = signal ? '/signals' : '';
+  let url = SPOTIFY_DJ_SPCLIENT_BASE + '/playlist/v2/playlist/' +
+    SPOTIFY_DJ_PLAYLIST_ID + path + '?format=json&product=0';
+  const cleanMarket = String(market || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cleanMarket)) {
+    url += '&country=' + cleanMarket;
+  }
+  const res = await fetchDjSpClient(url, {
+    method: signal ? 'POST' : 'GET',
+    includeClientToken: true,
+    headers: {
+      'spotify-list-player-enabled': 'true',
+      'x-accept-list-items': 'audio-track, audio-episode, video-episode, audiobook',
+      'Accept': 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: signal
+      ? JSON.stringify({
+          baseRevision: signal.revision,
+          emittedSignals: [signal.action]
+        })
+      : null
+  });
+  if (res.status !== 200) {
+    let snippet = '';
+    try {
+      const txt = typeof res.text === 'function' ? await res.text() : '';
+      snippet = String(txt || '').slice(0, 240);
+    } catch (_) {}
+    console.warn('[Spotify/DJ] playlist/v2 failed: status=' + res.status + ' body=' + snippet);
+    throw mapDjStatusError(res.status);
+  }
+  return await res.json();
+}
+
+function djPlaylistItems(v) {
+  return (v && v.contents && Array.isArray(v.contents.items))
+    ? v.contents.items
+    : [];
+}
+
+function findDjSignal(obj, name) {
+  if (!obj || !Array.isArray(obj.availableSignals)) return null;
+  for (let i = 0; i < obj.availableSignals.length; i++) {
+    const a = obj.availableSignals[i];
+    if (a && a.identifier === name) return Object.assign({}, a);
+  }
+  return null;
+}
+
+function findDjPromptSignal(v) {
+  const items = djPlaylistItems(v);
+  for (let i = 0; i < items.length; i++) {
+    const sig = findDjSignal(items[i] && items[i].attributes, 'prompt');
+    if (sig) return sig;
+  }
+  return null;
+}
+
+async function fetchMoreDjPlaylist(market, v) {
+  const action = findDjSignal(v && v.contents, SPOTIFY_DJ_NEXT_SIGNAL);
+  if (!action) {
+    throw new Error('DJ did not offer another set.');
+  }
+  return await fetchDjPlaylistV2(market, {
+    revision: v.revision,
+    action: action
+  });
+}
+
+async function fulfillNarrationLine(line) {
+  try {
+    const reqBytes = new Uint8Array(encodeTtsRequest(line));
+    const res = await djWithTimeout(
+      fetchDjSpClient('/client-tts/v1/fulfill', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-protobuf',
+          'Accept': '*/*'
+        },
+        body: reqBytes,
+        redirect: 'manual',
+        responseType: 'bytes',
+        timeoutMs: 10000
+      }),
+      10000
+    );
+
+    const text = stripSsml(line.ssml);
+    const makeBaseTrack = () => ({
+      id: 'wisp:dj:' + (++_djNarrationSeq),
+      source: 'spotify',
+      title: 'DJ is speaking',
+      artists: [{
+        id: 'spotify_dj',
+        source: 'spotify',
+        name: 'Spotify DJ',
+        thumbnail_url: ''
+      }],
+      thumbnail_url: '',
+      explicit: false,
+      duration_secs: 0,
+      is_narration: true,
+      narration_text: text
+    });
+
+    if (res.status === 303 || res.status === 302 || res.status === 301 || res.status === 307 || res.status === 308) {
+      const location = djHeaderIgnoreCase(res.headers, 'location');
+      if (location && /^https?:\/\//i.test(location)) {
+        const track = makeBaseTrack();
+        track.direct_stream_url = location;
+        return track;
+      }
+      return null;
+    }
+
+    if (res.status === 200) {
+      const bytes = await res.bytes();
+      if (!bytes || bytes.length === 0 || bytes.length > SPOTIFY_DJ_MAX_AUDIO_BYTES) {
+        return null;
+      }
+      const track = makeBaseTrack();
+      track.narration_audio_base64 = djBase64EncodeBytes(bytes);
+      return track;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function assembleDjPage(uris, lines, nextCursor, sessionId) {
+  if (!uris || uris.length === 0) {
+    throw new Error('DJ returned no songs. Try another request.');
+  }
+  const cleanIds = uris.map(u => u.startsWith('spotify:track:') ? u.slice('spotify:track:'.length) : u);
+  const limitedLines = lines.slice(0, SPOTIFY_DJ_MAX_CLIPS_PER_PAGE);
+
+  const [songs, fulfilledClips] = await Promise.all([
+    getTracks(cleanIds),
+    Promise.all(
+      limitedLines.map(async (entry) => ({
+        pos: entry.pos,
+        track: await fulfillNarrationLine(entry.line)
+      }))
+    )
+  ]);
+
+  const byId = Object.create(null);
+  if (Array.isArray(songs)) {
+    for (let i = 0; i < songs.length; i++) {
+      const s = songs[i];
+      if (s && s.id) {
+        byId[s.id] = s;
+      }
+    }
+  }
+
+  const ordered = [];
+  let matchedSongs = 0;
+  for (let i = 0; i < cleanIds.length; i++) {
+    const s = byId[cleanIds[i]];
+    if (s) {
+      matchedSongs++;
+      ordered.push({ pos: i * 3 + 2, track: s });
+    }
+  }
+
+  if (matchedSongs === 0) {
+    throw new Error('DJ couldn’t load these tracks. Try again.');
+  }
+
+  let fulfilledCount = 0;
+  for (let i = 0; i < fulfilledClips.length; i++) {
+    const clip = fulfilledClips[i];
+    if (clip && clip.track) {
+      fulfilledCount++;
+      ordered.push({ pos: clip.pos, track: clip.track });
+    }
+  }
+  ordered.sort((a, b) => a.pos - b.pos);
+
+  return {
+    sessionId: sessionId || generateUuid(),
+    providerId: 'spotify',
+    contextId: SPOTIFY_DJ_PLAYLIST_ID,
+    contextName: 'Spotify DJ',
+    tracks: ordered.map(e => e.track),
+    nextCursor: nextCursor || null,
+    missedVoice: fulfilledCount !== limitedLines.length,
+    hasMore: !!nextCursor
+  };
+}
+
+async function loadDjRadioPage(url, welcomeLine, sessionId) {
+  const res = await fetchDjSpClient(url, { method: 'GET' });
+  if (res.status !== 200) {
+    let snippet = '';
+    try {
+      const txt = typeof res.text === 'function' ? await res.text() : '';
+      snippet = String(txt || '').slice(0, 240);
+    } catch (_) {}
+    console.warn('[Spotify/DJ] lexicon request failed: status=' + res.status + ' body=' + snippet);
+    throw mapDjStatusError(res.status);
+  }
+  const page = await res.json();
+  const lines = [];
+  if (welcomeLine) {
+    lines.push({ pos: 0, line: welcomeLine });
+  }
+  const uris = [];
+  const rawTracks = Array.isArray(page && page.tracks) ? page.tracks : [];
+  for (let i = 0; i < rawTracks.length && uris.length < 30; i++) {
+    const item = rawTracks[i];
+    const uri = extractDjSongUri(item);
+    if (!uri) continue;
+    const base = uris.length * 3;
+    uris.push(uri);
+    const intro = extractNarrationMetadata(item.metadata, 'intro');
+    if (intro) lines.push({ pos: base + 1, line: intro });
+    const outro = extractNarrationMetadata(item.metadata, 'outro');
+    if (outro) lines.push({ pos: base + 3, line: outro });
+  }
+  const nextUrl = parseTrustedDjPageUrl(page);
+  const nextCursor = (nextUrl && nextUrl !== url)
+    ? { type: 'radio', url: nextUrl }
+    : null;
+  return await assembleDjPage(uris, lines, nextCursor, sessionId);
+}
+
+async function loadDjRequestedPage(market, page, previousIds, ackLine, sessionId) {
+  const lines = [];
+  if (ackLine) {
+    lines.push({ pos: 0, line: ackLine });
+  }
+  const uris = [];
+  const ids = [];
+  const prevSet = new Set(Array.isArray(previousIds) ? previousIds : []);
+  const rawItems = djPlaylistItems(page);
+  for (let i = 0; i < rawItems.length && i < 100; i++) {
+    const item = rawItems[i];
+    const attrs = (item && item.attributes) || {};
+    const uri = extractDjSongUri(item);
+    if (!uri) continue;
+    const itemId = typeof attrs.itemId === 'string' && attrs.itemId ? attrs.itemId : uri;
+    const seen = prevSet.has(itemId);
+    ids.push(itemId);
+    if (seen) continue;
+    const base = uris.length * 3;
+    uris.push(uri);
+    const intro = extractAuxiliaryNarration(attrs, 1);
+    if (intro) lines.push({ pos: base + 1, line: intro });
+    const outro = extractAuxiliaryNarration(attrs, 2);
+    if (outro) lines.push({ pos: base + 3, line: outro });
+  }
+  const nextAction = findDjSignal(page && page.contents, SPOTIFY_DJ_NEXT_SIGNAL);
+  const nextCursor = nextAction
+    ? {
+        type: 'request',
+        revision: page.revision,
+        action: nextAction,
+        ids: ids,
+        market: market || ''
+      }
+    : null;
+  return await assembleDjPage(uris, lines, nextCursor, sessionId);
+}
+
+async function startDjPromptSession(market, promptText, sessionId) {
+  const input = encodeDjPromptPayload(promptText);
+  let v = await fetchDjPlaylistV2(market, null);
+  let promptAction = findDjPromptSignal(v);
+  if (!promptAction) {
+    v = await fetchMoreDjPlaylist(market, v);
+    promptAction = findDjPromptSignal(v);
+  }
+  if (!promptAction) {
+    throw new Error('Spotify hasn’t enabled DJ requests for this account.');
+  }
+  promptAction.clientPayload = input;
+  const response = await fetchDjPlaylistV2(market, {
+    revision: v.revision,
+    action: promptAction
+  });
+  const ack = extractAuxiliaryNarration(response && response.attributes, 1);
+  const page = djPlaylistItems(response).length === 0
+    ? await fetchMoreDjPlaylist(market, response)
+    : response;
+  return await loadDjRequestedPage(market, page, [], ack, sessionId);
+}
+
+async function startDjRadioSession(sessionId) {
+  const res = await fetchDjSpClient(
+    '/' + SPOTIFY_DJ_SESSION_PATH + '?contextUri=' + encodeURIComponent(SPOTIFY_DJ_URI) + '&reason=interactive',
+    { method: 'GET' }
+  );
+  if (res.status !== 200) {
+    let snippet = '';
+    try {
+      const txt = typeof res.text === 'function' ? await res.text() : '';
+      snippet = String(txt || '').slice(0, 240);
+    } catch (_) {}
+    console.warn('[Spotify/DJ] lexicon request failed: status=' + res.status + ' body=' + snippet);
+    throw mapDjStatusError(res.status);
+  }
+  const session = await res.json();
+  const firstPage = session && Array.isArray(session.pages) ? session.pages[0] : null;
+  const firstUrl = parseTrustedDjPageUrl(firstPage);
+  if (!firstUrl) {
+    throw new Error('Spotify did not return a DJ session.');
+  }
+  const welcome = extractNarrationMetadata(session && session.metadata, 'welcome');
+  return await loadDjRadioPage(firstUrl, welcome, sessionId || generateUuid());
+}
+
+async function probeDjLexiconSession() {
+  try {
+    const res = await fetchDjSpClient(
+      '/' + SPOTIFY_DJ_SESSION_PATH + '?contextUri=' + encodeURIComponent(SPOTIFY_DJ_URI) + '&reason=interactive',
+      { method: 'GET' }
+    );
+    if (res.status !== 200) {
+      let snippet = '';
+      try {
+        const txt = typeof res.text === 'function' ? await res.text() : '';
+        snippet = String(txt || '').slice(0, 240);
+      } catch (_) {}
+      console.warn('[Spotify/DJ] lexicon request failed: status=' + res.status + ' body=' + snippet);
+      return false;
+    }
+    const session = await res.json();
+    const firstPage = session && Array.isArray(session.pages) ? session.pages[0] : null;
+    return Boolean(parseTrustedDjPageUrl(firstPage));
+  } catch (e) {
+    console.warn('[Spotify/DJ] lexicon probe error: ' + e);
+    return false;
+  }
+}
+
+async function getDJCapabilities(options = {}) {
+  const market = (options && options.market) || '';
+  try {
+    const v = await fetchDjPlaylistV2(market, null);
+    if (djPlaylistItems(v).length > 0) {
+      return {
+        available: true,
+        providerId: 'spotify',
+        displayName: 'Spotify DJ',
+        supportsPrompts: true,
+        supportsVibeSwitch: true,
+        supportsCommentary: true,
+        suggestions: SPOTIFY_DJ_SUGGESTIONS,
+        transientError: false,
+        unavailableReason: null
+      };
+    }
+    if (await probeDjLexiconSession()) {
+      return {
+        available: true,
+        providerId: 'spotify',
+        displayName: 'Spotify DJ',
+        supportsPrompts: false,
+        supportsVibeSwitch: true,
+        supportsCommentary: true,
+        suggestions: SPOTIFY_DJ_SUGGESTIONS,
+        transientError: false,
+        unavailableReason: null
+      };
+    }
+    return {
+      available: false,
+      providerId: 'spotify',
+      displayName: 'Spotify DJ',
+      supportsPrompts: true,
+      supportsVibeSwitch: true,
+      supportsCommentary: true,
+      suggestions: SPOTIFY_DJ_SUGGESTIONS,
+      transientError: false,
+      unavailableReason: SPOTIFY_DJ_UNAVAILABLE
+    };
+  } catch (e) {
+    const code = e && e.code;
+    const isDefiniteRefusal = code === 'UNAVAILABLE';
+    if (isDefiniteRefusal && await probeDjLexiconSession()) {
+      return {
+        available: true,
+        providerId: 'spotify',
+        displayName: 'Spotify DJ',
+        supportsPrompts: false,
+        supportsVibeSwitch: true,
+        supportsCommentary: true,
+        suggestions: SPOTIFY_DJ_SUGGESTIONS,
+        transientError: false,
+        unavailableReason: null
+      };
+    }
+    return {
+      available: false,
+      providerId: 'spotify',
+      displayName: 'Spotify DJ',
+      supportsPrompts: true,
+      supportsVibeSwitch: true,
+      supportsCommentary: true,
+      suggestions: SPOTIFY_DJ_SUGGESTIONS,
+      transientError: !isDefiniteRefusal,
+      unavailableReason: (e && e.message) ? String(e.message) : SPOTIFY_DJ_UNAVAILABLE
+    };
+  }
+}
+
+async function startDJSession(options = {}) {
+  const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
+  const market = (options && options.market) || '';
+  const sessionId = generateUuid();
+  if (prompt) {
+    return await startDjPromptSession(market, prompt, sessionId);
+  }
+  return await startDjRadioSession(sessionId);
+}
+
+async function nextDJSegment(options = {}) {
+  const sessionId = (options && options.sessionId) || generateUuid();
+  const reason = String((options && options.reason) || 'continue').toLowerCase();
+  const cursor = options && options.cursor;
+  const market = (options && options.market) || (cursor && cursor.market) || '';
+  const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
+
+  if (reason === 'prompt') {
+    return await startDjPromptSession(market, prompt, sessionId);
+  }
+  if (reason === 'switch_vibe' || reason === 'switchvibe') {
+    return await startDjRadioSession(sessionId);
+  }
+  if (cursor && cursor.type === 'radio' && typeof cursor.url === 'string') {
+    return await loadDjRadioPage(cursor.url, null, sessionId);
+  }
+  if (cursor && cursor.type === 'request' && cursor.action) {
+    const nextPage = await fetchDjPlaylistV2(market, {
+      revision: cursor.revision,
+      action: cursor.action
+    });
+    return await loadDjRequestedPage(market, nextPage, cursor.ids || [], null, sessionId);
+  }
+  return await startDjRadioSession(sessionId);
+}
+
+// ---------------------------------------------------------------------------
 // Module Exports
 // ---------------------------------------------------------------------------
 const SpotifyMetadataCartridge = {
@@ -3183,6 +4075,9 @@ const SpotifyMetadataCartridge = {
   unpinLibraryItem,
   getTrackGenres,
   getTrackIsrc,
+  getDJCapabilities,
+  startDJSession,
+  nextDJSegment,
   isAuthenticated,
   login: () => authManager.login(),
   logout: () => authManager.logout()

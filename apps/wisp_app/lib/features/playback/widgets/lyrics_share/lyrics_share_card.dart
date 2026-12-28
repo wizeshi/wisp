@@ -239,7 +239,7 @@ class LyricsShareCard extends StatelessWidget {
                   const Spacer()
                 else
                   const SizedBox(height: 26),
-                // Subtle Wisp branding + attribution footer
+                // Subtle wisp branding + attribution footer
                 Row(
                   children: [
                     Image.asset(

@@ -39,7 +39,7 @@ void main() {
     );
 
     expect(result, isNotNull);
-    expect(result!.cartridge, equals(LyricsCartridgeType.betterlyrics));
+    expect(result!.cartridge, equals('betterlyrics'));
     expect(result.syncMode, equals(LyricsSyncMode.word));
     expect(result.lines.length, equals(1));
     expect(result.lines.first.words.length, equals(2));
@@ -67,7 +67,7 @@ void main() {
     );
 
     expect(result, isNotNull);
-    expect(result!.cartridge, equals(LyricsCartridgeType.lrclib));
+    expect(result!.cartridge, equals('lrclib'));
     expect(result.syncMode, equals(LyricsSyncMode.line));
     expect(result.lines.single.content, equals('Test line'));
   });
