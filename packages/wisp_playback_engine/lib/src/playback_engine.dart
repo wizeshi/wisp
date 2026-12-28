@@ -27,6 +27,7 @@ abstract interface class WispPlaybackEngine {
   Future<void> pause();
   Future<void> seek(Duration position);
   Future<void> setVolume(double volume);
+  Future<void> setPlaybackRate(double rate);
   Future<void> setOutputDevice(String deviceId);
   Future<void> stop();
   Future<void> dispose();

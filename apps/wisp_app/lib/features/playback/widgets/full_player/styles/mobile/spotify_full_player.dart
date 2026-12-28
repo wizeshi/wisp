@@ -11,6 +11,7 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/views/list/view.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
+import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
@@ -234,69 +235,87 @@ class _SpotifyMobileFullScreenPlayerState
         final firstLine = header.$1;
         final secondLine = header.$2;
 
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Stack(
+          alignment: Alignment.center,
           children: [
-            SizedBox(
-              width: 40,
-              child: GenericIconButton(
-                style: AppStyle.Spotify,
-                icon: const Icon(Icons.keyboard_arrow_down, size: 32),
-                color: Colors.white,
-                padding: EdgeInsets.zero,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            Expanded(
-              child: secondLine.isNotEmpty
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          firstLine,
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 11,
-                            fontWeight: FontWeight.w300,
-                            height: 1.3,
-                          ),
-                        ),
-                        Text(
-                          secondLine,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            height: 1.3,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            SizedBox(
-              width: 40,
-              child: GenericIconButton(
-                style: AppStyle.Spotify,
-                icon: const Icon(Icons.more_vert, size: 24),
-                color: Colors.white,
-                padding: EdgeInsets.zero,
-                onPressed: () {
-                  final player = context
-                      .read<global_audio_player.WispAudioHandler>();
-                  final currentTrack = player.currentTrack;
-                  if (currentTrack == null) return;
-                  unawaited(
-                    EntityContextMenus.showTrackMenuWithCanvasToggle(
-                      context,
-                      track: currentTrack,
+            if (secondLine.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 88),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      firstLine,
+                      style: TextStyle(
+                        color: Colors.grey[400],
+                        fontSize: 11,
+                        fontWeight: FontWeight.w300,
+                        height: 1.3,
+                      ),
                     ),
-                  );
-                },
+                    Text(
+                      secondLine,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        height: 1.3,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: GenericIconButton(
+                    style: AppStyle.Spotify,
+                    icon: const Icon(Icons.keyboard_arrow_down, size: 32),
+                    color: Colors.white,
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const PlaybackSpeedButton(
+                      popupOrientation: Axis.vertical,
+                      darkSurface: true,
+                      color: Colors.white,
+                      height: 32,
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      fontSize: 12,
+                    ),
+                    SizedBox(
+                      width: 40,
+                      child: GenericIconButton(
+                        style: AppStyle.Spotify,
+                        icon: const Icon(Icons.more_vert, size: 24),
+                        color: Colors.white,
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          final player = context
+                              .read<global_audio_player.WispAudioHandler>();
+                          final currentTrack = player.currentTrack;
+                          if (currentTrack == null) return;
+                          unawaited(
+                            EntityContextMenus.showTrackMenuWithCanvasToggle(
+                              context,
+                              track: currentTrack,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         );

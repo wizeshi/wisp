@@ -21,6 +21,7 @@ import 'package:wisp/features/navigation/views/list/view.dart' show SharedListTy
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
+import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -40,6 +41,7 @@ import '../../components/canvas_video.dart';
 import '../../components/clickable_artist_names.dart';
 import '../../components/full_player_lyrics_view.dart';
 import '../../components/inline_delay_editor.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 import '../../components/player_hero.dart';
 import '../../components/rotating_blurred_cover_background.dart';
 
@@ -248,77 +250,90 @@ class _OriginalMobileFullScreenPlayerState
         final secondLine = header.$2;
         final hasTrack = header.$3;
 
-        return Row(
+        return Stack(
+          alignment: Alignment.center,
           children: [
-            M3EIconButton(
-              variant: M3EIconButtonVariant.tonal,
-              decoration: tonalDecoration,
-              size: M3EIconButtonSize.sm,
-              shape: M3EIconButtonShapeVariant.round,
-              icon: const Icon(
-                Symbols.keyboard_arrow_down,
-                color: Colors.white,
-                size: 24,
-              ),
-              tooltip: 'Collapse',
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-            Expanded(
-              child: secondLine.isNotEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            firstLine,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.6),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                          Text(
-                            secondLine,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+            if (secondLine.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 92),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      firstLine,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.6),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.8,
                       ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            M3EIconButton(
-              variant: M3EIconButtonVariant.tonal,
-              decoration: tonalDecoration,
-              size: M3EIconButtonSize.sm,
-              shape: M3EIconButtonShapeVariant.round,
-              icon: const Icon(
-                Symbols.more_vert,
-                color: Colors.white,
-                size: 22,
+                    ),
+                    Text(
+                      secondLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              tooltip: 'More options',
-              onPressed: !hasTrack
-                  ? null
-                  : () {
-                      final track = context
-                          .read<global_audio_player.WispAudioHandler>()
-                          .currentTrack;
-                      if (track == null) return;
-                      unawaited(
-                        EntityContextMenus.showTrackMenuWithCanvasToggle(
-                          context,
-                          track: track,
-                        ),
-                      );
-                    },
+            Row(
+              children: [
+                M3EIconButton(
+                  variant: M3EIconButtonVariant.tonal,
+                  decoration: tonalDecoration,
+                  size: M3EIconButtonSize.sm,
+                  shape: M3EIconButtonShapeVariant.round,
+                  icon: const Icon(
+                    Symbols.keyboard_arrow_down,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                  tooltip: 'Collapse',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                const Spacer(),
+                PlaybackSpeedButton(
+                  popupOrientation: Axis.vertical,
+                  darkSurface: true,
+                  color: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.12),
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  fontSize: 11.5,
+                ),
+                const SizedBox(width: 6),
+                M3EIconButton(
+                  variant: M3EIconButtonVariant.tonal,
+                  decoration: tonalDecoration,
+                  size: M3EIconButtonSize.sm,
+                  shape: M3EIconButtonShapeVariant.round,
+                  icon: const Icon(
+                    Symbols.more_vert,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                  tooltip: 'More options',
+                  onPressed: !hasTrack
+                      ? null
+                      : () {
+                          final track = context
+                              .read<global_audio_player.WispAudioHandler>()
+                              .currentTrack;
+                          if (track == null) return;
+                          unawaited(
+                            EntityContextMenus.showTrackMenuWithCanvasToggle(
+                              context,
+                              track: track,
+                            ),
+                          );
+                        },
+                ),
+              ],
             ),
           ],
         );
@@ -481,7 +496,13 @@ class _OriginalMobileFullScreenPlayerState
                         ),
                       ),
                       if (_mode == OriginalMobilePlayerMode.lyrics &&
-                          currentTrack != null)
+                          currentTrack != null) ...[
+                        LyricsShareButton(
+                          track: currentTrack,
+                          color: Colors.white,
+                          iconSize: 18,
+                          minSize: 30,
+                        ),
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: InlineDelayEditor(
@@ -491,6 +512,7 @@ class _OriginalMobileFullScreenPlayerState
                             liquidGlass: false,
                           ),
                         ),
+                      ],
                       LikeButton(
                         track: currentTrack,
                         iconSize: 22,

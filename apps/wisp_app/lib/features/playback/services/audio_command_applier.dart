@@ -48,6 +48,12 @@ class AudioCommandApplier {
       case 'toggle_repeat':
         audio.toggleRepeat();
         break;
+      case 'set_playback_speed':
+        final speed = (payload['speed'] as num?)?.toDouble();
+        if (speed != null && speed.isFinite) {
+          await audio.setPlaybackSpeed(speed.clamp(0.5, 2.0));
+        }
+        break;
       case 'play_queue_index':
         final index = (payload['index'] as int?) ?? -1;
         if (index >= 0 && index < audio.queueTracks.length) {

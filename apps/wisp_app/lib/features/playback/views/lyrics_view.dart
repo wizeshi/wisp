@@ -27,6 +27,7 @@ import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/shared/widgets/display/sliding_track_background.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -1355,6 +1356,14 @@ class _LyricsViewState extends State<LyricsView>
                                 onSeek: (position) => context
                                     .read<PlaybackCoordinator>()
                                     .seek(position),
+                                onLongPress: () => unawaited(
+                                  openLyricsShareDialog(
+                                    context,
+                                    track: track,
+                                    lyrics: lyrics,
+                                    initialLineIndex: index,
+                                  ),
+                                ),
                                 pauseWhenUnfocused: _freezeWhenUnfocused,
                               );
                             },
@@ -1559,6 +1568,13 @@ class _LyricsViewState extends State<LyricsView>
         children: [
           _buildDelayInput(isCompact: isCompact, ink: ink),
           const SizedBox(width: 4),
+          LyricsShareButton(
+            track: track,
+            color: ink.withValues(alpha: 0.85),
+            iconSize: iconSize,
+            minSize: btnMinSize,
+          ),
+          const SizedBox(width: 2),
           GenericIconButton(
             icon: Icon(Icons.refresh, size: iconSize),
             color: ink.withValues(alpha: 0.85),

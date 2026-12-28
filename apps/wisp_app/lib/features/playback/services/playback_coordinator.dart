@@ -43,6 +43,13 @@ class PlaybackCoordinator extends ChangeNotifier {
     return _audioHandler?.isPlaying ?? false;
   }
 
+  double get effectivePlaybackSpeed {
+    if (useLinkedPlaybackState) {
+      return _transport?.linkedPlaybackSpeed ?? 1.0;
+    }
+    return _audioHandler?.playbackSpeed ?? 1.0;
+  }
+
   Duration get effectiveInterpolatedPosition {
     if (useLinkedPlaybackState) {
       return _transport?.linkedInterpolatedPosition ?? Duration.zero;
@@ -194,6 +201,20 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
 
     audio.toggleRepeat();
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final clamped = speed.isFinite ? speed.clamp(0.5, 2.0).toDouble() : 1.0;
+    final audio = _audioHandler;
+    if (audio == null) return;
+
+    final transport = _transport;
+    if (transport?.isHost ?? false) {
+      await transport!.sendSetPlaybackSpeedCommand(clamped);
+      return;
+    }
+
+    await audio.setPlaybackSpeed(clamped);
   }
 
   Future<void> setRepeatMode(RepeatMode mode) async {

@@ -5,7 +5,6 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,7 +31,6 @@ enum QueueDownloadResult {
   queued,
   alreadyCached,
   alreadyQueued,
-  blockedByNetworkPolicy,
   blockedByNetworkOnlyMode,
   storageLimitReached,
 }
@@ -104,7 +102,6 @@ class AudioCacheManager extends ChangeNotifier {
   // Settings
   int _maxConcurrentDownloads = 2;
   int _preCacheCount = 1;
-  bool _wifiOnlyDownloads = true;
   bool _autoCacheEnabled = true;
   bool _networkOnlyMode = false;
 
@@ -116,13 +113,7 @@ class AudioCacheManager extends ChangeNotifier {
   bool _initialized = false;
 
   // Connectivity
-  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
-  bool _isOnWifi = false;
-
-  bool _isWifiOrEthernet(List<ConnectivityResult> results) {
-    return results.contains(ConnectivityResult.wifi) ||
-        results.contains(ConnectivityResult.ethernet);
-  }
+  StreamSubscription<bool>? _connectivitySubscription;
 
   // Callbacks
   DownloadProgressCallback? onDownloadProgress;
@@ -172,10 +163,8 @@ class AudioCacheManager extends ChangeNotifier {
   int get maxConcurrentDownloads => _maxConcurrentDownloads;
   int get preCacheCount => _preCacheCount;
   int get preDownloadCount => _preCacheCount;
-  bool get wifiOnlyDownloads => _wifiOnlyDownloads;
   bool get autoCacheEnabled => _autoCacheEnabled;
   bool get networkOnlyMode => _networkOnlyMode;
-  bool get isOnWifi => _isOnWifi;
 
   Map<String, DownloadTask> get downloadQueue =>
       Map.unmodifiable(_downloadQueue);
@@ -212,9 +201,10 @@ class AudioCacheManager extends ChangeNotifier {
       await _loadSettings();
 
       await ConnectivityService.instance.initialize();
-      _connectivitySubscription = ConnectivityService.instance.onResultsChanged
+      _connectivitySubscription = ConnectivityService
+          .instance
+          .onConnectivityChanged
           .listen(_handleConnectivityChange);
-      _isOnWifi = ConnectivityService.instance.isOnWifiOrEthernet;
 
       _initialized = true;
       logger.i(
@@ -226,16 +216,9 @@ class AudioCacheManager extends ChangeNotifier {
     }
   }
 
-  void _handleConnectivityChange(List<ConnectivityResult> result) {
-    final wasWifi = _isOnWifi;
-    _isOnWifi = _isWifiOrEthernet(result);
-    if (wasWifi != _isOnWifi) {
-      logger.d(
-        '[AudioCacheManager] Preferred network connectivity changed (WiFi/Ethernet): ${_isOnWifi ? 'connected' : 'disconnected'}',
-      );
-    }
+  void _handleConnectivityChange(bool isOnline) {
     notifyListeners();
-    if (_isOnWifi) {
+    if (isOnline) {
       _processDownloadQueue();
     }
   }
@@ -281,12 +264,6 @@ class AudioCacheManager extends ChangeNotifier {
         '[AudioCacheManager] Download skipped (network-only mode): $trackTitle',
       );
       return QueueDownloadResult.blockedByNetworkOnlyMode;
-    }
-    if (!await _hasPreferredNetwork()) {
-      logger.d(
-        '[AudioCacheManager] Download blocked by network policy at queue time: $trackTitle',
-      );
-      return QueueDownloadResult.blockedByNetworkPolicy;
     }
 
     if (isTrackCached(key)) {
@@ -337,13 +314,6 @@ class AudioCacheManager extends ChangeNotifier {
   }
 
   void _processDownloadQueue() {
-    if (_wifiOnlyDownloads && !_isOnWifi) {
-      logger.d(
-        '[AudioCacheManager] Skipping downloads - not on WiFi/Ethernet',
-      );
-      return;
-    }
-
     final queuedCount = _downloadQueue.values
         .where((t) => t.status == DownloadStatus.queued)
         .length;
@@ -367,24 +337,6 @@ class AudioCacheManager extends ChangeNotifier {
       if (nextTask == null) break;
 
       _startDownload(nextTask);
-    }
-  }
-
-  Future<bool> _hasPreferredNetwork() async {
-    try {
-      final result = _initialized
-          ? ConnectivityService.instance.currentResults
-          : await ConnectivityService.instance.checkConnectivity();
-      if (result.contains(ConnectivityResult.none)) {
-        if (_wifiOnlyDownloads) return _isOnWifi;
-        return true;
-      }
-      if (_wifiOnlyDownloads && !_isWifiOrEthernet(result)) {
-        return false;
-      }
-      return true;
-    } catch (_) {
-      return false;
     }
   }
 
@@ -413,24 +365,6 @@ class AudioCacheManager extends ChangeNotifier {
     _activeDownloads.add(trackId);
     _coordinator.setProgress(trackId, 0.0);
     notifyListeners();
-
-    if (!await _hasPreferredNetwork()) {
-      task.status = DownloadStatus.queued;
-      task.progress = 0;
-      final delay = const Duration(seconds: 10);
-      _retryAfter[trackId] = DateTime.now().add(delay);
-      logger.w(
-        '[AudioCacheManager] Network unavailable for ${task.trackTitle}; retrying in ${delay.inSeconds}s',
-      );
-      _activeDownloads.remove(trackId);
-      _coordinator.setQueued(trackId);
-      notifyListeners();
-      Future.delayed(delay, () {
-        _retryAfter.remove(trackId);
-        _processDownloadQueue();
-      });
-      return;
-    }
 
     String? tempPartPath;
 
@@ -713,15 +647,6 @@ class AudioCacheManager extends ChangeNotifier {
 
   Future<void> setPreDownloadCount(int count) => setPreCacheCount(count);
 
-  Future<void> setWifiOnlyDownloads(bool value) async {
-    _wifiOnlyDownloads = value;
-    await _saveSettings();
-    if (!value || _isOnWifi) {
-      _processDownloadQueue();
-    }
-    notifyListeners();
-  }
-
   Future<void> setAutoCacheEnabled(bool value) async {
     _autoCacheEnabled = value;
     await _saveSettings();
@@ -744,7 +669,6 @@ class AudioCacheManager extends ChangeNotifier {
       _preCacheCount = prefs.getInt('cache_pre_cache') ??
           prefs.getInt('cache_pre_download') ??
           1;
-      _wifiOnlyDownloads = prefs.getBool('cache_wifi_only') ?? true;
       _autoCacheEnabled = prefs.getBool('cache_auto_cache') ?? true;
       _networkOnlyMode = prefs.getBool('cache_network_only') ?? false;
     } catch (e) {
@@ -757,7 +681,6 @@ class AudioCacheManager extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('cache_max_concurrent', _maxConcurrentDownloads);
       await prefs.setInt('cache_pre_cache', _preCacheCount);
-      await prefs.setBool('cache_wifi_only', _wifiOnlyDownloads);
       await prefs.setBool('cache_auto_cache', _autoCacheEnabled);
       await prefs.setBool('cache_network_only', _networkOnlyMode);
     } catch (e) {

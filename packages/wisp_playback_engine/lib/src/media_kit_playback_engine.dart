@@ -42,6 +42,9 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   PlaybackSource? _activeSource;
   PlaybackEngineError? _lastError;
   double _volume = 1;
+  double _playbackRate = 1.0;
+  String _appliedAudioFilter = '';
+  bool _appliedLoudnessNorm = false;
   bool _disposed = false;
   int _transitionGeneration = 0;
   bool _isTransitioning = false;
@@ -77,6 +80,20 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     
     _active = Player(configuration: _playerConfig);
     _attachPlayerListeners(_active);
+    _appliedAudioFilter = buildAudioFilterString(_settings);
+    _appliedLoudnessNorm = _settings.loudnessNormalizationEnabled;
+    if (_appliedAudioFilter.isNotEmpty || _appliedLoudnessNorm) {
+      unawaited(
+        _enqueue(() async {
+          if (_appliedAudioFilter.isNotEmpty) {
+            await _applyAudioFiltersToPlayer(_active, _appliedAudioFilter);
+          }
+          if (_appliedLoudnessNorm) {
+            await _applyLoudnessNormalizationToPlayer(_active, true);
+          }
+        }),
+      );
+    }
   }
 
   @override
@@ -105,6 +122,15 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     final selectedDevice = _selectedAudioDevice;
     if (selectedDevice != null) {
       await standby.setAudioDevice(selectedDevice);
+    }
+    if (_appliedAudioFilter.isNotEmpty) {
+      await _applyAudioFiltersToPlayer(standby, _appliedAudioFilter);
+    }
+    if (_appliedLoudnessNorm) {
+      await _applyLoudnessNormalizationToPlayer(standby, true);
+    }
+    if (_playbackRate != 1.0) {
+      await standby.setRate(_playbackRate);
     }
     _standby = standby;
     return standby;
@@ -162,6 +188,29 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> updateSettings(PlaybackEngineSettings settings) =>
       _enqueue(() async {
         _settings = settings;
+        final nextFilter = buildAudioFilterString(settings);
+        if (nextFilter != _appliedAudioFilter) {
+          _appliedAudioFilter = nextFilter;
+          await _applyAudioFiltersToPlayer(_active, nextFilter);
+          final standby = _standby;
+          if (standby != null) {
+            await _applyAudioFiltersToPlayer(standby, nextFilter);
+          }
+        }
+        if (settings.loudnessNormalizationEnabled != _appliedLoudnessNorm) {
+          _appliedLoudnessNorm = settings.loudnessNormalizationEnabled;
+          await _applyLoudnessNormalizationToPlayer(
+            _active,
+            _appliedLoudnessNorm,
+          );
+          final standby = _standby;
+          if (standby != null) {
+            await _applyLoudnessNormalizationToPlayer(
+              standby,
+              _appliedLoudnessNorm,
+            );
+          }
+        }
         if (!settings.gaplessEnabled && !settings.crossfadeEnabled) {
           _preloadedSource = null;
           if (!_isTransitioning && _standby != null) {
@@ -191,6 +240,9 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await _applyBufferForSource(_active, source);
         await _active.open(_media(source), play: false);
         await _active.setVolume(_volume * 100);
+        if (_playbackRate != 1.0) {
+          await _active.setRate(_playbackRate);
+        }
         if (position > Duration.zero) await _active.seek(position);
         if (play) {
           _cancelStandbyIdleTimer();
@@ -218,6 +270,9 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
           await standby.setVolume(
             _settings.crossfadeEnabled ? 0 : _volume * 100,
           );
+          if (_playbackRate != 1.0) {
+            await standby.setRate(_playbackRate);
+          }
           _preloadedSource = source;
           _lastError = null;
           _publishState();
@@ -384,6 +439,62 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       ]);
       _publishState();
     });
+  }
+
+  @override
+  Future<void> setPlaybackRate(double rate) {
+    final clamped = rate.isFinite
+        ? rate.clamp(kMinPlaybackRate, kMaxPlaybackRate).toDouble()
+        : 1.0;
+    _playbackRate = clamped;
+    return _enqueue(() async {
+      final standby = _standby;
+      // Keep pitch: false in PlayerConfiguration so mpv sets 'speed' directly
+      // (preserving pitch via audio-pitch-correction) without touching 'af'.
+      await Future.wait([
+        _active.setRate(_playbackRate),
+        if (standby != null) standby.setRate(_playbackRate),
+      ]);
+      _publishState();
+    });
+  }
+
+  Future<void> _applyAudioFiltersToPlayer(
+    Player player,
+    String filterChain,
+  ) async {
+    try {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('af', filterChain);
+      }
+    } catch (error) {
+      log('[MediaKitPlaybackEngine] Failed to set audio filters: $error');
+    }
+  }
+
+  Future<void> _applyLoudnessNormalizationToPlayer(
+    Player player,
+    bool enabled,
+  ) async {
+    try {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        if (enabled) {
+          await platform.setProperty('replaygain', 'track');
+          await platform.setProperty('replaygain-clip', 'no');
+          await platform.setProperty('replaygain-preamp', '0');
+          await platform.setProperty('replaygain-fallback', '-3');
+        } else {
+          await platform.setProperty('replaygain', 'no');
+          await platform.setProperty('replaygain-fallback', '0');
+        }
+      }
+    } catch (error) {
+      log(
+        '[MediaKitPlaybackEngine] Failed to set loudness normalization: $error',
+      );
+    }
   }
 
   @override
@@ -669,6 +780,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       bufferedPosition: reportingPlayer.state.buffer,
       duration: _reportedDuration(reportingPlayer),
       volume: _volume,
+      playbackRate: _playbackRate,
       source: _activeSource,
       preloadedSource: _preloadedSource,
       isTransitioning: _isTransitioning,

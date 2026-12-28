@@ -149,6 +149,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   bool _gaplessPlaybackEnabled = false;
   bool _crossfadeEnabled = false;
   double _crossfadeDurationSeconds = 3.0;
+  bool _equalizerEnabled = false;
+  List<double> _equalizerBands = defaultEqualizerBands();
+  bool _loudnessNormalizationEnabled = false;
+  double _playbackSpeed = 1.0;
   bool _keepPositionBetweenRestarts = false;
   AudioQuality _preferredAudioQuality = AudioQuality.auto;
   ActiveTrackQualityInfo? _activeTrackQuality;
@@ -220,7 +224,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   Timer? _mprisTimer;
   Timer? _volumeSaveDebounceTimer;
   bool? _androidLocksDesired;
-  (bool, audio_service.AudioProcessingState, bool, bool, RepeatMode)?
+  (bool, audio_service.AudioProcessingState, bool, bool, RepeatMode, double)?
   _lastBroadcastSignature;
 
   static const Duration _positionNotifyInterval = Duration(milliseconds: 200);
@@ -276,6 +280,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   bool get gaplessPlaybackEnabled => _gaplessPlaybackEnabled;
   bool get crossfadeEnabled => _crossfadeEnabled;
   double get crossfadeDurationSeconds => _crossfadeDurationSeconds;
+  bool get equalizerEnabled => _equalizerEnabled;
+  List<double> get equalizerBands => List.unmodifiable(_equalizerBands);
+  bool get loudnessNormalizationEnabled => _loudnessNormalizationEnabled;
+  double get playbackSpeed => _playbackSpeed;
   bool get keepPositionBetweenRestarts => _keepPositionBetweenRestarts;
 
   double? get audioBitrate => _engineAudioBitrate;
@@ -362,6 +370,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       repeatMode: _repeatMode.toString(),
       playbackContext: _playbackContext,
       volume: _engineVolume,
+      playbackSpeed: _playbackSpeed,
       resolvedYoutubeIds: includeResolvedYoutubeIds
           ? getResolvedYoutubeIdsForTracks(_queue)
           : const <String, String>{},
@@ -407,6 +416,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     if (!preserveVolume && snapshot.volume != null) {
       await setVolume(snapshot.volume!.clamp(0.0, 1.0));
+    }
+
+    if (snapshot.playbackSpeed != null) {
+      await setPlaybackSpeed(snapshot.playbackSpeed!);
     }
 
     final targetPosition = Duration(milliseconds: snapshot.positionMs);
@@ -586,6 +599,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       changed = true;
     }
 
+    if (delta.playbackSpeed != null) {
+      await setPlaybackSpeed(delta.playbackSpeed!);
+      changed = true;
+    }
+
     if (delta.durationMs != null) {
       final nextDuration = delta.durationMs! > 0
           ? Duration(milliseconds: delta.durationMs!)
@@ -628,9 +646,19 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _crossfadeEnabled = await PreferencesProvider.isCrossfadeEnabled();
     _crossfadeDurationSeconds =
         await PreferencesProvider.isCrossfadeDurationSeconds();
+    _equalizerEnabled = await PreferencesProvider.isEqualizerEnabledStatic();
+    _equalizerBands = normalizeEqualizerBands(
+      await PreferencesProvider.getEqualizerBandsStatic(),
+    );
+    _loudnessNormalizationEnabled =
+        await PreferencesProvider.isLoudnessNormalizationEnabledStatic();
+    _playbackSpeed = await PreferencesProvider.getPlaybackSpeedStatic();
     _preferredAudioQuality =
         await PreferencesProvider.getPreferredAudioQualityStatic();
     await _engine.updateSettings(_buildEngineSettings());
+    if (_playbackSpeed != 1.0) {
+      await _engine.setPlaybackRate(_playbackSpeed);
+    }
     _attachEngineListeners();
 
     await ConnectivityService.instance.initialize();
@@ -718,6 +746,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     crossfadeDuration: Duration(
       milliseconds: (_crossfadeDurationSeconds * 1000).round(),
     ),
+    equalizerEnabled: _equalizerEnabled,
+    equalizerBands: _equalizerBands,
+    loudnessNormalizationEnabled: _loudnessNormalizationEnabled,
   );
 
   // ENGINE WIRING
@@ -930,11 +961,14 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     final elapsed = _rawPositionStopwatch.elapsed;
     // Guard against excessive drift if engine updates stall for more than 5 seconds
-    if (elapsed.inMilliseconds > 5000) {
-      return _lastRawPosition + const Duration(milliseconds: 5000);
-    }
+    final clampedElapsed = elapsed.inMilliseconds > 5000
+        ? const Duration(milliseconds: 5000)
+        : elapsed;
+    final scaledElapsed = Duration(
+      microseconds: (clampedElapsed.inMicroseconds * _playbackSpeed).round(),
+    );
 
-    var predicted = _lastRawPosition + elapsed;
+    var predicted = _lastRawPosition + scaledElapsed;
     final trackDuration = duration;
     if (trackDuration > Duration.zero && predicted > trackDuration) {
       predicted = trackDuration;
@@ -1109,7 +1143,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (trackDuration <= Duration.zero) return;
 
     final crossfadeWindow = Duration(
-      milliseconds: (_crossfadeDurationSeconds * 1000).round(),
+      milliseconds: (_crossfadeDurationSeconds * 1000 * _playbackSpeed).round(),
     );
     final crossfadePlus15 = crossfadeWindow + const Duration(seconds: 15);
     final preloadLead = crossfadePlus15 > const Duration(seconds: 25)
@@ -1216,7 +1250,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (trackDuration <= Duration.zero) return;
 
     final crossfadeWindow = Duration(
-      milliseconds: (_crossfadeDurationSeconds * 1000).round(),
+      milliseconds: (_crossfadeDurationSeconds * 1000 * _playbackSpeed).round(),
     );
     if (trackDuration <= crossfadeWindow) return;
 
@@ -1349,6 +1383,53 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     notifyListeners();
   }
 
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    if (_equalizerEnabled == enabled) return;
+    _equalizerEnabled = enabled;
+    await _engine.updateSettings(_buildEngineSettings());
+    notifyListeners();
+  }
+
+  Future<void> setEqualizerBands(List<double> bands) async {
+    final normalized = normalizeEqualizerBands(bands);
+    var changed = false;
+    for (var i = 0; i < normalized.length; i++) {
+      if (normalized[i] != _equalizerBands[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    _equalizerBands = normalized;
+    await _engine.updateSettings(_buildEngineSettings());
+    notifyListeners();
+  }
+
+  Future<void> setLoudnessNormalizationEnabled(bool enabled) async {
+    if (_loudnessNormalizationEnabled == enabled) return;
+    _loudnessNormalizationEnabled = enabled;
+    await _engine.updateSettings(_buildEngineSettings());
+    notifyListeners();
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final normalized = speed.isFinite
+        ? speed.clamp(kMinPlaybackRate, kMaxPlaybackRate).toDouble()
+        : 1.0;
+    if ((_playbackSpeed - normalized).abs() < 0.001) return;
+    _playbackSpeed = normalized;
+    _lastRawPosition = _getInterpolatedPosition();
+    _rawPositionStopwatch
+      ..reset()
+      ..start();
+    await _engine.setPlaybackRate(normalized);
+    _broadcastPlaybackState();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setSpeed(double speed) => setPlaybackSpeed(speed);
+
   void _maybeBroadcastPlaybackStateFromEngine() {
     final signature = (
       isPlaying,
@@ -1356,6 +1437,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       isDJMode,
       _shuffleEnabled,
       _repeatMode,
+      _playbackSpeed,
     );
     if (signature == _lastBroadcastSignature) return;
     _broadcastPlaybackState();
@@ -1370,6 +1452,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         isDJMode,
         _shuffleEnabled,
         _repeatMode,
+        _playbackSpeed,
       );
 
       final shouldHoldLocks = isPlaying || isLoading;
@@ -1407,11 +1490,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
             audio_service.MediaAction.seek,
             audio_service.MediaAction.seekForward,
             audio_service.MediaAction.seekBackward,
+            audio_service.MediaAction.setSpeed,
             if (!isDJMode) ...{
               audio_service.MediaAction.setShuffleMode,
               audio_service.MediaAction.setRepeatMode,
             },
           },
+          speed: isPlaying ? _playbackSpeed : 0.0,
           shuffleMode: isDJMode
               ? audio_service.AudioServiceShuffleMode.none
               : (_shuffleEnabled

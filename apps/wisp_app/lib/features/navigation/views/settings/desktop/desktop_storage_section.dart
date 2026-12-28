@@ -236,13 +236,6 @@ class DesktopStorageSection extends StatelessWidget {
                       onChanged: cacheManager.setAutoCacheEnabled,
                     ),
                     DesktopSettingsToggleRow(
-                      title: 'Wi-Fi / Ethernet only downloads',
-                      subtitle:
-                          'Only download when connected to Wi-Fi or Ethernet',
-                      value: cacheManager.wifiOnlyDownloads,
-                      onChanged: cacheManager.setWifiOnlyDownloads,
-                    ),
-                    DesktopSettingsToggleRow(
                       title: 'Network-only mode',
                       subtitle: 'Only stream tracks without caching locally',
                       value: cacheManager.networkOnlyMode,

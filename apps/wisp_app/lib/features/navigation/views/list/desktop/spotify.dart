@@ -17,6 +17,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'desktop_list_layout_metrics.dart';
 import '../view.dart'
     show
         SharedListType,
@@ -233,8 +234,23 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
               bottom: false,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final availableWidth =
-                      (constraints.maxWidth - 24).clamp(0.0, double.infinity);
+                  final metrics = DesktopListLayoutMetrics.fromPane(
+                    paneWidth: constraints.maxWidth,
+                    title: widget.title,
+                    isPlaylist: widget.type == SharedListType.playlist,
+                    hasDatesAdded: widget.datesAdded != null,
+                    minArtworkSize: 128,
+                    maxArtworkSize: 224,
+                    minPadding: 14,
+                    maxPadding: 24,
+                    baseMaxTitleSize: 56,
+                    minTitleSize: 24,
+                    titleWeight: FontWeight.w700,
+                    titleLineHeight: 0.96,
+                  );
+                  final hPad = metrics.horizontalPadding;
+                  final availableWidth = metrics.availableWidth;
+
                   return WispSmoothScroll(
                     controller: widget.scrollController,
                     builder: (context, controller, physics) => CustomScrollView(
@@ -254,11 +270,13 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                                   context,
                                   isLikedPlaylist,
                                   headerInk,
+                                  metrics,
                                 ),
                                 _buildActionsRow(
                                   context,
                                   actionsRowColor,
                                   contentSurfaceColor,
+                                  metrics,
                                 ),
                               ],
                             ),
@@ -268,10 +286,14 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                           child: ColoredBox(
                             color: contentSurfaceColor,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                              padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 0),
                               child: Column(
                                 children: [
-                                  _buildTableHeader(context, availableWidth),
+                                  _buildTableHeader(
+                                    context,
+                                    availableWidth,
+                                    metrics,
+                                  ),
                                   const SizedBox(height: 2),
                                   const Divider(),
                                 ],
@@ -282,8 +304,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                         DecoratedSliver(
                           decoration: BoxDecoration(color: contentSurfaceColor),
                           sliver: SliverPadding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            sliver: _buildSongList(availableWidth),
+                            padding: EdgeInsets.symmetric(horizontal: hPad),
+                            sliver: _buildSongList(availableWidth, metrics),
                           ),
                         ),
                         if (widget.showRecommendations)
@@ -291,8 +313,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                             child: ColoredBox(
                               color: contentSurfaceColor,
                               child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: _buildRecommendations(context),
+                                padding: EdgeInsets.all(hPad),
+                                child: _buildRecommendations(context, metrics),
                               ),
                             ),
                           ),
@@ -318,33 +340,33 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     BuildContext context,
     bool isLikedPlaylist,
     Color headerInk,
+    DesktopListLayoutMetrics metrics,
   ) {
     final colors = context.colors;
     final headerSubtleInk = headerInk.withValues(alpha: 0.72);
-    final width = MediaQuery.sizeOf(context).width;
-    final headerHeight = (width * 0.125).clamp(200.0, 340.0);
-    final baseFontSize = (width * 0.00075).clamp(1.0, 1.4);
     final descriptionText = widget.description?.trim();
     final hasDescription =
         descriptionText != null && descriptionText.isNotEmpty;
+    final hPad = metrics.horizontalPadding;
+    final artSize = metrics.artworkSize;
 
     return Container(
       width: double.infinity,
-      height: headerHeight,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+      padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: AspectRatio(
-              aspectRatio: 1,
+            child: SizedBox(
+              width: artSize,
+              height: artSize,
               child: isLikedPlaylist
                   ? const LikedSongsArt()
                   : ArtworkThumbnail(
                       source: ArtworkSource.fromUrl(widget.imageUrl),
                       size: ArtworkSize.large,
-                      sizeOverride: 220,
+                      sizeOverride: artSize,
                       borderRadius: BorderRadius.circular(12),
                       fallbackIcon: widget.type == SharedListType.playlist
                           ? Icons.playlist_play
@@ -353,11 +375,12 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                     ),
             ),
           ),
-          const SizedBox(width: 16),
+          SizedBox(width: metrics.isCompactHeader ? 16 : 22),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   widget.type == SharedListType.playlist ? 'PLAYLIST' : 'ALBUM',
@@ -373,8 +396,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                   widget.title,
                   style: TextStyle(
                     color: headerInk,
-                    fontSize: 52 * baseFontSize,
-                    height: 0.95,
+                    fontSize: metrics.titleFontSize,
+                    height: 0.96,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 2,
@@ -479,23 +502,18 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     BuildContext context,
     Color actionsRowColor,
     Color contentSurfaceColor,
+    DesktopListLayoutMetrics metrics,
   ) {
     final colors = context.colors;
     final colorScheme = Theme.of(context).colorScheme;
+    final hPad = metrics.horizontalPadding;
+    final expandedSearchWidth = (metrics.availableWidth * 0.45)
+        .clamp(130.0, 220.0)
+        .toDouble();
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [0, 1],
-          colors: [actionsRowColor, contentSurfaceColor],
-        ),
-      ),
-      child: Row(
-        children: [
+    final primaryControls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
           Selector<WispAudioHandler, bool>(
             selector: (context, player) =>
                 player.isPlaying &&
@@ -598,12 +616,17 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
               );
             },
           ),
-          const Spacer(),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeInOut,
-            width: _searchExpanded ? 220 : 36,
-            height: 36,
+      ],
+    );
+
+    final filterControls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          width: _searchExpanded ? expandedSearchWidth : 36,
+          height: 36,
             decoration: _searchExpanded
                 ? BoxDecoration(
                     color: colors.hoverOverlay,
@@ -701,8 +724,35 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
               ],
             ),
           ),
-        ],
+      ],
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0, 1],
+          colors: [actionsRowColor, contentSurfaceColor],
+        ),
       ),
+      child: metrics.wrapActions
+          ? Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [primaryControls, filterControls],
+            )
+          : Row(
+              children: [
+                primaryControls,
+                const Spacer(),
+                filterControls,
+              ],
+            ),
     );
   }
 
@@ -756,7 +806,11 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     );
   }
 
-  Widget _buildTableHeader(BuildContext context, double availableWidth) {
+  Widget _buildTableHeader(
+    BuildContext context,
+    double availableWidth,
+    DesktopListLayoutMetrics metrics,
+  ) {
     final colors = context.colors;
     final isPlaylist = widget.type == SharedListType.playlist;
 
@@ -777,7 +831,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
             flex: 3,
             child: _buildSortableColumn(context, 'Title', ListSortMethod.title),
           ),
-          if (isPlaylist && availableWidth > 600)
+          if (isPlaylist && metrics.showAlbumColumn)
             Expanded(
               flex: 2,
               child: _buildSortableColumn(
@@ -786,7 +840,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                 ListSortMethod.album,
               ),
             ),
-          if (isPlaylist && availableWidth > 800)
+          if (metrics.showDateAddedColumn)
             SizedBox(
               width: 120,
               child: _buildSortableColumn(
@@ -835,12 +889,20 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
           children: [
             ?icon,
             if (label.isNotEmpty)
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? colors.textPrimary : colors.textSecondary,
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isSelected
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                    fontSize: 13,
+                    fontWeight: isSelected
+                        ? FontWeight.w600
+                        : FontWeight.normal,
+                  ),
                 ),
               ),
             if (isSelected) ...[
@@ -859,8 +921,12 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     );
   }
 
-  Widget _buildSongList(double availableWidth) {
+  Widget _buildSongList(
+    double availableWidth,
+    DesktopListLayoutMetrics metrics,
+  ) {
     final isPlaylist = widget.type == SharedListType.playlist;
+    final showDate = metrics.showDateAddedColumn;
 
     return SliverFixedExtentList(
       itemExtent: 60.0,
@@ -870,7 +936,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
         if (originalIndex >= widget.songs.length) return null;
         final song = widget.songs[originalIndex];
         final dateAdded =
-            (widget.datesAdded != null &&
+            (showDate &&
+                widget.datesAdded != null &&
                 originalIndex < widget.datesAdded!.length)
             ? widget.datesAdded![originalIndex]
             : null;
@@ -883,8 +950,8 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
             viewContext: widget.viewContext,
             index: rowIndex,
             playIconLocation: PlayIconLocation.number,
-            showAlbumName: isPlaylist && availableWidth > 600,
-            showDateAdded: isPlaylist && availableWidth > 800,
+            showAlbumName: isPlaylist && metrics.showAlbumColumn,
+            showDateAdded: showDate,
             dateAdded: dateAdded,
             showDuration: true,
             trailing: SizedBox(
@@ -914,37 +981,43 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
     );
   }
 
-  Widget _buildRecommendations(BuildContext context) {
+  Widget _buildRecommendations(
+    BuildContext context,
+    DesktopListLayoutMetrics metrics,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(),
         const SizedBox(height: 16),
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Recommended',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: context.colors.textPrimary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recommended',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: context.colors.textPrimary,
+                      ),
                     ),
-                  ),
-                  Text(
-                    "based on what's in this playlist",
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: context.colors.textSecondary,
+                    Text(
+                      "based on what's in this playlist",
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.colors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               GenericFilledButton.icon(
                 onPressed: widget.isLoadingRecommendations
                     ? null
@@ -977,7 +1050,7 @@ class _DesktopSpotifyListViewState extends State<DesktopSpotifyListView> {
                   viewContext: widget.recommendationsViewContext ?? widget.viewContext,
                   index: null,
                   playIconLocation: PlayIconLocation.art,
-                  showAlbumName: true,
+                  showAlbumName: metrics.showAlbumColumn,
                   showDuration: false,
                   onTap: widget.onPlayRecommendedTrack != null
                       ? () => widget.onPlayRecommendedTrack!(song)

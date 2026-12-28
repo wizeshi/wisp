@@ -17,6 +17,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'desktop_list_layout_metrics.dart';
 import '../view.dart'
     show
         SharedListType,
@@ -197,9 +198,11 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     super.dispose();
   }
 
+  double _stickyThreshold = 240.0;
+
   void _onScroll() {
     if (!widget.scrollController.hasClients) return;
-    final shouldShow = widget.scrollController.offset > 240;
+    final shouldShow = widget.scrollController.offset > _stickyThreshold;
     if (shouldShow != _showStickyBarNotifier.value) {
       _showStickyBarNotifier.value = shouldShow;
     }
@@ -252,8 +255,25 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           bottom: false,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final availableWidth =
-                  (constraints.maxWidth - 56).clamp(0.0, double.infinity);
+              final metrics = DesktopListLayoutMetrics.fromPane(
+                paneWidth: constraints.maxWidth,
+                title: widget.title,
+                isPlaylist: widget.type == SharedListType.playlist,
+                hasDatesAdded: widget.datesAdded != null,
+                minArtworkSize: 120,
+                maxArtworkSize: 200,
+                minPadding: 16,
+                maxPadding: 28,
+                baseMaxTitleSize: 40,
+                minTitleSize: 22,
+                titleWeight: FontWeight.bold,
+                titleLineHeight: 1.05,
+                reserveActionsColumn: true,
+              );
+              _stickyThreshold = metrics.stickyScrollThreshold;
+              final hPad = metrics.horizontalPadding;
+              final availableWidth = metrics.availableWidth;
+
               return WispSmoothScroll(
                 controller: widget.scrollController,
                 builder: (context, controller, physics) => CustomScrollView(
@@ -265,16 +285,16 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                   slivers: [
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(28, 24, 28, 16),
-                        child: _buildHeader(context, isLikedPlaylist),
+                        padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 16),
+                        child: _buildHeader(context, isLikedPlaylist, metrics),
                       ),
                     ),
                     SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      padding: EdgeInsets.symmetric(horizontal: hPad),
                       sliver: SliverToBoxAdapter(
                         child: Column(
                           children: [
-                            _buildTableHeader(context, availableWidth),
+                            _buildTableHeader(context, availableWidth, metrics),
                             const SizedBox(height: 4),
                             const Divider(),
                           ],
@@ -282,14 +302,14 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                       ),
                     ),
                     SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      sliver: _buildSongList(availableWidth),
+                      padding: EdgeInsets.symmetric(horizontal: hPad),
+                      sliver: _buildSongList(availableWidth, metrics),
                     ),
                     if (widget.showRecommendations)
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
+                        padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 20),
                         sliver: SliverToBoxAdapter(
-                          child: _buildRecommendations(context),
+                          child: _buildRecommendations(context, metrics),
                         ),
                       ),
                   ],
@@ -311,19 +331,23 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     );
   }
 
-  Widget _buildArtwork(BuildContext context, bool isLikedPlaylist) {
+  Widget _buildArtwork(
+    BuildContext context,
+    bool isLikedPlaylist,
+    double size,
+  ) {
     final colors = context.colors;
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
-        width: 200,
-        height: 200,
+        width: size,
+        height: size,
         child: isLikedPlaylist
             ? const LikedSongsArt()
             : ArtworkThumbnail(
                 source: ArtworkSource.fromUrl(widget.imageUrl),
                 size: ArtworkSize.large,
-                sizeOverride: 200,
+                sizeOverride: size,
                 borderRadius: BorderRadius.circular(12),
                 fallbackIcon: widget.type == SharedListType.playlist
                     ? Icons.playlist_play
@@ -334,152 +358,175 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, bool isLikedPlaylist) {
+  Widget _buildHeader(
+    BuildContext context,
+    bool isLikedPlaylist,
+    DesktopListLayoutMetrics metrics,
+  ) {
     final colors = context.colors;
     final descriptionText = widget.description?.trim();
     final hasDescription =
         descriptionText != null && descriptionText.isNotEmpty;
+    final gap = metrics.isCompactHeader ? 16.0 : 24.0;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    final metadataColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        _buildArtwork(context, isLikedPlaylist),
-        const SizedBox(width: 24),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Text(
-                widget.type == SharedListType.playlist ? 'PLAYLIST' : 'ALBUM',
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                widget.title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 38,
-                  fontWeight: FontWeight.bold,
-                  height: 1.05,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (hasDescription) const SizedBox(height: 6),
-              if (hasDescription)
-                buildParsedText(
-                  context,
-                  descriptionText,
-                  style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              const SizedBox(height: 10),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                runSpacing: 4,
-                children: [
-                  if (widget.subtitleUser != null) ...[
-                    ArtworkThumbnail(
-                      source: ArtworkSource.network(
-                        widget.subtitleImageUrl ?? '',
-                      ),
-                      size: ArtworkSize.tiny,
-                      sizeOverride: 20.0,
-                      semanticLabel:
-                          'Profile Picture of ${widget.subtitleUser?.displayName ?? widget.subtitle ?? ''}',
-                      shape: ArtworkShape.circle,
-                    ),
-                    const SizedBox(width: 6),
-                    HoverUnderline(
-                      onTap: () =>
-                          widget.onOpenUser?.call(widget.subtitleUser!),
-                      builder: (hovering) => Text(
-                        widget.subtitleUser!.displayName,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                          decoration: hovering
-                              ? TextDecoration.underline
-                              : TextDecoration.none,
-                        ),
-                      ),
-                    ),
-                  ] else if (widget.subtitleArtists != null &&
-                      widget.subtitleArtists!.isNotEmpty) ...[
-                    for (int i = 0; i < widget.subtitleArtists!.length; i++) ...[
-                      HoverUnderline(
-                        cursor: SystemMouseCursors.click,
-                        onTap: () => widget.onOpenArtist?.call(
-                          widget.subtitleArtists![i],
-                        ),
-                        builder: (hovering) => Text(
-                          widget.subtitleArtists![i].name,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            decoration: hovering
-                                ? TextDecoration.underline
-                                : TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                      if (i < widget.subtitleArtists!.length - 1)
-                        Text(', ', style: TextStyle(color: colors.textPrimary)),
-                    ],
-                  ] else if (widget.subtitle != null &&
-                      widget.subtitle!.isNotEmpty)
-                    Text(
-                      widget.subtitle!,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  if (widget.totalTracks > 0) ...[
-                    Text(' • ', style: TextStyle(color: colors.textMuted)),
-                    Text(
-                      formatListTrackCount(widget.totalTracks),
-                      style: TextStyle(color: colors.textMuted),
-                    ),
-                  ],
-                  if (widget.totalDurationSecs > 0) ...[
-                    Text(', ', style: TextStyle(color: colors.textMuted)),
-                    Text(
-                      formatListTotalDuration(widget.totalDurationSecs),
-                      style: TextStyle(color: colors.textMuted),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+        Text(
+          widget.type == SharedListType.playlist ? 'PLAYLIST' : 'ALBUM',
+          style: TextStyle(
+            color: colors.textMuted,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.2,
           ),
         ),
-        const SizedBox(width: 24),
-        _buildHeaderActions(context),
+        const SizedBox(height: 6),
+        Text(
+          widget.title,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: metrics.titleFontSize,
+            fontWeight: FontWeight.bold,
+            height: 1.05,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (hasDescription) const SizedBox(height: 6),
+        if (hasDescription)
+          buildParsedText(
+            context,
+            descriptionText,
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        const SizedBox(height: 10),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
+          children: [
+            if (widget.subtitleUser != null) ...[
+              ArtworkThumbnail(
+                source: ArtworkSource.network(
+                  widget.subtitleImageUrl ?? '',
+                ),
+                size: ArtworkSize.tiny,
+                sizeOverride: 20.0,
+                semanticLabel:
+                    'Profile Picture of ${widget.subtitleUser?.displayName ?? widget.subtitle ?? ''}',
+                shape: ArtworkShape.circle,
+              ),
+              const SizedBox(width: 6),
+              HoverUnderline(
+                onTap: () => widget.onOpenUser?.call(widget.subtitleUser!),
+                builder: (hovering) => Text(
+                  widget.subtitleUser!.displayName,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    decoration: hovering
+                        ? TextDecoration.underline
+                        : TextDecoration.none,
+                  ),
+                ),
+              ),
+            ] else if (widget.subtitleArtists != null &&
+                widget.subtitleArtists!.isNotEmpty) ...[
+              for (int i = 0; i < widget.subtitleArtists!.length; i++) ...[
+                HoverUnderline(
+                  cursor: SystemMouseCursors.click,
+                  onTap: () =>
+                      widget.onOpenArtist?.call(widget.subtitleArtists![i]),
+                  builder: (hovering) => Text(
+                    widget.subtitleArtists![i].name,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      decoration: hovering
+                          ? TextDecoration.underline
+                          : TextDecoration.none,
+                    ),
+                  ),
+                ),
+                if (i < widget.subtitleArtists!.length - 1)
+                  Text(', ', style: TextStyle(color: colors.textPrimary)),
+              ],
+            ] else if (widget.subtitle != null &&
+                widget.subtitle!.isNotEmpty)
+              Text(
+                widget.subtitle!,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            if (widget.totalTracks > 0) ...[
+              Text(' • ', style: TextStyle(color: colors.textMuted)),
+              Text(
+                formatListTrackCount(widget.totalTracks),
+                style: TextStyle(color: colors.textMuted),
+              ),
+            ],
+            if (widget.totalDurationSecs > 0) ...[
+              Text(', ', style: TextStyle(color: colors.textMuted)),
+              Text(
+                formatListTotalDuration(widget.totalDurationSecs),
+                style: TextStyle(color: colors.textMuted),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+
+    final mainRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        _buildArtwork(context, isLikedPlaylist, metrics.artworkSize),
+        SizedBox(width: gap),
+        Expanded(child: metadataColumn),
+        if (!metrics.stackOriginalActions) ...[
+          const SizedBox(width: 24),
+          _buildHeaderActions(context),
+        ],
+      ],
+    );
+
+    if (!metrics.stackOriginalActions) {
+      return mainRow;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        mainRow,
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _buildHeaderActions(context, stacked: true),
+        ),
       ],
     );
   }
 
-  Widget _buildHeaderActions(BuildContext context) {
+  Widget _buildHeaderActions(BuildContext context, {bool stacked = false}) {
     final colors = context.colors;
     final colorScheme = Theme.of(context).colorScheme;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment:
+          stacked ? CrossAxisAlignment.start : CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Top row: search field and sort method dropdown justified to the right
+        // Top row: search field and sort method dropdown
         Row(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.end,
+          mainAxisAlignment:
+              stacked ? MainAxisAlignment.start : MainAxisAlignment.end,
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -758,7 +805,11 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     );
   }
 
-  Widget _buildTableHeader(BuildContext context, double availableWidth) {
+  Widget _buildTableHeader(
+    BuildContext context,
+    double availableWidth,
+    DesktopListLayoutMetrics metrics,
+  ) {
     final colors = context.colors;
     final isPlaylist = widget.type == SharedListType.playlist;
 
@@ -779,7 +830,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             flex: 3,
             child: _buildSortableColumn(context, 'Title', ListSortMethod.title),
           ),
-          if (isPlaylist && availableWidth > 600)
+          if (isPlaylist && metrics.showAlbumColumn)
             Expanded(
               flex: 2,
               child: _buildSortableColumn(
@@ -788,7 +839,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 ListSortMethod.album,
               ),
             ),
-          if (isPlaylist && availableWidth > 800 && widget.datesAdded != null)
+          if (metrics.showDateAddedColumn)
             SizedBox(
               width: 120,
               child: _buildSortableColumn(
@@ -867,10 +918,12 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     );
   }
 
-  Widget _buildSongList(double availableWidth) {
+  Widget _buildSongList(
+    double availableWidth,
+    DesktopListLayoutMetrics metrics,
+  ) {
     final isPlaylist = widget.type == SharedListType.playlist;
-    final showDate =
-        isPlaylist && availableWidth > 800 && widget.datesAdded != null;
+    final showDate = metrics.showDateAddedColumn;
 
     return SliverFixedExtentList(
       itemExtent: 64.0,
@@ -893,7 +946,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             style: AppStyle.Original,
             viewContext: widget.viewContext,
             index: rowIndex,
-            showAlbumName: isPlaylist && availableWidth > 600,
+            showAlbumName: isPlaylist && metrics.showAlbumColumn,
             showDateAdded: showDate,
             dateAdded: dateAdded,
             showDuration: true,
@@ -921,7 +974,10 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     );
   }
 
-  Widget _buildRecommendations(BuildContext context) {
+  Widget _buildRecommendations(
+    BuildContext context,
+    DesktopListLayoutMetrics metrics,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -932,26 +988,29 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Recommended',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: context.colors.textPrimary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recommended',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: context.colors.textPrimary,
+                      ),
                     ),
-                  ),
-                  Text(
-                    "based on what's in this playlist",
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: context.colors.textSecondary,
+                    Text(
+                      "based on what's in this playlist",
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.colors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               GenericFilledButton.icon(
                 onPressed: widget.isLoadingRecommendations
                     ? null
@@ -984,7 +1043,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                   viewContext: widget.recommendationsViewContext ?? widget.viewContext,
                   index: null,
                   playIconLocation: PlayIconLocation.art,
-                  showAlbumName: true,
+                  showAlbumName: metrics.showAlbumColumn,
                   showDuration: false,
                   trailing: GenericFilledButton(
                     onPressed: (isAdding || isAdded)
@@ -1023,14 +1082,17 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
     return ValueListenableBuilder<bool>(
       valueListenable: _showStickyBarNotifier,
       builder: (context, showStickyBar, child) {
-        return AnimatedSlide(
-          offset: showStickyBar ? Offset.zero : const Offset(0, -1),
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          child: AnimatedOpacity(
-            opacity: showStickyBar ? 1 : 0,
-            duration: const Duration(milliseconds: 140),
-            child: child,
+        return IgnorePointer(
+          ignoring: !showStickyBar,
+          child: AnimatedSlide(
+            offset: showStickyBar ? Offset.zero : const Offset(0, -1),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: showStickyBar ? 1 : 0,
+              duration: const Duration(milliseconds: 140),
+              child: child,
+            ),
           ),
         );
       },

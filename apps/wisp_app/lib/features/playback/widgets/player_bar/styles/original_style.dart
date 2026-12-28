@@ -503,9 +503,9 @@ class _OriginalDesktopRightControls extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final showLyricsButton = width >= 230;
-            final showQueueButton = width >= 280;
-            final showVolumeSlider = width >= 390;
+            final showLyricsButton = width >= 275;
+            final showQueueButton = width >= 325;
+            final showVolumeSlider = width >= 445;
 
             return ValueListenableBuilder<FullPlayerDesktopMode>(
               valueListenable: AppNavigation.instance.fullPlayerDesktopMode,
@@ -755,7 +755,29 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                       ),
                     ),
 
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
+
+                    // Playback Speed Pill
+                    Container(
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: colors.inputFill,
+                        borderRadius: BorderRadius.circular(19),
+                        border: Border.all(
+                          color: colors.borderSubtle,
+                          width: 0.8,
+                        ),
+                      ),
+                      child: PlaybackSpeedButton(
+                        popupOrientation: Axis.horizontal,
+                        color: inactiveColor,
+                        activeColor: primaryColor,
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                    ),
+
+                    const SizedBox(width: 8),
 
                     // Volume Pill Container with lighter background
                     Selector<global_audio_player.WispAudioHandler, double>(

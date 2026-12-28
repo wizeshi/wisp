@@ -12,6 +12,7 @@ import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
+import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
@@ -42,6 +43,7 @@ import '../../components/full_player_lyrics_view.dart';
 import '../../components/player_hero.dart';
 import '../../components/rotating_blurred_cover_background.dart';
 import '../../components/inline_delay_editor.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 
 part '../desktop/apple_music_full_player.dart';
 
@@ -344,11 +346,23 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
         Positioned(
           top: 4,
           right: 0,
-          child: InlineDelayEditor(
-            lyricsCartridge: lyricsCartridge,
-            trackId: player.currentTrack!.id,
-            visible: true,
-            liquidGlass: false,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LyricsShareButton(
+                track: player.currentTrack,
+                color: Colors.white,
+                iconSize: 18,
+                minSize: 30,
+              ),
+              const SizedBox(width: 2),
+              InlineDelayEditor(
+                lyricsCartridge: lyricsCartridge,
+                trackId: player.currentTrack!.id,
+                visible: true,
+                liquidGlass: false,
+              ),
+            ],
           ),
         ),
       ],
@@ -628,41 +642,62 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
               )
             : const SizedBox.shrink();
 
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Stack(
+          alignment: Alignment.center,
           children: [
-            SizedBox(
-              width: 40,
-              child: GenericIconButton(
-                style: AppStyle.AppleMusic,
-                icon: const Icon(Icons.keyboard_arrow_down, size: 32),
-                color: Colors.white,
-                padding: EdgeInsets.zero,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 88),
+              child: mobileInfo,
             ),
-            Expanded(child: mobileInfo),
-            SizedBox(
-              width: 40,
-              child: GenericIconButton(
-                style: AppStyle.AppleMusic,
-                icon: const Icon(Icons.more_vert, size: 24),
-                color: Colors.white,
-                padding: EdgeInsets.zero,
-                onPressed: () {
-                  final player = context
-                      .read<global_audio_player.WispAudioHandler>();
-                  final currentTrack = player.currentTrack;
-                  if (currentTrack == null) return;
-                  unawaited(
-                    EntityContextMenus.showTrackMenuWithCanvasToggle(
-                      context,
-                      track: currentTrack,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: GenericIconButton(
+                    style: AppStyle.AppleMusic,
+                    icon: const Icon(Icons.keyboard_arrow_down, size: 32),
+                    color: Colors.white,
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const PlaybackSpeedButton(
+                      popupOrientation: Axis.vertical,
+                      darkSurface: true,
+                      color: Colors.white,
+                      height: 32,
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      fontSize: 12,
                     ),
-                  );
-                },
-              ),
+                    SizedBox(
+                      width: 40,
+                      child: GenericIconButton(
+                        style: AppStyle.AppleMusic,
+                        icon: const Icon(Icons.more_vert, size: 24),
+                        color: Colors.white,
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          final player = context
+                              .read<global_audio_player.WispAudioHandler>();
+                          final currentTrack = player.currentTrack;
+                          if (currentTrack == null) return;
+                          unawaited(
+                            EntityContextMenus.showTrackMenuWithCanvasToggle(
+                              context,
+                              track: currentTrack,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         );
@@ -1053,6 +1088,15 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
                         .setVolume(value),
                   ),
                 ),
+              ),
+              const SizedBox(width: 6),
+              const PlaybackSpeedButton(
+                popupOrientation: Axis.horizontal,
+                darkSurface: true,
+                color: Colors.white70,
+                height: 28,
+                padding: EdgeInsets.symmetric(horizontal: 6),
+                fontSize: 11.5,
               ),
             ],
           ),

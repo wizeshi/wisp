@@ -224,4 +224,50 @@ void main() {
       expect(AppVersionUtils.bypassMinAppVersion, isTrue);
     });
   });
+
+  group('PreferencesProvider EQ, loudness normalization, and playback speed', () {
+    test('defaults and persists 5-band EQ, presets, loudness, and playback speed', () async {
+      SharedPreferences.setMockInitialValues({});
+
+      final provider = PreferencesProvider();
+      await _waitUntilLoaded(provider);
+
+      expect(provider.equalizerEnabled, isFalse);
+      expect(provider.equalizerBands, [0.0, 0.0, 0.0, 0.0, 0.0]);
+      expect(provider.equalizerPreset, 'Flat');
+      expect(provider.loudnessNormalizationEnabled, isFalse);
+      expect(provider.playbackSpeed, 1.0);
+
+      await provider.setEqualizerEnabled(true);
+      await provider.setEqualizerPreset('Bass Boost');
+      await provider.setLoudnessNormalizationEnabled(true);
+      await provider.setPlaybackSpeed(1.5);
+
+      expect(provider.equalizerEnabled, isTrue);
+      expect(provider.equalizerPreset, 'Bass Boost');
+      expect(provider.equalizerBands, PreferencesProvider.equalizerPresets['Bass Boost']);
+      expect(provider.loudnessNormalizationEnabled, isTrue);
+      expect(provider.playbackSpeed, 1.5);
+
+      // Custom curve switches preset to Custom and clamps gains to [-12, 12].
+      await provider.setEqualizerBands([20, 0, -2, 1, -20]);
+      expect(provider.equalizerPreset, 'Custom');
+      expect(provider.equalizerBands, [12.0, 0.0, -2.0, 1.0, -12.0]);
+
+      // Out-of-range playback speed clamps cleanly.
+      await provider.setPlaybackSpeed(5.0);
+      expect(provider.playbackSpeed, 2.0);
+      await provider.setPlaybackSpeed(0.1);
+      expect(provider.playbackSpeed, 0.5);
+      await provider.setPlaybackSpeed(1.25);
+
+      final reloaded = PreferencesProvider();
+      await _waitUntilLoaded(reloaded);
+      expect(reloaded.equalizerEnabled, isTrue);
+      expect(reloaded.equalizerPreset, 'Custom');
+      expect(reloaded.equalizerBands, [12.0, 0.0, -2.0, 1.0, -12.0]);
+      expect(reloaded.loudnessNormalizationEnabled, isTrue);
+      expect(reloaded.playbackSpeed, 1.25);
+    });
+  });
 }

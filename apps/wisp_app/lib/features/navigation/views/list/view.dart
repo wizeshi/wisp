@@ -1030,19 +1030,15 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
       final results = await player.downloadTracks(tracks);
       if (mounted) {
         final queued = results[QueueDownloadResult.queued] ?? 0;
-        final blockedPolicy =
-            results[QueueDownloadResult.blockedByNetworkPolicy] ?? 0;
         final blockedNetworkOnly =
             results[QueueDownloadResult.blockedByNetworkOnlyMode] ?? 0;
 
         var message =
             'Queued $queued track${queued == 1 ? '' : 's'} for download';
-        if (queued == 0 && (blockedPolicy > 0 || blockedNetworkOnly > 0)) {
-          message = blockedPolicy > 0
-              ? 'Downloads blocked by your WiFi/Ethernet-only setting'
-              : 'Downloads blocked because Network-only mode is enabled';
-        } else if (blockedPolicy > 0 || blockedNetworkOnly > 0) {
-          message += ' • ${blockedPolicy + blockedNetworkOnly} blocked';
+        if (queued == 0 && blockedNetworkOnly > 0) {
+          message = 'Downloads blocked because Network-only mode is enabled';
+        } else if (blockedNetworkOnly > 0) {
+          message += ' • $blockedNetworkOnly blocked';
         }
 
         context.showSuccessAlert(message);

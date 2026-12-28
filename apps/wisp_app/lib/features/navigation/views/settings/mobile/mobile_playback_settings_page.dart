@@ -8,6 +8,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/settings/widgets/equalizer_graph.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
@@ -76,6 +77,10 @@ class _MobilePlaybackSettingsPageState
         bool gapless,
         bool crossfade,
         double crossfadeSecs,
+        bool loudnessNorm,
+        bool eqEnabled,
+        List<double> eqBands,
+        String eqPreset,
       })
     >(
       (prefs) => (
@@ -84,6 +89,10 @@ class _MobilePlaybackSettingsPageState
         gapless: prefs.gaplessPlaybackEnabled,
         crossfade: prefs.crossfadeEnabled,
         crossfadeSecs: prefs.crossfadeDurationSeconds,
+        loudnessNorm: prefs.loudnessNormalizationEnabled,
+        eqEnabled: prefs.equalizerEnabled,
+        eqBands: prefs.equalizerBands,
+        eqPreset: prefs.equalizerPreset,
       ),
     );
     final selectedQuality = state.quality;
@@ -164,6 +173,61 @@ class _MobilePlaybackSettingsPageState
               }
             },
           ),
+        MobileSettingsToggleTile(
+          title: 'Loudness normalization',
+          subtitle: 'Keep perceived volume consistent',
+          value: state.loudnessNorm,
+          onChanged: (value) async {
+            await context
+                .read<PreferencesProvider>()
+                .setLoudnessNormalizationEnabled(value);
+            if (context.mounted) {
+              await context
+                  .read<WispAudioHandler>()
+                  .setLoudnessNormalizationEnabled(value);
+            }
+          },
+        ),
+        MobileSettingsToggleTile(
+          title: 'Equalizer',
+          subtitle: '5-band graphic equalizer curve',
+          value: state.eqEnabled,
+          onChanged: (value) async {
+            await context
+                .read<PreferencesProvider>()
+                .setEqualizerEnabled(value);
+            if (context.mounted) {
+              await context
+                  .read<WispAudioHandler>()
+                  .setEqualizerEnabled(value);
+            }
+          },
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: state.eqEnabled
+              ? EqualizerGraphWidget(
+                  bands: state.eqBands,
+                  preset: state.eqPreset,
+                  compact: true,
+                  onLiveBandsChanged: (bands) {
+                    context.read<WispAudioHandler>().setEqualizerBands(bands);
+                  },
+                  onBandsCommitted: (bands, preset) async {
+                    await context
+                        .read<PreferencesProvider>()
+                        .setEqualizerBands(bands, preset: preset);
+                    if (context.mounted) {
+                      await context
+                          .read<WispAudioHandler>()
+                          .setEqualizerBands(bands);
+                    }
+                  },
+                )
+              : const SizedBox.shrink(),
+        ),
         if (Platform.isAndroid)
           _buildAndroidBatteryOptimizationTile(context),
         ListenableBuilder(

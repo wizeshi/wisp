@@ -16,6 +16,7 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/navigation/views/list/view.dart' show SharedListType;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/playback/views/lyrics_view.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 import 'package:wisp/features/playback/views/queue_view.dart';
 import 'package:wisp/features/playback/widgets/player_bar.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -952,11 +953,21 @@ class _OriginalLyricsContainerState extends State<_OriginalLyricsContainer> {
             Positioned(
               top: 8,
               right: 16,
-              child: InlineDelayEditor(
-                lyricsCartridge: widget.lyricsCartridge,
-                trackId: widget.trackId!,
-                visible: _isHovered,
-                liquidGlass: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LyricsShareButton(
+                    glassPill: true,
+                    visible: _isHovered,
+                  ),
+                  const SizedBox(width: 6),
+                  InlineDelayEditor(
+                    lyricsCartridge: widget.lyricsCartridge,
+                    trackId: widget.trackId!,
+                    visible: _isHovered,
+                    liquidGlass: true,
+                  ),
+                ],
               ),
             ),
         ],

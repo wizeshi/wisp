@@ -15,6 +15,7 @@ class _FakePlaybackTransport extends ChangeNotifier
   bool linked = true;
   bool host = true;
   bool playing = false;
+  double speed = 1.0;
 
   @override
   bool get isLinked => linked;
@@ -27,6 +28,9 @@ class _FakePlaybackTransport extends ChangeNotifier
 
   @override
   bool get linkedIsPlaying => playing;
+
+  @override
+  double get linkedPlaybackSpeed => speed;
 
   @override
   Duration get linkedInterpolatedPosition => linkedPos.value;
@@ -75,6 +79,12 @@ class _FakePlaybackTransport extends ChangeNotifier
 
   @override
   Future<void> sendToggleRepeatCommand() async {}
+
+  @override
+  Future<void> sendSetPlaybackSpeedCommand(double speed) async {
+    this.speed = speed;
+    notifyListeners();
+  }
 
   @override
   Future<void> sendToggleShuffleCommand() async {}

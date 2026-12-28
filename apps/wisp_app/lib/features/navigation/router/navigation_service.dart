@@ -171,6 +171,14 @@ class NavigationService {
     router.go(AppRoutes.dj);
   }
 
+  void pushHabits() {
+    if (isMobilePlatform) {
+      router.push(AppRoutes.habits);
+    } else {
+      router.go(AppRoutes.habits);
+    }
+  }
+
   void pushDebug() {
     router.go(AppRoutes.debug);
   }

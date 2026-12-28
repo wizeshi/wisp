@@ -9,6 +9,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_secure_storage_linux
   fvp
   media_kit_libs_linux
+  pasteboard
   screen_retriever_linux
   url_launcher_linux
   window_manager

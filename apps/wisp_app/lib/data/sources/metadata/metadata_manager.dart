@@ -878,6 +878,56 @@ class MetadataManager extends ChangeNotifier {
     return cartridge.getCachedArtistInfo(artistId);
   }
 
+  /// Returns a cached artist thumbnail URL if present in either the full
+  /// Artist View cache (`type: 'artist'`) or the Now Playing artist cache
+  /// (`type: 'npv_artist'`), without decoding the full discography payload.
+  Future<String?> getCachedArtistThumbnail(
+    String artistId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final trimmedId = artistId.trim();
+    if (trimmedId.isEmpty) return null;
+
+    MetadataCartridge cartridge;
+    try {
+      cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    } catch (_) {
+      return null;
+    }
+
+    final cleanId = trimmedId.contains(':')
+        ? trimmedId.split(':').last
+        : trimmedId;
+    final candidateIds = <String>[
+      cleanId,
+      if (cleanId != trimmedId) trimmedId,
+    ];
+
+    for (final type in const ['artist', 'npv_artist']) {
+      for (final id in candidateIds) {
+        final entry = await MetadataCacheStore.instance.readEntry(
+          cartridge: cartridge.cartridgeId,
+          type: type,
+          id: id,
+        );
+        if (entry == null) continue;
+        final rawThumb =
+            entry.payload['thumbnail_url'] ?? entry.payload['thumbnailUrl'];
+        final thumb = rawThumb?.toString().trim() ?? '';
+        if (thumb.isNotEmpty) return thumb;
+      }
+    }
+
+    try {
+      final fallback = await cartridge.getCachedArtistInfo(trimmedId);
+      final thumb = fallback?.thumbnailUrl.trim() ?? '';
+      if (thumb.isNotEmpty) return thumb;
+    } catch (_) {}
+
+    return null;
+  }
+
   /// Write artist to cache store.
   Future<void> cacheArtist(
     GenericArtist artist, {
@@ -1357,12 +1407,18 @@ class MetadataManager extends ChangeNotifier {
     return cartridge.getTrackIsrc(trackId);
   }
 
-  Future<dynamic> getNpvArtistInfo(String artistId, String trackId, {String? cartridgeId, String? source}) async {
+  Future<dynamic> getNpvArtistInfo(
+    String artistId,
+    String trackId, {
+    String? cartridgeId,
+    String? source,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
     final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     if (cartridge is JsMetadataSource) {
-      return cartridge.getNpvArtistInfo(artistId, trackId);
+      return cartridge.getNpvArtistInfo(artistId, trackId, policy: policy);
     }
-    return cartridge.getArtistInfo(artistId);
+    return cartridge.getArtistInfo(artistId, policy: policy);
   }
 
   Future<void> renamePlaylist(String playlistId, String name, {String? cartridgeId, String? source}) async {

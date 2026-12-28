@@ -19,6 +19,7 @@ import 'package:wisp/features/library/state/library_item_builder.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
@@ -341,6 +342,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
+                      buildHabitsButton(context, isMobile: true),
                       buildSortMenuButton(folderState, library, isMobile: true),
                       buildCreateMenuButton(isMobile: true),
                     ],
@@ -447,6 +449,16 @@ class LibraryTabViewState extends State<LibraryTabView> {
   }) => _buildSortMenuButton(folderState, library, isMobile: isMobile);
   Widget buildCreateMenuButton({required bool isMobile}) =>
       _buildCreateMenuButton(isMobile: isMobile);
+  Widget buildHabitsButton(BuildContext context, {required bool isMobile}) =>
+      GenericIconButton(
+        tooltip: 'Listening Habits',
+        icon: Icon(
+          Icons.insights_rounded,
+          color: context.colors.textSecondary,
+          size: isMobile ? 22 : 20,
+        ),
+        onPressed: () => AppNavigation.instance.openHabits(context),
+      );
   Widget buildErrorWidget(String message, VoidCallback onRetry) =>
       _buildErrorWidget(message, onRetry);
   Widget buildEmptyState(String message) => _buildEmptyState(message);

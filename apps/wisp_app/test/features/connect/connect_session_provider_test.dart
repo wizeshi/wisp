@@ -214,6 +214,8 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
   @override
   double volume = 0.8;
   @override
+  double playbackSpeed = 1.0;
+  @override
   int currentIndex = 0;
   @override
   List<GenericSong> queueTracks = [
@@ -242,6 +244,12 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
   void setIsHandoffHost(bool isHost) {}
 
   @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    playbackSpeed = speed.clamp(0.5, 2.0).toDouble();
+    notifyListeners();
+  }
+
+  @override
   ConnectPlaybackSnapshot buildConnectSnapshot({
     bool includeOriginalQueue = true,
     bool includeResolvedYoutubeIds = true,
@@ -255,6 +263,7 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
         shuffleEnabled: shuffleEnabled,
         repeatMode: repeatMode.toString(),
         volume: volume,
+        playbackSpeed: playbackSpeed,
         resolvedYoutubeIds: const {},
       );
 
@@ -455,6 +464,12 @@ void main() {
       expect(fakeTransport.sentDeltas.length, equals(1));
       expect(fakeTransport.sentDeltas.single.isPlaying, isFalse);
       expect(fakeTransport.sentDeltas.single.positionMs, equals(15000));
+
+      // Changing playbackSpeed alone emits a delta with playbackSpeed set
+      fakeAudio.playbackSpeed = 1.5;
+      provider.sendTargetPlaybackPulseForTesting(peerAddress: '127.0.0.1:4567');
+      expect(fakeTransport.sentDeltas.length, equals(2));
+      expect(fakeTransport.sentDeltas.last.playbackSpeed, equals(1.5));
 
       provider.dispose();
     });

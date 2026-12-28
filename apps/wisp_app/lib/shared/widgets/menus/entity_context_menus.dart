@@ -691,8 +691,6 @@ class EntityContextMenus {
             QueueDownloadResult.alreadyCached => 'Track already cached',
             QueueDownloadResult.alreadyQueued =>
               'Track already in download queue',
-            QueueDownloadResult.blockedByNetworkPolicy =>
-              'Downloads blocked by your WiFi/Ethernet-only setting',
             QueueDownloadResult.blockedByNetworkOnlyMode =>
               'Downloads blocked because Network-only mode is enabled',
             QueueDownloadResult.storageLimitReached =>

@@ -68,5 +68,105 @@ void main() {
       expect(overridden.audioBitrate, 960);
       expect(overridden.audioSampleRate, 96000);
     });
+
+    test('tracks playbackRate in equality and copyWith', () {
+      const base = PlaybackEngineState.initial;
+      expect(base.playbackRate, 1.0);
+      final fast = base.copyWith(playbackRate: 1.5);
+      expect(fast.playbackRate, 1.5);
+      expect(fast, isNot(equals(base)));
+      expect(fast.copyWith(playbackRate: 1.0), equals(base));
+    });
+  });
+
+  group('PlaybackEngineSettings & audio filter builder', () {
+    test('defaults to 5 flat bands and disabled filters', () {
+      final settings = PlaybackEngineSettings();
+      expect(kEqualizerBandFrequencies, [60, 230, 910, 3600, 14000]);
+      expect(settings.equalizerEnabled, isFalse);
+      expect(settings.equalizerBands, [0, 0, 0, 0, 0]);
+      expect(settings.loudnessNormalizationEnabled, isFalse);
+      expect(buildAudioFilterString(settings), isEmpty);
+    });
+
+    test('deep equality compares equalizerBands values', () {
+      final a = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [3, 1, 0, -1, 2],
+        loudnessNormalizationEnabled: true,
+      );
+      final b = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [3, 1, 0, -1, 2],
+        loudnessNormalizationEnabled: true,
+      );
+      final c = a.copyWith(equalizerBands: [4, 1, 0, -1, 2]);
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+      expect(a, isNot(equals(c)));
+    });
+
+    test('normalizes length and clamps out-of-range gains', () {
+      expect(normalizeEqualizerBands([20, -25, double.nan]), [
+        12.0,
+        -12.0,
+        0.0,
+        0.0,
+        0.0,
+      ]);
+      expect(
+        normalizeEqualizerBands([1, 2, 3, 4, 5, 6]),
+        [1, 2, 3, 4, 5],
+      );
+    });
+
+    test('builds filter string for EQ-only cut', () {
+      final settings = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [-4, 0, -2, 0, 0],
+      );
+      expect(
+        buildAudioFilterString(settings),
+        'lavfi=[equalizer=f=60:t=q:w=1.41:g=-4.00,equalizer=f=910:t=q:w=1.41:g=-2.00]',
+      );
+    });
+
+    test('emits only equalizer filters when boosting (no alimiter)', () {
+      final settings = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [5, 0, 0, 0, -2],
+      );
+      expect(
+        buildAudioFilterString(settings),
+        'lavfi=[equalizer=f=60:t=q:w=1.41:g=5.00,equalizer=f=14000:t=q:w=1.41:g=-2.00]',
+      );
+    });
+
+    test('does not emit dynaudnorm for loudness normalization', () {
+      final settings = PlaybackEngineSettings(
+        loudnessNormalizationEnabled: true,
+      );
+      expect(buildAudioFilterString(settings), isEmpty);
+    });
+
+    test('combines EQ without alimiter or dynaudnorm when both enabled', () {
+      final settings = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [3, 0, 0, 0, 0],
+        loudnessNormalizationEnabled: true,
+      );
+      expect(
+        buildAudioFilterString(settings),
+        'lavfi=[equalizer=f=60:t=q:w=1.41:g=3.00]',
+      );
+    });
+
+    test('returns empty string when EQ enabled but all bands flat', () {
+      final settings = PlaybackEngineSettings(
+        equalizerEnabled: true,
+        equalizerBands: [0, 0.02, -0.04, 0, 0],
+      );
+      expect(buildAudioFilterString(settings), isEmpty);
+    });
   });
 }

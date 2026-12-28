@@ -37,6 +37,7 @@ import 'package:wisp/features/connect/widgets/connect_menu.dart';
 import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/mobile_swipe_track_switcher.dart';
+import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
@@ -915,9 +916,9 @@ class _DesktopRightControls extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final showLyricsButton = width >= 230;
-            final showQueueButton = width >= 280;
-            final showVolumeSlider = width >= 390;
+            final showLyricsButton = width >= 270;
+            final showQueueButton = width >= 320;
+            final showVolumeSlider = width >= 435;
 
             return Row(
               mainAxisSize: MainAxisSize.min,
@@ -1082,7 +1083,16 @@ class _DesktopRightControls extends StatelessWidget {
                   inactiveColor: inactiveColor,
                   activeColorOverride: activeColor,
                 ),
-                SizedBox(width: controlSpacing),
+                SizedBox(width: controlSpacing / 2),
+                PlaybackSpeedButton(
+                  popupOrientation: Axis.horizontal,
+                  color: inactiveColor,
+                  activeColor: activeColor,
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  borderRadius: tokens.buttonRadius,
+                ),
+                SizedBox(width: controlSpacing / 2),
                 Selector<global_audio_player.WispAudioHandler, double>(
                   selector: (context, player) => player.userVolume,
                   builder: (context, volume, child) {

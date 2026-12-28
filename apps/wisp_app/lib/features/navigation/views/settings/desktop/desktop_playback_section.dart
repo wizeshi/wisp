@@ -8,6 +8,7 @@ import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/settings/widgets/equalizer_graph.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 
@@ -28,6 +29,10 @@ class DesktopPlaybackSection extends StatelessWidget {
         bool gapless,
         bool crossfade,
         double crossfadeSecs,
+        bool loudnessNorm,
+        bool eqEnabled,
+        List<double> eqBands,
+        String eqPreset,
       })
     >(
       (prefs) => (
@@ -36,6 +41,10 @@ class DesktopPlaybackSection extends StatelessWidget {
         gapless: prefs.gaplessPlaybackEnabled,
         crossfade: prefs.crossfadeEnabled,
         crossfadeSecs: prefs.crossfadeDurationSeconds,
+        loudnessNorm: prefs.loudnessNormalizationEnabled,
+        eqEnabled: prefs.equalizerEnabled,
+        eqBands: prefs.equalizerBands,
+        eqPreset: prefs.equalizerPreset,
       ),
     );
 
@@ -158,6 +167,79 @@ class DesktopPlaybackSection extends StatelessWidget {
                                   await maybeReadProvider<WispAudioHandler>(
                                     context,
                                   )?.setCrossfadeDurationSeconds(value);
+                                }
+                              },
+                            ),
+                          ],
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+            DesktopSettingsToggleRow(
+              title: 'Loudness normalization',
+              subtitle: 'Keep perceived volume consistent across tracks',
+              value: state.loudnessNorm,
+              onChanged: (value) async {
+                await context
+                    .read<PreferencesProvider>()
+                    .setLoudnessNormalizationEnabled(value);
+                if (context.mounted) {
+                  await maybeReadProvider<WispAudioHandler>(
+                    context,
+                  )?.setLoudnessNormalizationEnabled(value);
+                }
+              },
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DesktopSettingsToggleRow(
+                  title: 'Equalizer',
+                  subtitle: '5-band graphic equalizer curve',
+                  value: state.eqEnabled,
+                  onChanged: (value) async {
+                    await context
+                        .read<PreferencesProvider>()
+                        .setEqualizerEnabled(value);
+                    if (context.mounted) {
+                      await maybeReadProvider<WispAudioHandler>(
+                        context,
+                      )?.setEqualizerEnabled(value);
+                    }
+                  },
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: state.eqEnabled
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              indent: 18,
+                              endIndent: 18,
+                              color: colors.borderSubtle,
+                            ),
+                            EqualizerGraphWidget(
+                              bands: state.eqBands,
+                              preset: state.eqPreset,
+                              onLiveBandsChanged: (bands) {
+                                maybeReadProvider<WispAudioHandler>(
+                                  context,
+                                )?.setEqualizerBands(bands);
+                              },
+                              onBandsCommitted: (bands, preset) async {
+                                await context
+                                    .read<PreferencesProvider>()
+                                    .setEqualizerBands(bands, preset: preset);
+                                if (context.mounted) {
+                                  await maybeReadProvider<WispAudioHandler>(
+                                    context,
+                                  )?.setEqualizerBands(bands);
                                 }
                               },
                             ),

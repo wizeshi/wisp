@@ -21,6 +21,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 
 /// Dedicated full-player lyrics container that resolves synced/unsynced lyrics
 /// via [LyricsCartridge] and displays them with [FullPlayerSyncedLyricsView].
@@ -843,6 +844,16 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                       context.read<PlaybackCoordinator>().seek(position),
                     );
                   },
+                  onLongPress: widget.player.currentTrack == null
+                      ? null
+                      : () => unawaited(
+                          openLyricsShareDialog(
+                            context,
+                            track: widget.player.currentTrack!,
+                            lyrics: widget.lyrics,
+                            initialLineIndex: index,
+                          ),
+                        ),
                 );
               },
             ),
@@ -873,6 +884,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
   final ValueListenable<LyricsFrame> frameListenable;
   final ValueListenable<int>? positionMsListenable;
   final ValueChanged<Duration> onSeek;
+  final VoidCallback? onLongPress;
   final double activeFontSize;
   final double inactiveFontSize;
   final Color activeColor;
@@ -887,6 +899,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
     required this.frameListenable,
     this.positionMsListenable,
     required this.onSeek,
+    this.onLongPress,
     required this.activeFontSize,
     required this.inactiveFontSize,
     required this.activeColor,
@@ -1088,6 +1101,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
                     ),
                   )
                 : null,
+            onLongPress: widget.onLongPress,
             child: Align(alignment: alignment, child: fullContent),
           ),
         );

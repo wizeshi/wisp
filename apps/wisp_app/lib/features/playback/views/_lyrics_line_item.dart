@@ -22,6 +22,7 @@ class LyricsLineItem extends StatefulWidget {
   final ValueListenable<LyricsFrame> frameListenable;
   final ValueListenable<int>? positionMsListenable;
   final Future<void> Function(Duration) onSeek;
+  final VoidCallback? onLongPress;
   final bool pauseWhenUnfocused;
 
   const LyricsLineItem({
@@ -35,6 +36,7 @@ class LyricsLineItem extends StatefulWidget {
     required this.frameListenable,
     this.positionMsListenable,
     required this.onSeek,
+    this.onLongPress,
     this.pauseWhenUnfocused = true,
   });
 
@@ -240,6 +242,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
                         ),
                       )
                     : null,
+                onLongPress: widget.onLongPress,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Column(

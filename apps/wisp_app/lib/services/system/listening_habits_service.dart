@@ -30,6 +30,7 @@ class TrackListeningRecord {
   final List<String> languages;
   final int durationSecs;
   final DateTime completedAt;
+  final bool isIngested;
 
   TrackListeningRecord({
     required this.trackId,
@@ -46,6 +47,7 @@ class TrackListeningRecord {
     this.languages = const [],
     this.durationSecs = 0,
     required this.completedAt,
+    this.isIngested = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +65,7 @@ class TrackListeningRecord {
         'languages': languages,
         'durationSecs': durationSecs,
         'completedAt': completedAt.toIso8601String(),
+        if (isIngested) 'isIngested': true,
       };
 
   factory TrackListeningRecord.fromJson(Map<String, dynamic> json) {
@@ -96,6 +99,7 @@ class TrackListeningRecord {
       completedAt: json['completedAt'] != null
           ? DateTime.tryParse(json['completedAt'] as String) ?? DateTime.now()
           : DateTime.now(),
+      isIngested: json['isIngested'] as bool? ?? false,
     );
   }
 }
@@ -146,6 +150,17 @@ class ListeningHabitsService extends ChangeNotifier {
   }
 
   List<TrackListeningRecord> get history => List.unmodifiable(_history);
+
+  /// Clears all recorded listening history, resets cached aggregates, and
+  /// immediately persists the empty history to disk.
+  Future<void> clearHistory() async {
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = null;
+    _history.clear();
+    _invalidateAggregates();
+    notifyListeners();
+    await _saveHistory();
+  }
 
   Set<String> get allUniqueGenres {
     final cached = _cachedUniqueGenres;
@@ -898,6 +913,7 @@ class ListeningHabitsService extends ChangeNotifier {
             : (existingIndex >= 0 ? _history[existingIndex].genres : const []),
         languages: resolvedLanguages,
         completedAt: DateTime.now(),
+        isIngested: existingIndex >= 0 ? _history[existingIndex].isIngested : true,
       );
 
       if (existingIndex >= 0) {

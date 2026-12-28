@@ -16,6 +16,7 @@ class AppRoutes {
   static const String artist = '/artist';
   static const String user = '/user';
   static const String dj = '/dj';
+  static const String habits = '/habits';
   static const String debug = '/debug';
   static const String player = '/player';
   static const String fullPlayer = '/player';

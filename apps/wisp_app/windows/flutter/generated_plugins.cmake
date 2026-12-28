@@ -10,9 +10,11 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_js
   flutter_secure_storage_windows
   media_kit_libs_windows_audio
+  pasteboard
   permission_handler_windows
   screen_retriever_windows
   url_launcher_windows
+  share_plus
   video_player_win
   window_manager
   wisp_audio_output_info

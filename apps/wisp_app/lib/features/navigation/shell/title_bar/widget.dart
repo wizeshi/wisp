@@ -163,8 +163,8 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
           final isMac = Platform.isMacOS;
           final leadingReserved = isMac ? 84.0 : 204.0;
           final trailingReserved = isMac
-              ? (debugModeEnabled ? 204.0 : 172.0)
-              : (debugModeEnabled ? 224.0 : 192.0);
+              ? (debugModeEnabled ? 236.0 : 204.0)
+              : (debugModeEnabled ? 256.0 : 224.0);
           final barWidth = constraints.maxWidth;
           final canCenterGlobally =
               (barWidth - 400.0) / 2.0 >=
@@ -230,6 +230,10 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                   children: [
                     _buildNotificationButton(context),
 
+                    const SizedBox(width: 8),
+
+                    _buildHabitsButton(context),
+
                     if (debugModeEnabled) ...[
                       const SizedBox(width: 8),
                       _buildDebugButton(context),
@@ -278,6 +282,15 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
         }
       },
       child: Container(),
+    );
+  }
+
+  Widget _buildHabitsButton(BuildContext context) {
+    return Tooltip(
+      message: 'Listening Habits',
+      child: _buildActionButton(context, Icons.insights_rounded, () {
+        AppNavigation.instance.openHabits(context);
+      }),
     );
   }
 

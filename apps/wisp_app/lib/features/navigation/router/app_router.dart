@@ -26,6 +26,7 @@ import '../views/settings/settings_downloads_view.dart';
 import '../views/settings/mobile/mobile_settings_category.dart';
 import '../views/settings/mobile/mobile_settings_category_page.dart';
 import '../views/dj/view.dart';
+import '../views/habits/view.dart';
 import '../views/debug/view.dart';
 import '../views/player/full_player_view.dart';
 import '../views/alternatives/audio_alternatives_view.dart';
@@ -211,6 +212,14 @@ class AppRouter {
                 state: state,
                 isTab: false,
                 child: const DJView(),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.habits,
+              pageBuilder: (context, state) => _buildAdaptivePage(
+                state: state,
+                isTab: false,
+                child: const HabitsView(),
               ),
             ),
             GoRoute(

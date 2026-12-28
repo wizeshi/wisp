@@ -213,6 +213,11 @@ class AppNavigation {
     NavigationService.instance.pushDJ();
   }
 
+  void openHabits([BuildContext? context]) {
+    _collapseExpandedLibrary(context);
+    NavigationService.instance.pushHabits();
+  }
+
   void openSharedList(
     BuildContext context, {
     required String id,

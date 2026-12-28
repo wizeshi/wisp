@@ -229,6 +229,7 @@ class ConnectPlaybackSnapshot {
   final String repeatMode;
   final PlaybackContext? playbackContext;
   final double? volume;
+  final double? playbackSpeed;
   final Map<String, String> resolvedYoutubeIds;
 
   const ConnectPlaybackSnapshot({
@@ -243,6 +244,7 @@ class ConnectPlaybackSnapshot {
     required this.resolvedYoutubeIds,
     this.playbackContext,
     this.volume,
+    this.playbackSpeed,
   });
 
   Map<String, dynamic> toJson() => {
@@ -256,6 +258,7 @@ class ConnectPlaybackSnapshot {
     'repeat_mode': repeatMode,
     'context': playbackContext?.toJson(),
     'volume': volume,
+    if (playbackSpeed != null) 'playback_speed': playbackSpeed,
     'resolved_youtube_ids': resolvedYoutubeIds,
   };
 
@@ -285,6 +288,7 @@ class ConnectPlaybackSnapshot {
           ? PlaybackContext.fromJson(json['context'] as Map<String, dynamic>)
           : null,
       volume: (json['volume'] as num?)?.toDouble(),
+      playbackSpeed: (json['playback_speed'] as num?)?.toDouble(),
       resolvedYoutubeIds: resolvedIdsJson.map(
         (key, value) => MapEntry(key, value.toString()),
       ),
@@ -347,6 +351,7 @@ class ConnectStateDelta {
   final List<GenericSong>?
   queue; // Full queue if changed; use snapshot for size changes
   final double? volume;
+  final double? playbackSpeed;
 
   const ConnectStateDelta({
     required this.deviceId,
@@ -360,6 +365,7 @@ class ConnectStateDelta {
     this.durationMs,
     this.queue,
     this.volume,
+    this.playbackSpeed,
   });
 
   Map<String, dynamic> toJson() => {
@@ -374,6 +380,7 @@ class ConnectStateDelta {
     if (durationMs != null) 'duration_ms': durationMs,
     if (queue != null) 'queue': queue!.map((t) => t.toJson()).toList(),
     if (volume != null) 'volume': volume,
+    if (playbackSpeed != null) 'playback_speed': playbackSpeed,
   };
 
   factory ConnectStateDelta.fromJson(Map<String, dynamic> json) {
@@ -392,6 +399,7 @@ class ConnectStateDelta {
           ?.map((item) => GenericSong.fromJson(item as Map<String, dynamic>))
           .toList(),
       volume: (json['volume'] as num?)?.toDouble(),
+      playbackSpeed: (json['playback_speed'] as num?)?.toDouble(),
     );
   }
 }

@@ -41,6 +41,7 @@ class ConnectSessionProvider extends ChangeNotifier
   static const String _cmdSkipPrevious = 'skip_previous';
   static const String _cmdToggleShuffle = 'toggle_shuffle';
   static const String _cmdToggleRepeat = 'toggle_repeat';
+  static const String _cmdSetPlaybackSpeed = 'set_playback_speed';
   static const String _cmdPlayQueueIndex = 'play_queue_index';
   static const String _cmdRemoveFromQueue = 'remove_from_queue';
   static const String _cmdClearQueue = 'clear_queue';
@@ -106,12 +107,19 @@ class ConnectSessionProvider extends ChangeNotifier
     if (elapsed.isNegative) {
       return _linkedPosition;
     }
-    return _linkedPosition + elapsed;
+    final scaled = Duration(
+      microseconds: (elapsed.inMicroseconds * _linkedPlaybackSpeed).round(),
+    );
+    return _linkedPosition + scaled;
   }
 
   bool _linkedIsPlaying = false;
   @override
   bool get linkedIsPlaying => _linkedIsPlaying;
+
+  double _linkedPlaybackSpeed = 1.0;
+  @override
+  double get linkedPlaybackSpeed => _linkedPlaybackSpeed;
 
   ConnectLinkMode _activeLinkMode = ConnectLinkMode.fullHandoff;
   ConnectLinkMode get activeLinkMode => _activeLinkMode;
@@ -760,6 +768,33 @@ class ConnectSessionProvider extends ChangeNotifier
       _sendLinkedCommand(_cmdToggleRepeat);
 
   @override
+  Future<void> sendSetPlaybackSpeedCommand(double speed) {
+    final clamped = speed.clamp(0.5, 2.0).toDouble();
+    return _sendLinkedCommand(
+      _cmdSetPlaybackSpeed,
+      payload: {'speed': clamped},
+    );
+  }
+
+  Future<void> requestSetPlaybackSpeed(double speed) async {
+    final clamped = speed.clamp(0.5, 2.0).toDouble();
+    final coordinator = _playbackCoordinator;
+    if (coordinator != null) {
+      await coordinator.setPlaybackSpeed(clamped);
+      return;
+    }
+
+    final audio = _audioHandler;
+    if (audio == null) return;
+    if (!isLinked) {
+      await audio.setPlaybackSpeed(clamped);
+      return;
+    }
+
+    await _requestCommand(_cmdSetPlaybackSpeed, payload: {'speed': clamped});
+  }
+
+  @override
   Future<void> sendPlayQueueIndexCommand(int index) =>
       _sendLinkedCommand(_cmdPlayQueueIndex, payload: {'index': index});
 
@@ -1349,6 +1384,7 @@ class ConnectSessionProvider extends ChangeNotifier
     _lastAckedSequence = -1;
     _linkedPosition = Duration.zero;
     _linkedIsPlaying = false;
+    _linkedPlaybackSpeed = 1.0;
     _linkedPositionUpdatedAt = null;
     if (!_disposed) {
       _linkedPositionNotifier.value = Duration.zero;
@@ -1710,6 +1746,11 @@ class ConnectSessionProvider extends ChangeNotifier
 
       // Host receives deltas from Target to update UI.
       final mergedPlaying = deltasync.delta.isPlaying ?? _linkedIsPlaying;
+      if (deltasync.delta.playbackSpeed != null) {
+        _linkedPlaybackSpeed = deltasync.delta.playbackSpeed!
+            .clamp(0.5, 2.0)
+            .toDouble();
+      }
       final mergedPosition = Duration(
         milliseconds:
             deltasync.delta.positionMs ?? _linkedPosition.inMilliseconds,
@@ -2038,6 +2079,11 @@ class ConnectSessionProvider extends ChangeNotifier
         isPlaying: sync.snapshot.isPlaying,
         position: Duration(milliseconds: sync.snapshot.positionMs),
       );
+      if (sync.snapshot.playbackSpeed != null) {
+        _linkedPlaybackSpeed = sync.snapshot.playbackSpeed!
+            .clamp(0.5, 2.0)
+            .toDouble();
+      }
       _sendTargetPlaybackPulse();
     } catch (_) {
       setError('Failed to apply snapshot from host device.');
@@ -2067,6 +2113,11 @@ class ConnectSessionProvider extends ChangeNotifier
     }
 
     applyResolvedYoutubeIds(sync.snapshot.resolvedYoutubeIds);
+    if (sync.snapshot.playbackSpeed != null) {
+      _linkedPlaybackSpeed = sync.snapshot.playbackSpeed!
+          .clamp(0.5, 2.0)
+          .toDouble();
+    }
     markLinkedPlaying(
       isPlaying: sync.snapshot.isPlaying,
       position: Duration(milliseconds: sync.snapshot.positionMs),
@@ -2134,6 +2185,7 @@ class ConnectSessionProvider extends ChangeNotifier
       repeatMode: delta.repeatMode ?? base.repeatMode,
       playbackContext: audio.playbackContext ?? base.playbackContext,
       volume: delta.volume ?? base.volume,
+      playbackSpeed: delta.playbackSpeed ?? base.playbackSpeed,
       resolvedYoutubeIds: base.resolvedYoutubeIds,
     );
     audio.applyPassiveConnectSnapshot(merged);
@@ -2220,6 +2272,7 @@ class ConnectSessionProvider extends ChangeNotifier
       audio.shuffleEnabled,
       audio.repeatMode,
       audio.volume,
+      audio.playbackSpeed,
     );
     final now = DateTime.now();
     final shouldSendSnapshot =
@@ -2246,6 +2299,7 @@ class ConnectSessionProvider extends ChangeNotifier
           repeatMode: audio.repeatMode.toJson(),
           durationMs: audio.duration.inMilliseconds,
           volume: audio.volume,
+          playbackSpeed: audio.playbackSpeed,
         ),
       );
     }

@@ -399,11 +399,21 @@ class _AppleDesktopModePanelState extends State<_AppleDesktopModePanel> {
               top: 0,
               // Just enough to avoid overlapping the lyrics scroll bar
               right: 16,
-              child: InlineDelayEditor(
-                lyricsCartridge: widget.lyricsCartridge,
-                trackId: widget.trackId!,
-                visible: _hovered,
-                liquidGlass: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LyricsShareButton(
+                    glassPill: true,
+                    visible: _hovered,
+                  ),
+                  const SizedBox(width: 6),
+                  InlineDelayEditor(
+                    lyricsCartridge: widget.lyricsCartridge,
+                    trackId: widget.trackId!,
+                    visible: _hovered,
+                    liquidGlass: true,
+                  ),
+                ],
               ),
             ),
         ],

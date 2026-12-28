@@ -15,6 +15,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
+import 'package:wisp/features/command_palette/command_palette_dialog.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -100,6 +101,10 @@ class _AppShellState extends State<AppShell> {
     if (event is! KeyDownEvent) return false;
 
     final logicalKey = event.logicalKey;
+    if (_handleCommandPaletteShortcut(logicalKey)) {
+      return true;
+    }
+
     if (_isDesktop && _handleZoomShortcut(logicalKey)) {
       return true;
     }
@@ -118,6 +123,10 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (logicalKey == LogicalKeyboardKey.escape) {
+      if (CommandPaletteDialog.isOpen) {
+        CommandPaletteDialog.close();
+        return true;
+      }
       if (_isDesktop && context.read<NavigationState>().leftSidebarExpanded) {
         context.read<NavigationState>().setLeftSidebarExpanded(false);
         return true;
@@ -152,6 +161,22 @@ class _AppShellState extends State<AppShell> {
     }
 
     return false;
+  }
+
+  bool _handleCommandPaletteShortcut(LogicalKeyboardKey logicalKey) {
+    final keyboard = HardwareKeyboard.instance;
+    final hasPrimaryModifier = Platform.isMacOS
+        ? keyboard.isMetaPressed &&
+              !keyboard.isControlPressed &&
+              !keyboard.isAltPressed
+        : keyboard.isControlPressed &&
+              !keyboard.isMetaPressed &&
+              !keyboard.isAltPressed;
+    if (!hasPrimaryModifier || logicalKey != LogicalKeyboardKey.keyK) {
+      return false;
+    }
+    unawaited(CommandPaletteDialog.toggle(context));
+    return true;
   }
 
   bool _handleZoomShortcut(LogicalKeyboardKey logicalKey) {

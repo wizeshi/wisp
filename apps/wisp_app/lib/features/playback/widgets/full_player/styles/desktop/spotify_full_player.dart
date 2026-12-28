@@ -23,6 +23,7 @@ import '../../components/clickable_artist_names.dart';
 import '../../components/cover_gradient_container.dart';
 import '../../components/desktop_lyrics_preview.dart';
 import '../../components/inline_delay_editor.dart';
+import 'package:wisp/features/playback/widgets/lyrics_share/lyrics_share_dialog.dart';
 import '../../components/mobile_artist_info_card.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
@@ -526,12 +527,22 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                       bottom: bottomBarHeight + 12,
                       child: ValueListenableBuilder<bool>(
                         valueListenable: controlsVisibleNotifier,
-                        builder: (context, controlsVisible, _) =>
+                        builder: (context, controlsVisible, _) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            LyricsShareButton(
+                              track: song,
+                              glassPill: true,
+                              visible: controlsVisible,
+                            ),
+                            const SizedBox(width: 6),
                             InlineDelayEditor(
                               lyricsCartridge: lyricsCartridge,
                               trackId: song.id,
                               visible: controlsVisible,
                             ),
+                          ],
+                        ),
                       ),
                     ),
                 ],

@@ -10,6 +10,7 @@ abstract class PlaybackTransport implements Listenable {
   bool get isHost;
   bool get isTarget;
   bool get linkedIsPlaying;
+  double get linkedPlaybackSpeed;
   Duration get linkedInterpolatedPosition;
   ValueListenable<Duration> get linkedPositionListenable;
 
@@ -20,6 +21,7 @@ abstract class PlaybackTransport implements Listenable {
   Future<void> sendSkipPreviousCommand();
   Future<void> sendToggleShuffleCommand();
   Future<void> sendToggleRepeatCommand();
+  Future<void> sendSetPlaybackSpeedCommand(double speed);
   Future<void> sendPlayQueueIndexCommand(int index);
   Future<void> sendRemoveFromQueueCommand(int index);
   Future<void> sendClearQueueCommand();

@@ -1268,18 +1268,37 @@ class JsMetadataSource extends MetadataCartridge {
     String trackId, {
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    if (trackId.isNotEmpty) {
+    final cleanArtistId = _cleanId(artistId);
+    final cleanTrackId = _cleanId(trackId);
+    if (cleanTrackId.isNotEmpty) {
       try {
-        final raw = await _invoke('getNpvArtistInfo', [
-          _cleanId(artistId),
-          _cleanId(trackId),
-        ]);
-        if (raw is Map) {
-          return GenericArtist.fromJson(Map<String, dynamic>.from(raw));
-        }
+        // Store under a dedicated cache type so partial NPV payloads never
+        // overwrite full Artist View cache entries (top tracks, albums, etc.).
+        return await _getWithCache<GenericArtist>(
+          type: 'npv_artist',
+          id: cleanArtistId,
+          policy: policy,
+          fetcher: () => _invoke('getNpvArtistInfo', [
+            cleanArtistId,
+            cleanTrackId,
+          ]),
+          toJson: (a) => a.toJson(),
+          fromJson: GenericArtist.fromJson,
+        );
       } catch (_) {}
     }
     return getArtistInfo(artistId, policy: policy);
+  }
+
+  /// Reads a cached Now Playing / canvas artist entry if present.
+  Future<GenericArtist?> getCachedNpvArtistInfo(String artistId) async {
+    final cleanId = _cleanId(artistId);
+    final cached = await _cache.readEntry(
+      cartridge: cartridgeId,
+      type: 'npv_artist',
+      id: cleanId,
+    );
+    return cached != null ? GenericArtist.fromJson(cached.payload) : null;
   }
 
   Future<void> checkAuthState() async {

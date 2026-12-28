@@ -740,6 +740,7 @@ LyricsResult removeEmptyLyricsLines(LyricsResult lyrics) {
           cartridge: lyrics.cartridge,
           customCartridgeName: lyrics.customCartridgeName,
           syncMode: lyrics.syncMode,
+          attribution: lyrics.attribution,
           lines: cleanedLines,
         );
   _nonEmptyLyricsCache[lyrics] = result;

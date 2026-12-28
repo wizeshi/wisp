@@ -16,6 +16,14 @@ import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/services/system/throttled_animation_clock.dart';
+import 'package:wisp_playback_engine/wisp_playback_engine.dart'
+    show
+        kEqualizerBandFrequencies,
+        kEqualizerMaxGainDb,
+        kEqualizerMinGainDb,
+        kMaxPlaybackRate,
+        kMinPlaybackRate,
+        normalizeEqualizerBands;
 
 enum BackgroundWidgetBehavior {
   pause,
@@ -96,6 +104,42 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
   static const _keyDiscordPresenceEnabled = 'discord_presence_enabled';
   static const _keyUiScalePercent = 'ui_scale_percent';
+  static const _keyEqualizerEnabled = 'equalizer_enabled';
+  static const _keyEqualizerBands = 'equalizer_bands';
+  static const _keyEqualizerPreset = 'equalizer_preset';
+  static const _keyLoudnessNormalizationEnabled =
+      'loudness_normalization_enabled';
+  static const _keyPlaybackSpeed = 'playback_speed';
+
+  static const bool _defaultEqualizerEnabled = false;
+  static const String _defaultEqualizerPreset = 'Flat';
+  static const bool _defaultLoudnessNormalizationEnabled = false;
+  static const double _defaultPlaybackSpeed = 1.0;
+
+  /// Preset gains (dB) matching the 5 standard bands:
+  /// `[60, 230, 910, 3600, 14000]` Hz.
+  static const Map<String, List<double>> equalizerPresets = {
+    'Flat': [0.0, 0.0, 0.0, 0.0, 0.0],
+    'Bass Boost': [6.0, 3.5, 0.0, 0.0, 0.0],
+    'Treble Boost': [0.0, 0.0, 0.0, 3.5, 6.0],
+    'Vocal': [-2.0, 1.0, 4.0, 2.5, -1.0],
+    'Rock': [4.5, 2.0, -1.0, 2.5, 4.5],
+    'Pop': [-1.0, 2.5, 4.0, 2.0, -0.5],
+    'Electronic': [5.0, 2.0, -1.5, 3.0, 5.0],
+    'Acoustic': [2.5, 1.0, 2.0, 3.0, 2.0],
+  };
+
+  static const List<String> equalizerPresetNames = [
+    'Flat',
+    'Bass Boost',
+    'Treble Boost',
+    'Vocal',
+    'Rock',
+    'Pop',
+    'Electronic',
+    'Acoustic',
+    'Custom',
+  ];
 
   static const bool _defaultAllowWriting = true;
   static const bool _defaultLanConnectEnabled = true;
@@ -217,6 +261,23 @@ class PreferencesProvider extends ChangeNotifier {
   int _uiScalePercent = kDefaultUiScalePercent;
   int get uiScalePercent => _uiScalePercent;
 
+  bool _equalizerEnabled = _defaultEqualizerEnabled;
+  bool get equalizerEnabled => _equalizerEnabled;
+
+  List<double> _equalizerBands = List<double>.unmodifiable(
+    List<double>.filled(kEqualizerBandFrequencies.length, 0.0),
+  );
+  List<double> get equalizerBands => _equalizerBands;
+
+  String _equalizerPreset = _defaultEqualizerPreset;
+  String get equalizerPreset => _equalizerPreset;
+
+  bool _loudnessNormalizationEnabled = _defaultLoudnessNormalizationEnabled;
+  bool get loudnessNormalizationEnabled => _loudnessNormalizationEnabled;
+
+  double _playbackSpeed = _defaultPlaybackSpeed;
+  double get playbackSpeed => _playbackSpeed;
+
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
 
@@ -305,6 +366,19 @@ class PreferencesProvider extends ChangeNotifier {
           _defaultDiscordPresenceEnabled;
       _uiScalePercent = normalizeUiScalePercent(
         prefs.getInt(_keyUiScalePercent),
+      );
+      _equalizerEnabled =
+          prefs.getBool(_keyEqualizerEnabled) ?? _defaultEqualizerEnabled;
+      _equalizerBands = List<double>.unmodifiable(
+        _decodeEqualizerBands(prefs.getStringList(_keyEqualizerBands)),
+      );
+      _equalizerPreset =
+          _normalizeEqualizerPreset(prefs.getString(_keyEqualizerPreset));
+      _loudnessNormalizationEnabled =
+          prefs.getBool(_keyLoudnessNormalizationEnabled) ??
+          _defaultLoudnessNormalizationEnabled;
+      _playbackSpeed = _clampPlaybackSpeed(
+        prefs.getDouble(_keyPlaybackSpeed) ?? _defaultPlaybackSpeed,
       );
       _trustedDevices = List.unmodifiable(
         _decodeTrustedDevices(prefs.getString(_keyTrustedDevices)),
@@ -697,6 +771,65 @@ class PreferencesProvider extends ChangeNotifier {
     }
   }
 
+  static Future<bool> isEqualizerEnabledStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_keyEqualizerEnabled) ?? _defaultEqualizerEnabled;
+    } catch (_) {
+      return _defaultEqualizerEnabled;
+    }
+  }
+
+  static Future<List<double>> getEqualizerBandsStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return _decodeEqualizerBands(prefs.getStringList(_keyEqualizerBands));
+    } catch (_) {
+      return List<double>.filled(kEqualizerBandFrequencies.length, 0.0);
+    }
+  }
+
+  static Future<bool> isLoudnessNormalizationEnabledStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_keyLoudnessNormalizationEnabled) ??
+          _defaultLoudnessNormalizationEnabled;
+    } catch (_) {
+      return _defaultLoudnessNormalizationEnabled;
+    }
+  }
+
+  static Future<double> getPlaybackSpeedStatic() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return _clampPlaybackSpeed(
+        prefs.getDouble(_keyPlaybackSpeed) ?? _defaultPlaybackSpeed,
+      );
+    } catch (_) {
+      return _defaultPlaybackSpeed;
+    }
+  }
+
+  static List<double> _decodeEqualizerBands(List<String>? raw) {
+    if (raw == null || raw.isEmpty) {
+      return List<double>.filled(kEqualizerBandFrequencies.length, 0.0);
+    }
+    final parsed = raw
+        .map((s) => double.tryParse(s) ?? 0.0)
+        .toList(growable: false);
+    return normalizeEqualizerBands(parsed);
+  }
+
+  static String _normalizeEqualizerPreset(String? raw) {
+    if (raw != null && equalizerPresetNames.contains(raw)) return raw;
+    return _defaultEqualizerPreset;
+  }
+
+  static double _clampPlaybackSpeed(double speed) {
+    if (!speed.isFinite) return _defaultPlaybackSpeed;
+    return speed.clamp(kMinPlaybackRate, kMaxPlaybackRate).toDouble();
+  }
+
   Future<void> _syncCartridgeMinVersionBypass(bool bypassActive) async {
     if (bypassActive) {
       await AuthSourceManager.instance.syncMinVersionBypass();
@@ -1013,6 +1146,98 @@ class PreferencesProvider extends ChangeNotifier {
   Future<void> stepUiScalePercent(int deltaSteps) async {
     final next = stepUiScalePercentValue(_uiScalePercent, deltaSteps);
     await setUiScalePercent(next);
+  }
+
+  Future<void> setEqualizerEnabled(bool enabled) async {
+    if (enabled == _equalizerEnabled) return;
+    _equalizerEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyEqualizerEnabled, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setEqualizerBands(List<double> bands, {String? preset}) async {
+    final normalized = List<double>.unmodifiable(
+      normalizeEqualizerBands(bands),
+    );
+    final nextPreset = preset != null
+        ? _normalizeEqualizerPreset(preset)
+        : _matchingEqualizerPreset(normalized);
+    var changed = nextPreset != _equalizerPreset;
+    if (!changed) {
+      for (var i = 0; i < normalized.length; i++) {
+        if (normalized[i] != _equalizerBands[i]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    _equalizerBands = normalized;
+    _equalizerPreset = nextPreset;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _keyEqualizerBands,
+        normalized
+            .map((v) => v.clamp(kEqualizerMinGainDb, kEqualizerMaxGainDb).toStringAsFixed(2))
+            .toList(growable: false),
+      );
+      await prefs.setString(_keyEqualizerPreset, nextPreset);
+    } catch (_) {}
+  }
+
+  Future<void> setEqualizerPreset(String preset) async {
+    final normalizedPreset = _normalizeEqualizerPreset(preset);
+    final values = equalizerPresets[normalizedPreset];
+    if (values != null) {
+      await setEqualizerBands(values, preset: normalizedPreset);
+    } else if (normalizedPreset != _equalizerPreset) {
+      _equalizerPreset = normalizedPreset;
+      notifyListeners();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_keyEqualizerPreset, normalizedPreset);
+      } catch (_) {}
+    }
+  }
+
+  static String _matchingEqualizerPreset(List<double> bands) {
+    for (final entry in equalizerPresets.entries) {
+      var matches = true;
+      for (var i = 0; i < entry.value.length; i++) {
+        if ((bands[i] - entry.value[i]).abs() > 0.05) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return entry.key;
+    }
+    return 'Custom';
+  }
+
+  Future<void> setLoudnessNormalizationEnabled(bool enabled) async {
+    if (enabled == _loudnessNormalizationEnabled) return;
+    _loudnessNormalizationEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyLoudnessNormalizationEnabled, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final normalized = _clampPlaybackSpeed(speed);
+    if (normalized == _playbackSpeed) return;
+    _playbackSpeed = normalized;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyPlaybackSpeed, normalized);
+    } catch (_) {}
   }
 
   Future<void> setFirstBootCompleted(bool value) async {

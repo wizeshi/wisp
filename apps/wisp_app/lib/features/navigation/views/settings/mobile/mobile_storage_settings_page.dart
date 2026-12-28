@@ -212,12 +212,6 @@ class MobileStorageSettingsPage extends StatelessWidget {
                   onChanged: cacheManager.setAutoCacheEnabled,
                 ),
                 MobileSettingsToggleTile(
-                  title: 'Wi-Fi only downloads',
-                  subtitle: 'Avoid using mobile data',
-                  value: cacheManager.wifiOnlyDownloads,
-                  onChanged: cacheManager.setWifiOnlyDownloads,
-                ),
-                MobileSettingsToggleTile(
                   title: 'Network-only mode',
                   subtitle: 'Stream only, disable caching',
                   value: cacheManager.networkOnlyMode,
