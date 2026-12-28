@@ -86,6 +86,14 @@ class _WindowedPositionNotifier extends ValueNotifier<int> {
   bool _discreteOnly = false;
   int _lastEdgeState = -2; // -1 = before, 0 = inside, 1 = after
 
+  LyricsLineLayoutMetrics? _pixelLayout;
+  List<LyricsWord>? _pixelWords;
+  int? _pixelLineEndMs;
+  double _pixelWidth = 0.0;
+  double _pixelHeight = 0.0;
+  double _pixelDpr = 1.0;
+  (int, int, bool, bool)? _lastQuantized;
+
   void configureBounds(int startMs, int endMs, {bool discreteOnly = false}) {
     if (_hasBounds &&
         _startMs == startMs &&
@@ -98,6 +106,32 @@ class _WindowedPositionNotifier extends ValueNotifier<int> {
     _discreteOnly = discreteOnly;
     _hasBounds = true;
     _lastEdgeState = -2;
+    _lastQuantized = null;
+  }
+
+  void configurePixelFilter({
+    required LyricsLineLayoutMetrics layout,
+    required List<LyricsWord> words,
+    required int? lineEndTimeMs,
+    required double width,
+    required double height,
+    required double devicePixelRatio,
+  }) {
+    if (identical(_pixelLayout, layout) &&
+        identical(_pixelWords, words) &&
+        _pixelLineEndMs == lineEndTimeMs &&
+        (_pixelWidth - width).abs() < 0.5 &&
+        (_pixelHeight - height).abs() < 0.5 &&
+        _pixelDpr == devicePixelRatio) {
+      return;
+    }
+    _pixelLayout = layout;
+    _pixelWords = words;
+    _pixelLineEndMs = lineEndTimeMs;
+    _pixelWidth = width;
+    _pixelHeight = height;
+    _pixelDpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+    _lastQuantized = null;
   }
 
   void updatePosition(int ms) {
@@ -108,6 +142,34 @@ class _WindowedPositionNotifier extends ValueNotifier<int> {
     final int state = ms < _startMs ? -1 : (ms >= _endMs ? 1 : 0);
     if ((state != 0 || _discreteOnly) && state == _lastEdgeState) {
       return;
+    }
+    if (state == 0 && !_discreteOnly) {
+      final layout = _pixelLayout;
+      final words = _pixelWords;
+      if (layout != null && words != null && _pixelWidth > 0) {
+        final geom = LyricsLineFillClipper.computeFillGeometry(
+          words: words,
+          lineEndTimeMs: _pixelLineEndMs,
+          positionMs: ms,
+          layout: layout,
+          width: _pixelWidth,
+          height: _pixelHeight,
+        );
+        final key = (
+          geom.activeLineIdx,
+          (geom.fillX * _pixelDpr).round(),
+          geom.fullReveal,
+          geom.empty,
+        );
+        if (state == _lastEdgeState && key == _lastQuantized) {
+          return;
+        }
+        _lastQuantized = key;
+      } else {
+        _lastQuantized = null;
+      }
+    } else {
+      _lastQuantized = null;
     }
     _lastEdgeState = state;
     value = ms;
@@ -462,6 +524,18 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
               textScaler: textScaler,
               maxWidth: effectiveMaxW,
             );
+            final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+            final layoutHeight = cachedLayout.lineBottoms.isNotEmpty
+                ? cachedLayout.lineBottoms.last
+                : 0.0;
+            _windowedNotifier.configurePixelFilter(
+              layout: cachedLayout,
+              words: widget.line.words,
+              lineEndTimeMs: widget.line.endTimeMs,
+              width: effectiveMaxW.isFinite ? effectiveMaxW : 0.0,
+              height: layoutHeight,
+              devicePixelRatio: dpr,
+            );
 
             return Stack(
               alignment: alignment,
@@ -475,6 +549,7 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
                   softWrap: effectiveSoftWrap,
                 ),
                 ClipPath(
+                  clipBehavior: Clip.hardEdge,
                   clipper: LyricsLineFillClipper(
                     lineContent: widget.line.content,
                     words: widget.line.words,
@@ -585,6 +660,7 @@ class _WordFillLyricsLineState extends State<WordFillLyricsLine>
                 softWrap: effectiveSoftWrap,
               ),
               ClipPath(
+                clipBehavior: Clip.hardEdge,
                 clipper: LyricsLineFillClipper(
                   lineContent: widget.line.content,
                   words: widget.line.words,

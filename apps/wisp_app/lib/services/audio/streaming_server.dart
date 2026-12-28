@@ -3321,8 +3321,7 @@ class _WasmCipherWorker {
 
     commandPort.listen((message) async {
       if (message == 'close') {
-        engine.dispose();
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await engine.disposeAsync();
         commandPort.close();
         return;
       }
@@ -3350,10 +3349,7 @@ class _WasmCipherWorker {
             engine.closeStream(streamId);
             replyPort.send((id, true, null));
           case 'close':
-            engine.dispose();
-            // Let flutter_rust_bridge finish its async module_id_dispose call
-            // before the worker isolate's ports are torn down.
-            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await engine.disposeAsync();
             replyPort.send((id, true, null));
             commandPort.close();
           default:

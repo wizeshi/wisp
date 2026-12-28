@@ -26,14 +26,13 @@ class PlayingWaveform extends StatefulWidget {
   State<PlayingWaveform> createState() => _PlayingWaveformState();
 }
 
-class _PlayingWaveformState extends State<PlayingWaveform>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+class _WaveformPhase {
+  double value = 0.0;
+}
 
-  bool _freezeWhenUnfocused = false;
-  BackgroundWidgetBehavior _backgroundBehavior = BackgroundWidgetBehavior.pause;
-  bool _throttleFocused = false;
-  bool _useThrottledClock = false;
+class _PlayingWaveformState extends State<PlayingWaveform> {
+  final _WaveformPhase _phase = _WaveformPhase();
+
   bool _tickerEnabled = true;
 
   static const _minHeightFactor = 0.25;
@@ -42,10 +41,6 @@ class _PlayingWaveformState extends State<PlayingWaveform>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.period);
-    if (widget.active) {
-      _controller.repeat();
-    }
     AppFocusService.instance.isFocused.addListener(_handleFocusChanged);
   }
 
@@ -55,58 +50,36 @@ class _PlayingWaveformState extends State<PlayingWaveform>
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
     if (tickerEnabled != _tickerEnabled) {
       _tickerEnabled = tickerEnabled;
-      _useThrottledClock = _computeUseThrottledClock();
-      _applyFocusState();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant PlayingWaveform oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) {
-      _applyFocusState();
     }
   }
 
   @override
   void dispose() {
     AppFocusService.instance.isFocused.removeListener(_handleFocusChanged);
-    _controller.dispose();
     super.dispose();
   }
 
   void _handleFocusChanged() {
     if (!mounted) return;
-    final nextUseClock = _computeUseThrottledClock();
-    if (nextUseClock != _useThrottledClock) {
-      setState(() => _useThrottledClock = nextUseClock);
-    }
-    _applyFocusState();
+    setState(() {});
   }
 
-  bool _computeUseThrottledClock() {
-    if (!_tickerEnabled || !widget.active) return false;
+  ThrottledAnimationClock? _resolveClock({
+    required bool freezeWhenUnfocused,
+    required BackgroundWidgetBehavior backgroundBehavior,
+    required bool throttleFocused,
+  }) {
+    if (!_tickerEnabled || !widget.active) return null;
     final focused = AppFocusService.instance.isFocused.value;
-    if (focused) return _throttleFocused;
-    return _freezeWhenUnfocused &&
-        _backgroundBehavior == BackgroundWidgetBehavior.throttle;
-  }
-
-  bool _computeShouldAnimateVsync() {
-    if (!_tickerEnabled || !widget.active) return false;
-    final focused = AppFocusService.instance.isFocused.value;
-    if (focused) return !_throttleFocused;
-    return !_freezeWhenUnfocused;
-  }
-
-  void _applyFocusState() {
-    if (_computeShouldAnimateVsync()) {
-      if (!_controller.isAnimating) {
-        _controller.repeat();
-      }
-    } else {
-      _controller.stop(canceled: false);
+    if (!focused && freezeWhenUnfocused) {
+      return backgroundBehavior == BackgroundWidgetBehavior.throttle
+          ? ThrottledAnimationClock.instance
+          : null;
     }
+    if (focused && throttleFocused) {
+      return ThrottledAnimationClock.instance;
+    }
+    return ThrottledAnimationClock.cap60;
   }
 
   @override
@@ -123,26 +96,17 @@ class _PlayingWaveformState extends State<PlayingWaveform>
         throttleFocused: prefs.throttleFocusedPlaybackAnimations,
       ),
     );
-    if (prefState.checked != _freezeWhenUnfocused ||
-        prefState.behavior != _backgroundBehavior ||
-        prefState.throttleFocused != _throttleFocused) {
-      _freezeWhenUnfocused = prefState.checked;
-      _backgroundBehavior = prefState.behavior;
-      _throttleFocused = prefState.throttleFocused;
-      _useThrottledClock = _computeUseThrottledClock();
-      _applyFocusState();
-    } else {
-      _useThrottledClock = _computeUseThrottledClock();
-    }
+
+    final clock = _resolveClock(
+      freezeWhenUnfocused: prefState.checked,
+      backgroundBehavior: prefState.behavior,
+      throttleFocused: prefState.throttleFocused,
+    );
 
     final minHeight = widget.size * _minHeightFactor;
     final maxHeight = widget.size * _maxHeightFactor;
     final barWidth = widget.size * 0.19;
     final spacing = widget.size * 0.125;
-
-    final Listenable repaint = _useThrottledClock
-        ? ThrottledAnimationClock.instance
-        : _controller;
 
     return RepaintBoundary(
       child: SizedBox(
@@ -150,9 +114,8 @@ class _PlayingWaveformState extends State<PlayingWaveform>
         height: widget.size,
         child: CustomPaint(
           painter: _PlayingWaveformPainter(
-            repaint: repaint,
-            controller: _controller,
-            useClock: _useThrottledClock,
+            clock: clock,
+            phase: _phase,
             periodUs: widget.period.inMicroseconds,
             color: widget.color,
             minHeight: minHeight,
@@ -167,9 +130,8 @@ class _PlayingWaveformState extends State<PlayingWaveform>
 }
 
 class _PlayingWaveformPainter extends CustomPainter {
-  final Listenable repaint;
-  final Animation<double> controller;
-  final bool useClock;
+  final ThrottledAnimationClock? clock;
+  final _WaveformPhase phase;
   final int periodUs;
   final Color color;
   final double minHeight;
@@ -180,23 +142,26 @@ class _PlayingWaveformPainter extends CustomPainter {
   static const _phases = [0.0, 1.4, 2.8];
 
   _PlayingWaveformPainter({
-    required this.repaint,
-    required this.controller,
-    required this.useClock,
+    required this.clock,
+    required this.phase,
     required this.periodUs,
     required this.color,
     required this.minHeight,
     required this.maxHeight,
     required this.barWidth,
     required this.spacing,
-  }) : super(repaint: repaint);
+  }) : super(repaint: clock);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final double normalized = useClock && periodUs > 0
-        ? (ThrottledAnimationClock.instance.elapsed.inMicroseconds % periodUs) /
-            periodUs
-        : controller.value;
+    final activeClock = clock;
+    final double normalized;
+    if (activeClock != null && periodUs > 0) {
+      normalized = (activeClock.elapsed.inMicroseconds % periodUs) / periodUs;
+      phase.value = normalized;
+    } else {
+      normalized = phase.value;
+    }
     final t = normalized * 2 * pi;
     final totalWidth =
         barWidth * _phases.length + spacing * (_phases.length - 1);
@@ -225,8 +190,7 @@ class _PlayingWaveformPainter extends CustomPainter {
         oldDelegate.maxHeight != maxHeight ||
         oldDelegate.barWidth != barWidth ||
         oldDelegate.spacing != spacing ||
-        oldDelegate.useClock != useClock ||
         oldDelegate.periodUs != periodUs ||
-        !identical(oldDelegate.repaint, repaint);
+        !identical(oldDelegate.clock, clock);
   }
 }

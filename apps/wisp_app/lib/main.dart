@@ -29,6 +29,8 @@ import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
+import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
+import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
 import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
@@ -44,6 +46,7 @@ import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
+import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
@@ -148,12 +151,15 @@ void main() async {
   // Initialize Discord Social SDK service (non-blocking across all platforms)
   unawaited(DiscordService.instance.initialize());
 
-  // Initialize auth source manager first, then metadata & lyrics in parallel.
+  // Initialize auth source manager first, then metadata, lyrics & scrobbling in parallel.
   await AuthSourceManager.instance.initialize();
   await Future.wait([
     MetadataSourceManager.instance.initialize(),
     LyricsSourceManager.instance.initialize(),
+    ScrobbleSourceManager.instance.initialize(),
+    HandoffSourceManager.instance.initialize(),
   ]);
+  await ScrobbleTrackerService.instance.initialize();
 
   // Defer non-critical startup work until after the first frame.
   binding.addPostFrameCallback((_) {
@@ -259,6 +265,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
     };
     _preferences.addListener(_onboardingPrefListener);
     DiscordService.instance.bindPreferences(_preferences);
+    ScrobbleTrackerService.instance.bind(
+      audioHandler: widget.audioHandler,
+      playbackCoordinator: widget.playbackCoordinator,
+      preferences: _preferences,
+    );
     _router = AppRouter.createRouter(
       appLinks: widget.appLinks,
       preferences: _preferences,
@@ -275,9 +286,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
       onExitRequested: _isDesktop ? _handleExitRequested : null,
       onPause: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+        unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
       },
       onHide: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+        unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
       },
     );
   }
@@ -387,6 +400,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
     await Future.wait([
       _safeStep(
+        'scrobbleFlush',
+        () => ScrobbleTrackerService.instance.flushOnLifecycle(),
+        timeout: const Duration(milliseconds: 1200),
+      ),
+      _safeStep(
         'audioHandler',
         () => widget.audioHandler.shutdown(),
         timeout: const Duration(milliseconds: 1500),
@@ -479,6 +497,18 @@ class _WispAppState extends State<WispApp> with WindowListener {
         'lyricsSourceManager',
         () => LyricsSourceManager.instance.dispose(),
       ),
+      _safeStep(
+        'scrobbleTracker',
+        () => ScrobbleTrackerService.instance.dispose(),
+      ),
+      _safeStep(
+        'scrobbleSourceManager',
+        () => ScrobbleSourceManager.instance.dispose(),
+      ),
+      _safeStep(
+        'handoffSourceManager',
+        () => HandoffSourceManager.instance.dispose(),
+      ),
     ]);
 
     await Future.wait([
@@ -512,6 +542,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
         ChangeNotifierProvider.value(value: AuthSourceManager.instance),
         ChangeNotifierProvider.value(value: AudioSourceManager.instance),
+        ChangeNotifierProvider.value(value: ScrobbleSourceManager.instance),
+        ChangeNotifierProvider.value(value: ScrobbleTrackerService.instance),
+        ChangeNotifierProvider.value(value: HandoffSourceManager.instance),
 
         ChangeNotifierProvider(create: (_) => LocalPlaylistState()),
 
@@ -577,10 +610,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
           },
         ),
 
-        ChangeNotifierProxyProvider3<
+        ChangeNotifierProxyProvider4<
           WispAudioHandler,
           PlaybackCoordinator,
           PreferencesProvider,
+          MetadataManager,
           ConnectSessionProvider
         >(
           create: (_) {
@@ -588,12 +622,14 @@ class _WispAppState extends State<WispApp> with WindowListener {
             _connectSession = provider;
             return provider;
           },
-          update: (_, audio, playback, preferences, connect) {
+          update: (_, audio, playback, preferences, metadata, connect) {
             final provider = connect ?? ConnectSessionProvider();
             _connectSession = provider;
             provider.bindPreferencesProvider(preferences);
             provider.bindAudioHandler(audio);
             provider.bindPlaybackCoordinator(playback);
+            provider.bindMetadataManager(metadata);
+            provider.bindHandoffSourceManager(HandoffSourceManager.instance);
             return provider;
           },
         ),

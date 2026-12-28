@@ -14,6 +14,7 @@ export interface CartridgeIndexEntry {
   icon?: string;
   minAppVersion?: string;
   capabilities?: string[];
+  supportedSources?: string[];
   permissions?: string[];
   dependencies?: unknown[];
   entry: string;
@@ -100,6 +101,7 @@ export function generateCartridgeIndex(
       ...(parsed.icon ? { icon: parsed.icon } : {}),
       ...(parsed.minAppVersion ? { minAppVersion: parsed.minAppVersion } : {}),
       ...(parsed.capabilities ? { capabilities: parsed.capabilities } : {}),
+      ...(parsed.supportedSources ? { supportedSources: parsed.supportedSources } : {}),
       ...(parsed.permissions ? { permissions: parsed.permissions } : {}),
       ...(parsed.dependencies ? { dependencies: parsed.dependencies } : {}),
       entry,

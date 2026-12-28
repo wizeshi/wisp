@@ -23,6 +23,11 @@ class SharedJsRuntime {
   Completer<void>? _initCompleter;
   DateTime? _lastCallbackPruneAt;
   static const Duration _callbackPruneInterval = Duration(seconds: 60);
+  final StreamController<Map<String, dynamic>> _handoffEventController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  Stream<Map<String, dynamic>> get onHandoffEvent =>
+      _handoffEventController.stream;
 
   bool isCartridgeLoaded(String cartridgeId, {String? type}) {
     final effectiveType = type?.trim().toLowerCase();
@@ -34,7 +39,9 @@ class SharedJsRuntime {
         _loadedCartridges.contains('audio/$cartridgeId') ||
         _loadedCartridges.contains('auth/$cartridgeId') ||
         _loadedCartridges.contains('lyrics/$cartridgeId') ||
-        _loadedCartridges.contains('metadata/$cartridgeId');
+        _loadedCartridges.contains('metadata/$cartridgeId') ||
+        _loadedCartridges.contains('scrobbling/$cartridgeId') ||
+        _loadedCartridges.contains('handoff/$cartridgeId');
   }
 
   JavascriptRuntime get runtime {
@@ -141,6 +148,34 @@ class SharedJsRuntime {
     // 6. Setup auth callback channel
     rt.onMessage('wisp_auth_result', (dynamic args) {
       _handleResultChannel('wisp_auth_result', args);
+      return '';
+    });
+
+    // 7. Setup scrobbling callback channel
+    rt.onMessage('wisp_scrobbling_result', (dynamic args) {
+      _handleResultChannel('wisp_scrobbling_result', args);
+      return '';
+    });
+
+    // 8. Setup handoff callback and event channels
+    rt.onMessage('wisp_handoff_result', (dynamic args) {
+      _handleResultChannel('wisp_handoff_result', args);
+      return '';
+    });
+
+    rt.onMessage('wisp_handoff_event', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args is Map
+                  ? args.cast<String, dynamic>()
+                  : const <String, dynamic>{});
+        if (!_handoffEventController.isClosed) {
+          _handoffEventController.add(map);
+        }
+      } catch (e) {
+        logger.e('[SharedJsRuntime] Error handling wisp_handoff_event: $e');
+      }
       return '';
     });
 
@@ -307,6 +342,68 @@ class SharedJsRuntime {
           }));
         }
       };
+
+      globalThis.__wisp_invoke_scrobbling = function(reqId, id, method, argsJson) {
+        try {
+          var args = typeof argsJson === 'string' ? JSON.parse(argsJson) : (argsJson || []);
+          var cartridge = globalThis.__wisp_resolve_cartridge('scrobbling', id);
+          var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
+          if (typeof fn !== 'function') {
+            sendMessage('wisp_scrobbling_result', JSON.stringify({
+              reqId: reqId,
+              error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
+            }));
+            return;
+          }
+          Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
+            sendMessage('wisp_scrobbling_result', JSON.stringify({
+              reqId: reqId,
+              result: result
+            }));
+          }).catch(function(err) {
+            sendMessage('wisp_scrobbling_result', JSON.stringify({
+              reqId: reqId,
+              error: String(err)
+            }));
+          });
+        } catch (e) {
+          sendMessage('wisp_scrobbling_result', JSON.stringify({
+            reqId: reqId,
+            error: String(e)
+          }));
+        }
+      };
+
+      globalThis.__wisp_invoke_handoff = function(reqId, id, method, argsJson) {
+        try {
+          var args = typeof argsJson === 'string' ? JSON.parse(argsJson) : (argsJson || []);
+          var cartridge = globalThis.__wisp_resolve_cartridge('handoff', id);
+          var fn = (cartridge && cartridge[method]) || (cartridge && cartridge.default && cartridge.default[method]);
+          if (typeof fn !== 'function') {
+            sendMessage('wisp_handoff_result', JSON.stringify({
+              reqId: reqId,
+              error: 'Method ' + method + ' on cartridge ' + id + ' is not a function'
+            }));
+            return;
+          }
+          Promise.resolve(fn.apply(cartridge || null, args)).then(function(result) {
+            sendMessage('wisp_handoff_result', JSON.stringify({
+              reqId: reqId,
+              result: result
+            }));
+          }).catch(function(err) {
+            sendMessage('wisp_handoff_result', JSON.stringify({
+              reqId: reqId,
+              error: String(err)
+            }));
+          });
+        } catch (e) {
+          sendMessage('wisp_handoff_result', JSON.stringify({
+            reqId: reqId,
+            error: String(e)
+          }));
+        }
+      };
     ''';
     final polyRes = rt.evaluate(globalPolyfills);
     _freeJsResultIfQuickJs(rt, polyRes);
@@ -410,6 +507,16 @@ class SharedJsRuntime {
           if (typeof login === 'function' && !finalExports.login) finalExports.login = login;
           if (typeof logout === 'function' && !finalExports.logout) finalExports.logout = logout;
           if (typeof isAuthenticated === 'function' && !finalExports.isAuthenticated) finalExports.isAuthenticated = isAuthenticated;
+          if (typeof scrobble === 'function' && !finalExports.scrobble) finalExports.scrobble = scrobble;
+          if (typeof updateNowPlaying === 'function' && !finalExports.updateNowPlaying) finalExports.updateNowPlaying = updateNowPlaying;
+          if (typeof isConfigured === 'function' && !finalExports.isConfigured) finalExports.isConfigured = isConfigured;
+          if (typeof start === 'function' && !finalExports.start) finalExports.start = start;
+          if (typeof stop === 'function' && !finalExports.stop) finalExports.stop = stop;
+          if (typeof refresh === 'function' && !finalExports.refresh) finalExports.refresh = refresh;
+          if (typeof publishLocalState === 'function' && !finalExports.publishLocalState) finalExports.publishLocalState = publishLocalState;
+          if (typeof transferTo === 'function' && !finalExports.transferTo) finalExports.transferTo = transferTo;
+          if (typeof sendCommand === 'function' && !finalExports.sendCommand) finalExports.sendCommand = sendCommand;
+          if (typeof setVolume === 'function' && !finalExports.setVolume) finalExports.setVolume = setVolume;
 
           globalThis.__wisp_cartridges = globalThis.__wisp_cartridges || {};
           globalThis.__wisp_cartridges[$encodedKey] = finalExports;
@@ -588,6 +695,28 @@ class SharedJsRuntime {
     return _invokeJs(
       'globalThis.__wisp_invoke_auth(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
       timeout: method == 'login' ? null : const Duration(seconds: 30),
+    );
+  }
+
+  Future<dynamic> invokeScrobbling(
+    String cartridgeId,
+    String method,
+    List<dynamic> args,
+  ) {
+    return _invokeJs(
+      'globalThis.__wisp_invoke_scrobbling(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
+  Future<dynamic> invokeHandoff(
+    String cartridgeId,
+    String method,
+    List<dynamic> args,
+  ) {
+    return _invokeJs(
+      'globalThis.__wisp_invoke_handoff(__REQ_ID__, ${jsonEncode(cartridgeId)}, ${jsonEncode(method)}, ${jsonEncode(args)});',
+      timeout: const Duration(seconds: 20),
     );
   }
 

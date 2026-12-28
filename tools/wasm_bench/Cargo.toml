@@ -1,0 +1,13 @@
+[package]
+name = "wasm_bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wasmtime_14 = { package = "wasmtime", version = "=14.0.4" }
+wasmi_031 = { package = "wasmi", version = "=0.31.2" }
+wasmi_2 = { package = "wasmi", version = "2.0" }
+playplay_wasm = { path = "../playplay_wasm" }
+
+[profile.release]
+opt-level = 3

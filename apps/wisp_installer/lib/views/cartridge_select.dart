@@ -40,6 +40,8 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
     ('audio', 'Audio'),
     ('lyrics', 'Lyrics'),
     ('auth', 'Auth'),
+    ('scrobbling', 'Scrobbling'),
+    ('handoff', 'Handoff'),
   ];
 
   @override
@@ -291,6 +293,8 @@ class _CartridgeCard extends StatelessWidget {
       'audio' => colors.isDark ? Colors.lightGreenAccent : Colors.green[700]!,
       'lyrics' => colors.isDark ? Colors.cyanAccent : Colors.teal[700]!,
       'auth' => colors.isDark ? Colors.amberAccent : Colors.amber[800]!,
+      'scrobbling' => colors.isDark ? Colors.indigoAccent : Colors.indigo[700]!,
+      'handoff' => colors.isDark ? Colors.lightBlueAccent : Colors.blue[700]!,
       _ => colors.textSecondary,
     };
   }
@@ -482,6 +486,8 @@ class _CartridgeAvatar extends StatelessWidget {
       'lyrics' => Icons.mic_rounded,
       'auth' => Icons.vpn_key_rounded,
       'audio' => Icons.graphic_eq_rounded,
+      'scrobbling' => Icons.history_rounded,
+      'handoff' => Icons.cast_connected_rounded,
       _ => Icons.album_rounded,
     };
   }

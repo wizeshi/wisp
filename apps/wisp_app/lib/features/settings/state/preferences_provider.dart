@@ -102,6 +102,8 @@ class PreferencesProvider extends ChangeNotifier {
   static const _keyCartridgeRepositories = 'cartridge_repositories_v1';
   static const _keyPreferredAudioQuality = 'preferred_audio_quality';
   static const _keyLanConnectEnabled = 'lan_connect_enabled';
+  static const _keyHandoffCartridgesEnabled = 'handoff_cartridges_enabled';
+  static const _keyScrobblingEnabled = 'scrobbling_enabled';
   static const _keyDiscordPresenceEnabled = 'discord_presence_enabled';
   static const _keyUiScalePercent = 'ui_scale_percent';
   static const _keyEqualizerEnabled = 'equalizer_enabled';
@@ -143,6 +145,8 @@ class PreferencesProvider extends ChangeNotifier {
 
   static const bool _defaultAllowWriting = true;
   static const bool _defaultLanConnectEnabled = true;
+  static const bool _defaultHandoffCartridgesEnabled = true;
+  static const bool _defaultScrobblingEnabled = true;
   static const bool _defaultDiscordPresenceEnabled = true;
   static const AudioQuality _defaultPreferredAudioQuality = AudioQuality.auto;
   static const bool _defaultGaplessPlaybackEnabled = true;
@@ -155,8 +159,8 @@ class PreferencesProvider extends ChangeNotifier {
   _defaultPausedBackgroundWidgetsEnabled = PausedBackgroundWidget.values;
   static const BackgroundWidgetBehavior _defaultBackgroundWidgetBehavior =
       BackgroundWidgetBehavior.pause;
-  static const bool _defaultThrottleFocusedPlaybackAnimations = false;
-  static const int _defaultThrottledAnimationFps = 24;
+  static const bool _defaultThrottleFocusedPlaybackAnimations = true;
+  static const int _defaultThrottledAnimationFps = 30;
   static const List<int> throttledAnimationFpsStops = [
     5,
     10,
@@ -254,6 +258,10 @@ class PreferencesProvider extends ChangeNotifier {
 
   bool _lanConnectEnabled = _defaultLanConnectEnabled;
   bool get lanConnectEnabled => _lanConnectEnabled;
+  bool _handoffCartridgesEnabled = _defaultHandoffCartridgesEnabled;
+  bool get handoffCartridgesEnabled => _handoffCartridgesEnabled;
+  bool _scrobblingEnabled = _defaultScrobblingEnabled;
+  bool get scrobblingEnabled => _scrobblingEnabled;
 
   bool _discordPresenceEnabled = _defaultDiscordPresenceEnabled;
   bool get discordPresenceEnabled => _discordPresenceEnabled;
@@ -361,6 +369,11 @@ class PreferencesProvider extends ChangeNotifier {
       _syncBypassMinAppVersion();
       _lanConnectEnabled =
           prefs.getBool(_keyLanConnectEnabled) ?? _defaultLanConnectEnabled;
+      _handoffCartridgesEnabled =
+          prefs.getBool(_keyHandoffCartridgesEnabled) ??
+          _defaultHandoffCartridgesEnabled;
+      _scrobblingEnabled =
+          prefs.getBool(_keyScrobblingEnabled) ?? _defaultScrobblingEnabled;
       _discordPresenceEnabled =
           prefs.getBool(_keyDiscordPresenceEnabled) ??
           _defaultDiscordPresenceEnabled;
@@ -1119,6 +1132,26 @@ class PreferencesProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyLanConnectEnabled, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setHandoffCartridgesEnabled(bool enabled) async {
+    if (enabled == _handoffCartridgesEnabled) return;
+    _handoffCartridgesEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyHandoffCartridgesEnabled, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setScrobblingEnabled(bool enabled) async {
+    if (enabled == _scrobblingEnabled) return;
+    _scrobblingEnabled = enabled;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyScrobblingEnabled, enabled);
     } catch (_) {}
   }
 

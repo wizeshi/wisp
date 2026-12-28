@@ -26,6 +26,8 @@ class CartridgeCatalogService {
     'audio',
     'lyrics',
     'auth',
+    'scrobbling',
+    'handoff',
   ];
 
   static String normalizeDependencyKey(String rawDependency) {

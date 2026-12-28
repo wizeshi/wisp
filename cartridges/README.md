@@ -16,6 +16,8 @@ The cartridge ecosystem is organized into four distinct categories, each with it
 | **Auth** | `cartridges/auth/` | [Auth Cartridges Documentation](auth/README.md) | Manages authentication, session vaults, and token renewal. Appears under **Settings -> ACCOUNTS**. |
 | **Metadata** | `cartridges/metadata/` | [Metadata Cartridges Documentation](metadata/README.md) | Supplies tracks, albums, artist catalogs, search, user libraries, home feed trays, and canvas visuals. |
 | **Lyrics** | `cartridges/lyrics/` | [Lyrics Cartridges Documentation](lyrics/README.md) | Normalizes lyrics into the universal **wisp Lyrics Format (WLF v1.0)** across word, line, and unsynced precision. |
+| **Scrobbling** | `cartridges/scrobbling/` | [Scrobbling Cartridges Documentation](scrobbling/README.md) | Reports listening history, now-playing activity, and presence concurrently to services like Spotify and ListenBrainz. |
+| **Handoff** | `cartridges/handoff/` | [Handoff Cartridges Documentation](handoff/README.md) | Integrates external remote playback clusters (such as Spotify Connect) into wisp's Handoff device picker and playback controls. |
 
 ---
 
@@ -40,6 +42,11 @@ Installed cartridges reside in the application support directory:
   │   ├── spicy-lyrics/
   │   └── spotify/
   └── metadata/
+      └── spotify/
+  └── scrobbling/
+      ├── listenbrainz/
+      └── spotify/
+  └── handoff/
       └── spotify/
 ```
 

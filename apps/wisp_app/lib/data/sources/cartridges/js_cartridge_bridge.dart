@@ -20,6 +20,7 @@ import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'auth_device_code_dialog.dart';
 import 'cartridge_tcp_bridge.dart';
+import 'cartridge_ws_bridge.dart';
 import 'auth_input_dialog.dart';
 import 'auth_webview_dialog.dart';
 import 'crypto_bridge_utils.dart';
@@ -130,6 +131,14 @@ Future<dynamic> _runDecryptEcdhAesGcmIsolate(Map<String, dynamic> params) {
   return Isolate.run(() => _decryptEcdhAesGcmWorker(params));
 }
 
+Future<Uint8List> _runBase64DecodeIsolate(String data) {
+  return Isolate.run(() => base64Decode(data));
+}
+
+Future<String> _runBase64EncodeIsolate(Uint8List bytes) {
+  return Isolate.run(() => base64Encode(bytes));
+}
+
 /// Configures and installs the standardized `wisp.*` host bridges into a JavaScript runtime.
 class JsCartridgeBridge {
   JsCartridgeBridge._();
@@ -139,11 +148,40 @@ class JsCartridgeBridge {
       Expando<Map<String, CartridgeSecurityPolicy>>('wispCartridgePolicies');
   static final Expando<bool> _strictScopingRuntimes =
       Expando<bool>('wispStrictScoping');
+  static const int maxGunzipBytes = 4 * 1024 * 1024;
   static final Expando<CartridgeTcpBridge> _runtimeTcpBridges =
       Expando<CartridgeTcpBridge>('wispTcpBridges');
+  static final Expando<CartridgeWebSocketBridge> _runtimeWsBridges =
+      Expando<CartridgeWebSocketBridge>('wispWsBridges');
+  static final Expando<Map<int, Timer>> _runtimeTimers =
+      Expando<Map<int, Timer>>('wispTimers');
 
   static CartridgeTcpBridge _getTcpBridge(JavascriptRuntime runtime) {
     return _runtimeTcpBridges[runtime] ??= CartridgeTcpBridge();
+  }
+
+  static CartridgeWebSocketBridge _getWsBridge(JavascriptRuntime runtime) {
+    return _runtimeWsBridges[runtime] ??= CartridgeWebSocketBridge();
+  }
+
+  static Map<int, Timer> _getTimers(JavascriptRuntime runtime) {
+    return _runtimeTimers[runtime] ??= <int, Timer>{};
+  }
+
+  static Uint8List _gunzipBounded(Uint8List compressed, {int maxBytes = maxGunzipBytes}) {
+    final builder = BytesBuilder(copy: false);
+    final outSink = ChunkedConversionSink<List<int>>.withCallback((chunks) {
+      for (final chunk in chunks) {
+        if (builder.length + chunk.length > maxBytes) {
+          throw RangeError('Gunzipped payload exceeds limit of $maxBytes bytes');
+        }
+        builder.add(chunk);
+      }
+    });
+    final decoderSink = gzip.decoder.startChunkedConversion(outSink);
+    decoderSink.add(compressed);
+    decoderSink.close();
+    return builder.takeBytes();
   }
 
   static String _generateCapabilityToken() {
@@ -171,12 +209,21 @@ class JsCartridgeBridge {
     final map = _runtimePolicies[runtime];
     map?.removeWhere((_, policy) => policy.cartridgeKey == cartridgeKey);
     _runtimeTcpBridges[runtime]?.closeAllForOwner(cartridgeKey);
+    _runtimeWsBridges[runtime]?.closeAllForOwner(cartridgeKey);
   }
 
   static void clearCapabilitiesForRuntime(JavascriptRuntime runtime) {
     _runtimePolicies[runtime]?.clear();
     _strictScopingRuntimes[runtime] = false;
     _runtimeTcpBridges[runtime]?.closeAll();
+    _runtimeWsBridges[runtime]?.closeAll();
+    final timers = _runtimeTimers[runtime];
+    if (timers != null) {
+      for (final timer in timers.values) {
+        timer.cancel();
+      }
+      timers.clear();
+    }
   }
 
   static CartridgeSecurityPolicy? _resolvePolicy(
@@ -283,6 +330,12 @@ class JsCartridgeBridge {
     AppHttpClient.instance.closeBridgeClient();
   }
 
+  static void _drainRuntimeJobs(JavascriptRuntime runtime) {
+    try {
+      while (runtime.executePendingJob() > 0) {}
+    } catch (_) {}
+  }
+
   static void resolveJsCallback(
     JavascriptRuntime runtime,
     int cbId,
@@ -298,9 +351,30 @@ class JsCartridgeBridge {
       if (runtime is QuickJsRuntime2) {
         JSRef.freeRecursive(res.rawResult);
       }
-      runtime.executePendingJob();
+      _drainRuntimeJobs(runtime);
     } catch (e) {
       logger.e('[JsCartridgeBridge] Error resolving callback $cbId: $e');
+    }
+  }
+
+  static void dispatchWsEvent(
+    JavascriptRuntime runtime,
+    int wsId,
+    Map<String, dynamic> event,
+  ) {
+    try {
+      final safeJsonLiteral = jsonEncode(event)
+          .replaceAll('\u2028', r'\u2028')
+          .replaceAll('\u2029', r'\u2029');
+      final res = runtime.evaluate(
+        'globalThis.__wisp_dispatch_ws_event && globalThis.__wisp_dispatch_ws_event($wsId, $safeJsonLiteral); undefined;',
+      );
+      if (runtime is QuickJsRuntime2) {
+        JSRef.freeRecursive(res.rawResult);
+      }
+      _drainRuntimeJobs(runtime);
+    } catch (e) {
+      logger.e('[JsCartridgeBridge] Error dispatching WS event for $wsId: $e');
     }
   }
 
@@ -459,7 +533,7 @@ class JsCartridgeBridge {
           request.headers.addAll(headers);
           if (bodyBase64 != null && bodyBase64.isNotEmpty) {
             request.bodyBytes = bodyBase64.length > 32768
-                ? await Isolate.run(() => base64Decode(bodyBase64))
+                ? await _runBase64DecodeIsolate(bodyBase64)
                 : base64Decode(bodyBase64);
           } else if (body != null) {
             request.body = body;
@@ -484,7 +558,7 @@ class JsCartridgeBridge {
           if (includeBase64) {
             final bytes = response.bodyBytes;
             encodedBodyBase64 = bytes.length > 32768
-                ? await Isolate.run(() => base64Encode(bytes))
+                ? await _runBase64EncodeIsolate(bytes)
                 : base64Encode(bytes);
           }
 
@@ -1147,6 +1221,37 @@ class JsCartridgeBridge {
       return '';
     });
 
+    runtime.onMessage('wisp_crypto_sha1_bytes', (dynamic args) {
+      int? cbId;
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        cbId = map['cbId'] as int?;
+        final dataB64 = map['dataBase64'] as String? ?? '';
+        final dataBytes = dataB64.isEmpty ? Uint8List(0) : base64Decode(dataB64);
+        final digest = CryptoBridgeUtils.sha1Bytes(dataBytes);
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final digestB64 = base64Encode(digest);
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'bytesBase64': digestB64,
+            }),
+          );
+        }
+      } catch (e) {
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+          );
+        }
+      }
+      return '';
+    });
+
     runtime.onMessage('wisp_crypto_hmac_sha1_bytes', (dynamic args) {
       int? cbId;
       try {
@@ -1209,6 +1314,233 @@ class JsCartridgeBridge {
             () => resolveJsCallback(runtime, targetCbId, {'error': err}),
           );
         }
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_crypto_gunzip', (dynamic args) {
+      int? cbId;
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        cbId = map['cbId'] as int?;
+        final dataB64 = map['dataBase64'] as String? ?? '';
+        final compressed =
+            dataB64.isEmpty ? Uint8List(0) : base64Decode(dataB64);
+        final decoded = _gunzipBounded(compressed);
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final decodedB64 = base64Encode(decoded);
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {
+              'bytesBase64': decodedB64,
+            }),
+          );
+        }
+      } catch (e) {
+        if (cbId != null) {
+          final targetCbId = cbId;
+          final err = e.toString();
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+          );
+        }
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_timer_set', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        final timerId = (map['timerId'] as num?)?.toInt();
+        final delayMs = ((map['delayMs'] as num?)?.toInt() ?? 0).clamp(0, 86400000);
+        if (timerId == null) return '';
+        final timers = _getTimers(runtime);
+        timers.remove(timerId)?.cancel();
+        timers[timerId] = Timer(Duration(milliseconds: delayMs), () {
+          timers.remove(timerId);
+          try {
+            final res = runtime.evaluate(
+              'globalThis.__wisp_fire_timer && globalThis.__wisp_fire_timer($timerId); undefined;',
+            );
+            if (runtime is QuickJsRuntime2) {
+              JSRef.freeRecursive(res.rawResult);
+            }
+            _drainRuntimeJobs(runtime);
+          } catch (e) {
+            logger.e('[JsCartridgeBridge] Error firing timer $timerId: $e');
+          }
+        });
+      } catch (e) {
+        logger.e('[JsCartridgeBridge] Error scheduling timer: $e');
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_timer_clear', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        final timerId = (map['timerId'] as num?)?.toInt();
+        if (timerId != null) {
+          _getTimers(runtime).remove(timerId)?.cancel();
+        }
+      } catch (_) {}
+      return '';
+    });
+
+    runtime.onMessage('wisp_ws_connect', (dynamic args) {
+      unawaited(() async {
+        int? cbId;
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          cbId = map['cbId'] as int?;
+          final authz =
+              _authorizePermission(runtime, map, 'websocket', cartridgeId);
+          if (authz.denialReason != null) {
+            logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+            if (cbId != null) {
+              resolveJsCallback(runtime, cbId, {'error': authz.denialReason});
+            }
+            return;
+          }
+          final url = map['url'] as String? ?? '';
+          final headers =
+              (map['headers'] as Map?)?.cast<String, String>() ?? const {};
+          final timeoutMs = ((map['timeoutMs'] as num?)?.toInt() ?? 15000)
+              .clamp(1000, 30000);
+          final targetCbId = cbId;
+          await _getWsBridge(runtime).connect(
+            ownerKey: authz.ownerKey!,
+            url: url,
+            headers: headers,
+            timeout: Duration(milliseconds: timeoutMs),
+            onConnected: (wsId) {
+              if (targetCbId != null) {
+                resolveJsCallback(runtime, targetCbId, {'wsId': wsId});
+              }
+            },
+            onEvent: (wsId, event) {
+              dispatchWsEvent(runtime, wsId, event);
+            },
+          );
+        } catch (e) {
+          if (cbId != null) {
+            resolveJsCallback(runtime, cbId, {'error': e.toString()});
+          }
+        }
+      }());
+      return '';
+    });
+
+    runtime.onMessage('wisp_ws_send', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        final cbId = map['cbId'] as int?;
+        final authz =
+            _authorizePermission(runtime, map, 'websocket', cartridgeId);
+        if (authz.denialReason != null) {
+          logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final reason = authz.denialReason;
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': reason}),
+            );
+          }
+          return '';
+        }
+        final wsId = (map['wsId'] as num?)?.toInt() ?? -1;
+        final data = map['data'] as String?;
+        final dataB64 = map['dataBase64'] as String?;
+        final bytes =
+            (dataB64 != null && dataB64.isNotEmpty) ? base64Decode(dataB64) : null;
+        _getWsBridge(runtime).send(
+          ownerKey: authz.ownerKey!,
+          wsId: wsId,
+          data: bytes == null ? data : null,
+          bytes: bytes,
+        );
+        if (cbId != null) {
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'success': true}),
+          );
+        }
+      } catch (e) {
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          final cbId = map['cbId'] as int?;
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final err = e.toString();
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+            );
+          }
+        } catch (_) {}
+      }
+      return '';
+    });
+
+    runtime.onMessage('wisp_ws_close', (dynamic args) {
+      try {
+        final map = args is String
+            ? jsonDecode(args) as Map<String, dynamic>
+            : (args as Map).cast<String, dynamic>();
+        final cbId = map['cbId'] as int?;
+        final authz =
+            _authorizePermission(runtime, map, 'websocket', cartridgeId);
+        if (authz.denialReason != null) {
+          logger.w('[JsCartridgeBridge] ${authz.denialReason}');
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final reason = authz.denialReason;
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': reason}),
+            );
+          }
+          return '';
+        }
+        final wsId = (map['wsId'] as num?)?.toInt() ?? -1;
+        final code = (map['code'] as num?)?.toInt();
+        final reason = map['reason'] as String?;
+        _getWsBridge(runtime).close(
+          ownerKey: authz.ownerKey!,
+          wsId: wsId,
+          code: code,
+          reason: reason,
+        );
+        if (cbId != null) {
+          final targetCbId = cbId;
+          scheduleMicrotask(
+            () => resolveJsCallback(runtime, targetCbId, {'success': true}),
+          );
+        }
+      } catch (e) {
+        try {
+          final map = args is String
+              ? jsonDecode(args) as Map<String, dynamic>
+              : (args as Map).cast<String, dynamic>();
+          final cbId = map['cbId'] as int?;
+          if (cbId != null) {
+            final targetCbId = cbId;
+            final err = e.toString();
+            scheduleMicrotask(
+              () => resolveJsCallback(runtime, targetCbId, {'error': err}),
+            );
+          }
+        } catch (_) {}
       }
       return '';
     });
@@ -1862,6 +2194,46 @@ class JsCartridgeBridge {
         return arr;
       };
 
+      globalThis.__wisp_timer_counter = globalThis.__wisp_timer_counter || 0;
+      globalThis.__wisp_timers = globalThis.__wisp_timers || {};
+      globalThis.__wisp_fire_timer = function(timerId) {
+        var fn = globalThis.__wisp_timers[timerId];
+        if (!fn) return;
+        delete globalThis.__wisp_timers[timerId];
+        try { fn(); } catch (e) { console.error('Error in setTimeout callback: ' + e); }
+      };
+      // Always override flutter_js's built-in setTimeout stub (which lacks
+      // clearTimeout, timer IDs, and microtask draining).
+      globalThis.setTimeout = function(fn, delayMs) {
+        if (typeof fn !== 'function') return 0;
+        var timerId = ++globalThis.__wisp_timer_counter;
+        globalThis.__wisp_timers[timerId] = fn;
+        sendMessage('wisp_timer_set', JSON.stringify({
+          timerId: timerId,
+          delayMs: Number(delayMs) || 0
+        }));
+        return timerId;
+      };
+      globalThis.clearTimeout = function(timerId) {
+        if (!timerId) return;
+        delete globalThis.__wisp_timers[timerId];
+        sendMessage('wisp_timer_clear', JSON.stringify({ timerId: Number(timerId) }));
+      };
+
+      globalThis.__wisp_ws_listeners = globalThis.__wisp_ws_listeners || {};
+      globalThis.__wisp_dispatch_ws_event = function(wsId, event) {
+        var evt = typeof event === 'string' ? JSON.parse(event) : event;
+        var list = globalThis.__wisp_ws_listeners[wsId];
+        if (!list) return;
+        var copy = list.slice();
+        for (var i = 0; i < copy.length; i++) {
+          try { copy[i](evt); } catch (e) { console.error('Error in ws listener: ' + e); }
+        }
+        if (evt && evt.type === 'close') {
+          delete globalThis.__wisp_ws_listeners[wsId];
+        }
+      };
+
       globalThis.wisp = {
         fetch: function(url, options) {
           return new Promise(function(resolve) {
@@ -2011,6 +2383,32 @@ class JsCartridgeBridge {
                 resolve(res ? res.hash : '');
               }, 60000);
               sendMessage('wisp_crypto_hmac_sha1', JSON.stringify({ cbId: cbId, key: key, data: data }));
+            });
+          },
+          sha1Bytes: function(data) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(globalThis.__wisp_b64_to_bytes(res ? res.bytesBase64 : ''));
+              }, 30000);
+              sendMessage('wisp_crypto_sha1_bytes', JSON.stringify({
+                cbId: cbId,
+                dataBase64: globalThis.__wisp_bytes_to_b64(data)
+              }));
+            });
+          },
+          gunzip: function(data) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(globalThis.__wisp_b64_to_bytes(res ? res.bytesBase64 : ''));
+              }, 30000);
+              sendMessage('wisp_crypto_gunzip', JSON.stringify({
+                cbId: cbId,
+                dataBase64: globalThis.__wisp_bytes_to_b64(data)
+              }));
             });
           },
           hmacSha1Bytes: function(key, data) {
@@ -2204,6 +2602,25 @@ class JsCartridgeBridge {
               return globalThis.wisp.net.close(socketId, capToken);
             }
           };
+          scope.ws = {
+            connect: function(url, options) {
+              return globalThis.wisp.ws.connect(url, options, capToken);
+            },
+            send: function(wsId, data) {
+              return globalThis.wisp.ws.send(wsId, data, capToken);
+            },
+            close: function(wsId, code, reason) {
+              return globalThis.wisp.ws.close(wsId, code, reason, capToken);
+            },
+            onEvent: function(wsId, listener) {
+              return globalThis.wisp.ws.onEvent(wsId, listener);
+            }
+          };
+          scope.handoff = {
+            emit: function(event) {
+              return globalThis.wisp.handoff.emit(cartridgeId, event);
+            }
+          };
           scope.auth = Object.create(globalThis.wisp.auth);
           scope.auth.getTokens = function(opts) {
             var nextOpts = Object.assign({}, opts || {});
@@ -2243,6 +2660,90 @@ class JsCartridgeBridge {
             return scope.auth.getTokens(Object.assign({ serviceId: serviceId || cartridgeId }, sId || {}));
           };
           return scope;
+        },
+
+        handoff: {
+          emit: function(cartridgeKey, event) {
+            sendMessage('wisp_handoff_event', JSON.stringify({
+              cartridgeKey: cartridgeKey || globalThis.__wisp_current_cartridge || '$cartridgeId',
+              event: event || null
+            }));
+          }
+        },
+
+        ws: {
+          connect: function(url, options, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              var opts = options || {};
+              var earlyListener = typeof opts.onEvent === 'function' ? opts.onEvent : null;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else {
+                  var wsId = res ? res.wsId : -1;
+                  if (earlyListener && wsId > 0) {
+                    globalThis.wisp.ws.onEvent(wsId, earlyListener);
+                  }
+                  resolve(wsId);
+                }
+              }, 45000);
+              sendMessage('wisp_ws_connect', JSON.stringify({
+                cbId: cbId,
+                url: String(url || ''),
+                headers: opts.headers || {},
+                timeoutMs: opts.timeoutMs || 15000,
+                __cap: capToken || null
+              }));
+            });
+          },
+          send: function(wsId, data, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(Boolean(res && res.success));
+              }, 30000);
+              var isBinary = typeof Uint8Array !== 'undefined' && data instanceof Uint8Array;
+              sendMessage('wisp_ws_send', JSON.stringify({
+                cbId: cbId,
+                wsId: Number(wsId),
+                data: isBinary ? null : String(data === undefined || data === null ? '' : data),
+                dataBase64: isBinary ? globalThis.__wisp_bytes_to_b64(data) : null,
+                __cap: capToken || null
+              }));
+            });
+          },
+          close: function(wsId, code, reason, capToken) {
+            return new Promise(function(resolve, reject) {
+              var cbId = ++globalThis.__wisp_callback_counter;
+              globalThis.__wisp_register_callback(cbId, function(res) {
+                if (res && res.error) reject(new Error(res.error));
+                else resolve(Boolean(res && res.success));
+              }, 30000);
+              sendMessage('wisp_ws_close', JSON.stringify({
+                cbId: cbId,
+                wsId: Number(wsId),
+                code: (code !== undefined && code !== null) ? Number(code) : null,
+                reason: (reason !== undefined && reason !== null) ? String(reason) : null,
+                __cap: capToken || null
+              }));
+            });
+          },
+          onEvent: function(wsId, listener) {
+            if (typeof listener !== 'function') return function() {};
+            var list = globalThis.__wisp_ws_listeners[wsId];
+            if (!list) {
+              list = [];
+              globalThis.__wisp_ws_listeners[wsId] = list;
+            }
+            list.push(listener);
+            return function() {
+              var cur = globalThis.__wisp_ws_listeners[wsId];
+              if (!cur) return;
+              var idx = cur.indexOf(listener);
+              if (idx >= 0) cur.splice(idx, 1);
+            };
+          }
         },
 
         net: {

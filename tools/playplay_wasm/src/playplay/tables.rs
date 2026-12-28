@@ -20,5 +20,5 @@ static TABLES: [u32; 28672] = load_tables();
 
 #[inline]
 pub fn table(address: u32, index: u32) -> u32 {
-    TABLES[((address - 0x5d6170) / 4 + index) as usize]
+    TABLES[((address - 0x5d6170) >> 2) as usize + (index & 0xff) as usize]
 }

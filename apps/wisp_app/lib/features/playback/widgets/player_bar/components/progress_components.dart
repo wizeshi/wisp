@@ -16,9 +16,22 @@ class _PlayerBarTopProgressBar extends StatefulWidget {
 
 class _PlayerBarTopProgressBarState
     extends State<_PlayerBarTopProgressBar> {
+  final ValueNotifier<bool> _interactingNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<double?> _hoverRelativeXNotifier =
+      ValueNotifier<double?>(null);
   bool _isHovering = false;
   bool _isDragging = false;
-  double? _hoverRelativeX;
+
+  @override
+  void dispose() {
+    _interactingNotifier.dispose();
+    _hoverRelativeXNotifier.dispose();
+    super.dispose();
+  }
+
+  void _syncInteracting() {
+    _interactingNotifier.value = _isHovering || _isDragging;
+  }
 
   void _seekTo(double relativeX, Duration duration) {
     final clamped = relativeX.clamp(0.0, 1.0);
@@ -58,41 +71,56 @@ class _PlayerBarTopProgressBarState
             fps: prefs.throttledAnimationFps,
           ),
         );
-        final useWrapper =
-            (prefState.checked || prefState.throttleFocused) &&
-            !_isHovering &&
-            !_isDragging;
 
         return RepaintBoundary(
-          child: ValueListenableBuilder<Duration>(
-            valueListenable: coordinator.effectivePositionListenable,
-            builder: (context, position, _) {
-              final data = _PositionData(
-                position: position,
-                bufferedPosition: player.bufferedPosition,
-                duration: meta.duration,
-                isLoading: meta.isLoading,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _interactingNotifier,
+            builder: (context, interacting, _) {
+              final useWrapper =
+                  (prefState.checked || prefState.throttleFocused) &&
+                  !interacting;
+
+              return ValueListenableBuilder<Duration>(
+                valueListenable: coordinator.effectivePositionListenable,
+                builder: (context, position, _) {
+                  final data = _PositionData(
+                    position: position,
+                    bufferedPosition: player.bufferedPosition,
+                    duration: meta.duration,
+                    isLoading: meta.isLoading,
+                  );
+
+                  if (useWrapper) {
+                    return FocusFreezeBuilder<_PositionData>(
+                      value: data,
+                      freezeWhenUnfocused: prefState.checked,
+                      throttledFps:
+                          prefState.behavior == BackgroundWidgetBehavior.throttle
+                          ? prefState.fps
+                          : null,
+                      throttleWhenFocused: prefState.throttleFocused,
+                      focusedThrottledFps: prefState.throttleFocused
+                          ? prefState.fps
+                          : null,
+                      builder: (context, frozenData) {
+                        return _buildBarContent(
+                          context,
+                          frozenData,
+                          activeColor,
+                          interacting,
+                        );
+                      },
+                    );
+                  }
+
+                  return _buildBarContent(
+                    context,
+                    data,
+                    activeColor,
+                    interacting,
+                  );
+                },
               );
-
-              if (useWrapper) {
-                return FocusFreezeBuilder<_PositionData>(
-                  value: data,
-                  freezeWhenUnfocused: prefState.checked,
-                  throttledFps:
-                      prefState.behavior == BackgroundWidgetBehavior.throttle
-                      ? prefState.fps
-                      : null,
-                  throttleWhenFocused: prefState.throttleFocused,
-                  focusedThrottledFps: prefState.throttleFocused
-                      ? prefState.fps
-                      : null,
-                  builder: (context, frozenData) {
-                    return _buildBarContent(context, frozenData, activeColor);
-                  },
-                );
-              }
-
-              return _buildBarContent(context, data, activeColor);
             },
           ),
         );
@@ -104,37 +132,39 @@ class _PlayerBarTopProgressBarState
     BuildContext context,
     _PositionData data,
     Color activeColor,
+    bool interacting,
   ) {
     final duration = data.duration;
     final position = data.position;
     final rawProgress = duration.inMilliseconds > 0
         ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
-    final progress = (_isDragging && _hoverRelativeX != null)
-        ? _hoverRelativeX!
-        : rawProgress;
     final bufferedProgress = duration.inMilliseconds > 0
         ? (data.bufferedPosition.inMilliseconds / duration.inMilliseconds)
               .clamp(0.0, 1.0)
         : 0.0;
 
     final colors = context.colors;
-    final barHeight = (_isHovering || _isDragging) ? 6.0 : 3.0;
+    final barHeight = interacting ? 6.0 : 3.0;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() {
+      onEnter: (_) {
+        _isHovering = true;
+        _syncInteracting();
+      },
+      onExit: (_) {
         _isHovering = false;
-        _hoverRelativeX = null;
-      }),
+        _hoverRelativeXNotifier.value = null;
+        _syncInteracting();
+      },
       onHover: (event) {
         final box = context.findRenderObject() as RenderBox?;
         if (box != null && box.size.width > 0) {
-          setState(() {
-            _hoverRelativeX = (event.localPosition.dx / box.size.width)
-                .clamp(0.0, 1.0);
-          });
+          _hoverRelativeXNotifier.value = (event.localPosition.dx /
+                  box.size.width)
+              .clamp(0.0, 1.0);
         }
       },
       child: GestureDetector(
@@ -151,36 +181,31 @@ class _PlayerBarTopProgressBarState
           final rel = (box != null && box.size.width > 0)
               ? (details.localPosition.dx / box.size.width).clamp(0.0, 1.0)
               : null;
-          setState(() {
-            _isDragging = true;
-            if (rel != null) _hoverRelativeX = rel;
-          });
+          _isDragging = true;
+          if (rel != null) _hoverRelativeXNotifier.value = rel;
+          _syncInteracting();
         },
         onHorizontalDragUpdate: (details) {
           final box = context.findRenderObject() as RenderBox?;
           if (box != null && box.size.width > 0) {
-            final rel = (details.localPosition.dx / box.size.width).clamp(
-              0.0,
-              1.0,
-            );
-            setState(() => _hoverRelativeX = rel);
+            _hoverRelativeXNotifier.value = (details.localPosition.dx /
+                    box.size.width)
+                .clamp(0.0, 1.0);
           }
         },
         onHorizontalDragEnd: (_) {
-          final targetRel = _hoverRelativeX;
-          setState(() {
-            _isDragging = false;
-            if (!_isHovering) _hoverRelativeX = null;
-          });
+          final targetRel = _hoverRelativeXNotifier.value;
+          _isDragging = false;
+          if (!_isHovering) _hoverRelativeXNotifier.value = null;
+          _syncInteracting();
           if (targetRel != null) {
             _seekTo(targetRel, duration);
           }
         },
         onHorizontalDragCancel: () {
-          setState(() {
-            _isDragging = false;
-            if (!_isHovering) _hoverRelativeX = null;
-          });
+          _isDragging = false;
+          if (!_isHovering) _hoverRelativeXNotifier.value = null;
+          _syncInteracting();
         },
         child: SizedBox(
           height: 14, // Generous interactive hit target along the top border
@@ -194,72 +219,83 @@ class _PlayerBarTopProgressBarState
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOutCubic,
                 builder: (context, animatedHeight, _) {
-                  return SizedBox(
-                    height: animatedHeight,
-                    width: double.infinity,
-                    child: CustomPaint(
-                      painter: _TopProgressBarPainter(
-                        progress: progress,
-                        bufferedProgress: bufferedProgress,
-                        trackColor: colors.borderSubtle,
-                        bufferedColor: colors.textPrimary.withValues(
-                          alpha: 0.22,
+                  return ValueListenableBuilder<double?>(
+                    valueListenable: _hoverRelativeXNotifier,
+                    builder: (context, hoverRelX, _) {
+                      final progress = (_isDragging && hoverRelX != null)
+                          ? hoverRelX
+                          : rawProgress;
+                      return SizedBox(
+                        height: animatedHeight,
+                        width: double.infinity,
+                        child: CustomPaint(
+                          painter: _TopProgressBarPainter(
+                            progress: progress,
+                            bufferedProgress: bufferedProgress,
+                            trackColor: colors.borderSubtle,
+                            bufferedColor: colors.textPrimary.withValues(
+                              alpha: 0.22,
+                            ),
+                            activeColor: activeColor,
+                            showGlow: interacting,
+                            devicePixelRatio: dpr,
+                          ),
                         ),
-                        activeColor: activeColor,
-                        showGlow: _isHovering || _isDragging,
-                        devicePixelRatio:
-                            MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
-                      ),
-                    ),
+                      );
+                    },
                   );
                 },
               ),
 
               // Hover scrub thumbnail tooltip
-              if ((_isHovering || _isDragging) &&
-                  _hoverRelativeX != null &&
-                  duration.inMilliseconds > 0)
-                Positioned(
-                  top: 10,
-                  left: (_hoverRelativeX! *
-                          (MediaQuery.sizeOf(context).width - 60))
-                      .clamp(8.0, MediaQuery.sizeOf(context).width - 68),
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: colors.borderSubtle,
-                          width: 0.6,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors.shadow,
-                            blurRadius: 4,
+              if (interacting && duration.inMilliseconds > 0)
+                ValueListenableBuilder<double?>(
+                  valueListenable: _hoverRelativeXNotifier,
+                  builder: (context, hoverRelX, _) {
+                    if (hoverRelX == null) return const SizedBox.shrink();
+                    final screenWidth = MediaQuery.sizeOf(context).width;
+                    return Positioned(
+                      top: 10,
+                      left: (hoverRelX * (screenWidth - 60))
+                          .clamp(8.0, screenWidth - 68),
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
                           ),
-                        ],
-                      ),
-                      child: Text(
-                        _formatDuration(
-                          Duration(
-                            milliseconds: (_hoverRelativeX! *
-                                    duration.inMilliseconds)
-                                .round(),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceElevated,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: colors.borderSubtle,
+                              width: 0.6,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: colors.shadow,
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            _formatDuration(
+                              Duration(
+                                milliseconds:
+                                    (hoverRelX * duration.inMilliseconds)
+                                        .round(),
+                              ),
+                            ),
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
             ],
           ),

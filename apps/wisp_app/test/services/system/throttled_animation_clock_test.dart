@@ -1,23 +1,42 @@
 // Copyright © 2026 wizeshi
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
 import 'package:wisp/services/system/throttled_animation_clock.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
+import 'package:wisp/shared/widgets/overlay/waveform.dart';
 
 void main() {
   setUp(() {
     ThrottledAnimationClock.instance.resetForTesting();
+    ThrottledAnimationClock.cap60.resetForTesting();
     AppFocusService.instance.isFocused.value = true;
   });
 
   tearDown(() {
     ThrottledAnimationClock.instance.resetForTesting();
+    ThrottledAnimationClock.cap60.resetForTesting();
     AppFocusService.instance.isFocused.value = true;
   });
 
   group('ThrottledAnimationClock', () {
+    test('defaults to 30 fps and cap60 runs at 60 fps with auto start/stop', () {
+      expect(ThrottledAnimationClock.defaultFps, equals(30));
+      expect(ThrottledAnimationClock.instance.fps, equals(30));
+      expect(ThrottledAnimationClock.cap60.fps, equals(60));
+      expect(ThrottledAnimationClock.cap60.isRunning, isFalse);
+
+      void listener() {}
+      ThrottledAnimationClock.cap60.addListener(listener);
+      expect(ThrottledAnimationClock.cap60.isRunning, isTrue);
+
+      ThrottledAnimationClock.cap60.removeListener(listener);
+      expect(ThrottledAnimationClock.cap60.isRunning, isFalse);
+    });
     test('auto-starts on first listener and auto-stops on last listener', () async {
       final clock = ThrottledAnimationClock.instance;
       expect(clock.isRunning, isFalse);
@@ -179,6 +198,57 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       expect(ThrottledAnimationClock.instance.isRunning, isFalse);
+    });
+  });
+
+  group('PlayingWaveform clock capping', () {
+    testWidgets('uses throttled clock when focused throttling is enabled and cap60 otherwise', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = PreferencesProvider();
+      await tester.pump();
+
+      expect(prefs.throttleFocusedPlaybackAnimations, isTrue);
+      expect(prefs.throttledAnimationFps, equals(30));
+
+      Widget buildWaveform({bool active = true}) {
+        return ChangeNotifierProvider<PreferencesProvider>.value(
+          value: prefs,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: PlayingWaveform(
+              color: Colors.white,
+              active: active,
+            ),
+          ),
+        );
+      }
+
+      // Focused + throttled (24 fps) -> uses instance, not cap60.
+      await prefs.setThrottledAnimationFps(24);
+      await tester.pumpWidget(buildWaveform());
+      expect(ThrottledAnimationClock.instance.fps, equals(24));
+      expect(ThrottledAnimationClock.instance.isRunning, isTrue);
+      expect(ThrottledAnimationClock.cap60.isRunning, isFalse);
+
+      // Focused + unthrottled -> capped at 60 fps via cap60, instance stopped.
+      await prefs.setThrottleFocusedPlaybackAnimations(false);
+      await tester.pump();
+      expect(ThrottledAnimationClock.instance.isRunning, isFalse);
+      expect(ThrottledAnimationClock.cap60.isRunning, isTrue);
+
+      // Inactive waveform -> both clocks stop.
+      await tester.pumpWidget(buildWaveform(active: false));
+      expect(ThrottledAnimationClock.instance.isRunning, isFalse);
+      expect(ThrottledAnimationClock.cap60.isRunning, isFalse);
+
+      // Re-activate then dispose -> both clocks stop cleanly.
+      await tester.pumpWidget(buildWaveform(active: true));
+      expect(ThrottledAnimationClock.cap60.isRunning, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(ThrottledAnimationClock.instance.isRunning, isFalse);
+      expect(ThrottledAnimationClock.cap60.isRunning, isFalse);
     });
   });
 }

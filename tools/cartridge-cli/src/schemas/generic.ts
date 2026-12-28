@@ -265,6 +265,19 @@ export const AuthSessionSchema = z
   .passthrough()
   .nullable();
 
+export const ScrobbleResultSchema = z.object({
+  ok: z.boolean(),
+  retryable: z.boolean().optional(),
+  status: z.number().optional(),
+  error: z.string().optional(),
+});
+
+export const HandoffResultSchema = z.object({
+  ok: z.boolean(),
+  status: z.number().optional(),
+  error: z.string().optional(),
+}).passthrough();
+
 export const ENDPOINT_SCHEMAS: Record<string, Record<string, z.ZodTypeAny>> = {
   metadata: {
     search: SearchResultsSchema,
@@ -295,6 +308,21 @@ export const ENDPOINT_SCHEMAS: Record<string, Record<string, z.ZodTypeAny>> = {
     getTokens: AuthSessionSchema,
     isPremium: z.boolean(),
     logout: z.boolean(),
+  },
+  scrobbling: {
+    isConfigured: z.boolean(),
+    updateNowPlaying: ScrobbleResultSchema,
+    scrobble: ScrobbleResultSchema,
+  },
+  handoff: {
+    isConfigured: z.boolean(),
+    start: HandoffResultSchema,
+    stop: HandoffResultSchema,
+    refresh: HandoffResultSchema,
+    publishLocalState: HandoffResultSchema,
+    transferTo: HandoffResultSchema,
+    sendCommand: HandoffResultSchema,
+    setVolume: HandoffResultSchema,
   },
 };
 

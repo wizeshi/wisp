@@ -22,6 +22,20 @@ export interface MockFixtureFile {
   endpoints?: Record<string, unknown[]>;
 }
 
+export interface CapturedFetchCall {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  bodyBase64?: string;
+}
+
+export interface CapturedWsSent {
+  wsId: number;
+  data?: string;
+  dataBase64?: string;
+}
+
 export interface QuickJSRunOptions {
   manifest: CartridgeManifest;
   code: string;
@@ -32,6 +46,11 @@ export interface QuickJSRunOptions {
   strictScoping?: boolean;
   logs?: string[];
   sharedSessionStore?: Map<string, Record<string, unknown>>;
+  onFetch?: (call: CapturedFetchCall) => void;
+  onHandoffEvent?: (event: unknown) => void;
+  onWsConnect?: (url: string, headers: Record<string, string>, wsId: number) => void;
+  onWsSend?: (sent: CapturedWsSent) => void;
+  onWsClose?: (wsId: number, code?: number, reason?: string) => void;
   authDelegate?: (
     serviceId: string,
     forceRefresh: boolean,
@@ -41,6 +60,7 @@ export interface QuickJSRunOptions {
 export interface LoadedCartridgeSandbox {
   exportedKeys: string[];
   invoke(endpoint: string, args?: unknown[]): Promise<unknown>;
+  emitWsEvent(wsId: number, event: Record<string, unknown>): void;
   dispose(): void;
 }
 
@@ -402,6 +422,24 @@ export async function loadCartridgeInQuickJS(
     const url = String(urlRaw ?? '');
     const opts = (optsRaw && typeof optsRaw === 'object' ? optsRaw : {}) as Record<string, unknown>;
     const method = String(opts.method ?? 'GET').toUpperCase();
+    const headers: Record<string, string> = {};
+    if (opts.headers && typeof opts.headers === 'object') {
+      for (const [k, v] of Object.entries(opts.headers as Record<string, unknown>)) {
+        headers[k] = String(v);
+      }
+    }
+    const bodyBase64 = typeof opts.bodyBase64 === 'string' ? opts.bodyBase64 : undefined;
+    const bodyStrArg =
+      !bodyBase64 && opts.body !== undefined && opts.body !== null
+        ? String(opts.body)
+        : undefined;
+    options.onFetch?.({
+      url,
+      method,
+      headers,
+      body: bodyStrArg,
+      bodyBase64,
+    });
     const mockMatch = matchMockFetch(options.mockFixtures?.mockFetch, url, method);
     if (mockMatch) {
       const bodyStr =
@@ -419,16 +457,10 @@ export async function loadCartridgeInQuickJS(
         `Network access disabled in mock test mode for URL: ${method} ${url}. Add a "mockFetch" rule or pass --live.`,
       );
     }
-    const headers: Record<string, string> = {};
-    if (opts.headers && typeof opts.headers === 'object') {
-      for (const [k, v] of Object.entries(opts.headers as Record<string, unknown>)) {
-        headers[k] = String(v);
-      }
-    }
     const res = await fetch(url, {
       method,
       headers,
-      body: opts.body !== undefined && opts.body !== null ? String(opts.body) : undefined,
+      body: bodyBase64 ? Buffer.from(bodyBase64, 'base64') : bodyStrArg,
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
@@ -541,6 +573,14 @@ export async function loadCartridgeInQuickJS(
   registerAsyncHostMethod(cryptoObj, 'sha1', async (input) => {
     return crypto.createHash('sha1').update(String(input ?? ''), 'utf8').digest('hex');
   });
+  registerAsyncHostMethod(cryptoObj, 'sha1BytesRaw', async (dataB64) => {
+    const buf = dataB64 ? Buffer.from(String(dataB64), 'base64') : Buffer.alloc(0);
+    return crypto.createHash('sha1').update(buf).digest('base64');
+  });
+  registerAsyncHostMethod(cryptoObj, 'gunzipRaw', async (dataB64) => {
+    const buf = dataB64 ? Buffer.from(String(dataB64), 'base64') : Buffer.alloc(0);
+    return gunzipSync(buf).toString('base64');
+  });
   registerAsyncHostMethod(cryptoObj, 'sha256', async (input) => {
     return crypto.createHash('sha256').update(String(input ?? ''), 'utf8').digest('hex');
   });
@@ -612,16 +652,78 @@ export async function loadCartridgeInQuickJS(
   ctx.setProp(wispObj, 'audio', audioObj);
   audioObj.dispose();
 
+  const handoffObj = ctx.newObject();
+  const emitHandoffFn = ctx.newFunction('emit', (eventHandle) => {
+    const evt = ctx.dump(eventHandle);
+    options.onHandoffEvent?.(evt);
+  });
+  ctx.setProp(handoffObj, 'emit', emitHandoffFn);
+  emitHandoffFn.dispose();
+  ctx.setProp(wispObj, 'handoff', handoffObj);
+  handoffObj.dispose();
+
+  let nextWsId = 1;
+  const wsObj = ctx.newObject();
+  registerAsyncHostMethod(wsObj, 'connectRaw', async (urlRaw, headersRaw) => {
+    const url = String(urlRaw ?? '');
+    const headers: Record<string, string> = {};
+    if (headersRaw && typeof headersRaw === 'object') {
+      for (const [k, v] of Object.entries(headersRaw as Record<string, unknown>)) {
+        headers[k] = String(v);
+      }
+    }
+    const wsId = nextWsId++;
+    options.onWsConnect?.(url, headers, wsId);
+    return wsId;
+  });
+  registerAsyncHostMethod(wsObj, 'sendRaw', async (wsIdRaw, dataRaw, dataB64Raw) => {
+    const wsId = Number(wsIdRaw ?? -1);
+    options.onWsSend?.({
+      wsId,
+      data: typeof dataRaw === 'string' ? dataRaw : undefined,
+      dataBase64: typeof dataB64Raw === 'string' ? dataB64Raw : undefined,
+    });
+    return true;
+  });
+  registerAsyncHostMethod(wsObj, 'closeRaw', async (wsIdRaw, codeRaw, reasonRaw) => {
+    const wsId = Number(wsIdRaw ?? -1);
+    const code = typeof codeRaw === 'number' ? codeRaw : undefined;
+    const reason = typeof reasonRaw === 'string' ? reasonRaw : undefined;
+    options.onWsClose?.(wsId, code, reason);
+    return true;
+  });
+  ctx.setProp(wispObj, 'ws', wsObj);
+  wsObj.dispose();
+
   ctx.setProp(ctx.global, 'wisp', wispObj);
   wispObj.dispose();
 
-  // Add ergonomic JS wrappers around wisp.fetch and wisp.service.withRefreshLock
+  // Add ergonomic JS wrappers around wisp.fetch, wisp.crypto.sha1Bytes, and wisp.service.withRefreshLock
   unwrapEval(
     `
     (function() {
+      function bytesToB64(input) {
+        if (!input) return '';
+        var bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+        var parts = [];
+        for (var i = 0; i < bytes.length; i++) parts.push(String.fromCharCode(bytes[i] & 0xff));
+        return btoa(parts.join(''));
+      }
+      function b64ToBytes(b64) {
+        if (!b64) return new Uint8Array(0);
+        var bin = atob(b64);
+        var out = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
+        return out;
+      }
       const rawFetch = wisp.fetch;
       wisp.fetch = async function(url, options) {
-        const res = await rawFetch(url, options || {});
+        const opts = Object.assign({}, options || {});
+        if (opts.body instanceof Uint8Array || ArrayBuffer.isView(opts.body)) {
+          opts.bodyBase64 = bytesToB64(new Uint8Array(opts.body.buffer, opts.body.byteOffset, opts.body.byteLength));
+          delete opts.body;
+        }
+        const res = await rawFetch(url, opts);
         return {
           status: res.status,
           ok: res.ok,
@@ -630,6 +732,64 @@ export async function loadCartridgeInQuickJS(
           text() { return res.body || ''; },
           json() { return JSON.parse(res.body || 'null'); },
         };
+      };
+      const rawSha1Bytes = wisp.crypto.sha1BytesRaw;
+      wisp.crypto.sha1Bytes = async function(data) {
+        const b64 = typeof data === 'string'
+          ? btoa(unescape(encodeURIComponent(data)))
+          : bytesToB64(data);
+        const digestB64 = await rawSha1Bytes(b64);
+        return b64ToBytes(digestB64);
+      };
+      const rawGunzip = wisp.crypto.gunzipRaw;
+      wisp.crypto.gunzip = async function(data) {
+        const b64 = typeof data === 'string' ? data : bytesToB64(data);
+        const outB64 = await rawGunzip(b64);
+        return b64ToBytes(outB64);
+      };
+      globalThis.__wisp_ws_listeners = {};
+      globalThis.__wisp_dispatch_ws_event = function(wsId, evt) {
+        const list = globalThis.__wisp_ws_listeners[wsId];
+        if (!list) return;
+        for (const fn of list.slice()) {
+          try { fn(evt); } catch (e) { console.error('ws listener error: ' + e); }
+        }
+        if (evt && evt.type === 'close') {
+          delete globalThis.__wisp_ws_listeners[wsId];
+        }
+      };
+      const rawWsConnect = wisp.ws.connectRaw;
+      const rawWsSend = wisp.ws.sendRaw;
+      const rawWsClose = wisp.ws.closeRaw;
+      wisp.ws.onEvent = function(wsId, listener) {
+        if (typeof listener !== 'function') return function() {};
+        const list = globalThis.__wisp_ws_listeners[wsId] || (globalThis.__wisp_ws_listeners[wsId] = []);
+        list.push(listener);
+        return function() {
+          const cur = globalThis.__wisp_ws_listeners[wsId];
+          if (!cur) return;
+          const idx = cur.indexOf(listener);
+          if (idx >= 0) cur.splice(idx, 1);
+        };
+      };
+      wisp.ws.connect = async function(url, options) {
+        const opts = options || {};
+        const wsId = await rawWsConnect(String(url || ''), opts.headers || {});
+        if (typeof opts.onEvent === 'function' && wsId > 0) {
+          wisp.ws.onEvent(wsId, opts.onEvent);
+        }
+        return wsId;
+      };
+      wisp.ws.send = async function(wsId, data) {
+        const isBinary = data instanceof Uint8Array || ArrayBuffer.isView(data);
+        if (isBinary) {
+          const b64 = bytesToB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+          return await rawWsSend(Number(wsId), null, b64);
+        }
+        return await rawWsSend(Number(wsId), String(data ?? ''), null);
+      };
+      wisp.ws.close = async function(wsId, code, reason) {
+        return await rawWsClose(Number(wsId), code ?? null, reason ?? null);
       };
       wisp.service.withRefreshLock = async function(_serviceId, fn) {
         return await fn();
@@ -743,9 +903,19 @@ export async function loadCartridgeInQuickJS(
     });
   }
 
+  function emitWsEvent(wsId: number, event: Record<string, unknown>) {
+    if (disposed) return;
+    const json = JSON.stringify(event);
+    unwrapEval(
+      `globalThis.__wisp_dispatch_ws_event(${Number(wsId)}, ${json});`,
+      'ws-event.js',
+    ).dispose();
+  }
+
   return {
     exportedKeys,
     invoke,
+    emitWsEvent,
     dispose() {
       if (disposed) return;
       disposed = true;

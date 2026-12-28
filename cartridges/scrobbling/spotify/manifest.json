@@ -1,0 +1,19 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "version": "1.0.0",
+  "type": "scrobbling",
+  "entry": "index.js",
+  "author": "wisp",
+  "description": "Reports listening history, stream stats, and listening-activity presence to Spotify.",
+  "service": "spotify",
+  "dependencies": ["auth/spotify"],
+  "capabilities": ["scrobble", "presence", "play_history"],
+  "supportedSources": ["spotify"],
+  "permissions": ["network"],
+  "files": [
+    "manifest.json",
+    "index.js",
+    "icon.svg"
+  ]
+}

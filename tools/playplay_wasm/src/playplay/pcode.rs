@@ -4,9 +4,87 @@
 //! `internal/spotifyclean/native` (CC BY-NC-SA 4.0, Spotify 1.3.12.2781).
 
 use flate2::read::GzDecoder;
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::sync::{Arc, OnceLock};
+
+/// Fast non-cryptographic FxHash for integer page keys inside the VM.
+#[derive(Clone, Copy, Default)]
+pub(super) struct FxBuildHasher;
+
+pub(super) struct FxHasher {
+    hash: u64,
+}
+
+const FX_SEED: u64 = 0x517cc1b727220a95;
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> Self::Hasher {
+        FxHasher { hash: 0 }
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.hash = (self.hash.rotate_left(5) ^ (b as u64)).wrapping_mul(FX_SEED);
+        }
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ i).wrapping_mul(FX_SEED);
+    }
+}
+
+const MASK64: [u64; 9] = [
+    0,
+    0xff,
+    0xffff,
+    0xff_ffff,
+    0xffff_ffff,
+    0xff_ffff_ffff,
+    0xffff_ffff_ffff,
+    0xff_ffff_ffff_ffff,
+    u64::MAX,
+];
+
+const MASK128: [u128; 17] = [
+    0,
+    0xff,
+    0xffff,
+    0xff_ffff,
+    0xffff_ffff,
+    0xff_ffff_ffff,
+    0xffff_ffff_ffff,
+    0xff_ffff_ffff_ffff,
+    0xffff_ffff_ffff_ffff,
+    0xff_ffff_ffff_ffff_ffff,
+    0xffff_ffff_ffff_ffff_ffff,
+    0xff_ffff_ffff_ffff_ffff_ffff,
+    0xffff_ffff_ffff_ffff_ffff_ffff,
+    0xff_ffff_ffff_ffff_ffff_ffff_ffff,
+    0xffff_ffff_ffff_ffff_ffff_ffff_ffff,
+    0xff_ffff_ffff_ffff_ffff_ffff_ffff_ffff,
+    u128::MAX,
+];
+
+const TLB_SIZE: usize = 16;
+const TLB_MASK: usize = TLB_SIZE - 1;
+const PC_CACHE_SIZE: usize = 4096;
+const PC_CACHE_MASK: usize = PC_CACHE_SIZE - 1;
+static ZERO_PAGE: [u8; K_PAGE as usize] = [0u8; K_PAGE as usize];
 
 const K_IMAGE_HEAP: u64 = 0x4000_0000;
 const K_HEAP_SIZE: u64 = 0x0100_0000;
@@ -44,22 +122,36 @@ const SPACE_UNIQUE: u8 = 4;
 
 #[inline]
 fn mask(size: u8) -> u128 {
-    if size >= 16 {
-        u128::MAX
-    } else if size == 0 {
-        0
-    } else {
-        (1u128 << (size as u32 * 8)) - 1
+    MASK128[(size as usize).min(16)]
+}
+
+#[inline]
+fn mask64(size: u8) -> u64 {
+    MASK64[(size as usize).min(8)]
+}
+
+#[inline]
+fn signed_u64(value: u64, size: u8) -> i64 {
+    if size == 0 {
+        return 0;
     }
+    if size >= 8 {
+        return value as i64;
+    }
+    let shift = 64 - (size as u32 * 8);
+    ((value << shift) as i64) >> shift
 }
 
 #[inline]
 fn signed_value(value: u128, size: u8) -> i128 {
-    let mut v = value;
-    if size < 16 && size > 0 && (v & (1u128 << (size as u32 * 8 - 1))) != 0 {
-        v |= !mask(size);
+    if size == 0 {
+        return 0;
     }
-    v as i128
+    if size >= 16 {
+        return value as i128;
+    }
+    let shift = 128 - (size as u32 * 8);
+    ((value << shift) as i128) >> shift
 }
 
 #[inline]
@@ -167,13 +259,17 @@ fn float2float_bits(a: u128, from: u8, to: u8) -> u128 {
     (f64::from_bits(x) as f32).to_bits() as u128
 }
 
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Varnode {
     space: u8,
     size: u8,
+    _pad: u16,
+    compact_offset: u32,
     offset: u64,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Default)]
 struct Operation {
     opcode: u8,
@@ -181,42 +277,72 @@ struct Operation {
     inputs: [Varnode; 3],
 }
 
+#[repr(C)]
 #[derive(Clone, Copy)]
 struct Instruction {
-    address: u64,
+    rel_address: u32,
     ops_start: u32,
     ops_count: u16,
     size: u8,
+    _pad: u8,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy)]
 struct PackedOperation {
     opcode: u8,
-    nodes: [u16; 4],
+    _pad: u8,
+    // For opcode == 2 (STORE): [input2, input0, input1] (STORE has no output).
+    // For all other opcodes:   [output, input0, input1] (no other opcode reads input2).
+    nodes: [u16; 3],
 }
 
 struct Program {
+    base_address: u64,
+    unique_size: usize,
     instructions: Vec<Instruction>,
     operations: Vec<PackedOperation>,
     // The bundled program repeats just 29,021 distinct nodes across 1.8M operations.
     nodes: Vec<Varnode>,
+    #[cfg(test)]
+    extra_input2: Vec<(usize, u16)>,
 }
 
 impl Program {
+    #[cfg(test)]
     #[inline]
     fn operation(&self, index: usize) -> Operation {
         let op = &self.operations[index];
         let node = |slot: usize| self.nodes[op.nodes[slot] as usize];
-        Operation {
-            opcode: op.opcode,
-            output: node(0),
-            inputs: [node(1), node(2), node(3)],
+        if op.opcode == 2 {
+            Operation {
+                opcode: op.opcode,
+                output: Varnode::default(),
+                inputs: [node(1), node(2), node(0)],
+            }
+        } else {
+            let input2 = if op.opcode == 41 {
+                self.extra_input2
+                    .binary_search_by_key(&index, |(i, _)| *i)
+                    .ok()
+                    .map(|pos| self.nodes[self.extra_input2[pos].1 as usize])
+                    .unwrap_or_default()
+            } else {
+                Varnode::default()
+            };
+            Operation {
+                opcode: op.opcode,
+                output: node(0),
+                inputs: [node(1), node(2), input2],
+            }
         }
     }
 
     #[inline]
     fn find(&self, pc: u64) -> Option<usize> {
+        let rel = u32::try_from(pc.checked_sub(self.base_address)?).ok()?;
         self.instructions
-            .binary_search_by_key(&pc, |instruction| instruction.address)
+            .binary_search_by_key(&rel, |instruction| instruction.rel_address)
             .ok()
     }
 }
@@ -331,7 +457,13 @@ impl NodeIds {
                     return Err(format!("invalid operand: space={space} size={size}"));
                 }
                 let next = u16::try_from(nodes.len()).map_err(|_| "too many distinct operands")?;
-                nodes.push(Varnode { space, size, offset });
+                nodes.push(Varnode {
+                    space,
+                    size,
+                    _pad: 0,
+                    compact_offset: 0,
+                    offset,
+                });
                 self.keys[slot] = *key;
                 self.ids[slot] = next;
                 return Ok(next);
@@ -359,8 +491,11 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
     let mut operations = Vec::with_capacity(operation_count);
     let mut nodes = Vec::with_capacity(30_000);
     nodes.push(Varnode::default());
+    #[cfg(test)]
+    let mut extra_input2: Vec<(usize, u16)> = Vec::new();
     let mut ids = NodeIds::new();
     ids.insert([0u8; 10], 0);
+    let mut base_address = 0u64;
     let mut previous: Option<u64> = None;
     for index in 0..instruction_count {
         let raw = input.take(13)?;
@@ -376,7 +511,12 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
         if previous.is_some_and(|last| address <= last) {
             return Err(format!("unsorted or duplicate instruction address {address:#x}"));
         }
+        if previous.is_none() {
+            base_address = address;
+        }
         previous = Some(address);
+        let rel_address = u32::try_from(address - base_address)
+            .map_err(|_| format!("instruction address span exceeds u32 at {address:#x}"))?;
         let ops_start = operations.len() as u32;
         for _ in 0..ops_count {
             let (opcode, inputs);
@@ -388,22 +528,41 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
             if opcode > 49 || inputs > 3 {
                 return Err("invalid operation".into());
             }
+            if !matches!(opcode, 2 | 41) && inputs > 2 {
+                return Err(format!(
+                    "unexpected 3rd input on non-STORE opcode {opcode}"
+                ));
+            }
             let operands = input.take(10 * (inputs as usize + 1))?;
-            let mut packed = PackedOperation {
-                opcode,
-                nodes: [0; 4],
-            };
-            for (slot, id) in packed.nodes[..=inputs as usize].iter_mut().enumerate() {
+            let mut raw_ids = [0u16; 4];
+            for (slot, id) in raw_ids[..=inputs as usize].iter_mut().enumerate() {
                 let key: [u8; 10] = operands[slot * 10..slot * 10 + 10].try_into().unwrap();
                 *id = ids.intern(&key, &mut nodes)?;
             }
-            operations.push(packed);
+            let packed_nodes = if opcode == 2 {
+                if raw_ids[0] != 0 {
+                    return Err("STORE operation unexpectedly has an output operand".into());
+                }
+                [raw_ids[3], raw_ids[1], raw_ids[2]]
+            } else {
+                #[cfg(test)]
+                if opcode == 41 && inputs == 3 {
+                    extra_input2.push((operations.len(), raw_ids[3]));
+                }
+                [raw_ids[0], raw_ids[1], raw_ids[2]]
+            };
+            operations.push(PackedOperation {
+                opcode,
+                _pad: 0,
+                nodes: packed_nodes,
+            });
         }
         instructions.push(Instruction {
-            address,
+            rel_address,
             ops_start,
             ops_count,
             size,
+            _pad: 0,
         });
     }
     if operations.len() != operation_count {
@@ -414,10 +573,47 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
         ));
     }
     input.finish()?;
+
+    // Compact sparse Ghidra SPACE_UNIQUE offsets into a dense contiguous buffer.
+    let mut intervals: Vec<(u64, u64)> = nodes
+        .iter()
+        .filter(|n| n.space == SPACE_UNIQUE && n.size > 0)
+        .map(|n| (n.offset, n.offset + n.size as u64))
+        .collect();
+    intervals.sort_unstable();
+    let mut runs: Vec<(u64, u64, u32)> = Vec::new();
+    let mut cursor = 0u64;
+    for (start, end) in intervals {
+        if let Some(last) = runs.last_mut() {
+            if start <= last.1 {
+                if end > last.1 {
+                    cursor += end - last.1;
+                    last.1 = end;
+                }
+                continue;
+            }
+        }
+        let new_start = u32::try_from(cursor).map_err(|_| "unique offset overflow")?;
+        runs.push((start, end, new_start));
+        cursor += end - start;
+    }
+    let unique_size = usize::try_from(cursor).map_err(|_| "unique buffer overflow")?;
+    for node in &mut nodes {
+        if node.space == SPACE_UNIQUE && node.size > 0 {
+            let idx = runs.partition_point(|r| r.0 <= node.offset);
+            let run = runs[idx - 1];
+            node.compact_offset = run.2 + (node.offset - run.0) as u32;
+        }
+    }
+
     Ok(Program {
+        base_address,
+        unique_size,
         instructions,
         operations,
         nodes,
+        #[cfg(test)]
+        extra_input2,
     })
 }
 
@@ -475,6 +671,9 @@ fn memory_reads_and_writes_across_pages() {
 
 #[test]
 fn packed_program_matches_resource() {
+    assert_eq!(std::mem::size_of::<PackedOperation>(), 8);
+    assert_eq!(std::mem::size_of::<Instruction>(), 12);
+    assert_eq!(std::mem::size_of::<Varnode>(), 16);
     let program = program().unwrap();
     let mut source = std::io::BufReader::new(GzDecoder::new(PROGRAM_GZ));
     let mut header = [0; 13];
@@ -482,7 +681,8 @@ fn packed_program_matches_resource() {
     let mut index = 0;
     for instruction in &program.instructions {
         source.read_exact(&mut header).unwrap();
-        assert_eq!(&header[..8], &instruction.address.to_le_bytes());
+        let addr = program.base_address + instruction.rel_address as u64;
+        assert_eq!(&header[..8], &addr.to_le_bytes());
         assert_eq!(header[8], instruction.size);
         assert_eq!(&header[9..11], &instruction.ops_count.to_le_bytes());
         assert_eq!(instruction.ops_start as usize, index);
@@ -642,10 +842,46 @@ fn base_memory() -> Result<Arc<BaseMemory>, String> {
         .clone()
 }
 
+struct ReadTlb([Cell<(u64, *const u8)>; TLB_SIZE]);
+struct WriteTlb([(u64, *mut u8); TLB_SIZE]);
+
+// Sound because Memory is exclusively owned (never shared across threads without
+// external Mutex), BaseMemory is immutable in Arc, ZERO_PAGE is 'static, dirty Box
+// heap allocations keep stable addresses across HashMap rehashes, and reset()
+// clears both TLBs before freeing dirty pages.
+unsafe impl Send for ReadTlb {}
+unsafe impl Send for WriteTlb {}
+
+impl ReadTlb {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| Cell::new((u64::MAX, std::ptr::null()))))
+    }
+
+    #[inline]
+    fn clear(&self) {
+        for entry in &self.0 {
+            entry.set((u64::MAX, std::ptr::null()));
+        }
+    }
+}
+
+impl WriteTlb {
+    fn new() -> Self {
+        Self([(u64::MAX, std::ptr::null_mut()); TLB_SIZE])
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.0.fill((u64::MAX, std::ptr::null_mut()));
+    }
+}
+
 pub(crate) struct Memory {
     base: Arc<BaseMemory>,
     zero_ranges: Vec<(u64, u64)>,
-    dirty_pages: HashMap<u64, Box<[u8; K_PAGE as usize]>>,
+    dirty_pages: HashMap<u64, Box<[u8; K_PAGE as usize]>, FxBuildHasher>,
+    read_tlb: ReadTlb,
+    write_tlb: WriteTlb,
 }
 
 impl Memory {
@@ -661,7 +897,9 @@ impl Memory {
                 (chain_stack_start, chain_stack_end),
                 (chain_ctx_start, chain_ctx_end),
             ],
-            dirty_pages: HashMap::new(),
+            dirty_pages: HashMap::with_hasher(FxBuildHasher),
+            read_tlb: ReadTlb::new(),
+            write_tlb: WriteTlb::new(),
         }
     }
 
@@ -678,15 +916,58 @@ impl Memory {
             .any(|&(start, stop)| page_addr >= start && end <= stop)
     }
 
+    #[inline]
+    fn tlb_slot(page_addr: u64) -> usize {
+        ((page_addr >> 12) as usize) & TLB_MASK
+    }
+
     fn reset(&mut self) {
+        self.read_tlb.clear();
+        self.write_tlb.clear();
         self.dirty_pages.clear();
         self.dirty_pages.shrink_to_fit();
     }
 
+    #[inline]
     pub(crate) fn read(&self, address: u64, out: &mut [u8]) -> Result<(), String> {
-        if out.is_empty() {
+        let len = out.len();
+        if len == 0 {
             return Ok(());
         }
+        let within = (address & (K_PAGE - 1)) as usize;
+        if within + len <= K_PAGE as usize {
+            let page_addr = address & !(K_PAGE - 1);
+            let slot = Self::tlb_slot(page_addr);
+            let (cached_addr, cached_ptr) = self.read_tlb.0[slot].get();
+            if cached_addr == page_addr {
+                unsafe {
+                    let src = std::slice::from_raw_parts(cached_ptr.add(within), len);
+                    out.copy_from_slice(src);
+                }
+                return Ok(());
+            }
+            let ptr = if let Some(page) = self.dirty_pages.get(&page_addr) {
+                page.as_ptr()
+            } else if let Some(page_src) = self.base.find_page(page_addr) {
+                unsafe { self.base.data.as_ptr().add(page_src) }
+            } else if self.in_zero_range(page_addr) {
+                ZERO_PAGE.as_ptr()
+            } else {
+                return Err(format!(
+                    "invalid memory access at {address:#x} ({len} bytes)"
+                ));
+            };
+            self.read_tlb.0[slot].set((page_addr, ptr));
+            unsafe {
+                let src = std::slice::from_raw_parts(ptr.add(within), len);
+                out.copy_from_slice(src);
+            }
+            return Ok(());
+        }
+        self.read_slow(address, out)
+    }
+
+    fn read_slow(&self, address: u64, out: &mut [u8]) -> Result<(), String> {
         let mut cur = address;
         let mut done = 0;
         while done < out.len() {
@@ -712,33 +993,85 @@ impl Memory {
         Ok(())
     }
 
+    #[inline]
     pub(crate) fn write(&mut self, address: u64, data: &[u8]) -> Result<(), String> {
-        if data.is_empty() {
+        let len = data.len();
+        if len == 0 {
             return Ok(());
         }
-        let mut cur = address;
-        let mut done = 0;
-        while done < data.len() {
-            let page_addr = cur & !(K_PAGE - 1);
-            let within = (cur & (K_PAGE - 1)) as usize;
-            let chunk = (K_PAGE as usize - within).min(data.len() - done);
-            if !self.dirty_pages.contains_key(&page_addr) {
-                let copy = if let Some(page_src) = self.base.find_page(page_addr) {
+        let within = (address & (K_PAGE - 1)) as usize;
+        if within + len <= K_PAGE as usize {
+            let page_addr = address & !(K_PAGE - 1);
+            let slot = Self::tlb_slot(page_addr);
+            let (cached_addr, cached_ptr) = self.write_tlb.0[slot];
+            if cached_addr == page_addr {
+                unsafe {
+                    let dst = std::slice::from_raw_parts_mut(cached_ptr.add(within), len);
+                    dst.copy_from_slice(data);
+                }
+                return Ok(());
+            }
+            let ptr = self.ensure_dirty_page_ptr(page_addr, address, len)?;
+            self.write_tlb.0[slot] = (page_addr, ptr);
+            self.read_tlb.0[slot].set((page_addr, ptr as *const u8));
+            unsafe {
+                let dst = std::slice::from_raw_parts_mut(ptr.add(within), len);
+                dst.copy_from_slice(data);
+            }
+            return Ok(());
+        }
+        self.write_slow(address, data)
+    }
+
+    fn ensure_dirty_page_ptr(
+        &mut self,
+        page_addr: u64,
+        orig_addr: u64,
+        orig_len: usize,
+    ) -> Result<*mut u8, String> {
+        use std::collections::hash_map::Entry;
+        let base = &self.base;
+        let zero_ranges = &self.zero_ranges;
+        match self.dirty_pages.entry(page_addr) {
+            Entry::Occupied(o) => Ok(o.into_mut().as_mut_ptr()),
+            Entry::Vacant(v) => {
+                let copy = if let Some(page_src) = base.find_page(page_addr) {
                     let mut buf = Box::new([0u8; K_PAGE as usize]);
-                    buf.copy_from_slice(&self.base.data[page_src..page_src + K_PAGE as usize]);
+                    buf.copy_from_slice(&base.data[page_src..page_src + K_PAGE as usize]);
                     buf
-                } else if self.in_zero_range(page_addr) {
+                } else if {
+                    let end = page_addr.saturating_add(K_PAGE);
+                    zero_ranges
+                        .iter()
+                        .any(|&(start, stop)| page_addr >= start && end <= stop)
+                } {
                     Box::new([0u8; K_PAGE as usize])
                 } else {
                     return Err(format!(
-                        "invalid memory access at {address:#x} ({} bytes)",
-                        data.len()
+                        "invalid memory access at {orig_addr:#x} ({orig_len} bytes)"
                     ));
                 };
-                self.dirty_pages.insert(page_addr, copy);
+                Ok(v.insert(copy).as_mut_ptr())
             }
-            let page = self.dirty_pages.get_mut(&page_addr).unwrap();
-            page[within..within + chunk].copy_from_slice(&data[done..done + chunk]);
+        }
+    }
+
+    fn write_slow(&mut self, address: u64, data: &[u8]) -> Result<(), String> {
+        let mut cur = address;
+        let mut done = 0;
+        let total = data.len();
+        while done < total {
+            let page_addr = cur & !(K_PAGE - 1);
+            let within = (cur & (K_PAGE - 1)) as usize;
+            let chunk = (K_PAGE as usize - within).min(total - done);
+            let slot = Self::tlb_slot(page_addr);
+            let ptr = self.ensure_dirty_page_ptr(page_addr, address, total)?;
+            self.write_tlb.0[slot] = (page_addr, ptr);
+            self.read_tlb.0[slot].set((page_addr, ptr as *const u8));
+            unsafe {
+                let dst = std::slice::from_raw_parts_mut(ptr.add(within), chunk);
+                dst.copy_from_slice(&data[done..done + chunk]);
+            }
             done += chunk;
             cur = cur.checked_add(chunk as u64).ok_or_else(|| "address overflow".to_string())?;
         }
@@ -773,6 +1106,7 @@ impl Memory {
         Ok(u32::from_le_bytes(b))
     }
 
+    #[allow(dead_code)]
     pub(crate) fn write_u32(&mut self, address: u64, value: u32) -> Result<(), String> {
         self.write(address, &value.to_le_bytes())
     }
@@ -805,7 +1139,7 @@ impl PcodeRuntime {
     pub(crate) fn new() -> Result<Self, String> {
         let base_mem = base_memory()?;
         // Verify program parses up front so failures are reported at open time.
-        program()?;
+        let prog = program()?;
         let base = base_mem.base;
         let fsbase = base_mem.fsbase;
         let heap = base_mem.initial_heap;
@@ -817,7 +1151,7 @@ impl PcodeRuntime {
             entropy_offset: 0,
             entropy_override: Vec::new(),
             registers: vec![0u8; 0x1400],
-            temporaries: vec![0u8; 0x34c000],
+            temporaries: vec![0u8; prog.unique_size],
             memory: Memory::from_base(base_mem),
             imports: imports(),
         })
@@ -1056,6 +1390,116 @@ impl PcodeRuntime {
         }
     }
 
+    #[inline]
+    fn get_u64(&self, node: &Varnode) -> Result<u64, String> {
+        let value = match node.space {
+            SPACE_NONE => 0,
+            SPACE_CONSTANT => node.offset,
+            SPACE_RAM => {
+                let mut buf = [0u8; 8];
+                self.memory.read(node.offset, &mut buf[..node.size as usize])?;
+                u64::from_le_bytes(buf)
+            }
+            SPACE_REG => {
+                let o = node.offset as usize;
+                let s = node.size as usize;
+                if s == 0 {
+                    0
+                } else if o + s > self.registers.len() {
+                    return Err("register outside state".into());
+                } else {
+                    match s {
+                        1 => self.registers[o] as u64,
+                        2 => u16::from_le_bytes(self.registers[o..o + 2].try_into().unwrap()) as u64,
+                        4 => u32::from_le_bytes(self.registers[o..o + 4].try_into().unwrap()) as u64,
+                        8 => u64::from_le_bytes(self.registers[o..o + 8].try_into().unwrap()),
+                        _ => {
+                            let mut buf = [0u8; 8];
+                            buf[..s].copy_from_slice(&self.registers[o..o + s]);
+                            u64::from_le_bytes(buf)
+                        }
+                    }
+                }
+            }
+            SPACE_UNIQUE => {
+                let o = node.compact_offset as usize;
+                let s = node.size as usize;
+                if s == 0 {
+                    0
+                } else if o + s > self.temporaries.len() {
+                    return Err("temporary value outside state".into());
+                } else {
+                    match s {
+                        1 => self.temporaries[o] as u64,
+                        2 => u16::from_le_bytes(self.temporaries[o..o + 2].try_into().unwrap()) as u64,
+                        4 => u32::from_le_bytes(self.temporaries[o..o + 4].try_into().unwrap()) as u64,
+                        8 => u64::from_le_bytes(self.temporaries[o..o + 8].try_into().unwrap()),
+                        _ => {
+                            let mut buf = [0u8; 8];
+                            buf[..s].copy_from_slice(&self.temporaries[o..o + s]);
+                            u64::from_le_bytes(buf)
+                        }
+                    }
+                }
+            }
+            _ => return Err("invalid varnode space".into()),
+        };
+        Ok(value & mask64(node.size))
+    }
+
+    #[inline]
+    fn put_u64(&mut self, node: &Varnode, value: u64) -> Result<(), String> {
+        let value = value & mask64(node.size);
+        match node.space {
+            SPACE_NONE => {}
+            SPACE_CONSTANT => return Err("write to constant".into()),
+            SPACE_RAM => {
+                let buf = value.to_le_bytes();
+                self.memory.write(node.offset, &buf[..node.size as usize])?;
+            }
+            SPACE_REG => {
+                let o = node.offset as usize;
+                let s = node.size as usize;
+                if s > 0 {
+                    if o + s > self.registers.len() {
+                        return Err("register outside state".into());
+                    }
+                    match s {
+                        1 => self.registers[o] = value as u8,
+                        2 => self.registers[o..o + 2].copy_from_slice(&(value as u16).to_le_bytes()),
+                        4 => self.registers[o..o + 4].copy_from_slice(&(value as u32).to_le_bytes()),
+                        8 => self.registers[o..o + 8].copy_from_slice(&value.to_le_bytes()),
+                        _ => {
+                            let buf = value.to_le_bytes();
+                            self.registers[o..o + s].copy_from_slice(&buf[..s]);
+                        }
+                    }
+                }
+            }
+            SPACE_UNIQUE => {
+                let o = node.compact_offset as usize;
+                let s = node.size as usize;
+                if s > 0 {
+                    if o + s > self.temporaries.len() {
+                        return Err("temporary value outside state".into());
+                    }
+                    match s {
+                        1 => self.temporaries[o] = value as u8,
+                        2 => self.temporaries[o..o + 2].copy_from_slice(&(value as u16).to_le_bytes()),
+                        4 => self.temporaries[o..o + 4].copy_from_slice(&(value as u32).to_le_bytes()),
+                        8 => self.temporaries[o..o + 8].copy_from_slice(&value.to_le_bytes()),
+                        _ => {
+                            let buf = value.to_le_bytes();
+                            self.temporaries[o..o + s].copy_from_slice(&buf[..s]);
+                        }
+                    }
+                }
+            }
+            _ => return Err("invalid varnode space".into()),
+        }
+        Ok(())
+    }
+
     fn get(&self, node: &Varnode) -> Result<u128, String> {
         let value = match node.space {
             SPACE_NONE => 0,
@@ -1081,7 +1525,7 @@ impl PcodeRuntime {
                 }
             }
             SPACE_UNIQUE => {
-                let o = node.offset as usize;
+                let o = node.compact_offset as usize;
                 let s = node.size as usize;
                 if s == 0 {
                     0
@@ -1121,7 +1565,7 @@ impl PcodeRuntime {
                 }
             }
             SPACE_UNIQUE => {
-                let o = node.offset as usize;
+                let o = node.compact_offset as usize;
                 let s = node.size as usize;
                 if s > 0 {
                     if o + s > self.temporaries.len() {
@@ -1136,78 +1580,307 @@ impl PcodeRuntime {
         Ok(())
     }
 
+    #[inline]
+    fn needs_input1(opcode: u8) -> bool {
+        !matches!(
+            opcode,
+            0 | 3 | 5 | 6 | 7 | 8 | 29 | 30 | 31 | 32 | 33 | 37 | 40 | 41 | 42 | 46 | 49
+        )
+    }
+
+    #[inline]
+    fn execute_u128_op(
+        &mut self,
+        opcode: u8,
+        out_node: &Varnode,
+        in0: &Varnode,
+        in1: &Varnode,
+        in2: &Varnode,
+        index: usize,
+        ops_count: usize,
+        next: &mut u64,
+    ) -> Result<usize, String> {
+        let direct_control = matches!(opcode, 3 | 4 | 6) && in0.space == SPACE_RAM;
+        let a = if direct_control {
+            in0.offset as u128
+        } else {
+            self.get(in0)?
+        };
+        let b = if Self::needs_input1(opcode) {
+            self.get(in1)?
+        } else {
+            0
+        };
+        let mut result = 0u128;
+        let size = out_node.size;
+        let mut next_index = index + 1;
+        match opcode {
+            0 => result = a,
+            1 => {
+                let mut buf = [0u8; 16];
+                let s = size as usize;
+                if s > 0 {
+                    self.memory.read(low(b), &mut buf[..s])?;
+                }
+                result = u128::from_le_bytes(buf);
+            }
+            2 => {
+                let value = self.get(in2)?;
+                let s = in2.size as usize;
+                let buf = value.to_le_bytes();
+                self.memory.write(low(b), &buf[..s])?;
+            }
+            3 | 4 => {
+                let take = opcode == 3 || b != 0;
+                if take {
+                    if in0.space == SPACE_CONSTANT {
+                        let offset = in0.offset as i64;
+                        next_index = (index as i64 + offset).max(0) as usize;
+                    } else {
+                        *next = low(a);
+                        next_index = ops_count;
+                    }
+                }
+            }
+            5 => {
+                if in0.space == SPACE_CONSTANT {
+                    let offset = in0.offset as i64;
+                    next_index = (index as i64 + offset).max(0) as usize;
+                } else {
+                    *next = low(a);
+                    next_index = ops_count;
+                }
+            }
+            6 | 7 | 8 => {
+                *next = low(a);
+                next_index = ops_count;
+            }
+            9 => result = (a == b) as u128,
+            10 => result = (a != b) as u128,
+            11 => result = (a < b) as u128,
+            12 => result = (signed_value(a, in0.size) < signed_value(b, in1.size)) as u128,
+            13 => result = a.wrapping_add(b),
+            14 => result = a.wrapping_sub(b),
+            15 => result = a.wrapping_mul(b),
+            16 => {
+                if b == 0 {
+                    return Err("division by zero".into());
+                }
+                result = a / b;
+            }
+            17 => {
+                let left = signed_value(a, in0.size);
+                let right = signed_value(b, in1.size);
+                if right == 0 {
+                    return Err("Vorzeichen-division by zero".into());
+                } else if left == i128::MIN && right == -1 {
+                    result = left as u128;
+                } else {
+                    result = (left / right) as u128;
+                }
+            }
+            18 => {
+                if b == 0 {
+                    return Err("remainder division by zero".into());
+                }
+                result = a % b;
+            }
+            19 => {
+                let left = signed_value(a, in0.size);
+                let right = signed_value(b, in1.size);
+                if right == 0 {
+                    return Err("Vorzeichen-remainder division by zero".into());
+                } else if left == i128::MIN && right == -1 {
+                    result = 0;
+                } else {
+                    result = (left % right) as u128;
+                }
+            }
+            20 => result = a & b,
+            21 => result = a | b,
+            22 => result = a ^ b,
+            23 => {
+                result = if b >= (in0.size as u128) * 8 {
+                    0
+                } else {
+                    a << low(b)
+                };
+            }
+            24 => {
+                result = if b >= (in0.size as u128) * 8 {
+                    0
+                } else {
+                    a >> low(b)
+                };
+            }
+            25 => {
+                result = if b >= (in0.size as u128) * 8 {
+                    if signed_value(a, in0.size) < 0 {
+                        mask(size)
+                    } else {
+                        0
+                    }
+                } else {
+                    (signed_value(a, in0.size) >> low(b)) as u128
+                };
+            }
+            26 => result = (a > mask(in0.size) - b) as u128,
+            27 => {
+                let value = a.wrapping_add(b) & mask(in0.size);
+                let sign = 1u128 << (in0.size as u32 * 8 - 1);
+                result = (((a ^ value) & (b ^ value) & sign) != 0) as u128;
+            }
+            28 => {
+                let value = a.wrapping_sub(b) & mask(in0.size);
+                let sign = 1u128 << (in0.size as u32 * 8 - 1);
+                result = (((a ^ b) & (a ^ value) & sign) != 0) as u128;
+            }
+            29 => result = a,
+            30 => result = signed_value(a, in0.size) as u128,
+            31 => result = !a,
+            32 => result = a.wrapping_neg(),
+            33 => result = (a == 0) as u128,
+            34 => result = ((a != 0) && (b != 0)) as u128,
+            35 => result = ((a != 0) || (b != 0)) as u128,
+            36 => result = ((a != 0) != (b != 0)) as u128,
+            37 => {
+                let high = (a >> 64) as u64;
+                let lo = low(a);
+                result = (high.count_ones() + lo.count_ones()) as u128;
+            }
+            38 => {
+                let shift = low(b).saturating_mul(8);
+                result = if shift >= 128 { 0 } else { a >> shift };
+            }
+            39 => {
+                if in0.size != 8 || in1.size != 8 || size != 8 {
+                    return Err("unsupported floating-point width".into());
+                }
+                let x = f64::from_bits(low(a));
+                let y = f64::from_bits(low(b));
+                result = (x * y).to_bits() as u128;
+            }
+            40 => {
+                if in0.size != 8 || size != 8 {
+                    return Err("unsupported floating-point conversion".into());
+                }
+                let v = f64::from_bits(low(a));
+                result = (v as i64) as u64 as u128;
+            }
+            41 => {
+                if low(a) != 0x11 && low(a) != 0x12 {
+                    return Err(format!(
+                        "unsupported processor operation {:#x} at {:#x}",
+                        low(a),
+                        self.pc
+                    ));
+                }
+            }
+            42 => result = float_bits(signed_value(a, in0.size) as f64, size),
+            43 => result = float_bits(as_f64(a, in0.size) / as_f64(b, in1.size), size),
+            44 => result = (as_f64(a, in0.size) == as_f64(b, in1.size)) as u128,
+            45 => result = (as_f64(a, in0.size) < as_f64(b, in1.size)) as u128,
+            46 => result = as_f64(a, in0.size).is_nan() as u128,
+            47 => result = float_add_bits(a, b, size),
+            48 => result = float_sub_bits(a, b, size),
+            49 => result = float2float_bits(a, in0.size, size),
+            _ => return Err(format!("unsupported opcode {opcode}")),
+        }
+        if !matches!(opcode, 3..=8 | 2) && out_node.space != SPACE_NONE {
+            self.put(out_node, result)?;
+        }
+        Ok(next_index)
+    }
+
+    #[inline]
     fn execute(&mut self, prog: &Program, instruction: Instruction) -> Result<(), String> {
         let mut next = self.pc.wrapping_add(instruction.size as u64);
         let ops_start = instruction.ops_start as usize;
         let ops_count = instruction.ops_count as usize;
+        let operations = &prog.operations;
+        let nodes = &prog.nodes;
         let mut index = 0usize;
         while index < ops_count {
-            let op = prog.operation(ops_start + index);
-            let inputs = &op.inputs;
-            let direct_control = matches!(op.opcode, 3 | 4 | 6) && inputs[0].space == SPACE_RAM;
+            let op = &operations[ops_start + index];
+            let opcode = op.opcode;
+            let n0 = &nodes[op.nodes[0] as usize];
+            let n1 = &nodes[op.nodes[1] as usize];
+            let n2 = &nodes[op.nodes[2] as usize];
+
+            // Native u64 fast path for all operands <= 8 bytes (critical for wasm32).
+            let fits_u64 = n0.size <= 8 && n1.size <= 8 && n2.size <= 8;
+            if !fits_u64 {
+                if opcode == 2 {
+                    index = self.execute_u128_op(opcode, &Varnode::default(), n1, n2, n0, index, ops_count, &mut next)?;
+                } else {
+                    index = self.execute_u128_op(opcode, n0, n1, n2, &Varnode::default(), index, ops_count, &mut next)?;
+                }
+                continue;
+            }
+
+            // STORE: n0 = value (inputs[2]), n1 = space id (inputs[0]), n2 = addr (inputs[1]).
+            if opcode == 2 {
+                let addr = self.get_u64(n2)?;
+                let value = self.get_u64(n0)?;
+                let buf = value.to_le_bytes();
+                self.memory.write(addr, &buf[..n0.size as usize])?;
+                index += 1;
+                continue;
+            }
+
+            let direct_control = matches!(opcode, 3 | 4 | 6) && n1.space == SPACE_RAM;
             let a = if direct_control {
-                inputs[0].offset as u128
+                n1.offset
             } else {
-                self.get(&inputs[0])?
+                self.get_u64(n1)?
             };
-            let b = self.get(&inputs[1])?;
-            let mut result = 0u128;
-            let size = op.output.size;
+            let b = if Self::needs_input1(opcode) {
+                self.get_u64(n2)?
+            } else {
+                0
+            };
+            let mut result = 0u64;
+            let size = n0.size;
             let mut next_index = index + 1;
-            match op.opcode {
-                0 => result = a, // copy
+            match opcode {
+                0 => result = a,
                 1 => {
-                    let mut buf = [0u8; 16];
+                    let mut buf = [0u8; 8];
                     let s = size as usize;
                     if s > 0 {
-                        self.memory.read(low(b), &mut buf[..s])?;
+                        self.memory.read(b, &mut buf[..s])?;
                     }
-                    result = u128::from_le_bytes(buf);
-                }
-                2 => {
-                    let value = self.get(&inputs[2])?;
-                    let s = inputs[2].size as usize;
-                    let buf = value.to_le_bytes();
-                    self.memory.write(low(b), &buf[..s])?;
+                    result = u64::from_le_bytes(buf);
                 }
                 3 | 4 => {
-                    let take = op.opcode == 3 || b != 0;
+                    let take = opcode == 3 || b != 0;
                     if take {
-                        if inputs[0].space == SPACE_CONSTANT {
-                            let offset = inputs[0].offset as i64;
-                            let target = (index as i64 + offset).max(0) as usize;
-                            next_index = target;
+                        if n1.space == SPACE_CONSTANT {
+                            let offset = n1.offset as i64;
+                            next_index = (index as i64 + offset).max(0) as usize;
                         } else {
-                            next = low(a);
+                            next = a;
                             next_index = ops_count;
                         }
                     }
                 }
                 5 => {
-                    if inputs[0].space == SPACE_CONSTANT {
-                        let offset = inputs[0].offset as i64;
-                        let target = (index as i64 + offset).max(0) as usize;
-                        next_index = target;
+                    if n1.space == SPACE_CONSTANT {
+                        let offset = n1.offset as i64;
+                        next_index = (index as i64 + offset).max(0) as usize;
                     } else {
-                        next = low(a);
+                        next = a;
                         next_index = ops_count;
                     }
                 }
-                6 | 7 => {
-                    next = low(a);
+                6 | 7 | 8 => {
+                    next = a;
                     next_index = ops_count;
                 }
-                8 => {
-                    next = low(a);
-                    next_index = ops_count;
-                }
-                9 => result = (a == b) as u128,
-                10 => result = (a != b) as u128,
-                11 => result = (a < b) as u128,
-                12 => {
-                    result = (signed_value(a, inputs[0].size)
-                        < signed_value(b, inputs[1].size)) as u128
-                }
+                9 => result = (a == b) as u64,
+                10 => result = (a != b) as u64,
+                11 => result = (a < b) as u64,
+                12 => result = (signed_u64(a, n1.size) < signed_u64(b, n2.size)) as u64,
                 13 => result = a.wrapping_add(b),
                 14 => result = a.wrapping_sub(b),
                 15 => result = a.wrapping_mul(b),
@@ -1218,14 +1891,14 @@ impl PcodeRuntime {
                     result = a / b;
                 }
                 17 => {
-                    let left = signed_value(a, inputs[0].size);
-                    let right = signed_value(b, inputs[1].size);
+                    let left = signed_u64(a, n1.size);
+                    let right = signed_u64(b, n2.size);
                     if right == 0 {
                         return Err("Vorzeichen-division by zero".into());
-                    } else if left == i128::MIN && right == -1 {
-                        result = left as u128;
+                    } else if left == i64::MIN && right == -1 {
+                        result = left as u64;
                     } else {
-                        result = (left / right) as u128;
+                        result = (left / right) as u64;
                     }
                 }
                 18 => {
@@ -1235,110 +1908,101 @@ impl PcodeRuntime {
                     result = a % b;
                 }
                 19 => {
-                    let left = signed_value(a, inputs[0].size);
-                    let right = signed_value(b, inputs[1].size);
+                    let left = signed_u64(a, n1.size);
+                    let right = signed_u64(b, n2.size);
                     if right == 0 {
                         return Err("Vorzeichen-remainder division by zero".into());
-                    } else if left == i128::MIN && right == -1 {
+                    } else if left == i64::MIN && right == -1 {
                         result = 0;
                     } else {
-                        result = (left % right) as u128;
+                        result = (left % right) as u64;
                     }
                 }
                 20 => result = a & b,
                 21 => result = a | b,
                 22 => result = a ^ b,
                 23 => {
-                    result = if b >= (inputs[0].size as u128) * 8 {
+                    result = if b >= (n1.size as u64) * 8 {
                         0
                     } else {
-                        a << low(b)
+                        a << b
                     };
                 }
                 24 => {
-                    result = if b >= (inputs[0].size as u128) * 8 {
+                    result = if b >= (n1.size as u64) * 8 {
                         0
                     } else {
-                        a >> low(b)
+                        a >> b
                     };
                 }
                 25 => {
-                    result = if b >= (inputs[0].size as u128) * 8 {
-                        if signed_value(a, inputs[0].size) < 0 {
-                            mask(size)
+                    result = if b >= (n1.size as u64) * 8 {
+                        if signed_u64(a, n1.size) < 0 {
+                            mask64(size)
                         } else {
                             0
                         }
                     } else {
-                        (signed_value(a, inputs[0].size) >> low(b)) as u128
+                        (signed_u64(a, n1.size) >> b) as u64
                     };
                 }
-                26 => result = (a > mask(inputs[0].size) - b) as u128,
+                26 => result = (a > mask64(n1.size) - b) as u64,
                 27 => {
-                    let value = a.wrapping_add(b) & mask(inputs[0].size);
-                    let sign = 1u128 << (inputs[0].size as u32 * 8 - 1);
-                    result = (((a ^ value) & (b ^ value) & sign) != 0) as u128;
+                    let value = a.wrapping_add(b) & mask64(n1.size);
+                    let sign = 1u64 << (n1.size as u32 * 8 - 1);
+                    result = (((a ^ value) & (b ^ value) & sign) != 0) as u64;
                 }
                 28 => {
-                    let value = a.wrapping_sub(b) & mask(inputs[0].size);
-                    let sign = 1u128 << (inputs[0].size as u32 * 8 - 1);
-                    result = (((a ^ b) & (a ^ value) & sign) != 0) as u128;
+                    let value = a.wrapping_sub(b) & mask64(n1.size);
+                    let sign = 1u64 << (n1.size as u32 * 8 - 1);
+                    result = (((a ^ b) & (a ^ value) & sign) != 0) as u64;
                 }
                 29 => result = a,
-                30 => result = signed_value(a, inputs[0].size) as u128,
+                30 => result = signed_u64(a, n1.size) as u64,
                 31 => result = !a,
                 32 => result = a.wrapping_neg(),
-                33 => result = (a == 0) as u128,
-                34 => result = ((a != 0) && (b != 0)) as u128,
-                35 => result = ((a != 0) || (b != 0)) as u128,
-                36 => result = ((a != 0) != (b != 0)) as u128,
-                37 => {
-                    let high = (a >> 64) as u64;
-                    let lo = low(a);
-                    result = (high.count_ones() + lo.count_ones()) as u128;
+                33 => result = (a == 0) as u64,
+                34 => result = ((a != 0) && (b != 0)) as u64,
+                35 => result = ((a != 0) || (b != 0)) as u64,
+                36 => result = ((a != 0) != (b != 0)) as u64,
+                37 => result = a.count_ones() as u64,
+                38 => {
+                    let shift = b.saturating_mul(8);
+                    result = if shift >= 64 { 0 } else { a >> shift };
                 }
-                38 => result = a >> (low(b) * 8),
                 39 => {
-                    if inputs[0].size != 8 || inputs[1].size != 8 || size != 8 {
+                    if n1.size != 8 || n2.size != 8 || size != 8 {
                         return Err("unsupported floating-point width".into());
                     }
-                    let x = f64::from_bits(low(a));
-                    let y = f64::from_bits(low(b));
-                    result = (x * y).to_bits() as u128;
+                    result = (f64::from_bits(a) * f64::from_bits(b)).to_bits();
                 }
                 40 => {
-                    if inputs[0].size != 8 || size != 8 {
+                    if n1.size != 8 || size != 8 {
                         return Err("unsupported floating-point conversion".into());
                     }
-                    let v = f64::from_bits(low(a));
-                    result = (v as i64) as u64 as u128;
+                    result = (f64::from_bits(a) as i64) as u64;
                 }
                 41 => {
-                    if low(a) != 0x11 && low(a) != 0x12 {
+                    if a != 0x11 && a != 0x12 {
                         return Err(format!(
                             "unsupported processor operation {:#x} at {:#x}",
-                            low(a),
+                            a,
                             self.pc
                         ));
                     }
                 }
-                42 => result = float_bits(signed_value(a, inputs[0].size) as f64, size),
-                43 => {
-                    result = float_bits(
-                        as_f64(a, inputs[0].size) / as_f64(b, inputs[1].size),
-                        size,
-                    )
-                }
-                44 => result = (as_f64(a, inputs[0].size) == as_f64(b, inputs[1].size)) as u128,
-                45 => result = (as_f64(a, inputs[0].size) < as_f64(b, inputs[1].size)) as u128,
-                46 => result = as_f64(a, inputs[0].size).is_nan() as u128,
-                47 => result = float_add_bits(a, b, size),
-                48 => result = float_sub_bits(a, b, size),
-                49 => result = float2float_bits(a, inputs[0].size, size),
-                _ => return Err(format!("unsupported opcode {}", op.opcode)),
+                42 => result = float_bits(signed_u64(a, n1.size) as f64, size) as u64,
+                43 => result = float_bits(as_f64(a as u128, n1.size) / as_f64(b as u128, n2.size), size) as u64,
+                44 => result = (as_f64(a as u128, n1.size) == as_f64(b as u128, n2.size)) as u64,
+                45 => result = (as_f64(a as u128, n1.size) < as_f64(b as u128, n2.size)) as u64,
+                46 => result = as_f64(a as u128, n1.size).is_nan() as u64,
+                47 => result = float_add_bits(a as u128, b as u128, size) as u64,
+                48 => result = float_sub_bits(a as u128, b as u128, size) as u64,
+                49 => result = float2float_bits(a as u128, n1.size, size) as u64,
+                _ => return Err(format!("unsupported opcode {opcode}")),
             }
-            if !matches!(op.opcode, 3..=8 | 2) && op.output.space != SPACE_NONE {
-                self.put(&op.output, result)?;
+            if !matches!(opcode, 3..=8) && n0.space != SPACE_NONE {
+                self.put_u64(n0, result)?;
             }
             index = next_index;
         }
@@ -1351,6 +2015,10 @@ impl PcodeRuntime {
         let mut key_address = 0u64;
         let program = program()?;
         let prog = &*program;
+        let instrs = &prog.instructions;
+        let base_addr = prog.base_address;
+        let mut cur_idx: usize = usize::MAX;
+        let mut pc_cache = vec![(u32::MAX, 0u32); PC_CACHE_SIZE];
         for _step in 0..K_INSTRUCTION_LIMIT {
             if self.pc == K_STOP {
                 return Err("PlayPlay derive stopped without returning a result".into());
@@ -1374,14 +2042,51 @@ impl PcodeRuntime {
                 self.run_external()?;
                 continue;
             }
-            let Some(idx) = program.find(self.pc) else {
-                return Err(format!(
-                    "missing instruction at {:#x} (RVA {:#x})",
-                    self.pc,
-                    self.pc.wrapping_sub(self.base)
-                ));
+            let idx = if cur_idx != usize::MAX {
+                let next_idx = cur_idx + 1;
+                if next_idx < instrs.len()
+                    && base_addr + instrs[next_idx].rel_address as u64 == self.pc
+                {
+                    next_idx
+                } else if let Some(rel) = self.pc.checked_sub(base_addr).and_then(|d| u32::try_from(d).ok()) {
+                    let slot = ((rel >> 1) ^ (rel >> 13)) as usize & PC_CACHE_MASK;
+                    let (cached_rel, cached_idx) = pc_cache[slot];
+                    if cached_rel == rel {
+                        cached_idx as usize
+                    } else {
+                        let found = program.find(self.pc).ok_or_else(|| {
+                            format!(
+                                "missing instruction at {:#x} (RVA {:#x})",
+                                self.pc,
+                                self.pc.wrapping_sub(self.base)
+                            )
+                        })?;
+                        pc_cache[slot] = (rel, found as u32);
+                        found
+                    }
+                } else {
+                    return Err(format!(
+                        "missing instruction at {:#x} (RVA {:#x})",
+                        self.pc,
+                        self.pc.wrapping_sub(self.base)
+                    ));
+                }
+            } else {
+                let found = program.find(self.pc).ok_or_else(|| {
+                    format!(
+                        "missing instruction at {:#x} (RVA {:#x})",
+                        self.pc,
+                        self.pc.wrapping_sub(self.base)
+                    )
+                })?;
+                if let Some(rel) = self.pc.checked_sub(base_addr).and_then(|d| u32::try_from(d).ok()) {
+                    let slot = ((rel >> 1) ^ (rel >> 13)) as usize & PC_CACHE_MASK;
+                    pc_cache[slot] = (rel, found as u32);
+                }
+                found
             };
-            let instruction = program.instructions[idx];
+            cur_idx = idx;
+            let instruction = instrs[idx];
             self.execute(prog, instruction)?;
         }
         Err("instruction limit reached".into())

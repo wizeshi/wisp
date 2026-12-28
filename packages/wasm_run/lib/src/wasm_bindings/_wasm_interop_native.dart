@@ -725,6 +725,9 @@ class _Instance extends WasmInstance {
   void dispose() {
     builder.mod.dispose();
   }
+
+  @override
+  Future<void> disposeAsync() => builder.mod.dispose();
 }
 
 class _Memory extends WasmMemory {

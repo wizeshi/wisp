@@ -100,6 +100,11 @@ class _LyricsViewState extends State<LyricsView>
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
   int _lastBgActiveMask = 0;
+  LyricsResult? _timingWindowLyrics;
+  int? _timingWindowDelayMs;
+  int _timingWindowStartMs = 0;
+  int _timingWindowEndMs = -1;
+  int? _timingWindowFocusIndex;
   final ValueNotifier<int> _effectivePositionMsNotifier = ValueNotifier<int>(0);
 
   static const Duration _lineScrollDuration = Duration(milliseconds: 620);
@@ -343,8 +348,17 @@ class _LyricsViewState extends State<LyricsView>
         _timingState = null;
         _currentActiveIndices = {0};
         _previousWaitingDotsIndex = null;
+        _timingWindowEndMs = -1;
         _notifyTimingLines(const LyricsFrame.unsynced());
       }
+      return;
+    }
+
+    if (identical(_timingWindowLyrics, lyrics) &&
+        _timingWindowDelayMs == delayMs &&
+        effectivePosition >= _timingWindowStartMs &&
+        effectivePosition < _timingWindowEndMs &&
+        (!_autoScrollEnabled || _lastAutoScrollIndex == _timingWindowFocusIndex)) {
       return;
     }
 
@@ -354,6 +368,21 @@ class _LyricsViewState extends State<LyricsView>
         _autoScrollEnabled &&
         focusIndex != null &&
         focusIndex != _lastAutoScrollIndex;
+
+    final stableWindow = computeStableTimingWindow(
+      lyrics.lines,
+      timing,
+      effectivePosition,
+    );
+    if (stableWindow != null) {
+      _timingWindowLyrics = lyrics;
+      _timingWindowDelayMs = delayMs;
+      _timingWindowStartMs = stableWindow.startMs;
+      _timingWindowEndMs = stableWindow.endMs;
+      _timingWindowFocusIndex = focusIndex;
+    } else {
+      _timingWindowEndMs = -1;
+    }
 
     final waitingDotsIndex =
         (timing.showWaitingDots && timing.nextIndex != null)

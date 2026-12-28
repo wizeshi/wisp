@@ -4,10 +4,14 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
+import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
+import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/trusted_devices_dialog.dart';
 import 'package:wisp/services/discord/discord_service.dart';
+import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -99,9 +103,122 @@ class MobileConnectionsSettingsPage extends StatelessWidget {
           onTap: () => TrustedDevicesDialog.show(context),
         ),
         const MobileSettingsDivider(),
+        const MobileSettingsSectionHeader('Handoff Cartridges'),
+        const _MobileHandoffCartridgesSection(),
+        const MobileSettingsDivider(),
+        const MobileSettingsSectionHeader('Scrobbling'),
+        const _MobileScrobblingSection(),
+        const MobileSettingsDivider(),
         const MobileSettingsSectionHeader('Discord'),
         const _MobileDiscordSection(),
       ],
+    );
+  }
+}
+
+class _MobileHandoffCartridgesSection extends StatelessWidget {
+  const _MobileHandoffCartridgesSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.handoffCartridgesEnabled,
+    );
+    final prefs = context.read<PreferencesProvider>();
+    final manager = maybeReadProvider<HandoffSourceManager>(context);
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([?manager]),
+      builder: (context, _) {
+        final active = manager == null
+            ? const <String>[]
+            : manager
+                .getEnabledSources(prefs)
+                .map((s) {
+                  final st = manager.latestStatuses[s.id]?.state ?? 'disconnected';
+                  return '${s.name} ($st)';
+                })
+                .toList(growable: false);
+        final subtitle = active.isEmpty
+            ? 'No handoff cartridges enabled'
+            : active.join(' · ');
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MobileSettingsToggleTile(
+              title: 'Handoff cartridges',
+              subtitle:
+                  'Enable cloud/external remote playback cartridges (e.g. Spotify Connect)',
+              value: enabled,
+              onChanged: (value) {
+                context
+                    .read<PreferencesProvider>()
+                    .setHandoffCartridgesEnabled(value);
+              },
+            ),
+            MobileSettingsActionTile(
+              title: 'Active services',
+              subtitle: subtitle,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _MobileScrobblingSection extends StatelessWidget {
+  const _MobileScrobblingSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = context.select<PreferencesProvider, bool>(
+      (prefs) => prefs.scrobblingEnabled,
+    );
+    final prefs = context.read<PreferencesProvider>();
+    final manager = maybeReadProvider<ScrobbleSourceManager>(context);
+    final tracker = maybeReadProvider<ScrobbleTrackerService>(context);
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        ?manager,
+        ?tracker,
+      ]),
+      builder: (context, _) {
+        final activeNames = manager == null
+            ? const <String>[]
+            : manager
+                .getEnabledSources(prefs)
+                .map((s) => s.name)
+                .toList(growable: false);
+        final pendingCount = tracker?.pendingQueueCount ?? 0;
+        final subtitle = activeNames.isEmpty
+            ? 'No scrobbling cartridges enabled'
+            : 'Active: ${activeNames.join(', ')}'
+                  '${pendingCount > 0 ? ' · $pendingCount queued' : ''}';
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MobileSettingsToggleTile(
+              title: 'Scrobbling',
+              subtitle: 'Sync listening history and now-playing activity',
+              value: enabled,
+              onChanged: (value) {
+                context.read<PreferencesProvider>().setScrobblingEnabled(value);
+              },
+            ),
+            MobileSettingsActionTile(
+              title: 'Active services',
+              subtitle: subtitle,
+              onTap: pendingCount > 0 && tracker != null
+                  ? () => tracker.flushRetryQueueNow()
+                  : null,
+            ),
+          ],
+        );
+      },
     );
   }
 }

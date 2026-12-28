@@ -10,8 +10,10 @@ import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
+import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
+import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 
 enum DependencyStatus {
@@ -112,6 +114,10 @@ class CartridgeDependencyValidator {
         return AudioSourceManager.instance.sources.containsKey(id);
       case 'lyrics':
         return LyricsSourceManager.instance.sources.containsKey(id);
+      case 'scrobbling':
+        return ScrobbleSourceManager.instance.sources.containsKey(id);
+      case 'handoff':
+        return HandoffSourceManager.instance.sources.containsKey(id);
       default:
         return false;
     }

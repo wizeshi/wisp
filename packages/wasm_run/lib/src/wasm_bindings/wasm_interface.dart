@@ -298,6 +298,9 @@ abstract class WasmInstance {
   /// Frees up resources used by this instance.
   void dispose();
 
+  /// Frees up resources used by this instance and waits for native cleanup.
+  Future<void> disposeAsync() async => dispose();
+
   @override
   String toString() => 'WasmInstance($module, $exports)';
 }

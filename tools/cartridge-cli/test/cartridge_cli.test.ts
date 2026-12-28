@@ -167,7 +167,7 @@ describe('Cartridge CLI Authoring & Testing Workflow', () => {
 
     expect(existsSync(outputFile)).toBe(true);
     expect(index.indexVersion).toBe(1);
-    expect(index.cartridges).toHaveLength(12);
+    expect(index.cartridges).toHaveLength(16);
     const keys = index.cartridges.map((c) => `${c.type}/${c.id}`);
     expect(keys).toEqual([...keys].sort());
     expect(keys).toContain('audio/deezer');

@@ -559,5 +559,71 @@ void main() {
       final clip = clipper.getClip(const Size(300, 30));
       expect(clip.getBounds().width, greaterThan(0));
     });
+
+    test('LyricsLineLayoutMetrics.matches ignores color/decoration but checks layout props', () {
+      const content = 'Cached layout test';
+      const words = [
+        LyricsWord(content: 'Cached', startTimeMs: 0, endTimeMs: 400),
+        LyricsWord(content: 'layout', startTimeMs: 400, endTimeMs: 800),
+        LyricsWord(content: 'test', startTimeMs: 800, endTimeMs: 1200),
+      ];
+      final ranges = resolveWordRanges(content, words);
+      const baseStyle = TextStyle(
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+        decoration: TextDecoration.none,
+      );
+
+      final cached = LyricsLineLayoutMetrics.compute(
+        lineContent: content,
+        words: words,
+        wordRanges: ranges,
+        style: baseStyle,
+        textAlign: TextAlign.left,
+        textScaler: TextScaler.noScaling,
+        maxWidth: 400,
+      );
+
+      expect(
+        cached.matches(
+          lineContent: content,
+          words: words,
+          style: baseStyle.copyWith(
+            color: Colors.white.withValues(alpha: 0.4),
+            decoration: TextDecoration.underline,
+            decorationColor: Colors.red,
+          ),
+          textAlign: TextAlign.left,
+          textScaler: TextScaler.noScaling,
+          maxWidth: 400,
+        ),
+        isTrue,
+      );
+
+      expect(
+        cached.matches(
+          lineContent: content,
+          words: words,
+          style: baseStyle.copyWith(fontSize: 30),
+          textAlign: TextAlign.left,
+          textScaler: TextScaler.noScaling,
+          maxWidth: 400,
+        ),
+        isFalse,
+      );
+
+      expect(
+        cached.matches(
+          lineContent: content,
+          words: words,
+          style: baseStyle.copyWith(fontWeight: FontWeight.w400),
+          textAlign: TextAlign.left,
+          textScaler: TextScaler.noScaling,
+          maxWidth: 400,
+        ),
+        isFalse,
+      );
+    });
   });
 }

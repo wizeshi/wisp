@@ -989,7 +989,18 @@ async function getTrack(trackId) {
     releaseDate = new Date(dateMap.year, (dateMap.month || 1) - 1, dateMap.day || 1).toISOString();
   }
 
-  const coverFileId = response.cover_group && response.cover_group.image && response.cover_group.image[0] && response.cover_group.image[0].file_id;
+  function pickCoverFileId(coverGroup) {
+    const images = coverGroup && Array.isArray(coverGroup.image) ? coverGroup.image : null;
+    if (!images || images.length === 0) return '';
+    const large = images.find(img => img && img.size === 'LARGE' && img.file_id);
+    if (large) return large.file_id;
+    const def = images.find(img => img && img.size === 'DEFAULT' && img.file_id);
+    if (def) return def.file_id;
+    const first = images.find(img => img && img.file_id);
+    return first ? first.file_id : '';
+  }
+
+  const coverFileId = pickCoverFileId(response.cover_group);
   const trackCoverUrl = coverFileId ? ('https://i.scdn.co/image/' + coverFileId) : '';
 
   const artists = (response.artist || []).map(a => ({
@@ -1001,7 +1012,7 @@ async function getTrack(trackId) {
 
   let album = null;
   if (albumMap) {
-    const aCoverFileId = albumMap.cover_group && albumMap.cover_group.image && albumMap.cover_group.image[0] && albumMap.cover_group.image[0].file_id;
+    const aCoverFileId = pickCoverFileId(albumMap.cover_group);
     album = {
       id: hexGidToSpotifyId(albumMap.gid || ''),
       title: albumMap.name || '',
@@ -1024,7 +1035,7 @@ async function getTrack(trackId) {
     source: 'spotify',
     title: response.name || '',
     artists: artists,
-    thumbnail_url: trackCoverUrl,
+    thumbnail_url: trackCoverUrl || (album && album.thumbnail_url) || '',
     explicit: !!response.explicit,
     album: album,
     duration_secs: durationSecs

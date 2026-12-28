@@ -26,6 +26,7 @@ import 'package:wisp/data/sources/audio/audio_resolver.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
+import 'package:wisp/services/audio/playback_position_interpolator.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
@@ -228,12 +229,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   _lastBroadcastSignature;
 
   static const Duration _positionNotifyInterval = Duration(milliseconds: 200);
-  final Stopwatch _rawPositionStopwatch = Stopwatch();
+  final PlaybackPositionInterpolator _positionInterpolator =
+      PlaybackPositionInterpolator();
   final ValueNotifier<Duration> _positionNotifier =
       ValueNotifier<Duration>(Duration.zero);
   final ValueNotifier<Duration> _bufferedPositionNotifier =
       ValueNotifier<Duration>(Duration.zero);
-  Duration _lastRawPosition = Duration.zero;
   Duration _lastNotifiedPosition = Duration.zero;
   int _lastPositionNotifyMs = 0;
   int _lastPositionUpdateMs = 0;
@@ -883,11 +884,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   void _handlePositionUpdate(Duration position) {
-    _lastRawPosition = position;
-    _rawPositionStopwatch.reset();
-    if (isPlaying && !isBuffering) {
-      _rawPositionStopwatch.start();
-    }
+    final updated = _positionInterpolator.onEnginePosition(
+      position,
+      isPlaying: isPlaying,
+      isBuffering: isBuffering,
+      maxDuration: duration,
+    );
+    if (!updated) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _updateMediaSessionPosition(position, nowMs);
     if (nowMs - _lastPositionNotifyMs <
@@ -912,11 +915,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   void _forcePositionUpdate(Duration position) {
-    _lastRawPosition = position;
-    _rawPositionStopwatch.reset();
-    if (isPlaying && !isBuffering) {
-      _rawPositionStopwatch.start();
-    }
+    _positionInterpolator.forcePosition(
+      position,
+      isPlaying: isPlaying,
+      isBuffering: isBuffering,
+    );
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _updateMediaSessionPosition(position, nowMs, force: true);
     _lastNotifiedPosition = position;
@@ -953,28 +956,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   Duration _getInterpolatedPosition() {
-    if (_lastRawPosition == Duration.zero && _lastPositionUpdateMs == 0) {
-      return Duration.zero;
-    }
-    if (!isPlaying || isBuffering) return _lastRawPosition;
-    if (!_rawPositionStopwatch.isRunning) return _lastRawPosition;
-
-    final elapsed = _rawPositionStopwatch.elapsed;
-    // Guard against excessive drift if engine updates stall for more than 5 seconds
-    final clampedElapsed = elapsed.inMilliseconds > 5000
-        ? const Duration(milliseconds: 5000)
-        : elapsed;
-    final scaledElapsed = Duration(
-      microseconds: (clampedElapsed.inMicroseconds * _playbackSpeed).round(),
+    return _positionInterpolator.current(
+      isPlaying: isPlaying,
+      isBuffering: isBuffering,
+      maxDuration: duration,
     );
-
-    var predicted = _lastRawPosition + scaledElapsed;
-    final trackDuration = duration;
-    if (trackDuration > Duration.zero && predicted > trackDuration) {
-      predicted = trackDuration;
-    }
-
-    return predicted;
   }
 
   // Slow reconnect check (30s) when playing in case the Discord gateway
@@ -1030,11 +1016,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   void _setState(PlaybackState newState) {
     if (_state != newState) {
       _state = newState;
-      if (isPlaying && !isBuffering) {
-        _rawPositionStopwatch.start();
-      } else {
-        _rawPositionStopwatch.stop();
-      }
+      _positionInterpolator.setPlayingState(
+        isPlaying: isPlaying,
+        isBuffering: isBuffering,
+        maxDuration: duration,
+      );
       notifyListeners();
       _broadcastPlaybackState();
       if (_currentTrack == null || newState == PlaybackState.idle) {
@@ -1418,10 +1404,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         : 1.0;
     if ((_playbackSpeed - normalized).abs() < 0.001) return;
     _playbackSpeed = normalized;
-    _lastRawPosition = _getInterpolatedPosition();
-    _rawPositionStopwatch
-      ..reset()
-      ..start();
+    _positionInterpolator.setPlaybackSpeed(
+      normalized,
+      isPlaying: isPlaying,
+      isBuffering: isBuffering,
+      maxDuration: duration,
+    );
     await _engine.setPlaybackRate(normalized);
     _broadcastPlaybackState();
     notifyListeners();
@@ -1617,9 +1605,21 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       title: track.title,
       artist: track.artists.map((a) => a.name).join(', '),
       album: track.album?.title ?? '',
-      artUri: Uri.tryParse(track.thumbnailUrl),
+      artUri: _parseArtUri(track.thumbnailUrl, track.album?.thumbnailUrl),
       duration: trackDuration,
     );
+  }
+
+  Uri? _parseArtUri(String? primary, String? fallback) {
+    for (final raw in [primary, fallback]) {
+      final trimmed = raw?.trim() ?? '';
+      if (trimmed.isEmpty) continue;
+      final parsed = Uri.tryParse(trimmed);
+      if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
+        return parsed;
+      }
+    }
+    return null;
   }
 
   /// Handle track completion. This only fires for a source that reached its
@@ -3220,7 +3220,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       },
       'savedVolume': _savedVolume,
       'lastVolume': _lastVolume,
-      'lastRawPositionMs': _lastRawPosition.inMilliseconds,
+      'lastRawPositionMs': _positionInterpolator.lastRawPosition.inMilliseconds,
       'lastNotifiedPositionMs': _lastNotifiedPosition.inMilliseconds,
       'lastPositionNotifyMs': _lastPositionNotifyMs,
       'lastPositionUpdateMs': _lastPositionUpdateMs,

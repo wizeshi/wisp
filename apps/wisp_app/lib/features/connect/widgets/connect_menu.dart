@@ -8,6 +8,7 @@ import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
 
+import 'package:wisp/data/models/handoff_models.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -236,6 +237,73 @@ class ConnectMenu extends StatelessWidget {
                           ),
                         );
                       }),
+                    if (connect.enabledHandoffCartridges.isNotEmpty) ...[
+                      for (final cartridge
+                          in connect.enabledHandoffCartridges) ...[
+                        const SizedBox(height: 12),
+                        _ListSectionLabel(text: cartridge.name),
+                        const SizedBox(height: 6),
+                        Builder(
+                          builder: (context) {
+                            final status =
+                                connect.cartridgeStatuses[cartridge.id];
+                            final remoteDevices = connect.cartridgeDevices
+                                .where((d) => d.cartridgeId == cartridge.id)
+                                .toList(growable: false);
+                            final statusText = status == null
+                                ? 'Not connected'
+                                : switch (status.state) {
+                                    'connected' =>
+                                      remoteDevices.isEmpty
+                                          ? 'Connected — no other devices online'
+                                          : 'Connected',
+                                    'connecting' => 'Connecting...',
+                                    'reconnecting' => 'Reconnecting...',
+                                    'error' =>
+                                      status.message ?? 'Connection error',
+                                    _ => 'Disconnected',
+                                  };
+                            if (remoteDevices.isEmpty) {
+                              return _ListInlineEmpty(
+                                accent: accent,
+                                text: statusText,
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final device in remoteDevices)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: _CartridgeDeviceCard(
+                                      device: device,
+                                      selected:
+                                          connect.activeHandoffCartridgeId ==
+                                              cartridge.id &&
+                                          connect.linkedDeviceId == device.id,
+                                      accent: accent,
+                                      onTap: () {
+                                        final isSelected =
+                                            connect.activeHandoffCartridgeId ==
+                                                cartridge.id &&
+                                            connect.linkedDeviceId == device.id;
+                                        if (isSelected) {
+                                          connect.unlink(localResumed: true);
+                                        } else {
+                                          connect.selectCartridgeDevice(
+                                            cartridge.id,
+                                            device.id,
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -360,6 +428,14 @@ class _CurrentOutputCard extends StatelessWidget {
     }
 
     final colors = context.colors;
+    final activeRemoteDevice = connect.isCartridgeHandoffActive
+        ? connect.activeCartridgeDevice
+        : null;
+    final showRemoteVolume =
+        activeRemoteDevice != null && activeRemoteDevice.supportsVolume;
+    final remoteVolume =
+        (connect.activeRemoteVolume ?? activeRemoteDevice?.volume ?? 0.5)
+            .clamp(0.0, 1.0);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -367,49 +443,219 @@ class _CurrentOutputCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          icon,
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+          Row(
+            children: [
+              icon,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isMobile)
+                GenericIconButton(
+                  tooltip: 'Switch System Output',
+                  onPressed: SystemUi.showOutputSwitcher,
+                  icon: Icon(
+                    Icons.output,
+                    color: colors.textSecondary,
+                    size: 20,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              GenericIconButton(
+                tooltip: 'Refresh devices',
+                onPressed: connect.refreshConnectMenuData,
+                icon: Icon(
+                  Icons.refresh,
+                  color: colors.textSecondary,
+                  size: 20,
+                ),
+              ),
+              if (connectionKind == ConnectionKind.handoff)
+                GenericTextButton(
+                  onPressed: () => connect.unlink(localResumed: true),
+                  child: const Text('Unlink'),
+                ),
+            ],
+          ),
+          if (showRemoteVolume) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  remoteVolume <= 0.01
+                      ? Icons.volume_off
+                      : Icons.volume_up,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                    ),
+                    child: Slider(
+                      value: remoteVolume,
+                      activeColor: accent,
+                      inactiveColor: colors.borderSubtle,
+                      onChanged: connect.setRemoteVolume,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 34,
+                  child: Text(
+                    '${(remoteVolume * 100).round()}%',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
-          if (isMobile)
-            GenericIconButton(
-              tooltip: 'Switch System Output',
-              onPressed: SystemUi.showOutputSwitcher,
-              icon: Icon(Icons.output, color: colors.textSecondary, size: 20),
-            ),
-          GenericIconButton(
-            tooltip: 'Refresh devices',
-            onPressed: connect.refreshConnectMenuData,
-            icon: Icon(Icons.refresh, color: colors.textSecondary, size: 20),
-          ),
-          if (connectionKind == ConnectionKind.handoff)
-            GenericTextButton(
-              onPressed: () => connect.unlink(localResumed: true),
-              child: const Text('Unlink'),
-            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _CartridgeDeviceCard extends StatelessWidget {
+  final HandoffRemoteDevice device;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _CartridgeDeviceCard({
+    required this.device,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  IconData _deviceIcon() {
+    return switch (device.kind) {
+      HandoffRemoteDeviceKind.smartphone => Icons.smartphone,
+      HandoffRemoteDeviceKind.tablet => Icons.tablet_mac,
+      HandoffRemoteDeviceKind.speaker => Icons.speaker,
+      HandoffRemoteDeviceKind.tv => Icons.tv,
+      HandoffRemoteDeviceKind.avr => Icons.speaker_group,
+      HandoffRemoteDeviceKind.gameConsole => Icons.sports_esports,
+      HandoffRemoteDeviceKind.castVideo ||
+      HandoffRemoteDeviceKind.castAudio => Icons.cast,
+      HandoffRemoteDeviceKind.automobile => Icons.directions_car,
+      HandoffRemoteDeviceKind.smartwatch => Icons.watch,
+      _ => Icons.computer,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final subtitleParts = <String>[
+      device.kind.name == 'unknown' ? 'Remote device' : device.kind.name,
+      if (selected) 'Connected' else if (device.isActive) 'Active',
+    ];
+    return Material(
+      color: selected ? accent.withValues(alpha: 0.18) : colors.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected
+                  ? accent.withValues(alpha: 0.6)
+                  : colors.borderSubtle,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? accent.withValues(alpha: 0.2)
+                      : colors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  _deviceIcon(),
+                  color: selected ? accent : colors.textSecondary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitleParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected || device.isActive
+                            ? accent
+                            : colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                selected ? Icons.check_circle : Icons.chevron_right,
+                color: selected ? accent : colors.textSecondary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

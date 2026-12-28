@@ -400,6 +400,8 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       if (_selectedFilter == 'Audio' && pkg.type != 'audio') return false;
       if (_selectedFilter == 'Lyrics' && pkg.type != 'lyrics') return false;
       if (_selectedFilter == 'Auth' && pkg.type != 'auth') return false;
+      if (_selectedFilter == 'Scrobbling' && pkg.type != 'scrobbling') return false;
+      if (_selectedFilter == 'Handoff' && pkg.type != 'handoff') return false;
       if (_selectedFilter == 'Installed' && !pkg.isInstalledFromThisRepo) {
         return false;
       }
@@ -420,7 +422,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     if (updateCount > 0) {
       filterTabs.add('Updates ($updateCount)');
     }
-    filterTabs.addAll(['Metadata', 'Audio', 'Lyrics', 'Auth', 'Installed']);
+    filterTabs.addAll(['Metadata', 'Audio', 'Lyrics', 'Auth', 'Scrobbling', 'Handoff', 'Installed']);
 
     final repoErrors = _repoService.lastRepoErrors;
 
@@ -946,6 +948,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 ? Icons.vpn_key
                 : pkg.type == 'audio'
                 ? Icons.graphic_eq
+                : pkg.type == 'scrobbling'
+                ? Icons.history
+                : pkg.type == 'handoff'
+                ? Icons.cast_connected
                 : Icons.extension,
             color: hasUpdate ? amberAccent : primaryColor,
           ),

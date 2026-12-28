@@ -22,6 +22,8 @@ export const REQUIRED_EXPORTS_BY_TYPE: Record<string, string[]> = {
   audio: ['searchAudio', 'getStreamUrl'],
   lyrics: ['getLyrics'],
   auth: ['login', 'logout', 'getSession', 'isAuthenticated'],
+  scrobbling: ['scrobble'],
+  handoff: ['start', 'stop', 'transferTo', 'sendCommand'],
 };
 
 const EXPECTED_KNOWN_ENDPOINTS_BY_TYPE: Record<string, string[]> = {
@@ -46,6 +48,17 @@ const EXPECTED_KNOWN_ENDPOINTS_BY_TYPE: Record<string, string[]> = {
   audio: ['searchAudio', 'getStreamUrl'],
   lyrics: ['getLyrics'],
   auth: ['login', 'logout', 'getSession', 'isAuthenticated', 'getTokens', 'isPremium'],
+  scrobbling: ['scrobble', 'updateNowPlaying', 'isConfigured'],
+  handoff: [
+    'isConfigured',
+    'start',
+    'stop',
+    'refresh',
+    'publishLocalState',
+    'transferTo',
+    'sendCommand',
+    'setVolume',
+  ],
 };
 
 export async function validateCartridge(targetPath: string): Promise<ValidateResult> {

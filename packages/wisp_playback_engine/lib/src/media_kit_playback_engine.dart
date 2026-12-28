@@ -20,9 +20,10 @@ void log(String message) {
 /// accidentally disrupt a preload or a transition.
 class MediaKitPlaybackEngine implements WispPlaybackEngine {
   static const PlayerConfiguration _playerConfig = PlayerConfiguration(
-    bufferSize: 8 * 1024 * 1024,
+    bufferSize: 4 * 1024 * 1024,
   );
   static const Duration defaultStandbyIdleTimeout = Duration(seconds: 60);
+  static const Duration defaultActiveStandbyIdleTimeout = Duration(seconds: 10);
   static const int defaultBackBufferBytes = 3 * 1024 * 1024;
 
   final Duration _standbyIdleTimeout;
@@ -82,18 +83,17 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _attachPlayerListeners(_active);
     _appliedAudioFilter = buildAudioFilterString(_settings);
     _appliedLoudnessNorm = _settings.loudnessNormalizationEnabled;
-    if (_appliedAudioFilter.isNotEmpty || _appliedLoudnessNorm) {
-      unawaited(
-        _enqueue(() async {
-          if (_appliedAudioFilter.isNotEmpty) {
-            await _applyAudioFiltersToPlayer(_active, _appliedAudioFilter);
-          }
-          if (_appliedLoudnessNorm) {
-            await _applyLoudnessNormalizationToPlayer(_active, true);
-          }
-        }),
-      );
-    }
+    unawaited(
+      _enqueue(() async {
+        await _configureAudioOnlyPlayer(_active);
+        if (_appliedAudioFilter.isNotEmpty) {
+          await _applyAudioFiltersToPlayer(_active, _appliedAudioFilter);
+        }
+        if (_appliedLoudnessNorm) {
+          await _applyLoudnessNormalizationToPlayer(_active, true);
+        }
+      }),
+    );
   }
 
   @override
@@ -119,6 +119,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     if (existing != null) return existing;
     final standby = Player(configuration: _playerConfig);
     _attachPlayerListeners(standby);
+    await _configureAudioOnlyPlayer(standby);
     final selectedDevice = _selectedAudioDevice;
     if (selectedDevice != null) {
       await standby.setAudioDevice(selectedDevice);
@@ -141,21 +142,29 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _standbyIdleTimer = null;
   }
 
-  void _scheduleStandbyIdleDisposal() {
+  void _scheduleStandbyIdleDisposal({Duration? delay}) {
     _cancelStandbyIdleTimer();
-    if (_disposed || _standby == null) return;
-    _standbyIdleTimer = Timer(_standbyIdleTimeout, () {
+    if (_disposed ||
+        _standby == null ||
+        _preloadedSource != null ||
+        _isTransitioning) {
+      return;
+    }
+    final timeout = delay ??
+        (_active.state.playing
+            ? defaultActiveStandbyIdleTimeout
+            : _standbyIdleTimeout);
+    _standbyIdleTimer = Timer(timeout, () {
       _standbyIdleTimer = null;
       if (_disposed) return;
       unawaited(
         _enqueue(() async {
           if (_disposed ||
-              _active.state.playing ||
+              _preloadedSource != null ||
               _isTransitioning ||
               _standby == null) {
             return;
           }
-          _preloadedSource = null;
           await _standby!.stop();
           await _disposeStandbyPlayer();
           _publishState();
@@ -247,7 +256,8 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         if (play) {
           _cancelStandbyIdleTimer();
           await _active.play();
-        } else if (_standby != null) {
+        }
+        if (_standby != null && _preloadedSource == null) {
           _scheduleStandbyIdleDisposal();
         }
         _lastError = null;
@@ -291,6 +301,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       if (_standby != null) {
         await _standby!.stop();
         await _maybeDisposeStandbyPlayer();
+        _scheduleStandbyIdleDisposal();
       }
       _publishState();
     });
@@ -337,12 +348,14 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
           _fadeOutgoingSource = null;
           _lastError = null;
           await _maybeDisposeStandbyPlayer();
+          _scheduleStandbyIdleDisposal();
           _publishState();
         } catch (error) {
           _isTransitioning = false;
           _reportingPlayer = null;
           _fadeOutgoingSource = null;
           await _maybeDisposeStandbyPlayer();
+          _scheduleStandbyIdleDisposal();
           _publishFailure('transitionToPreloaded', error);
           rethrow;
         }
@@ -409,6 +422,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await _active.setVolume(_volume * 100);
         await _active.seek(position);
         await _maybeDisposeStandbyPlayer();
+        _scheduleStandbyIdleDisposal();
         _publishState();
       });
     }
@@ -417,6 +431,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     return _enqueue(() async {
       await _active.seek(position);
       await _maybeDisposeStandbyPlayer();
+      _scheduleStandbyIdleDisposal();
       _publishState();
     });
   }
@@ -672,13 +687,36 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _publishState();
   }
 
+  static bool _isLoopbackHttpUri(Uri uri) {
+    if (!uri.isScheme('http') && !uri.isScheme('https')) return false;
+    final host = uri.host.toLowerCase();
+    return host == '127.0.0.1' || host == 'localhost' || host == '::1';
+  }
+
+  Future<void> _configureAudioOnlyPlayer(Player player) async {
+    try {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('vid', 'no');
+        await platform.setProperty('audio-display', 'no');
+        await platform.setProperty('sub', 'no');
+        await platform.setProperty('vo', 'null');
+      }
+    } catch (_) {}
+  }
+
   Future<void> _applyBufferForSource(Player player, PlaybackSource source) async {
     try {
       final isLocalFile = source.uri.isScheme('file');
+      final isLoopbackProxy = _isLoopbackHttpUri(source.uri);
       final bufferBytes = isLocalFile
           ? 2 * 1024 * 1024
-          : (source.isLossless ? 12 * 1024 * 1024 : 8 * 1024 * 1024);
-      final backBytes = isLocalFile ? 1024 * 1024 : _backBufferBytes;
+          : isLoopbackProxy
+              ? (source.isLossless ? 4 * 1024 * 1024 : 3 * 1024 * 1024)
+              : (source.isLossless ? 12 * 1024 * 1024 : 8 * 1024 * 1024);
+      final backBytes = (isLocalFile || isLoopbackProxy)
+          ? 1024 * 1024
+          : _backBufferBytes;
       final platform = player.platform;
       if (platform is NativePlayer) {
         await platform.setProperty('demuxer-max-bytes', bufferBytes.toString());
@@ -686,7 +724,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
           'demuxer-max-back-bytes',
           backBytes.toString(),
         );
-        if (isLocalFile) {
+        if (isLocalFile || isLoopbackProxy) {
           await platform.setProperty('cache-on-disk', 'no');
         }
       }

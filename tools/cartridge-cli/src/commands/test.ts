@@ -59,6 +59,8 @@ const DISCOVERABLE_TEST_ENDPOINTS: Record<string, string[]> = {
   audio: ['searchAudio', 'getStreamUrl'],
   lyrics: ['getLyrics'],
   auth: ['isAuthenticated', 'getSession', 'getTokens', 'isPremium'],
+  scrobbling: ['isConfigured', 'updateNowPlaying', 'scrobble'],
+  handoff: ['isConfigured'],
 };
 
 const METADATA_ENDPOINTS_REQUIRING_SOURCE_CHECK = new Set([
@@ -107,6 +109,23 @@ function defaultArgsForEndpoint(type: string, endpoint: string): unknown[] {
   }
   if (type === 'lyrics' && endpoint === 'getLyrics') {
     return [{ trackId: 'track_1', title: 'Harder Better Faster Stronger', artist: 'Daft Punk', durationSecs: 224, syncMode: 'word' }];
+  }
+  if (type === 'scrobbling') {
+    const base = {
+      trackId: 'track_1',
+      source: 'spotify',
+      uri: 'spotify:track:3FZoov0ORtnr8TznSNI1y2',
+      title: 'Harder Better Faster Stronger',
+      artists: [{ id: 'artist_1', name: 'Daft Punk' }],
+      album: { id: 'album_1', name: 'Discovery' },
+      durationMs: 224000,
+      startedAtMs: 1797933662889,
+      shuffle: false,
+    };
+    if (endpoint === 'updateNowPlaying') return [base];
+    if (endpoint === 'scrobble') {
+      return [{ ...base, listenedMs: 200000, endedAtMs: 1797933862889, reason: 'track_done' }];
+    }
   }
   return [];
 }

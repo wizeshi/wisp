@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const CartridgeTypeSchema = z.enum(['metadata', 'audio', 'lyrics', 'auth']);
+export const CartridgeTypeSchema = z.enum(['metadata', 'audio', 'lyrics', 'auth', 'scrobbling', 'handoff']);
 
 export const SemverLikeSchema = z
   .string()
@@ -12,7 +12,7 @@ export const SemverLikeSchema = z
 export const DependencyIdSchema = z
   .string()
   .regex(
-    /^(metadata|audio|lyrics|auth)\/[a-z0-9][a-z0-9-_]*$/i,
+    /^(metadata|audio|lyrics|auth|scrobbling|handoff)\/[a-z0-9][a-z0-9-_]*$/i,
     'Dependency id must be formatted as "<type>/<id>" (e.g., "auth/spotify")',
   );
 
@@ -51,6 +51,7 @@ export const CartridgeManifestSchema = z
     license: z.string().min(1).optional(),
     minAppVersion: z.string().min(1).optional(),
     capabilities: z.array(z.string().min(1)).optional(),
+    supportedSources: z.array(z.string().min(1)).optional(),
     permissions: z.array(z.string().min(1)).optional(),
     dependencies: z.array(CartridgeDependencySchema).optional(),
   })

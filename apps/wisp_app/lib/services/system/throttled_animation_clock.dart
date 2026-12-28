@@ -13,17 +13,25 @@ import 'package:flutter/foundation.dart';
 /// attaches and cancels immediately when the last listener detaches, ensuring
 /// zero idle wakeups when nothing is animating or when widgets are frozen.
 class ThrottledAnimationClock extends ChangeNotifier {
-  ThrottledAnimationClock._();
+  ThrottledAnimationClock._({int initialFps = defaultFps})
+    : _defaultFps = initialFps,
+      _fps = initialFps;
 
   static final ThrottledAnimationClock instance = ThrottledAnimationClock._();
 
-  static const int defaultFps = 24;
+  /// Dedicated shared clock enforcing a hard 60 FPS ceiling for ambient
+  /// widgets (e.g., [PlayingWaveform]) when focused throttling is disabled.
+  static final ThrottledAnimationClock cap60 =
+      ThrottledAnimationClock._(initialFps: maxFps);
+
+  static const int defaultFps = 30;
   static const int minFps = 5;
   static const int maxFps = 60;
 
+  final int _defaultFps;
   final Stopwatch _stopwatch = Stopwatch();
   Timer? _timer;
-  int _fps = defaultFps;
+  int _fps;
   int _frameCount = 0;
 
   /// Current target frame rate in frames per second.
@@ -94,7 +102,7 @@ class ThrottledAnimationClock extends ChangeNotifier {
     _stopwatch
       ..stop()
       ..reset();
-    _fps = defaultFps;
+    _fps = _defaultFps;
     _frameCount = 0;
   }
 }

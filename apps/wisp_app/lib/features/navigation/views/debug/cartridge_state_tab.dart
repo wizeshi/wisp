@@ -4,8 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
+import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
 import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'debug_components.dart';
 
@@ -17,7 +20,10 @@ class CartridgeStateTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metadataManager = context.watch<MetadataManager>();
+    final scrobbleManager = context.watch<ScrobbleSourceManager>();
+    final scrobbleTracker = context.watch<ScrobbleTrackerService>();
     final cartridges = metadataManager.allCartridges;
+    final scrobblers = scrobbleManager.allSources;
     final colors = context.colors;
 
     return WispSingleChildScrollView(
@@ -125,6 +131,70 @@ class CartridgeStateTab extends StatelessWidget {
               ),
               if (i < cartridges.length - 1) const SizedBox(height: 16),
             ],
+          const SizedBox(height: 24),
+          DebugSectionCard(
+            title: 'Scrobbling Cartridges',
+            trailing: scrobbleTracker.pendingQueueCount > 0
+                ? GenericButton.outlined(
+                    onPressed: () => scrobbleTracker.flushRetryQueueNow(),
+                    child: Text(
+                      'Flush (${scrobbleTracker.pendingQueueCount})',
+                    ),
+                  )
+                : null,
+            children: [
+              DebugMetricGrid(
+                minTileWidth: 170,
+                maxColumns: 3,
+                children: [
+                  DebugMetricTile(
+                    label: 'Registered',
+                    value: '${scrobblers.length}',
+                  ),
+                  DebugMetricTile(
+                    label: 'Pending Retry Queue',
+                    value: '${scrobbleTracker.pendingQueueCount}',
+                  ),
+                ],
+              ),
+              if (scrobblers.isEmpty)
+                Text(
+                  'No scrobbling cartridges registered',
+                  style: TextStyle(color: colors.textSecondary),
+                )
+              else
+                for (final s in scrobblers) ...[
+                  Builder(
+                    builder: (context) {
+                      final st = scrobbleTracker.statuses[s.id];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DebugKeyValueRow(
+                            label: '${s.name} (${s.id})',
+                            value:
+                                'caps=[${s.capabilities.map((c) => c.value).join(', ')}] '
+                                'sources=[${s.supportedSources.isEmpty ? '*' : s.supportedSources.join(', ')}] '
+                                'scrobbled=${st?.scrobbledCount ?? 0}',
+                          ),
+                          if (st?.lastSuccessAt != null)
+                            DebugKeyValueRow(
+                              label: '  Last success',
+                              value: st!.lastSuccessAt!.toIso8601String(),
+                            ),
+                          if (st?.lastError != null)
+                            DebugKeyValueRow(
+                              label: '  Last error',
+                              value: st!.lastError!,
+                              valueColor: debugErrorColor(context),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+            ],
+          ),
         ],
       ),
     );

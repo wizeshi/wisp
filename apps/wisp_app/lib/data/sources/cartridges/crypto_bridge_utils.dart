@@ -69,6 +69,11 @@ class CryptoBridgeUtils {
     return sha1.convert(utf8.encode(input)).toString();
   }
 
+  /// Computes binary SHA-1 digest over raw bytes.
+  static Uint8List sha1Bytes(Uint8List data) {
+    return Uint8List.fromList(sha1.convert(data).bytes);
+  }
+
   /// Computes SHA-256 hash of an input string in hexadecimal.
   static String sha256Hex(String input) {
     return sha256.convert(utf8.encode(input)).toString();

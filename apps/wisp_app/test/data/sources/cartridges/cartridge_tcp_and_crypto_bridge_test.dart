@@ -14,6 +14,20 @@ String _bytesToHex(Uint8List bytes) =>
 
 void main() {
   group('CryptoBridgeUtils generic binary helpers', () {
+    test('sha1Bytes hashes raw binary bytes including >= 0x80 accurately', () {
+      // SHA-1("") = da39a3ee5e6b4b0d3255bfef95601890afd80709
+      expect(
+        _bytesToHex(CryptoBridgeUtils.sha1Bytes(Uint8List(0))),
+        equals('da39a3ee5e6b4b0d3255bfef95601890afd80709'),
+      );
+      // SHA-1(0xff, 0x80, 0x00, 0xfe, 'a') — invalid UTF-8 sequence to verify binary path
+      final raw = Uint8List.fromList([0xff, 0x80, 0x00, 0xfe, 0x61]);
+      final hex = _bytesToHex(CryptoBridgeUtils.sha1Bytes(raw));
+      expect(hex.length, equals(40));
+      // Must NOT equal sha1Hex of replacement-char decoded text
+      expect(hex, isNot(equals(CryptoBridgeUtils.sha1Hex(utf8.decode(raw, allowMalformed: true)))));
+    });
+
     test('hmacSha1Bytes matches RFC 2202 test vector 2', () {
       final key = Uint8List.fromList(utf8.encode('Jefe'));
       final data = Uint8List.fromList(utf8.encode('what do ya want for nothing?'));

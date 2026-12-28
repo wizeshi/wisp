@@ -195,6 +195,70 @@ async function logout()${isTs ? ': Promise<boolean>' : ''} {
 ${exportDecl}`;
 }
 
+function buildScrobblingSource(id: string, isTs: boolean): string {
+  const exportDecl = isTs
+    ? `export = { isConfigured, updateNowPlaying, scrobble };\n`
+    : `module.exports = { isConfigured, updateNowPlaying, scrobble };\n`;
+
+  return `async function isConfigured()${isTs ? ': Promise<boolean>' : ''} {
+  const session = await wisp.auth.getTokens({ serviceId: ${JSON.stringify(id)} });
+  return Boolean(session && session.accessToken);
+}
+
+async function updateNowPlaying(_payload${isTs ? ': Record<string, unknown>' : ''}) {
+  return { ok: true };
+}
+
+async function scrobble(_payload${isTs ? ': Record<string, unknown>' : ''}) {
+  return { ok: true };
+}
+
+${exportDecl}`;
+}
+
+function buildHandoffSource(id: string, isTs: boolean): string {
+  const exportDecl = isTs
+    ? `export = { isConfigured, start, stop, refresh, publishLocalState, transferTo, sendCommand, setVolume };\n`
+    : `module.exports = { isConfigured, start, stop, refresh, publishLocalState, transferTo, sendCommand, setVolume };\n`;
+
+  return `async function isConfigured()${isTs ? ': Promise<boolean>' : ''} {
+  const session = await wisp.auth.getTokens({ serviceId: ${JSON.stringify(id)} });
+  return Boolean(session && session.accessToken);
+}
+
+async function start() {
+  wisp.handoff.emit({ type: 'status', data: { state: 'connected' } });
+  return { ok: true };
+}
+
+async function stop() {
+  wisp.handoff.emit({ type: 'status', data: { state: 'disconnected' } });
+  return { ok: true };
+}
+
+async function refresh() {
+  return { ok: true };
+}
+
+async function publishLocalState(_state${isTs ? ': Record<string, unknown>' : ''}) {
+  return { ok: true };
+}
+
+async function transferTo(_deviceId${isTs ? ': string' : ''}, _opts${isTs ? '?: Record<string, unknown>' : ''}) {
+  return { ok: true };
+}
+
+async function sendCommand(_cmd${isTs ? ': Record<string, unknown>' : ''}) {
+  return { ok: true };
+}
+
+async function setVolume(_deviceId${isTs ? ': string' : ''}, _volume01${isTs ? ': number' : ''}) {
+  return { ok: true };
+}
+
+${exportDecl}`;
+}
+
 function buildMockFixture(type: string, id: string): Record<string, unknown> {
   if (type === 'metadata') {
     return {
@@ -291,6 +355,43 @@ function buildMockFixture(type: string, id: string): Record<string, unknown> {
       },
     };
   }
+  if (type === 'scrobbling') {
+    return {
+      sessions: {
+        [id]: { accessToken: 'mock_token_123' },
+      },
+      endpoints: {
+        isConfigured: [],
+        updateNowPlaying: [
+          {
+            trackId: 'track_1',
+            source: 'spotify',
+            uri: 'spotify:track:3FZoov0ORtnr8TznSNI1y2',
+            title: 'Harder Better Faster Stronger',
+            artists: [{ id: 'artist_1', name: 'Daft Punk' }],
+            durationMs: 224000,
+            startedAtMs: 1797933662889,
+            shuffle: false,
+          },
+        ],
+        scrobble: [
+          {
+            trackId: 'track_1',
+            source: 'spotify',
+            uri: 'spotify:track:3FZoov0ORtnr8TznSNI1y2',
+            title: 'Harder Better Faster Stronger',
+            artists: [{ id: 'artist_1', name: 'Daft Punk' }],
+            durationMs: 224000,
+            startedAtMs: 1797933662889,
+            listenedMs: 200000,
+            endedAtMs: 1797933862889,
+            reason: 'track_done',
+            shuffle: false,
+          },
+        ],
+      },
+    };
+  }
   return {
     sessions: {
       [id]: { accessToken: 'mock_token_123' },
@@ -310,7 +411,7 @@ export async function initCartridge(
   const dir = resolve(targetDir);
   const typeResult = CartridgeTypeSchema.safeParse(options.type ?? 'metadata');
   if (!typeResult.success) {
-    throw new Error(`Invalid --type "${options.type}". Must be one of: metadata, audio, lyrics, auth`);
+    throw new Error(`Invalid --type "${options.type}". Must be one of: metadata, audio, lyrics, auth, scrobbling, handoff`);
   }
   const type = typeResult.data;
   const id = (options.id ?? basename(dir)).toLowerCase().replace(/[^a-z0-9-_]/g, '-');
@@ -327,6 +428,8 @@ export async function initCartridge(
     audio: ['searchAudio', 'getStreamUrl'],
     lyrics: ['word'],
     auth: [],
+    scrobbling: ['scrobble', 'now_playing'],
+    handoff: ['two_way_control', 'transfer', 'remote_volume', 'device_discovery'],
   };
 
   const manifest: Record<string, unknown> = {
@@ -347,6 +450,8 @@ export async function initCartridge(
   if (type === 'metadata') sourceCode = buildMetadataSource(id, isTs);
   else if (type === 'audio') sourceCode = buildAudioSource(isTs);
   else if (type === 'lyrics') sourceCode = buildLyricsSource(id, isTs);
+  else if (type === 'scrobbling') sourceCode = buildScrobblingSource(id, isTs);
+  else if (type === 'handoff') sourceCode = buildHandoffSource(id, isTs);
   else sourceCode = buildAuthSource(id, isTs);
 
   if (isTs) {

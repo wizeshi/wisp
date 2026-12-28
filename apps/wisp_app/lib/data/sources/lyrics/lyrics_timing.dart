@@ -1,7 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -321,6 +321,23 @@ class LyricsLineLayoutMetrics {
     required this.wordBoxes,
   });
 
+static bool _layoutStyleMatches(TextStyle a, TextStyle b) {
+  return a.inherit == b.inherit &&
+      a.fontFamily == b.fontFamily &&
+      a.fontSize == b.fontSize &&
+      a.fontWeight == b.fontWeight &&
+      a.fontStyle == b.fontStyle &&
+      a.letterSpacing == b.letterSpacing &&
+      a.wordSpacing == b.wordSpacing &&
+      a.height == b.height &&
+      a.leadingDistribution == b.leadingDistribution &&
+      a.textBaseline == b.textBaseline &&
+      a.locale == b.locale &&
+      listEquals(a.fontFamilyFallback, b.fontFamilyFallback) &&
+      listEquals(a.fontFeatures, b.fontFeatures) &&
+      listEquals(a.fontVariations, b.fontVariations);
+}
+
   bool matches({
     required String lineContent,
     required List<LyricsWord> words,
@@ -335,7 +352,7 @@ class LyricsLineLayoutMetrics {
             (this.maxWidth - maxWidth).abs() < 0.5);
     return this.lineContent == lineContent &&
         identical(this.words, words) &&
-        this.style == style &&
+        _layoutStyleMatches(this.style, style) &&
         this.textAlign == textAlign &&
         this.textScaler == textScaler &&
         widthMatches;
@@ -466,25 +483,32 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
 
   int get _effectivePositionMs => positionMsListenable?.value ?? positionMs;
 
-  @override
-  Path getClip(Size size) {
-    if (words.isEmpty) return Path();
+  static ({int activeLineIdx, double fillX, bool fullReveal, bool empty})
+      computeFillGeometry({
+    required List<LyricsWord> words,
+    required int? lineEndTimeMs,
+    required int positionMs,
+    required LyricsLineLayoutMetrics layout,
+    required double width,
+    required double height,
+  }) {
+    if (words.isEmpty) {
+      return (activeLineIdx: 0, fillX: 0.0, fullReveal: false, empty: true);
+    }
 
-    final positionMs = _effectivePositionMs;
     final lineEnd = lineEndTimeMs ??
         (words.last.endTimeMs ?? (words.last.startTimeMs + 800));
 
     // If position is past the line's end, fully reveal the line
     if (positionMs >= lineEnd) {
-      return Path()
-        ..addRect(Rect.fromLTWH(0, 0, size.width + 10, size.height + 10));
+      return (activeLineIdx: 0, fillX: width + 10.0, fullReveal: true, empty: false);
     }
 
     final wordTiming = resolveWordLyricsTiming(words, positionMs);
     final activeIndex = wordTiming.activeIndex;
 
     if (activeIndex < 0 && positionMs < words.first.startTimeMs) {
-      return Path();
+      return (activeLineIdx: 0, fillX: 0.0, fullReveal: false, empty: true);
     }
 
     final safeActiveIndex = activeIndex.clamp(0, words.length - 1);
@@ -495,8 +519,8 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
       activeEndMs = activeWord.endTimeMs!;
     } else if (safeActiveIndex + 1 < words.length) {
       activeEndMs = words[safeActiveIndex + 1].startTimeMs;
-    } else if (lineEndTimeMs != null && lineEndTimeMs! > activeStartMs) {
-      activeEndMs = lineEndTimeMs!;
+    } else if (lineEndTimeMs != null && lineEndTimeMs > activeStartMs) {
+      activeEndMs = lineEndTimeMs;
     } else {
       activeEndMs = activeStartMs + 800;
     }
@@ -513,10 +537,87 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
 
     // If last word finished, fully reveal entire line
     if (safeActiveIndex >= words.length - 1 && activeWordProgress >= 1.0) {
-      return Path()
-        ..addRect(Rect.fromLTWH(0, 0, size.width + 10, size.height + 10));
+      return (activeLineIdx: 0, fillX: width + 10.0, fullReveal: true, empty: false);
     }
 
+    final lineTops = layout.lineTops;
+    final lineCount = lineTops.length;
+    final lineBottoms = layout.lineBottoms;
+
+    double lineBottom(int idx) =>
+        idx == lineCount - 1 ? height : lineBottoms[idx];
+
+    var activeLineIdx = 0;
+    var currentFillX = 0.0;
+
+    if (safeActiveIndex < layout.wordBoxes.length) {
+      final activeBoxes = layout.wordBoxes[safeActiveIndex];
+
+      if (activeBoxes.isNotEmpty) {
+        if (activeBoxes.length == 1) {
+          final box = activeBoxes.first;
+          final midY = (box.top + box.bottom) / 2;
+          for (var l = 0; l < lineCount; l++) {
+            if (midY >= lineTops[l] && midY <= lineBottom(l)) {
+              activeLineIdx = l;
+              break;
+            }
+          }
+          currentFillX = box.left + (box.right - box.left) * activeWordProgress;
+          if (activeWordProgress >= 1.0) {
+            if (safeActiveIndex == words.length - 1) {
+              currentFillX = width + 10.0;
+            } else {
+              currentFillX = box.right;
+            }
+          }
+        } else {
+          final totalWidth = activeBoxes.fold<double>(
+            0.0,
+            (sum, b) => sum + (b.right - b.left).clamp(0.0, double.infinity),
+          );
+          var remainingProgressWidth = totalWidth * activeWordProgress;
+
+          for (var b = 0; b < activeBoxes.length; b++) {
+            final box = activeBoxes[b];
+            final boxWidth = box.right - box.left;
+            final midY = (box.top + box.bottom) / 2;
+            var boxLine = 0;
+            for (var l = 0; l < lineCount; l++) {
+              if (midY >= lineTops[l] && midY <= lineBottom(l)) {
+                boxLine = l;
+                break;
+              }
+            }
+
+            if (remainingProgressWidth <= boxWidth || b == activeBoxes.length - 1) {
+              activeLineIdx = boxLine;
+              currentFillX = box.left + remainingProgressWidth.clamp(0.0, boxWidth);
+              if (activeWordProgress >= 1.0 && safeActiveIndex == words.length - 1) {
+                currentFillX = width + 10.0;
+              }
+              break;
+            } else {
+              remainingProgressWidth -= boxWidth;
+            }
+          }
+        }
+      }
+    }
+
+    return (
+      activeLineIdx: activeLineIdx,
+      fillX: currentFillX,
+      fullReveal: false,
+      empty: false,
+    );
+  }
+
+  @override
+  Path getClip(Size size) {
+    if (words.isEmpty) return Path();
+
+    final positionMs = _effectivePositionMs;
     final maxW = (layoutWidth != null && layoutWidth!.isFinite && layoutWidth! > 0)
         ? math.max(layoutWidth!, size.width)
         : double.infinity;
@@ -545,83 +646,44 @@ class LyricsLineFillClipper extends CustomClipper<Path> {
       );
     }
 
+    final geom = computeFillGeometry(
+      words: words,
+      lineEndTimeMs: lineEndTimeMs,
+      positionMs: positionMs,
+      layout: layout,
+      width: size.width,
+      height: size.height,
+    );
+
+    if (geom.empty) return Path();
+    if (geom.fullReveal) {
+      return Path()
+        ..addRect(Rect.fromLTWH(0, 0, size.width + 10, size.height + 10));
+    }
+
     final lineTops = layout.lineTops;
     final lineCount = lineTops.length;
     final lineBottoms = layout.lineBottoms;
-
     double lineBottom(int idx) =>
         idx == lineCount - 1 ? size.height : lineBottoms[idx];
 
-    var activeLineIdx = 0;
-    var currentFillX = 0.0;
-
-    if (safeActiveIndex < layout.wordBoxes.length) {
-      final activeBoxes = layout.wordBoxes[safeActiveIndex];
-
-      if (activeBoxes.isNotEmpty) {
-        if (activeBoxes.length == 1) {
-          final box = activeBoxes.first;
-          final midY = (box.top + box.bottom) / 2;
-          for (var l = 0; l < lineCount; l++) {
-            if (midY >= lineTops[l] && midY <= lineBottom(l)) {
-              activeLineIdx = l;
-              break;
-            }
-          }
-          currentFillX = box.left + (box.right - box.left) * activeWordProgress;
-          if (activeWordProgress >= 1.0) {
-            if (safeActiveIndex == words.length - 1) {
-              currentFillX = size.width + 10.0;
-            } else {
-              currentFillX = box.right;
-            }
-          }
-        } else {
-          final totalWidth = activeBoxes.fold<double>(
-            0.0,
-            (sum, b) => sum + (b.right - b.left).clamp(0.0, double.infinity),
-          );
-          var remainingProgressWidth = totalWidth * activeWordProgress;
-
-          for (var b = 0; b < activeBoxes.length; b++) {
-            final box = activeBoxes[b];
-            final boxWidth = box.right - box.left;
-            final midY = (box.top + box.bottom) / 2;
-            var boxLine = 0;
-            for (var l = 0; l < lineCount; l++) {
-              if (midY >= lineTops[l] && midY <= lineBottom(l)) {
-                boxLine = l;
-                break;
-              }
-            }
-
-            if (remainingProgressWidth <= boxWidth || b == activeBoxes.length - 1) {
-              activeLineIdx = boxLine;
-              currentFillX = box.left + remainingProgressWidth.clamp(0.0, boxWidth);
-              if (activeWordProgress >= 1.0 && safeActiveIndex == words.length - 1) {
-                currentFillX = size.width + 10.0;
-              }
-              break;
-            } else {
-              remainingProgressWidth -= boxWidth;
-            }
-          }
-        }
-      }
-    }
-
     final path = Path();
-
-    // 1. All lines prior to activeLineIdx are 100% revealed
-    for (var l = 0; l < activeLineIdx; l++) {
-      path.addRect(Rect.fromLTRB(0, lineTops[l], size.width + 10.0, lineBottom(l)));
+    // Merge all completed wrapped lines into one single rectangle.
+    if (geom.activeLineIdx > 0) {
+      path.addRect(
+        Rect.fromLTRB(0, 0, size.width + 10.0, lineBottom(geom.activeLineIdx - 1)),
+      );
     }
-
-    // 2. Active line is revealed from x = 0 up to currentFillX
-    if (currentFillX > 0) {
-      path.addRect(Rect.fromLTRB(0, lineTops[activeLineIdx], currentFillX, lineBottom(activeLineIdx)));
+    if (geom.fillX > 0) {
+      path.addRect(
+        Rect.fromLTRB(
+          0,
+          lineTops[geom.activeLineIdx],
+          geom.fillX,
+          lineBottom(geom.activeLineIdx),
+        ),
+      );
     }
-
     return path;
   }
 
@@ -794,6 +856,85 @@ _LyricsTimingIndex _getTimingIndex(List<LyricsLine> lines) {
   );
   _timingIndexCache[lines] = index;
   return index;
+}
+
+/// Computes a half-open `[startMs, endMs)` interval during which
+/// [resolveSyncedLyricsTiming] would return the exact same active/previous/next
+/// line indices, no waiting dots, no fade-out animation, and no background-vocal
+/// activation changes. Returns `null` when callers must re-evaluate each tick.
+({int startMs, int endMs})? computeStableTimingWindow(
+  List<LyricsLine> lines,
+  LyricsTimingState timing,
+  int positionMs,
+) {
+  if (lines.isEmpty || timing.showWaitingDots || timing.shouldFadePreviousLine) {
+    return null;
+  }
+  final timingIndex = _getTimingIndex(lines);
+  if (!timingIndex.isSorted) return null;
+
+  var windowStart = 0;
+  var windowEnd = 1 << 30;
+
+  for (final i in timing.activeIndices) {
+    if (i < 0 || i >= lines.length) return null;
+    final line = lines[i];
+    if (line.startTimeMs > windowStart) {
+      windowStart = line.startTimeMs;
+    }
+    final lineEnd = timingIndex.lineEndTimes[i];
+    if (lineEnd < windowEnd) {
+      windowEnd = lineEnd;
+    }
+    if (line.hasBackground) {
+      for (final bg in line.background) {
+        final bgStart = bg.startTimeMs;
+        int? bgEnd = bg.endTimeMs;
+        if (bgEnd == null && bg.words.isNotEmpty) {
+          final lastWord = bg.words.last;
+          bgEnd = lastWord.endTimeMs ?? (lastWord.startTimeMs + 800);
+        }
+        bgEnd ??= (line.endTimeMs ?? (bgStart + 2000));
+        if (bgStart > positionMs) {
+          if (bgStart < windowEnd) windowEnd = bgStart;
+        } else if (bgStart > windowStart) {
+          windowStart = bgStart;
+        }
+        if (bgEnd > positionMs) {
+          if (bgEnd < windowEnd) windowEnd = bgEnd;
+        } else if (bgEnd > windowStart) {
+          windowStart = bgEnd;
+        }
+      }
+    }
+  }
+
+  if (timing.nextIndex != null) {
+    final nextIdx = timing.nextIndex!;
+    final nextStart = lines[nextIdx].startTimeMs;
+    if (nextStart < windowEnd) windowEnd = nextStart;
+
+    if (timing.previousIndex != null) {
+      final prevEnd = timingIndex.lineEndTimes[timing.previousIndex!];
+      final gapMs = (nextStart - prevEnd).clamp(0, 1 << 31).toInt();
+      if (gapMs > 0 && gapMs <= kLyricsWaitingGapThresholdMs) {
+        final fadeWindowMs = math.min(gapMs, kLyricsFadeOutWindowMs);
+        final fadeStartMs = nextStart - fadeWindowMs;
+        if (fadeStartMs <= positionMs) return null;
+        if (fadeStartMs < windowEnd) windowEnd = fadeStartMs;
+      }
+      if (prevEnd > positionMs) {
+        if (prevEnd < windowEnd) windowEnd = prevEnd;
+      } else if (prevEnd > windowStart) {
+        windowStart = prevEnd;
+      }
+    }
+  }
+
+  if (positionMs < windowStart || positionMs >= windowEnd || windowEnd <= windowStart) {
+    return null;
+  }
+  return (startMs: windowStart, endMs: windowEnd);
 }
 
 LyricsTimingState resolveSyncedLyricsTiming(

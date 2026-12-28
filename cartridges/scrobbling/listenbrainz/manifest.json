@@ -1,0 +1,18 @@
+{
+  "id": "listenbrainz",
+  "name": "ListenBrainz",
+  "version": "1.0.0",
+  "type": "scrobbling",
+  "entry": "index.js",
+  "author": "wisp",
+  "description": "Submits now-playing updates and completed listens across all music sources to ListenBrainz.",
+  "service": "listenbrainz",
+  "dependencies": ["auth/listenbrainz"],
+  "capabilities": ["scrobble", "now_playing"],
+  "permissions": ["network"],
+  "files": [
+    "manifest.json",
+    "index.js",
+    "icon.svg"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "listenbrainz",
+  "name": "ListenBrainz Auth",
+  "version": "1.0.0",
+  "type": "auth",
+  "service": "listenbrainz",
+  "permissions": ["network"],
+  "description": "User token authentication and session management for ListenBrainz.",
+  "author": "wisp",
+  "path": "auth/listenbrainz",
+  "priority": 50,
+  "files": [
+    "manifest.json",
+    "index.js",
+    "icon.svg"
+  ]
+}

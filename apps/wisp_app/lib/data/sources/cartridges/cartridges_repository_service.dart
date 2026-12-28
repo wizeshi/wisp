@@ -15,8 +15,10 @@ import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
+import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
+import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'cartridge_manifest_models.dart';
 import 'cartridge_package_model.dart';
@@ -746,6 +748,10 @@ class CartridgesRepositoryService {
           ? AuthSourceManager.instance.sources.containsKey(pkg.id)
           : pkg.type == 'audio'
           ? AudioSourceManager.instance.sources.containsKey(pkg.id)
+          : pkg.type == 'scrobbling'
+          ? ScrobbleSourceManager.instance.sources.containsKey(pkg.id)
+          : pkg.type == 'handoff'
+          ? HandoffSourceManager.instance.sources.containsKey(pkg.id)
           : LyricsSourceManager.instance.allSources.any(
               (s) => s.id == pkg.id,
             );
@@ -1216,6 +1222,10 @@ class CartridgesRepositoryService {
           AuthSourceManager.instance.clearUninstalled(pkg.id);
         } else if (pkg.type == 'audio') {
           AudioSourceManager.instance.clearUninstalled(pkg.id);
+        } else if (pkg.type == 'scrobbling') {
+          ScrobbleSourceManager.instance.clearUninstalled(pkg.id);
+        } else if (pkg.type == 'handoff') {
+          HandoffSourceManager.instance.clearUninstalled(pkg.id);
         }
         await _reloadAllManagers();
       } else if (baseDirOverride == null) {
@@ -1227,6 +1237,10 @@ class CartridgesRepositoryService {
           AuthSourceManager.instance.clearUninstalled(pkg.id);
         } else if (pkg.type == 'audio') {
           AudioSourceManager.instance.clearUninstalled(pkg.id);
+        } else if (pkg.type == 'scrobbling') {
+          ScrobbleSourceManager.instance.clearUninstalled(pkg.id);
+        } else if (pkg.type == 'handoff') {
+          HandoffSourceManager.instance.clearUninstalled(pkg.id);
         }
       }
 
@@ -1257,6 +1271,8 @@ class CartridgesRepositoryService {
     await MetadataSourceManager.instance.reload();
     await LyricsSourceManager.instance.reload();
     await AudioSourceManager.instance.reload();
+    await ScrobbleSourceManager.instance.reload();
+    await HandoffSourceManager.instance.reload();
   }
 
   /// Uninstall a cartridge by removing its directory.
@@ -1283,6 +1299,10 @@ class CartridgesRepositoryService {
           AuthSourceManager.instance.unregisterSource(pkg.id);
         } else if (pkg.type == 'audio') {
           AudioSourceManager.instance.unregisterSource(pkg.id);
+        } else if (pkg.type == 'scrobbling') {
+          ScrobbleSourceManager.instance.unregisterSource(pkg.id);
+        } else if (pkg.type == 'handoff') {
+          HandoffSourceManager.instance.unregisterSource(pkg.id);
         }
         await _reloadAllManagers();
       }

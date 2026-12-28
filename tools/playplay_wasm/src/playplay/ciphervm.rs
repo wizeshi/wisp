@@ -2,10 +2,16 @@
 //! (port of SpotiRip-Lossless `ciphervm.go` and `ciphervm_transform.go`,
 //! derived from Spotify 1.3.12.2781).
 
+use super::pcode::FxBuildHasher;
 use flate2::read::GzDecoder;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::OnceLock;
+
+const VM_TLB_SIZE: usize = 4;
+const VM_TLB_MASK: usize = VM_TLB_SIZE - 1;
+static VM_ZERO_PAGE: [u8; 4096] = [0u8; 4096];
 
 const INIT_PROGRAM_GZ: &[u8] = include_bytes!("data/ciphervm-init-program.bin.gz");
 const INIT_IMAGE_GZ: &[u8] = include_bytes!("data/ciphervm-init-image.bin.gz");
@@ -71,48 +77,90 @@ struct VmProgram {
 }
 
 struct VmMemory<'a> {
-    base: &'a HashMap<u64, Box<[u8; 4096]>>,
-    dirty: HashMap<u64, Box<[u8; 4096]>>,
+    base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+    dirty: HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+    read_tlb: [Cell<(u64, *const u8)>; VM_TLB_SIZE],
+    write_tlb: [(u64, *mut u8); VM_TLB_SIZE],
 }
 
 impl<'a> VmMemory<'a> {
-    fn new(base: &'a HashMap<u64, Box<[u8; 4096]>>) -> Self {
+    fn new(base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>) -> Self {
         Self {
             base,
-            dirty: HashMap::new(),
+            dirty: HashMap::with_hasher(FxBuildHasher),
+            read_tlb: std::array::from_fn(|_| Cell::new((u64::MAX, std::ptr::null()))),
+            write_tlb: [(u64::MAX, std::ptr::null_mut()); VM_TLB_SIZE],
         }
+    }
+
+    #[inline]
+    fn resolve_read_page(&self, key: u64) -> *const u8 {
+        let slot = (key as usize) & VM_TLB_MASK;
+        let (cached_key, cached_ptr) = self.read_tlb[slot].get();
+        if cached_key == key {
+            return cached_ptr;
+        }
+        let ptr = if let Some(page) = self.dirty.get(&key) {
+            page.as_ptr()
+        } else if let Some(page) = self.base.get(&key) {
+            page.as_ptr()
+        } else {
+            VM_ZERO_PAGE.as_ptr()
+        };
+        self.read_tlb[slot].set((key, ptr));
+        ptr
+    }
+
+    #[inline]
+    fn resolve_write_page(&mut self, key: u64) -> *mut u8 {
+        let slot = (key as usize) & VM_TLB_MASK;
+        let (cached_key, cached_ptr) = self.write_tlb[slot];
+        if cached_key == key {
+            return cached_ptr;
+        }
+        let base = self.base;
+        let ptr = self
+            .dirty
+            .entry(key)
+            .or_insert_with(|| match base.get(&key) {
+                Some(p) => p.clone(),
+                None => Box::new([0u8; 4096]),
+            })
+            .as_mut_ptr();
+        self.write_tlb[slot] = (key, ptr);
+        self.read_tlb[slot].set((key, ptr as *const u8));
+        ptr
     }
 
     #[inline]
     fn read8(&self, address: u64) -> u8 {
         let key = address >> 12;
         let off = (address & 0xfff) as usize;
-        if let Some(page) = self.dirty.get(&key) {
-            page[off]
-        } else if let Some(page) = self.base.get(&key) {
-            page[off]
-        } else {
-            0
-        }
+        let ptr = self.resolve_read_page(key);
+        unsafe { *ptr.add(off) }
     }
 
     #[inline]
     fn write8(&mut self, address: u64, value: u8) {
         let key = address >> 12;
         let off = (address & 0xfff) as usize;
-        let base = self.base;
-        let page = self
-            .dirty
-            .entry(key)
-            .or_insert_with(|| match base.get(&key) {
-                Some(p) => p.clone(),
-                None => Box::new([0u8; 4096]),
-            });
-        page[off] = value;
+        let ptr = self.resolve_write_page(key);
+        unsafe {
+            *ptr.add(off) = value;
+        }
     }
 
     #[inline]
     fn read(&self, address: u64, size: usize) -> u64 {
+        let off = (address & 0xfff) as usize;
+        if off + size <= 4096 {
+            let ptr = self.resolve_read_page(address >> 12);
+            let mut buf = [0u8; 8];
+            unsafe {
+                std::ptr::copy_nonoverlapping(ptr.add(off), buf.as_mut_ptr(), size);
+            }
+            return u64::from_le_bytes(buf);
+        }
         let mut value = 0u64;
         for i in 0..size {
             value |= (self.read8(address.wrapping_add(i as u64)) as u64) << (8 * i);
@@ -122,6 +170,15 @@ impl<'a> VmMemory<'a> {
 
     #[inline]
     fn write(&mut self, address: u64, size: usize, value: u64) {
+        let off = (address & 0xfff) as usize;
+        if off + size <= 4096 {
+            let ptr = self.resolve_write_page(address >> 12);
+            let buf = value.to_le_bytes();
+            unsafe {
+                std::ptr::copy_nonoverlapping(buf.as_ptr(), ptr.add(off), size);
+            }
+            return;
+        }
         for i in 0..size {
             self.write8(address.wrapping_add(i as u64), (value >> (8 * i)) as u8);
         }
@@ -534,11 +591,12 @@ fn decompress_gz(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn decode_image(data: &[u8]) -> Result<HashMap<u64, Box<[u8; 4096]>>, String> {
+fn decode_image(data: &[u8]) -> Result<HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>, String> {
     if data.len() < 10 || &data[..6] != b"SPCVI1" {
         return Err("cipher vm: invalid memory image".into());
     }
-    let mut pages: HashMap<u64, Box<[u8; 4096]>> = HashMap::new();
+    let mut pages: HashMap<u64, Box<[u8; 4096]>, FxBuildHasher> =
+        HashMap::with_hasher(FxBuildHasher);
     let count = u32::from_le_bytes(data[6..10].try_into().unwrap()) as usize;
     let mut offset = 10usize;
     for _ in 0..count {
@@ -792,7 +850,7 @@ impl VmProgram {
 
 struct CipherVm {
     program: VmProgram,
-    base_pages: HashMap<u64, Box<[u8; 4096]>>,
+    base_pages: HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
 }
 
 struct CipherTransform {

@@ -1,6 +1,8 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-12T21:03:00.524Z",
+  "name": "Official Wisp Cartridges",
+  "author": "wisp",
+  "updatedAt": "2026-12-28T14:02:23.981Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -76,11 +78,11 @@
       "entry": "index.js",
       "path": "audio/spotify",
       "files": [
+        "NOTICE.md",
         "icon.svg",
         "index.js",
         "manifest.json",
-        "playplay.wasm",
-        "NOTICE.md"
+        "playplay.wasm"
       ]
     },
     {
@@ -97,6 +99,25 @@
       ],
       "entry": "index.js",
       "path": "auth/deezer",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "listenbrainz",
+      "name": "ListenBrainz Auth",
+      "type": "auth",
+      "version": "1.0.0",
+      "description": "User token authentication and session management for ListenBrainz.",
+      "author": "wisp",
+      "service": "listenbrainz",
+      "permissions": [
+        "network"
+      ],
+      "entry": "index.js",
+      "path": "auth/listenbrainz",
       "files": [
         "icon.svg",
         "index.js",
@@ -133,6 +154,38 @@
       ],
       "entry": "index.js",
       "path": "auth/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify Connect",
+      "type": "handoff",
+      "version": "1.0.0",
+      "description": "Two-way Spotify Connect device discovery, transfer, and remote playback control.",
+      "author": "wisp",
+      "service": "spotify",
+      "capabilities": [
+        "two_way_control",
+        "transfer",
+        "remote_volume",
+        "device_discovery"
+      ],
+      "supportedSources": [
+        "spotify"
+      ],
+      "permissions": [
+        "network",
+        "websocket"
+      ],
+      "dependencies": [
+        "auth/spotify"
+      ],
+      "entry": "index.js",
+      "path": "handoff/spotify",
       "files": [
         "icon.svg",
         "index.js",
@@ -192,7 +245,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "lyrics",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Line-synced and unsynced lyrics directly from Spotify Color Lyrics API",
       "author": "wizeshi",
       "service": "spotify",
@@ -230,6 +283,62 @@
       ],
       "entry": "index.js",
       "path": "metadata/spotify",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "listenbrainz",
+      "name": "ListenBrainz",
+      "type": "scrobbling",
+      "version": "1.0.0",
+      "description": "Submits now-playing updates and completed listens across all music sources to ListenBrainz.",
+      "author": "wisp",
+      "service": "listenbrainz",
+      "capabilities": [
+        "scrobble",
+        "now_playing"
+      ],
+      "permissions": [
+        "network"
+      ],
+      "dependencies": [
+        "auth/listenbrainz"
+      ],
+      "entry": "index.js",
+      "path": "scrobbling/listenbrainz",
+      "files": [
+        "icon.svg",
+        "index.js",
+        "manifest.json"
+      ]
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "type": "scrobbling",
+      "version": "1.0.0",
+      "description": "Reports listening history, stream stats, and listening-activity presence to Spotify.",
+      "author": "wisp",
+      "service": "spotify",
+      "capabilities": [
+        "scrobble",
+        "presence",
+        "play_history"
+      ],
+      "supportedSources": [
+        "spotify"
+      ],
+      "permissions": [
+        "network"
+      ],
+      "dependencies": [
+        "auth/spotify"
+      ],
+      "entry": "index.js",
+      "path": "scrobbling/spotify",
       "files": [
         "icon.svg",
         "index.js",

@@ -234,6 +234,10 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   double _lastNotifiedFadeOut = -1.0;
   double _lastNotifiedWaitingProgress = -1.0;
   int _lastBgActiveMask = 0;
+  LyricsResult? _timingWindowLyrics;
+  int? _timingWindowDelayMs;
+  int _timingWindowStartMs = 0;
+  int _timingWindowEndMs = -1;
   final ValueNotifier<int> _effectivePositionMsNotifier = ValueNotifier<int>(0);
   bool _userInteracting = false;
   bool _autoScrollPaused = false;
@@ -401,6 +405,7 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
       _lastNotifiedDelayMs = null;
       _lastNotifiedFadeOut = -1.0;
       _lastNotifiedWaitingProgress = -1.0;
+      _timingWindowEndMs = -1;
       _initLines();
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -441,10 +446,9 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   }
 
   int _effectivePositionMs(int delayMs) {
-    final basePos = context
-        .read<PlaybackCoordinator>()
-        .effectiveInterpolatedPosition
-        .inMilliseconds;
+    final coordinator =
+        _coordinatorRef ?? (mounted ? context.read<PlaybackCoordinator>() : null);
+    final basePos = coordinator?.effectiveInterpolatedPosition.inMilliseconds ?? 0;
     final adjusted = basePos - delayMs;
     return adjusted < 0 ? 0 : adjusted;
   }
@@ -465,8 +469,16 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
         _currentLineIndex = newIndex;
         _currentActiveIndices = {0};
         _previousWaitingDotsIndex = null;
+        _timingWindowEndMs = -1;
         _notifyTimingLines(const LyricsFrame.unsynced());
       }
+      return;
+    }
+
+    if (identical(_timingWindowLyrics, widget.lyrics) &&
+        _timingWindowDelayMs == delayMs &&
+        effectivePosition >= _timingWindowStartMs &&
+        effectivePosition < _timingWindowEndMs) {
       return;
     }
 
@@ -474,6 +486,19 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
       widget.lyrics.lines,
       effectivePosition,
     );
+    final stableWindow = computeStableTimingWindow(
+      widget.lyrics.lines,
+      timing,
+      effectivePosition,
+    );
+    if (stableWindow != null) {
+      _timingWindowLyrics = widget.lyrics;
+      _timingWindowDelayMs = delayMs;
+      _timingWindowStartMs = stableWindow.startMs;
+      _timingWindowEndMs = stableWindow.endMs;
+    } else {
+      _timingWindowEndMs = -1;
+    }
     final waitingDotsIndex =
         (timing.showWaitingDots && timing.nextIndex != null)
         ? timing.nextIndex

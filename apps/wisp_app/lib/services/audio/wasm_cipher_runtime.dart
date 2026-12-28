@@ -2,6 +2,7 @@
 
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -145,7 +146,7 @@ class _PooledWasmCipherModule {
     }
   }
 
-  void dispose() {
+  void _freeScratch() {
     if (_scratchPtr != 0 && _scratchSize > 0) {
       try {
         deallocFn([_scratchPtr, _scratchSize]);
@@ -153,7 +154,17 @@ class _PooledWasmCipherModule {
       _scratchPtr = 0;
       _scratchSize = 0;
     }
+  }
+
+  void dispose() {
+    _freeScratch();
     instance.dispose();
+    instance.module.dispose();
+  }
+
+  Future<void> disposeAsync() async {
+    _freeScratch();
+    await instance.disposeAsync();
     instance.module.dispose();
   }
 }
@@ -224,7 +235,17 @@ class WasmCipherEngine {
       throw StateError('WasmCipherEngine disposed');
     }
     final bytes = await File(canonicalWasmPath).readAsBytes();
-    final module = await compileWasmModule(bytes);
+    final module = await compileWasmModule(
+      bytes,
+      config: const ModuleConfig(
+        wasmtime: ModuleConfigWasmtime(
+          debugInfo: false,
+          wasmBacktrace: false,
+          parallelCompilation: false,
+          generateAddressMap: false,
+        ),
+      ),
+    );
     final instance = await module.builder().build();
 
     if (_disposed) {
@@ -366,14 +387,20 @@ class WasmCipherEngine {
 
   /// Disposes all active streams and pooled WASM modules.
   void dispose() {
+    unawaited(disposeAsync());
+  }
+
+  /// Disposes all active streams and awaits native WASM instance cleanup.
+  Future<void> disposeAsync() async {
     _disposed = true;
     _loadingModules.clear();
     for (final id in _streamOwners.keys.toList()) {
       closeStream(id);
     }
-    for (final mod in _modules.values) {
-      mod.dispose();
-    }
+    final mods = _modules.values.toList(growable: false);
     _modules.clear();
+    for (final mod in mods) {
+      await mod.disposeAsync();
+    }
   }
 }

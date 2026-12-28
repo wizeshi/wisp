@@ -15,6 +15,7 @@ class CartridgePackage {
   final String description;
   final List<String> supportedSyncModes;
   final List<String> supportedQualities;
+  final List<String> supportedSources;
   final List<String> capabilities;
   final int priority;
   final String? service;
@@ -99,13 +100,39 @@ class CartridgePackage {
     if (type == 'auth') {
       return 3;
     }
+    if (type == 'scrobbling') {
+      final cLower = capabilities.map((c) => c.toLowerCase()).toSet();
+      if (cLower.contains('scrobble') &&
+          (cLower.contains('presence') || cLower.contains('now_playing'))) {
+        return 3;
+      }
+      if (cLower.contains('scrobble')) return 2;
+      return 1;
+    }
+    if (type == 'handoff') {
+      final cLower = capabilities.map((c) => c.toLowerCase()).toSet();
+      if (cLower.contains('two_way_control') && cLower.contains('transfer')) {
+        return 3;
+      }
+      if (cLower.contains('transfer') || cLower.contains('two_way_control')) {
+        return 2;
+      }
+      return 1;
+    }
     return 1;
   }
 
-  /// Sorts by type (metadata -> audio -> lyrics -> auth), then official status,
+  /// Sorts by type (metadata -> audio -> lyrics -> auth -> scrobbling -> handoff), then official status,
   /// then capability tier descending, then priority descending.
   static int comparePackages(CartridgePackage a, CartridgePackage b) {
-    const typeOrder = {'metadata': 1, 'audio': 2, 'lyrics': 3, 'auth': 4};
+    const typeOrder = {
+      'metadata': 1,
+      'audio': 2,
+      'lyrics': 3,
+      'auth': 4,
+      'scrobbling': 5,
+      'handoff': 6,
+    };
     final aTypeRank = typeOrder[a.type.toLowerCase()] ?? 99;
     final bTypeRank = typeOrder[b.type.toLowerCase()] ?? 99;
     if (aTypeRank != bTypeRank) return aTypeRank.compareTo(bTypeRank);
@@ -133,6 +160,7 @@ class CartridgePackage {
     this.description = '',
     this.supportedSyncModes = const [],
     this.supportedQualities = const [],
+    this.supportedSources = const [],
     this.capabilities = const [],
     this.priority = 0,
     this.dependencies = const [],
@@ -171,6 +199,9 @@ class CartridgePackage {
         const [];
     final qualities =
         (json['supportedQualities'] as List?)?.map((e) => e.toString()).toList() ??
+        const [];
+    final sources =
+        (json['supportedSources'] as List?)?.map((e) => e.toString()).toList() ??
         const [];
     final caps =
         (json['capabilities'] as List?)?.map((e) => e.toString()).toList() ??
@@ -230,6 +261,7 @@ class CartridgePackage {
       description: json['description'] as String? ?? '',
       supportedSyncModes: modes,
       supportedQualities: qualities,
+      supportedSources: sources,
       capabilities: caps,
       priority: (json['priority'] as num?)?.toInt() ?? 0,
       dependencies: deps,
@@ -261,6 +293,7 @@ class CartridgePackage {
     String? installedRepoName,
     bool? isEnabled,
     List<String>? supportedQualities,
+    List<String>? supportedSources,
     String? repoId,
     String? repoName,
     bool? isOfficial,
@@ -277,6 +310,7 @@ class CartridgePackage {
       description: description,
       supportedSyncModes: supportedSyncModes,
       supportedQualities: supportedQualities ?? this.supportedQualities,
+      supportedSources: supportedSources ?? this.supportedSources,
       capabilities: capabilities,
       priority: priority,
       dependencies: dependencies,
