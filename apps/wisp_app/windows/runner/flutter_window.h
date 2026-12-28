@@ -8,6 +8,8 @@
 
 #include "win32_window.h"
 
+class TaskbarToolbar;
+
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
@@ -28,6 +30,9 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Taskbar thumbnail toolbar (Like, Previous, Play/Pause, Next).
+  std::unique_ptr<TaskbarToolbar> taskbar_toolbar_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

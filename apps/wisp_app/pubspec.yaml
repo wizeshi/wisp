@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+602
+version: 26.12.1+606
 
 environment:
   sdk: ^3.13.0
@@ -34,7 +34,7 @@ dependencies:
   audio_session: ^0.2.0
   audio_service: ^0.18.18
   audio_service_mpris: ^0.2.0
-  audio_service_win: ^0.0.3
+  audio_service_win: ^0.1.1
   image: ^4.0.0
   cached_network_image: ^3.4.1
   flutter_svg: 2.3.0

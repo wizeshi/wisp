@@ -63,6 +63,8 @@ import 'package:go_router/go_router.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
 import 'package:wisp/features/navigation/router/navigation_service.dart';
 import 'package:wisp/services/system/app_focus_service.dart';
+import 'package:wisp/services/system/windows_smtc_artwork_cache_manager.dart';
+import 'package:wisp/services/system/windows_taskbar_service.dart';
 
 void main() async {
   debugRepaintRainbowEnabled = false;
@@ -92,6 +94,9 @@ void main() async {
   // Initialize audio_service for background audio playback
   final handler = await AudioService.init(
     builder: () => WispAudioHandler(),
+    cacheManager: Platform.isWindows
+        ? WindowsSmtcArtworkCacheManager.instance
+        : null,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'dev.wizeshi.wisp.channel.audio',
       androidNotificationChannelName: 'wisp',
@@ -270,6 +275,10 @@ class _WispAppState extends State<WispApp> with WindowListener {
       audioHandler: widget.audioHandler,
       playbackCoordinator: widget.playbackCoordinator,
       preferences: _preferences,
+    );
+    WindowsTaskbarService.instance.bindPlayback(
+      audioHandler: widget.audioHandler,
+      playbackCoordinator: widget.playbackCoordinator,
     );
     _router = AppRouter.createRouter(
       appLinks: widget.appLinks,
@@ -483,6 +492,10 @@ class _WispAppState extends State<WispApp> with WindowListener {
       _safeStep('connectivity', () => ConnectivityService.instance.dispose()),
       _safeStep('appFocus', () => AppFocusService.instance.dispose()),
       _safeStep(
+        'windowsTaskbar',
+        () => WindowsTaskbarService.instance.dispose(),
+      ),
+      _safeStep(
         'authSourceManager',
         () => AuthSourceManager.instance.dispose(),
       ),
@@ -562,6 +575,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
             );
             ListeningHabitsService.instance.bindMetadataManager(m);
             widget.audioHandler.bindMetadataManager(m);
+            WindowsTaskbarService.instance.bindMetadataManager(m);
             return m;
           },
           update: (_, youtube, preferences, manager) {
@@ -574,6 +588,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
             m.bindPreferences(preferences);
             ListeningHabitsService.instance.bindMetadataManager(m);
             widget.audioHandler.bindMetadataManager(m);
+            WindowsTaskbarService.instance.bindMetadataManager(m);
             return m;
           },
         ),
