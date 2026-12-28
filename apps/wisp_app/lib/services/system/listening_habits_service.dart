@@ -416,6 +416,9 @@ class ListeningHabitsService extends ChangeNotifier {
     }
   }
 
+  static bool _isNarrationTrackId(String trackId) =>
+      trackId.trim().toLowerCase().startsWith('wisp:dj:');
+
   String _cleanTrackId(String trackId) {
     final parts = trackId.split(':');
     if (parts.length >= 3 && parts[1].toLowerCase() == 'track') {
@@ -464,6 +467,7 @@ class ListeningHabitsService extends ChangeNotifier {
       final candidateIds = <String>{};
       for (int i = _history.length - 1; i >= 0; i--) {
         final r = _history[i];
+        if (_isNarrationTrackId(r.trackId)) continue;
         final cleanId = _cleanTrackId(r.trackId);
         if (cleanId.isEmpty) continue;
         indexByCleanId.putIfAbsent(cleanId, () => <int>[]).add(i);
@@ -586,7 +590,9 @@ class ListeningHabitsService extends ChangeNotifier {
               _backfillAttemptedIds
                 ..clear()
                 ..addAll(
-                  attemptedData.map((e) => e.toString()).where((e) => e.isNotEmpty),
+                  attemptedData
+                      .map((e) => e.toString())
+                      .where((e) => e.isNotEmpty && !_isNarrationTrackId(e)),
                 );
               _trimBackfillAttemptedIfNeeded();
             }
@@ -600,13 +606,25 @@ class ListeningHabitsService extends ChangeNotifier {
           final data = await JsonUtils.decode(content);
           if (data is List) {
             _history.clear();
+            var purgedNarration = 0;
             for (final item in data) {
               if (item is Map<String, dynamic>) {
-                _history.add(TrackListeningRecord.fromJson(item));
+                final record = TrackListeningRecord.fromJson(item);
+                if (_isNarrationTrackId(record.trackId)) {
+                  purgedNarration++;
+                  continue;
+                }
+                _history.add(record);
               }
             }
             _trimHistoryIfNeeded();
             _invalidateAggregates();
+            if (purgedNarration > 0) {
+              logger.i(
+                '[ListeningHabits] Purged $purgedNarration stale DJ narration record(s)',
+              );
+              await _saveHistory();
+            }
           }
         }
       }
@@ -619,6 +637,7 @@ class ListeningHabitsService extends ChangeNotifier {
 
   /// Records a completed track playback, fetching genres, languages, and release info.
   Future<void> recordTrackFinished(GenericSong track) async {
+    if (track.isNarration || _isNarrationTrackId(track.id)) return;
     try {
       await initialize();
 
@@ -780,6 +799,7 @@ class ListeningHabitsService extends ChangeNotifier {
     final seen = <String>{};
     final uniqueTracks = <GenericSong>[];
     for (final t in tracks) {
+      if (t.isNarration || _isNarrationTrackId(t.id)) continue;
       final clean = _cleanTrackId(t.id);
       if (clean.isNotEmpty && seen.add(clean)) {
         uniqueTracks.add(t);

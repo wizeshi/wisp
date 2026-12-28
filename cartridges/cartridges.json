@@ -262,7 +262,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.5.3",
+      "version": "1.5.4",
       "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",

@@ -21,6 +21,7 @@ import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/audio/playback_position_interpolator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
+import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
 import 'package:wisp_playback_engine/wisp_playback_engine.dart';
 
@@ -632,6 +633,124 @@ void main() {
       expect(audio.currentTrack?.id, 'music_after');
 
       audio.dispose();
+    });
+
+    test('auto-advances past narration clip when native engine emits an error', () async {
+      final engine = _FakePlaybackEngine();
+      final audio = WispAudioHandler(engine: engine);
+      final clip = _narrationClip(
+        'wisp:dj:expired',
+        directUrl: 'https://tts.spotifycdn.com/expired.mp3',
+      );
+      final music = _musicTrack('next_song');
+
+      await audio.setQueue([clip, music], startIndex: 0, play: false);
+      expect(audio.currentTrack?.id, 'wisp:dj:expired');
+
+      audio.handleEngineStateForTesting(
+        engine.state.copyWith(
+          error: const PlaybackEngineError(
+            operation: 'nativePlayback',
+            message: 'Failed to open expired TTS URL',
+          ),
+          isPlaying: false,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(audio.currentIndex, 1);
+      expect(audio.currentTrack?.id, 'next_song');
+
+      audio.dispose();
+    });
+
+    test('preserves narration fields when engine reports real duration', () async {
+      final engine = _FakePlaybackEngine();
+      final audio = WispAudioHandler(engine: engine);
+      final clip = GenericSong(
+        id: 'wisp:dj:dur1',
+        source: 'spotify',
+        title: 'DJ is speaking',
+        artists: const [],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 0,
+        isNarration: true,
+        narrationText: 'Olá, bem-vindo!',
+        directStreamUrl: 'https://tts.spotifycdn.com/clip.mp3',
+        narrationAudioBase64: 'AAAA',
+      );
+      await audio.setQueue([clip], startIndex: 0, play: false);
+
+      audio.handleEngineStateForTesting(
+        engine.state.copyWith(duration: const Duration(seconds: 7)),
+      );
+
+      final updated = audio.currentTrack!;
+      expect(updated.durationSecs, 7);
+      expect(updated.isNarration, isTrue);
+      expect(updated.narrationText, 'Olá, bem-vindo!');
+      expect(updated.directStreamUrl, 'https://tts.spotifycdn.com/clip.mp3');
+      expect(updated.narrationAudioBase64, 'AAAA');
+      expect(audio.queueTracks.first.isNarration, isTrue);
+      expect(audio.queueTracks.first.durationSecs, 7);
+
+      audio.dispose();
+    });
+  });
+
+  group('ListeningHabitsService DJ narration hygiene', () {
+    test('ignores narration tracks and purges stale wisp:dj: records on initialize', () async {
+      final tempDir = await Directory.systemTemp.createTemp('wisp_habits_dj_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final storeFile = File('${tempDir.path}/listening_habits.json');
+      await storeFile.writeAsString(
+        jsonEncode([
+          {
+            'trackId': 'wisp:dj:2',
+            'source': 'spotify',
+            'title': 'DJ is speaking',
+            'artistNames': ['Spotify DJ'],
+            'artistIds': ['spotify_dj'],
+            'durationSecs': 1,
+            'completedAt': '2026-12-28T20:44:40.293955',
+          },
+          {
+            'trackId': 'real_song_1',
+            'source': 'spotify',
+            'title': 'Real Song',
+            'artistNames': ['Real Artist'],
+            'artistIds': ['artist_1'],
+            'durationSecs': 210,
+            'completedAt': '2026-12-28T20:50:00.000000',
+          },
+        ]),
+      );
+
+      final habits = ListeningHabitsService.forTesting(
+        storageDirectory: tempDir,
+      );
+      await habits.initialize();
+
+      expect(habits.history.map((r) => r.trackId), ['real_song_1']);
+      final persisted = jsonDecode(await storeFile.readAsString()) as List;
+      expect(persisted, hasLength(1));
+      expect((persisted.first as Map)['trackId'], 'real_song_1');
+
+      await habits.recordTrackFinished(
+        _narrationClip('wisp:dj:99', text: 'Speech clip'),
+      );
+      await habits.recordTrackFinished(
+        _musicTrack('wisp:dj:100', title: 'Misflagged narration'),
+      );
+
+      expect(habits.history.map((r) => r.trackId), ['real_song_1']);
+      habits.dispose();
     });
   });
 

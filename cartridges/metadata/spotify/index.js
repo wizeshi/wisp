@@ -3691,6 +3691,26 @@ async function fulfillNarrationLine(line) {
       const location = djHeaderIgnoreCase(res.headers, 'location');
       if (location && /^https?:\/\//i.test(location)) {
         const track = makeBaseTrack();
+        try {
+          const cdnRes = await djWithTimeout(
+            wisp.fetch(location, {
+              method: 'GET',
+              headers: { 'Accept': '*/*' },
+              responseType: 'bytes',
+              timeoutMs: 10000
+            }),
+            10000
+          );
+          if (cdnRes.status === 200) {
+            const bytes = await cdnRes.bytes();
+            if (bytes && bytes.length > 0 && bytes.length <= SPOTIFY_DJ_MAX_AUDIO_BYTES) {
+              track.narration_audio_base64 = djBase64EncodeBytes(bytes);
+              return track;
+            }
+          }
+        } catch (e) {
+          console.warn('[Spotify/DJ] CDN TTS prefetch failed, falling back to direct URL: ' + e);
+        }
         track.direct_stream_url = location;
         return track;
       }

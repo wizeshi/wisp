@@ -432,6 +432,31 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     await skipNext();
   }
 
+  Future<void> _advancePastFailedNarration(
+    int failedIndex,
+    int failedToken,
+  ) async {
+    if (_disposed ||
+        failedToken != _trackChangeToken ||
+        _currentIndex != failedIndex) {
+      return;
+    }
+    if (failedIndex < _queue.length - 1) {
+      await skipNext();
+      return;
+    }
+    if (isDJMode) {
+      final appended = await _tryRefillDJQueue();
+      if (appended &&
+          !_disposed &&
+          failedToken == _trackChangeToken &&
+          _currentIndex == failedIndex &&
+          failedIndex < _queue.length - 1) {
+        await skipNext();
+      }
+    }
+  }
+
   Future<String> _writeTempNarrationFile(String base64Audio) async {
     final bytes = base64Decode(base64Audio);
     final file = File(
@@ -905,6 +930,10 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   Future<void> syncNarrationEngineStateForTesting(GenericSong track) =>
       _syncNarrationEngineState(track);
 
+  @visibleForTesting
+  void handleEngineStateForTesting(PlaybackEngineState engineState) =>
+      _handleEngineState(engineState);
+
   // ENGINE WIRING
   //
   // Everything below this point is the only place this handler looks at the
@@ -966,16 +995,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       final durationChanged = _lastKnownDuration != effectiveDuration;
       _lastKnownDuration = effectiveDuration;
       if (_currentTrack != null && _currentTrack!.durationSecs == 0) {
-        final updatedTrack = GenericSong(
-          id: _currentTrack!.id,
-          source: _currentTrack!.source,
-          title: _currentTrack!.title,
-          artists: _currentTrack!.artists,
-          thumbnailUrl: _currentTrack!.thumbnailUrl,
-          explicit: _currentTrack!.explicit,
-          album: _currentTrack!.album,
+        final updatedTrack = _currentTrack!.copyWith(
           durationSecs: engineState.duration.inSeconds,
-          languages: _currentTrack!.languages,
         );
         _currentTrack = updatedTrack;
         if (_currentIndex >= 0 && _currentIndex < _queue.length) {
@@ -1000,6 +1021,14 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _errorMessage = engineState.error!.message;
       _setState(PlaybackState.error);
       _setTrackTransitioning(false);
+      if (_currentTrack?.isNarration == true) {
+        final failedIndex = _currentIndex;
+        final failedToken = _trackChangeToken;
+        logger.w(
+          '[Audio/Player] Narration clip failed to play; auto-advancing past speech',
+        );
+        unawaited(_advancePastFailedNarration(failedIndex, failedToken));
+      }
     }
 
     _handlePositionUpdate(engineState.position);
