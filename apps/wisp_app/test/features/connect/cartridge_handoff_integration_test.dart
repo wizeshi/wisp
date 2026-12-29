@@ -261,6 +261,8 @@ class _FakeConnectSource extends HandoffSource {
 
   int startCalls = 0;
   int stopCalls = 0;
+  String? lastStartDeviceName;
+  String? lastStartDeviceKind;
   final List<({String deviceId, bool play})> transfers = [];
   final List<({String action, Map<String, dynamic> payload, String? target})> commands = [];
   final List<({String target, double volume})> volumeCalls = [];
@@ -288,8 +290,10 @@ class _FakeConnectSource extends HandoffSource {
   @override
   Future<bool> isConfigured() async => true;
   @override
-  Future<HandoffResult> start() async {
+  Future<HandoffResult> start({String? deviceName, String? deviceKind}) async {
     startCalls++;
+    lastStartDeviceName = deviceName;
+    lastStartDeviceKind = deviceKind;
     _status = HandoffConnectionStatus(
       cartridgeId: id,
       state: 'connected',
@@ -407,6 +411,11 @@ void main() {
     // Wait for auto-start
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(fakeSource.startCalls, 1);
+    final expectedName = connect.localDeviceName.trim().isEmpty
+        ? 'wisp'
+        : 'wisp | ${connect.localDeviceName.trim()}';
+    expect(fakeSource.lastStartDeviceName, expectedName);
+    expect(fakeSource.lastStartDeviceKind, 'computer');
 
     // Emit cluster with a remote speaker
     fakeSource.emitCluster(
@@ -616,5 +625,38 @@ void main() {
     expect(likedSnap?.contextSource, 'spotify');
 
     await connect.shutdown();
+  });
+
+  test('restarts reloaded HandoffSource instance registered under the same id', () async {
+    final prefs = PreferencesProvider();
+    final firstSource = _FakeConnectSource();
+    HandoffSourceManager.instance.registerSourceForTesting(firstSource);
+
+    final connect = ConnectSessionProvider(
+      preferences: prefs,
+      transport: _NoopTransport(),
+    );
+    connect.bindHandoffSourceManager(HandoffSourceManager.instance);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(firstSource.startCalls, 1);
+    final expectedName = connect.localDeviceName.trim().isEmpty
+        ? 'wisp'
+        : 'wisp | ${connect.localDeviceName.trim()}';
+    expect(firstSource.lastStartDeviceName, expectedName);
+    expect(firstSource.lastStartDeviceKind, 'computer');
+
+    // Simulate HandoffSourceManager.reload() replacing the instance under 'spotify'
+    final secondSource = _FakeConnectSource();
+    HandoffSourceManager.instance.registerSourceForTesting(secondSource);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(firstSource.stopCalls, 1);
+    expect(secondSource.startCalls, 1);
+    expect(secondSource.lastStartDeviceName, expectedName);
+    expect(secondSource.lastStartDeviceKind, 'computer');
+
+    await connect.shutdown();
+    expect(secondSource.stopCalls, 1);
   });
 }

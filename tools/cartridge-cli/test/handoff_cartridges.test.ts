@@ -197,7 +197,9 @@ describe('Spotify Connect handoff cartridge', () => {
 
     try {
       expect(await sandbox.invoke('isConfigured')).toBe(true);
-      const startRes = (await sandbox.invoke('start')) as { ok: boolean };
+      const startRes = (await sandbox.invoke('start', [
+        { deviceName: 'wisp | Pixel 8a', deviceKind: 'smartphone' },
+      ])) as { ok: boolean };
       expect(startRes.ok).toBe(true);
       expect(connectedUrl).toContain('wss://dealer.g2.spotify.com:443/?access_token=tok_connect_123');
       expect(connectedWsId).toBeGreaterThan(0);
@@ -216,6 +218,13 @@ describe('Spotify Connect handoff cartridge', () => {
       expect(regPut).toBeDefined();
       expect(regPut!.headers['X-Spotify-Connection-Id']).toBe('conn-abc');
       expect(regPut!.bodyBase64).toBeTruthy();
+      const regBytes = Buffer.from(regPut!.bodyBase64!, 'base64');
+      const regText = regBytes.toString('utf8');
+      expect(regText).toContain('wisp | Pixel 8a');
+      expect(regText).not.toContain('wisp Desktop');
+      expect(regText).toContain('Mobile');
+      // DeviceInfo field 7 (device_type) varint tag = (7 << 3) | 0 = 0x38, value = 3 (SMARTPHONE)
+      expect(regBytes.includes(Buffer.from([0x38, 0x03]))).toBe(true);
 
       // 2. Gzipped ClusterUpdate with DeviceAlias priority
       const gzCluster = gzipSync(buildClusterUpdateBytes()).toString('base64');

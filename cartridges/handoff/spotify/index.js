@@ -42,6 +42,8 @@ var PUT_STATE_REASON = {
 
 var MEMBER_TYPE_CONNECT_STATE = 2;
 var DEVICE_TYPE_COMPUTER = 1;
+var DEVICE_TYPE_TABLET = 2;
+var DEVICE_TYPE_SMARTPHONE = 3;
 
 var HEARTBEAT_INTERVAL_MS = 15000;
 var HEARTBEAT_TIMEOUT_MS = 10000;
@@ -57,6 +59,9 @@ var _wsId = -1;
 var _connectionId = '';
 var _localDeviceId = '';
 var _localDeviceName = 'wisp';
+var _hostDeviceNameSet = false;
+var _localDeviceType = DEVICE_TYPE_COMPUTER;
+var _localDeviceModel = 'PC desktop';
 var _localUsername = '';
 var _messageId = 1;
 var _lastCommandSender = '';
@@ -864,13 +869,13 @@ function encodeDeviceInfo(deviceId, name, volumeRaw) {
   w.writeString(3, name || 'wisp'); // name
   w.writeMessage(4, encodeCapabilities()); // capabilities
   w.writeString(6, SPOTIFY_DESKTOP_VERSION); // device_software_version
-  w.writeEnum(7, DEVICE_TYPE_COMPUTER); // device_type
+  w.writeEnum(7, _localDeviceType); // device_type
   w.writeString(9, '3.2.6'); // spirc_version
   w.writeString(10, deviceId); // device_id
   w.writeBool(11, true); // is_private_session
   w.writeString(13, SPOTIFY_CLIENT_ID); // client_id
   w.writeString(14, 'spotify'); // brand
-  w.writeString(15, 'PC desktop'); // model
+  w.writeString(15, _localDeviceModel); // model
   w.writeString(23, 'premium'); // license
   return w;
 }
@@ -1230,7 +1235,7 @@ async function getAuthSession(forceRefresh) {
       await wisp.storage.set('local_device_id', _localDeviceId);
     }
   }
-  if (session.deviceName) {
+  if (!_hostDeviceNameSet && session.deviceName) {
     _localDeviceName = String(session.deviceName);
   }
   if (session.username) {
@@ -1688,7 +1693,29 @@ async function isConfigured() {
   return Boolean(session && session.accessToken);
 }
 
-async function start() {
+async function start(opts) {
+  if (opts && typeof opts === 'object') {
+    if (opts.deviceName !== undefined && opts.deviceName !== null) {
+      var nextName = String(opts.deviceName).trim();
+      if (nextName) {
+        _localDeviceName = nextName;
+        _hostDeviceNameSet = true;
+      }
+    }
+    if (opts.deviceKind !== undefined && opts.deviceKind !== null) {
+      var kind = String(opts.deviceKind).trim().toLowerCase();
+      if (kind === 'smartphone' || kind === 'mobile') {
+        _localDeviceType = DEVICE_TYPE_SMARTPHONE;
+        _localDeviceModel = 'Mobile';
+      } else if (kind === 'tablet') {
+        _localDeviceType = DEVICE_TYPE_TABLET;
+        _localDeviceModel = 'Tablet';
+      } else {
+        _localDeviceType = DEVICE_TYPE_COMPUTER;
+        _localDeviceModel = 'PC desktop';
+      }
+    }
+  }
   if (_running && _wsId > 0) return { ok: true };
   _running = true;
   _reconnectDelayMs = MIN_RECONNECT_MS;

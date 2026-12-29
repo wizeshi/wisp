@@ -31,7 +31,7 @@ abstract class HandoffSource {
 
   Future<void> initialize();
   Future<bool> isConfigured();
-  Future<HandoffResult> start();
+  Future<HandoffResult> start({String? deviceName, String? deviceKind});
   Future<HandoffResult> stop();
   Future<HandoffResult> refresh();
   Future<HandoffResult> publishLocalState(HandoffLocalState state);

@@ -257,7 +257,7 @@ class ConnectSessionProvider extends ChangeNotifier
   String? get activeHandoffCartridgeId => _activeHandoffCartridgeId;
   bool get isCartridgeHandoffActive => _activeHandoffCartridgeId != null;
 
-  final Set<String> _startedHandoffCartridges = {};
+  final Map<String, HandoffSource> _startedHandoffCartridges = {};
   final List<StreamSubscription<dynamic>> _handoffSubs = [];
   Timer? _outboundPublishDebounce;
   Timer? _outboundKeepaliveTimer;
@@ -390,6 +390,12 @@ class ConnectSessionProvider extends ChangeNotifier
     final manager = _handoffManager;
     if (_disposed || manager == null) return;
 
+    final initFuture = _initFuture;
+    if (initFuture != null) {
+      await initFuture;
+    }
+    if (_disposed || !identical(_handoffManager, manager)) return;
+
     if (!_isHandoffCartridgesEnabled) {
       await _stopAllHandoffCartridges(detachActive: true);
       return;
@@ -398,36 +404,55 @@ class ConnectSessionProvider extends ChangeNotifier
     final enabled = manager.getEnabledSources(_preferences);
     final enabledIds = enabled.map((s) => s.id).toSet();
 
-    // Stop any cartridges that are no longer enabled/installed
-    final toStop = _startedHandoffCartridges
-        .where((id) => !enabledIds.contains(id))
+    // Stop any cartridges that are no longer enabled/installed or were reloaded
+    // with a new HandoffSource instance under the same id.
+    final toStop = _startedHandoffCartridges.entries
+        .where(
+          (entry) =>
+              !enabledIds.contains(entry.key) ||
+              !identical(manager.getSource(entry.key), entry.value),
+        )
         .toList(growable: false);
-    for (final id in toStop) {
+    for (final entry in toStop) {
+      final id = entry.key;
+      final oldSource = entry.value;
       _startedHandoffCartridges.remove(id);
-      if (_activeHandoffCartridgeId == id) {
+      if (_activeHandoffCartridgeId == id && !enabledIds.contains(id)) {
         unlink(localResumed: false, notifyPeer: false);
       }
-      final source = manager.getSource(id);
-      if (source != null) {
-        try {
-          await source.stop();
-        } catch (e) {
-          logger.w('[Handoff] Failed to stop handoff cartridge "$id": $e');
-        }
+      try {
+        await oldSource.stop();
+      } catch (e) {
+        logger.w('[Handoff] Failed to stop handoff cartridge "$id": $e');
       }
     }
 
-    // Start newly enabled & configured cartridges
+    // Start newly enabled, reloaded, & configured cartridges
+    final trimmedName = _localDeviceName.trim();
+    final displayName = trimmedName.isEmpty ? 'wisp' : 'wisp | $trimmedName';
+    final deviceKind = isMobilePlatform ? 'smartphone' : 'computer';
     for (final source in enabled) {
-      if (_startedHandoffCartridges.contains(source.id)) continue;
+      if (identical(_startedHandoffCartridges[source.id], source)) continue;
       bool configured = false;
       try {
         configured = await source.isConfigured();
       } catch (_) {}
-      if (!configured || _disposed || !_isHandoffCartridgesEnabled) continue;
-      _startedHandoffCartridges.add(source.id);
-      final res = await source.start();
+      if (!configured ||
+          _disposed ||
+          !_isHandoffCartridgesEnabled ||
+          !identical(manager.getSource(source.id), source) ||
+          identical(_startedHandoffCartridges[source.id], source)) {
+        continue;
+      }
+      _startedHandoffCartridges[source.id] = source;
+      final res = await source.start(
+        deviceName: displayName,
+        deviceKind: deviceKind,
+      );
       if (!res.ok) {
+        if (identical(_startedHandoffCartridges[source.id], source)) {
+          _startedHandoffCartridges.remove(source.id);
+        }
         logger.w(
           '[Handoff] Handoff cartridge "${source.id}" failed to start: ${res.error}',
         );
@@ -451,17 +476,13 @@ class ConnectSessionProvider extends ChangeNotifier
     if (detachActive && isCartridgeHandoffActive) {
       unlink(localResumed: false, notifyPeer: false);
     }
-    final manager = _handoffManager;
-    final ids = _startedHandoffCartridges.toList(growable: false);
+    final sources = _startedHandoffCartridges.values.toList(growable: false);
     _startedHandoffCartridges.clear();
-    if (manager == null) return;
-    for (final id in ids) {
-      final source = manager.getSource(id);
-      if (source == null) continue;
+    for (final source in sources) {
       try {
         await source.stop();
       } catch (e) {
-        logger.w('[Handoff] Error stopping cartridge "$id": $e');
+        logger.w('[Handoff] Error stopping cartridge "${source.id}": $e');
       }
     }
   }
@@ -610,7 +631,7 @@ class ConnectSessionProvider extends ChangeNotifier
     }
     final state = _buildLocalStateSnapshot();
     if (state == null) return;
-    for (final id in _startedHandoffCartridges.toList(growable: false)) {
+    for (final id in _startedHandoffCartridges.keys.toList(growable: false)) {
       final source = manager.getSource(id);
       if (source == null) continue;
       final trackSource = state.track?.source.toLowerCase();
@@ -669,6 +690,14 @@ class ConnectSessionProvider extends ChangeNotifier
             !_discoveryStarted &&
             _discoveryStartFuture == null) {
           startDiscovery();
+        }
+        unawaited(_reconcileHandoffCartridges());
+        for (final source in _startedHandoffCartridges.values.toList(
+          growable: false,
+        )) {
+          if (!source.status.isConnected) {
+            unawaited(source.refresh());
+          }
         }
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
@@ -2188,9 +2217,10 @@ class ConnectSessionProvider extends ChangeNotifier
   void refreshConnectMenuData() {
     refreshDiscovery();
     refreshOutputDevices();
+    unawaited(_reconcileHandoffCartridges());
     final manager = _handoffManager;
     if (manager != null) {
-      for (final id in _startedHandoffCartridges.toList(growable: false)) {
+      for (final id in _startedHandoffCartridges.keys.toList(growable: false)) {
         final src = manager.getSource(id);
         if (src != null) {
           unawaited(src.refresh());

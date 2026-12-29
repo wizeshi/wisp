@@ -206,13 +206,21 @@ class JsHandoffSource extends HandoffSource {
   }
 
   @override
-  Future<HandoffResult> start() async {
+  Future<HandoffResult> start({String? deviceName, String? deviceKind}) async {
     try {
       await _ensureLoaded();
+      final args = (deviceName != null || deviceKind != null)
+          ? <dynamic>[
+              <String, dynamic>{
+                'deviceName': ?deviceName,
+                'deviceKind': ?deviceKind,
+              },
+            ]
+          : const <dynamic>[];
       final raw = await SharedJsRuntime.instance.invokeHandoff(
         id,
         'start',
-        const [],
+        args,
       );
       return HandoffResult.fromJs(raw);
     } catch (e) {

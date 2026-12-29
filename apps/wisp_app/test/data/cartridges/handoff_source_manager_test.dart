@@ -66,7 +66,8 @@ class _FakeHandoffSource extends HandoffSource {
   @override
   Future<bool> isConfigured() async => true;
   @override
-  Future<HandoffResult> start() async => const HandoffResult(ok: true);
+  Future<HandoffResult> start({String? deviceName, String? deviceKind}) async =>
+      const HandoffResult(ok: true);
   @override
   Future<HandoffResult> stop() async => const HandoffResult(ok: true);
   @override
