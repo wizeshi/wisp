@@ -33,6 +33,12 @@ import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
 import 'package:wisp/services/system/android_background_audio_service.dart';
 
+class OfflineTrackNotCachedException implements Exception {
+  const OfflineTrackNotCachedException();
+  @override
+  String toString() => 'Exception: Offline and track not cached';
+}
+
 enum PlaybackState {
   idle,
   loading,
@@ -207,7 +213,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   GenericSong? _preloadedNextTrack;
   String? _lastFailedPreloadTrackId;
   int _lastPreloadFailureMs = 0;
+  bool _lastPreloadFailedOffline = false;
   static const Duration _preloadRetryCooldown = Duration(seconds: 2);
+  static const Duration _offlinePreloadRetryCooldown = Duration(seconds: 30);
+  Duration get _currentPreloadRetryCooldown => _lastPreloadFailedOffline
+      ? _offlinePreloadRetryCooldown
+      : _preloadRetryCooldown;
   static const int _audioServiceQueueWindowRadius = 25;
   List<String> _lastBroadcastQueueIds = const [];
   int _lastBroadcastWindowStart = -1;
@@ -835,7 +846,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     await ConnectivityService.instance.initialize();
     _connectivitySubscription =
         ConnectivityService.instance.onConnectivityChanged.listen((online) {
+      final wasOffline = !_isOnline;
       _isOnline = online;
+      if (online && wasOffline) {
+        _lastFailedPreloadTrackId = null;
+        _lastPreloadFailureMs = 0;
+        _lastPreloadFailedOffline = false;
+      }
       notifyListeners();
     });
     _isOnline = await ConnectivityService.instance.checkOnline();
@@ -1354,7 +1371,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (_preloadFuture != null) return;
     if (_lastFailedPreloadTrackId == nextTrack.id &&
         DateTime.now().millisecondsSinceEpoch - _lastPreloadFailureMs <
-            _preloadRetryCooldown.inMilliseconds) {
+            _currentPreloadRetryCooldown.inMilliseconds) {
       return;
     }
 
@@ -1384,7 +1401,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     if (_lastFailedPreloadTrackId == nextTrack.id &&
         DateTime.now().millisecondsSinceEpoch - _lastPreloadFailureMs <
-            _preloadRetryCooldown.inMilliseconds) {
+            _currentPreloadRetryCooldown.inMilliseconds) {
       return Future<void>.value();
     }
 
@@ -1411,11 +1428,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
         await _engine.preloadNext(source);
         _lastFailedPreloadTrackId = null;
+        _lastPreloadFailedOffline = false;
       } catch (e) {
         logger.w('[Audio/Player] Preload failed', error: e);
         _clearPreloadBookkeeping();
         _lastFailedPreloadTrackId = nextTrack.id;
         _lastPreloadFailureMs = DateTime.now().millisecondsSinceEpoch;
+        _lastPreloadFailedOffline = e is OfflineTrackNotCachedException;
         unawaited(_engine.clearPreload());
       } finally {
         if (identical(_preloadFuture, run)) {
@@ -2473,7 +2492,16 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
 
     if (!_isOnline) {
-      throw Exception('Offline and track not cached');
+      final recoveredOnline = await ConnectivityService.instance.checkOnline();
+      if (recoveredOnline) {
+        _isOnline = true;
+        _lastFailedPreloadTrackId = null;
+        _lastPreloadFailureMs = 0;
+        _lastPreloadFailedOffline = false;
+        notifyListeners();
+      } else {
+        throw const OfflineTrackNotCachedException();
+      }
     }
 
     final resolved = await AudioResolver.instance.resolveTrack(
