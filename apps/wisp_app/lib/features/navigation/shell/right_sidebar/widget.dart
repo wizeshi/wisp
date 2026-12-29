@@ -1578,7 +1578,10 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
           return const SizedBox.shrink();
         }
         if (track?.isEpisode == true) {
-          return _ShowInfoCard(track: track!);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _ShowInfoCard(track: track!),
+          );
         }
         final metadata = context.read<MetadataManager>();
         final artist = track?.artists.isNotEmpty == true

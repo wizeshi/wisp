@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +14,8 @@ import 'package:wisp/features/navigation/views/episode/view.dart';
 import 'package:wisp/features/navigation/views/show/view.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert.dart';
+import 'package:wisp/shared/widgets/alert/wisp_toast_host.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 
 class _StubMetadataManager extends ChangeNotifier implements MetadataManager {
@@ -46,6 +49,14 @@ class _StubMetadataManager extends ChangeNotifier implements MetadataManager {
     String? cartridgeId,
     String? source,
   }) async => const {};
+
+  @override
+  Future<String?> getShareUrl({
+    String? source,
+    String? cartridgeId,
+    required String type,
+    required String id,
+  }) async => 'https://open.spotify.com/$type/$id';
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -90,6 +101,16 @@ void main() {
   });
 
   testWidgets('ShowView mobile layout clears status bar, decodes entities, and adds bottom padding', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') return null;
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
     final ep = const GenericEpisode(
       id: 'ep1',
       source: 'spotify',
@@ -106,6 +127,12 @@ void main() {
         title: 'Tech Talk',
         publisher: 'Wisp',
         description: 'We&#8217;re talking tech &amp; music &mdash; weekly.',
+        ratingAverage: 4.8,
+        ratingCount: 1200,
+        topics: [
+          GenericShowTopic(title: 'Technology'),
+          GenericShowTopic(title: 'Comedy'),
+        ],
       ),
       episodes: [ep],
       totalEpisodes: 25,
@@ -129,12 +156,14 @@ void main() {
           ),
         ],
         child: const MaterialApp(
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: Size(390, 844),
-              padding: EdgeInsets.only(top: 32, bottom: 24),
+          home: WispToastHost(
+            child: MediaQuery(
+              data: MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 32, bottom: 24),
+              ),
+              child: ShowView(id: 'sh1', source: 'spotify'),
             ),
-            child: ShowView(id: 'sh1', source: 'spotify'),
           ),
         ),
       ),
@@ -146,14 +175,38 @@ void main() {
     final titleTop = tester.getTopLeft(find.text('PODCAST')).dy;
     expect(titleTop, greaterThan(88));
 
-    // HTML entities are decoded cleanly.
+    // HTML entities in the show description are decoded cleanly.
     expect(find.textContaining("We’re talking tech & music — weekly."), findsOneWidget);
-    expect(find.textContaining("First episode — it's great…"), findsOneWidget);
 
-    // Scroll to bottom and verify MobileBottomPaddingSliver is present so
-    // "Load more episodes" clears the playerbar.
+    // Follow button is horizontally centered with Share button to its right.
+    final viewRect = tester.getRect(find.byType(ShowView));
+    final followRect = tester.getRect(find.widgetWithText(FilledButton, 'Follow'));
+    final shareRect = tester.getRect(find.byTooltip('Share show'));
+    expect(followRect.center.dx, closeTo(viewRect.center.dx, 2.0));
+    expect(shareRect.left, greaterThan(followRect.right));
+    expect(shareRect.center.dy, closeTo(followRect.center.dy, 2.0));
+
+    // Star rating pill sits to the left of the first tag on the same row.
+    final ratingRect = tester.getRect(find.text('4.8 (1.2k)'));
+    final firstTagRect = tester.getRect(find.text('Technology'));
+    expect(ratingRect.right, lessThan(firstTagRect.left));
+    expect(ratingRect.center.dy, closeTo(firstTagRect.center.dy, 4.0));
+
+    // Tapping share shows a WispAlert instead of a SnackBar.
+    await tester.tap(find.byTooltip('Share show'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(WispAlert), findsOneWidget);
+    expect(find.text('Show link copied to clipboard'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    // Scroll to bottom and verify decoded episode description,
+    // MobileBottomPaddingSliver, and "Load more episodes".
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
+    expect(find.textContaining("First episode — it's great…"), findsOneWidget);
     expect(
       find.byType(MobileBottomPaddingSliver, skipOffstage: false),
       findsOneWidget,
@@ -162,6 +215,16 @@ void main() {
   });
 
   testWidgets('EpisodeView mobile layout clears status bar and decodes description entities', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') return null;
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
     final ep = const GenericEpisode(
       id: 'ep1',
       source: 'spotify',
@@ -194,12 +257,14 @@ void main() {
           ),
         ],
         child: const MaterialApp(
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: Size(390, 844),
-              padding: EdgeInsets.only(top: 32, bottom: 24),
+          home: WispToastHost(
+            child: MediaQuery(
+              data: MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 32, bottom: 24),
+              ),
+              child: EpisodeView(id: 'ep1', source: 'spotify'),
             ),
-            child: EpisodeView(id: 'ep1', source: 'spotify'),
           ),
         ),
       ),
@@ -214,5 +279,15 @@ void main() {
     // Entities decoded in paragraphs.
     expect(find.text("Today's topic — Dart & Flutter…"), findsOneWidget);
     expect(find.text("It’s fun."), findsOneWidget);
+
+    // Tapping share shows a WispAlert instead of a SnackBar.
+    await tester.tap(find.byTooltip('Share episode'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(WispAlert), findsOneWidget);
+    expect(find.text('Episode link copied to clipboard'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
   });
 }

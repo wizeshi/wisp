@@ -16,6 +16,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
@@ -213,9 +214,7 @@ class _ShowViewState extends State<ShowView> {
     if (url != null && url.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: url));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Show link copied to clipboard')),
-        );
+        context.showSuccessAlert('Show link copied to clipboard');
       }
     }
   }
@@ -306,44 +305,77 @@ class _ShowViewState extends State<ShowView> {
         : 24.0;
     final hPad = isMobile ? 16.0 : 24.0;
 
-    final actionButtons = Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      alignment: isMobile ? WrapAlignment.center : WrapAlignment.start,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        FilledButton.icon(
-          onPressed: _toggleSaved,
-          icon: Icon(
-            _isSaved ? Icons.check_rounded : Icons.add_rounded,
-            size: 18,
-          ),
-          label: Text(_isSaved ? 'Following' : 'Follow'),
-        ),
-        if (show.trailer != null)
-          OutlinedButton.icon(
+    final followButton = FilledButton.icon(
+      onPressed: _toggleSaved,
+      icon: Icon(
+        _isSaved ? Icons.check_rounded : Icons.add_rounded,
+        size: 18,
+      ),
+      label: Text(_isSaved ? 'Following' : 'Follow'),
+    );
+    final trailerButton = show.trailer != null
+        ? OutlinedButton.icon(
             onPressed: _playTrailer,
             icon: const Icon(
               Icons.play_arrow_rounded,
               size: 18,
             ),
             label: const Text('Trailer'),
-          ),
-        IconButton(
-          tooltip: 'Share show',
-          onPressed: _shareShow,
-          icon: Icon(
-            Icons.share_outlined,
-            color: colors.textSecondary,
-          ),
-        ),
-        if (show.ratingAverage != null)
-          _RatingPill(
-            average: show.ratingAverage!,
-            count: show.ratingCount,
-          ),
-      ],
+          )
+        : null;
+    final shareButton = IconButton(
+      tooltip: 'Share show',
+      onPressed: _shareShow,
+      icon: Icon(
+        Icons.share_outlined,
+        color: colors.textSecondary,
+      ),
     );
+
+    final Widget actionButtons;
+    if (isMobile) {
+      if (trailerButton == null) {
+        actionButtons = Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const SizedBox(width: 48),
+            const SizedBox(width: 6),
+            followButton,
+            const SizedBox(width: 6),
+            SizedBox(width: 48, child: Center(child: shareButton)),
+          ],
+        );
+      } else {
+        actionButtons = Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            followButton,
+            trailerButton,
+            shareButton,
+          ],
+        );
+      }
+    } else {
+      actionButtons = Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        alignment: WrapAlignment.start,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          followButton,
+          ?trailerButton,
+          shareButton,
+          if (show.ratingAverage != null)
+            _RatingPill(
+              average: show.ratingAverage!,
+              count: show.ratingCount,
+            ),
+        ],
+      );
+    }
 
     final scrollView = CustomScrollView(
       controller: _scrollController,
@@ -495,12 +527,19 @@ class _ShowViewState extends State<ShowView> {
                       ),
                     ],
                   ),
-                if (show.topics.isNotEmpty) ...[
+                if (show.topics.isNotEmpty ||
+                    (isMobile && show.ratingAverage != null)) ...[
                   const SizedBox(height: 16),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (isMobile && show.ratingAverage != null)
+                        _RatingPill(
+                          average: show.ratingAverage!,
+                          count: show.ratingCount,
+                        ),
                       for (final topic in show.topics)
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -694,7 +733,7 @@ class _RatingPill extends StatelessWidget {
     final accent = Theme.of(context).colorScheme.primary;
     final formattedCount = count != null ? ' (${_compactCount(count!)})' : '';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: colors.surfaceSubtle,
         borderRadius: BorderRadius.circular(999),

@@ -16,6 +16,7 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
@@ -248,9 +249,7 @@ class _EpisodeViewState extends State<EpisodeView> {
     if (url != null && url.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: url));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Episode link copied to clipboard')),
-        );
+        context.showSuccessAlert('Episode link copied to clipboard');
       }
     }
   }
