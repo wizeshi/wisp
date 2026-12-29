@@ -7,11 +7,11 @@ use crate::types::*;
 use anyhow::{Ok, Result};
 use flutter_rust_bridge::{frb, DartAbi, IntoDart};
 use once_cell::sync::Lazy;
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 use std::io::Write;
 pub use std::sync::RwLock;
 use std::{collections::HashMap, sync::Arc};
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 use wasi_common::pipe::WritePipe;
 pub use wasmi::{Func, Global, GlobalType, Memory, Module, Table};
 use wasmi::*;
@@ -36,7 +36,7 @@ struct WasmiModuleImpl {
 }
 
 struct StoreState {
-    #[cfg(feature = "wasi")]
+    #[cfg(all(feature = "wasi", not(target_os = "ios")))]
     wasi_ctx: Option<wasi_common::WasiCtx>,
     stdout: Option<StreamSink<Vec<u8>>>,
     stderr: Option<StreamSink<Vec<u8>>>,
@@ -61,7 +61,7 @@ pub struct CallStack(Arc<RwLock<Vec<RwLock<StoreContextMut<'static, StoreState>>
 #[derive(Debug, Clone, Copy)]
 pub struct WasmRunInstanceId(pub u32);
 
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 fn make_wasi_ctx(
     id: &WasmRunModuleId,
     wasi_config: &Option<WasiConfigNative>,
@@ -96,7 +96,7 @@ pub fn module_builder(
     num_threads: Option<u32>,
     wasi_config: Option<WasiConfigNative>,
 ) -> Result<WasmRunModuleId> {
-    if wasi_config.is_some() && !cfg!(feature = "wasi") {
+    if wasi_config.is_some() && !cfg!(all(feature = "wasi", not(target_os = "ios"))) {
         return Err(anyhow::Error::msg(
             "WASI feature is not enabled. Please enable it by adding `--features wasi` when building.",
         ));
@@ -119,9 +119,9 @@ pub fn module_builder(
     let stack: CallStack = Default::default();
     let module_id = WasmRunModuleId(id, RustOpaque::new(stack.clone()));
 
-    #[cfg(feature = "wasi")]
+    #[cfg(all(feature = "wasi", not(target_os = "ios")))]
     let wasi_ctx = make_wasi_ctx(&module_id, &wasi_config)?;
-    #[cfg(feature = "wasi")]
+    #[cfg(all(feature = "wasi", not(target_os = "ios")))]
     if wasi_ctx.is_some() {
         wasmi_wasi::add_to_linker(&mut linker, |ctx| ctx.wasi_ctx.as_mut().unwrap())?;
     }
@@ -129,7 +129,7 @@ pub fn module_builder(
     let store = Store::new(
         engine,
         StoreState {
-            #[cfg(feature = "wasi")]
+            #[cfg(all(feature = "wasi", not(target_os = "ios")))]
             wasi_ctx,
             stdout: None,
             stderr: None,
@@ -148,13 +148,13 @@ pub fn module_builder(
     Ok(module_id)
 }
 
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 struct ModuleIOWriter {
     id: WasmRunModuleId,
     is_stdout: bool,
 }
 
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 impl Write for ModuleIOWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.id.with_module(|store| {
@@ -226,7 +226,7 @@ impl WasmRunModuleId {
     }
 
     pub fn stdio_stream(&self, sink: StreamSink<Vec<u8>>, kind: StdIOKind) -> Result<()> {
-        if !cfg!(feature = "wasi") {
+        if !cfg!(all(feature = "wasi", not(target_os = "ios"))) {
             return Err(anyhow::anyhow!(
                 "Stdio is not supported without the 'wasi' feature"
             ));

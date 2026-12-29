@@ -33,7 +33,7 @@ pub enum StdIOKind {
     stderr,
 }
 
-#[cfg(feature = "wasi")]
+#[cfg(all(feature = "wasi", not(target_os = "ios")))]
 impl WasiConfigNative {
     pub fn to_wasi_ctx(&self) -> anyhow::Result<wasi_common::WasiCtx> {
         #[cfg(not(feature = "wasmtime"))]
@@ -469,7 +469,7 @@ impl WasmFeatures {
             memory64: false,
             memory_control: false,
             type_reflection: true,
-            wasi_features: if cfg!(feature = "wasi") {
+            wasi_features: if cfg!(all(feature = "wasi", not(target_os = "ios"))) {
                 Some(WasmWasiFeatures::default())
             } else {
                 None
@@ -531,7 +531,7 @@ impl WasmFeatures {
             memory64: true,
             memory_control: false,
             type_reflection: true,
-            wasi_features: if cfg!(feature = "wasi") {
+            wasi_features: if cfg!(all(feature = "wasi", not(target_os = "ios"))) {
                 Some(WasmWasiFeatures::supported())
             } else {
                 None
@@ -614,7 +614,7 @@ impl ModuleConfig {
             memory64: false,
             memory_control: false,
             type_reflection: true,
-            wasi_features: if cfg!(feature = "wasi") {
+            wasi_features: if cfg!(all(feature = "wasi", not(target_os = "ios"))) {
                 Some(WasmWasiFeatures::default())
             } else {
                 None

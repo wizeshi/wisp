@@ -52,6 +52,11 @@ ExternalLibrary createLibraryImpl() {
         // TODO(migrationv1): use loadExternalLibrary()?
         return _validateLibrary(ExternalLibrary.process(iKnowHowToUseIt: true));
       } catch (_) {}
+      try {
+        return _validateLibrary(
+          ExternalLibrary.open('wasm_run_dart.framework/wasm_run_dart'),
+        );
+      } catch (_) {}
       library = ExternalLibrary.open(appleLib);
     } else if (Platform.isWindows) {
       library = ExternalLibrary.open(windowsLib);
