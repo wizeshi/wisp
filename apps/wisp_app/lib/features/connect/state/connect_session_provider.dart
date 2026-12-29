@@ -583,6 +583,8 @@ class ConnectSessionProvider extends ChangeNotifier
         return (type: 'album', id: id, source: source);
       case PlaybackContextType.artist:
         return (type: 'artist', id: id, source: source);
+      case PlaybackContextType.show:
+        return (type: 'show', id: id, source: source);
       case PlaybackContextType.dj:
         return (type: 'dj', id: id, source: source);
       case PlaybackContextType.searchResults:

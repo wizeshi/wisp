@@ -557,6 +557,48 @@ function trackToGeneric(track, albumLookup = null, defaultArtist = null) {
   };
 }
 
+function normalizeAlbumType(rawType) {
+  const t = String(rawType || '').trim().toUpperCase();
+  if (t === 'SINGLE') return 'single';
+  if (t === 'EP') return 'ep';
+  if (t === 'COMPILATION') return 'compilation';
+  if (t === 'ALBUM') return 'album';
+  return 'album';
+}
+
+function extractReleaseDatePrecision(dateObj) {
+  if (!dateObj || typeof dateObj !== 'object') return null;
+  const p = String(dateObj.precision || '').trim().toLowerCase();
+  if (p === 'day' || p === 'month' || p === 'year') return p;
+  return null;
+}
+
+function extractAlbumCopyrights(album) {
+  const items = album && album.copyright && Array.isArray(album.copyright.items)
+    ? album.copyright.items
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i];
+    if (!entry) continue;
+    let text = String(entry.text || '').trim();
+    if (!text) continue;
+    const type = String(entry.type || '').trim().toUpperCase();
+    if (type === 'C' && !/^(©|\(c\))/i.test(text)) {
+      text = '© ' + text;
+    } else if (type === 'P' && !/^(℗|\(p\))/i.test(text)) {
+      text = '℗ ' + text;
+    }
+    const key = text.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(text);
+    }
+  }
+  return out;
+}
+
 function fullAlbumToGeneric(data, offset = 0, limit = 50) {
   const album = data.albumUnion || data.album || (data.data && data.data.albumUnion) || data;
   const albumUri = album.uri || '';
@@ -613,6 +655,9 @@ function fullAlbumToGeneric(data, offset = 0, limit = 50) {
     artists: artists,
     label: album.label || '',
     release_date: extractReleaseDate(album.date),
+    release_date_precision: extractReleaseDatePrecision(album.date),
+    copyrights: extractAlbumCopyrights(album),
+    album_type: normalizeAlbumType(album.type),
     explicit: false,
     songs: songs,
     duration_secs: songs ? songs.reduce((acc, s) => acc + (s.duration_secs || 0), 0) : (album.durationSecs || 0),
@@ -900,11 +945,12 @@ async function fullArtistToGeneric(data) {
     }
   }
 
-  const albumItems = (discography.albums && discography.albums.items) || [];
-  const albums = albumItems.map(item => {
-    const a = (item.releases && item.releases.items && item.releases.items[0]) || item;
+  function mapReleaseCard(item, fallbackType) {
+    const a = (item && item.releases && item.releases.items && item.releases.items[0]) || item;
+    if (!a) return null;
     const aUri = a.uri || '';
     const aId = aUri.includes(':') ? aUri.split(':').pop() : (a.id || '');
+    if (!aId) return null;
     let albArtists = extractArtists(a.artists);
     if (!albArtists || albArtists.length === 0) {
       albArtists = [defaultArtist];
@@ -916,9 +962,60 @@ async function fullArtistToGeneric(data) {
       thumbnail_url: extractImageUrl(a.coverArt || a.images),
       artists: albArtists,
       label: a.label || '',
-      release_date: extractReleaseDate(a.date)
+      release_date: extractReleaseDate(a.date),
+      album_type: normalizeAlbumType(a.type || fallbackType)
     };
-  });
+  }
+
+  const headerImageUrl = extractImageUrl(
+    (artist.headerImage && artist.headerImage.data) ||
+    artist.headerImage ||
+    (artist.visuals && artist.visuals.headerImage)
+  ) || null;
+
+  const galleryItems = (artist.visuals && artist.visuals.gallery && Array.isArray(artist.visuals.gallery.items))
+    ? artist.visuals.gallery.items
+    : [];
+  const galleryImages = galleryItems
+    .map(it => extractImageUrl(it))
+    .filter(Boolean);
+
+  const albumItems = (discography.albums && discography.albums.items) || [];
+  const albums = albumItems.map(it => mapReleaseCard(it, 'ALBUM')).filter(Boolean);
+
+  const singleItems = (discography.singles && discography.singles.items) || [];
+  const singles = singleItems.map(it => mapReleaseCard(it, 'SINGLE')).filter(Boolean);
+
+  const compilationItems = (discography.compilations && discography.compilations.items) || [];
+  const compilations = compilationItems.map(it => mapReleaseCard(it, 'COMPILATION')).filter(Boolean);
+
+  const appearsOnItems = (relatedContent.appearsOn && relatedContent.appearsOn.items) || [];
+  const appearsOn = appearsOnItems.map(it => mapReleaseCard(it, 'ALBUM')).filter(Boolean);
+
+  const featuringItems = (relatedContent.featuringV2 && relatedContent.featuringV2.items) || [];
+  const featuring = featuringItems.map(item => {
+    const d = (item && item.data) || item;
+    if (!d || (d.__typename && d.__typename !== 'Playlist' && d.__typename !== 'PlaylistResponseWrapper')) {
+      return null;
+    }
+    const pUri = d.uri || '';
+    const pId = pUri.includes(':') ? pUri.split(':').pop() : (d.id || '');
+    if (!pId || isSpotifyDjUri(pUri || pId)) return null;
+    const owner = d.ownerV2 && d.ownerV2.data ? d.ownerV2.data : (d.ownerV2 || null);
+    return {
+      id: pId,
+      source: 'spotify',
+      title: d.name || '',
+      description: d.description || '',
+      thumbnail_url: extractImageUrl(d.images || d.coverArt),
+      owner: owner ? {
+        id: owner.username || owner.id || '',
+        source: 'spotify',
+        display_name: owner.name || owner.displayName || 'Spotify',
+        avatar_url: ''
+      } : null
+    };
+  }).filter(Boolean);
 
   const followers = (artist.stats && artist.stats.followers) || 0;
   const monthlyListeners = (artist.stats && artist.stats.monthlyListeners) || null;
@@ -930,10 +1027,16 @@ async function fullArtistToGeneric(data) {
     name: artistName,
     description: biography,
     thumbnail_url: avatarUrl,
+    header_image_url: headerImageUrl,
+    gallery_images: galleryImages,
     followers: followers,
     monthly_listeners: monthlyListeners,
     top_songs: topSongs,
-    albums: albums
+    albums: albums,
+    singles: singles,
+    compilations: compilations,
+    featuring: featuring,
+    appears_on: appearsOn
   };
 }
 
@@ -1178,11 +1281,12 @@ async function getArtist(artistId) {
 
   const data = await queryGraphQL(
     'queryArtistOverview',
-    '5b9e64f43843fa3a9b6a98543600299b0a2cbbbccfdcdcef2402eb9c1017ca4c',
+    'eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7',
     {
       uri: 'spotify:artist:' + cleanId,
-      locale: 'intl-pt',
-      preReleaseV2: false
+      locale: '',
+      preReleaseV2: false,
+      includeMusicVideoPreviews: false
     }
   );
 
@@ -1267,6 +1371,18 @@ async function search(query, options = {}) {
     };
   }).filter(Boolean);
 
+  const rawPodcasts = (searchData.podcasts && searchData.podcasts.items) || [];
+  const shows = rawPodcasts.map(item => {
+    const itemData = (item && item.data) || item;
+    return parseShowObject(itemData);
+  }).filter(Boolean);
+
+  const rawEpisodes = (searchData.episodes && searchData.episodes.items) || [];
+  const episodes = rawEpisodes.map(item => {
+    const itemData = (item && item.data) || item;
+    return parseEpisodeData(itemData);
+  }).filter(Boolean);
+
   let bestMatch = null;
   const topResult = (searchData.topResultsV2 && searchData.topResultsV2.items && searchData.topResultsV2.items[0]);
   if (topResult && topResult.item && topResult.item.data) {
@@ -1294,6 +1410,12 @@ async function search(query, options = {}) {
       if (p && !isSpotifyDjUri(topData.uri || topData.id || p.id)) {
         bestMatch = { kind: 'playlist', playlist: p };
       }
+    } else if (typename === 'PodcastResponseWrapper' || typename === 'Podcast' || typename === 'Audiobook') {
+      const sh = parseShowObject(topData);
+      if (sh) bestMatch = { kind: 'show', show: sh };
+    } else if (typename === 'EpisodeResponseWrapper' || typename === 'Episode' || typename === 'Chapter') {
+      const ep = parseEpisodeData(topData);
+      if (ep) bestMatch = { kind: 'episode', episode: ep };
     }
   }
 
@@ -1306,6 +1428,8 @@ async function search(query, options = {}) {
     artists: artists,
     albums: albums,
     playlists: playlists,
+    shows: shows,
+    episodes: episodes,
     best_match: bestMatch
   };
 }
@@ -1422,6 +1546,12 @@ async function getUserHome(options = {}) {
       } else if (typename === 'Track' || typename === 'TrackResponseWrapper') {
         const t = trackToGeneric(itemData);
         if (t) convertedItems.push({ __wispType: 'GenericSong', data: t });
+      } else if (typename === 'Podcast' || typename === 'PodcastResponseWrapper' || typename === 'Audiobook') {
+        const sh = parseShowObject(itemData);
+        if (sh) convertedItems.push({ __wispType: 'GenericShow', data: sh });
+      } else if (typename === 'Episode' || typename === 'EpisodeResponseWrapper' || typename === 'Chapter') {
+        const ep = parseEpisodeData(itemData);
+        if (ep) convertedItems.push({ __wispType: 'GenericEpisode', data: ep });
       }
     }
 
@@ -1600,6 +1730,7 @@ async function getUserLibrary(options = {}) {
   const savedAlbums = [];
   const savedPlaylists = [];
   const savedArtists = [];
+  const savedShows = [];
   const folderAssignments = {};
   const folderStack = [];
 
@@ -1641,6 +1772,14 @@ async function getUserLibrary(options = {}) {
       const simpleArt = simplifiedArtistToGeneric(itemData);
       simpleArt.is_pinned = isPinned;
       allOrganized.push({ __wispType: 'GenericSimpleArtist', data: simpleArt });
+    } else if (typename === 'Podcast' || typename === 'PodcastResponseWrapper' || typename === 'Audiobook') {
+      const isPinned = wrapper.pinned === true;
+      const sh = parseShowObject(itemData);
+      if (sh) {
+        sh.is_pinned = isPinned;
+        savedShows.push(sh);
+        allOrganized.push({ __wispType: 'GenericShow', data: sh });
+      }
     } else if (typename === 'Folder') {
       const uri = itemData.uri || itemData._uri || '';
       folderStack.push({ depth: depth, uri: uri });
@@ -1660,6 +1799,7 @@ async function getUserLibrary(options = {}) {
     saved_albums: savedAlbums,
     saved_playlists: savedPlaylists,
     saved_artists: savedArtists,
+    saved_shows: savedShows,
     folderAssignments: folderAssignments
   };
 }
@@ -3162,7 +3302,381 @@ async function getShareUrl(type, id) {
   if (t === 'album') return `https://open.spotify.com/album/${cleanId}`;
   if (t === 'artist') return `https://open.spotify.com/artist/${cleanId}`;
   if (t === 'playlist') return `https://open.spotify.com/playlist/${cleanId}`;
+  if (t === 'show') return `https://open.spotify.com/show/${cleanId}`;
+  if (t === 'episode') return `https://open.spotify.com/episode/${cleanId}`;
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Spotify Podcasts, Shows, Episodes & Transcripts (davidonchik/rustify parity)
+// ---------------------------------------------------------------------------
+const SPOTIFY_TRANSCRIPT_PREFIX = 'https://spclient.wg.spotify.com/transcript-read-along/v2/episode/';
+const PODCAST_LIBRARY_ADD_REMOVE_HASH = '896ebcb47815681340860d121cb5d494e157e2a78d3950385cd54e0393c67148';
+const PODCAST_ARE_IN_LIBRARY_HASH = '134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed';
+const QUERY_SHOW_METADATA_V2_HASH = '7bf63b90dd8f0390e0973bf9ad40ee340732153ee45d942d251183aaa35d4714';
+const QUERY_PODCAST_EPISODES_HASH = '3539d746cf882f3909660de40b4ef472b3f5893a0761d617c282541de5d412c5';
+const QUERY_BOOK_CHAPTERS_HASH = '8f342d1c624755901657fa65cbb80dd3bacbcca2f6d802f570ae3269d59a403e';
+const GET_EPISODE_OR_CHAPTER_HASH = 'ba44ed60ac53e1dee63e6a9afd961ed14ecfd222fe5a1c0d8864172be1508266';
+const QUERY_NPV_EPISODE_HASH = '5704293e4a52b987c87bc11afe210aaca52813405c85ff8d0632e7587ebc6e18';
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function extractHtmlParagraphs(htmlOrObj) {
+  let raw = '';
+  if (typeof htmlOrObj === 'string') {
+    raw = htmlOrObj;
+  } else if (htmlOrObj && typeof htmlOrObj === 'object') {
+    const html = String(htmlOrObj.htmlDescription || '').trim();
+    const plain = String(htmlOrObj.description || '').trim();
+    raw = html || plain;
+  }
+  if (!raw) return '';
+  let s = raw
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<\/ul>/gi, '\n')
+    .replace(/<\/ol>/gi, '\n')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '');
+  s = decodeHtmlEntities(s);
+  const lines = s.split(/\r?\n/);
+  const out = [];
+  let emptyCount = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      emptyCount++;
+      continue;
+    }
+    if (out.length > 0) {
+      out.push(emptyCount > 0 ? '\n\n' : '\n');
+    }
+    out.push(line);
+    emptyCount = 0;
+  }
+  return out.join('');
+}
+
+function oldestPageRange(total, offset, limit) {
+  if (limit <= 0 || offset >= total) return null;
+  const serverOffset = Math.max(0, total - (offset + limit));
+  const take = Math.min(limit, total - offset);
+  return { serverOffset, take };
+}
+
+function sortEpisodesOldestFirst(episodes) {
+  return [...episodes].sort((a, b) => {
+    const ad = a.release_date || '';
+    const bd = b.release_date || '';
+    if (!ad && !bd) return 0;
+    if (!ad) return 1;
+    if (!bd) return -1;
+    return ad < bd ? -1 : (ad > bd ? 1 : 0);
+  });
+}
+
+function parseTranscriptJson(v) {
+  const sections = (v && Array.isArray(v.section)) ? v.section : [];
+  const parts = [];
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i];
+    if (!s) continue;
+    const startMs = typeof s.startMs === 'number' ? s.startMs : 0;
+    const speaker = s.title && typeof s.title.title === 'string' ? s.title.title.trim() : '';
+    const sentence = s.text && s.text.sentence && typeof s.text.sentence.text === 'string'
+      ? s.text.sentence.text.trim()
+      : '';
+    const text = speaker || sentence;
+    if (!text) continue;
+    parts.push({
+      start_ms: startMs,
+      text: text,
+      is_speaker: Boolean(speaker)
+    });
+  }
+  return {
+    by_author: Boolean(v && v.creatorProvided === true),
+    segments: parts
+  };
+}
+
+function parseEpisodeData(data, fallbackShow = null) {
+  if (!data) return null;
+  const obj = data.data || data;
+  const typename = obj.__typename || '';
+  if (typename && typename !== 'Episode' && typename !== 'Chapter' && typename !== 'EpisodeResponseWrapper') {
+    return null;
+  }
+  const uri = obj.uri || obj._uri || data.uri || data._uri || '';
+  if (!uri) return null;
+  const id = uri.includes(':') ? uri.split(':').pop() : uri;
+  const pod = (obj.podcastV2 && obj.podcastV2.data) || (obj.audiobookV2 && obj.audiobookV2.data) || {};
+  const showUri = pod.uri || (fallbackShow ? ('spotify:show:' + fallbackShow.id) : '');
+  const showId = showUri.includes(':') ? showUri.split(':').pop() : (fallbackShow ? fallbackShow.id : '');
+  const showName = pod.name || (fallbackShow ? fallbackShow.title : '');
+  const publisher = (pod.publisher && pod.publisher.name) || (fallbackShow ? fallbackShow.publisher : '');
+  const durationMs = (obj.duration && typeof obj.duration.totalMilliseconds === 'number')
+    ? obj.duration.totalMilliseconds
+    : 0;
+  const releaseDate = (obj.releaseDate && obj.releaseDate.isoString) || null;
+  const explicit = Boolean(
+    obj.contentRating && String(obj.contentRating.label || '').toUpperCase() === 'EXPLICIT'
+  );
+  const playable = !(obj.playability && obj.playability.playable === false);
+  const mediaTypes = Array.isArray(obj.mediaTypes) ? obj.mediaTypes.map(String) : [];
+  const isVideo = mediaTypes.some(m => m.toUpperCase() === 'VIDEO');
+  const isVideoOnly = isVideo && !mediaTypes.some(m => m.toUpperCase() === 'AUDIO');
+  const transcriptItems = (obj.transcripts && Array.isArray(obj.transcripts.items))
+    ? obj.transcripts.items
+    : [];
+  let transcriptUrl = null;
+  for (let i = 0; i < transcriptItems.length; i++) {
+    const candidate = transcriptItems[i] && transcriptItems[i].readAlongUrlV2;
+    if (typeof candidate === 'string' && candidate.startsWith(SPOTIFY_TRANSCRIPT_PREFIX)) {
+      transcriptUrl = candidate;
+      break;
+    }
+  }
+  const playedState = obj.playedState || {};
+  const playedMs = typeof playedState.playPositionMilliseconds === 'number'
+    ? playedState.playPositionMilliseconds
+    : 0;
+  const finished = playedState.state === 'COMPLETED';
+  const coverUrl = extractImageUrl(obj.coverArt || obj.images || (fallbackShow && fallbackShow.thumbnail_url));
+
+  return {
+    id: id,
+    source: 'spotify',
+    title: obj.name || '',
+    show_id: showId,
+    show_name: showName,
+    publisher: publisher,
+    description: extractHtmlParagraphs(obj),
+    thumbnail_url: coverUrl,
+    duration_secs: Math.round(durationMs / 1000),
+    duration_ms: durationMs,
+    release_date: releaseDate,
+    explicit: explicit,
+    playable: playable,
+    media_types: mediaTypes,
+    is_video: isVideo,
+    is_video_only: isVideoOnly,
+    transcript_url: transcriptUrl,
+    played_ms: playedMs,
+    finished: finished
+  };
+}
+
+function parseShowObject(obj) {
+  if (!obj) return null;
+  const inner = obj.data || obj;
+  const typename = inner.__typename || '';
+  if (typename && typename !== 'Podcast' && typename !== 'Audiobook' && typename !== 'Show' && typename !== 'PodcastResponseWrapper') {
+    return null;
+  }
+  const uri = inner.uri || inner._uri || obj.uri || obj._uri || '';
+  if (!uri) return null;
+  const id = uri.includes(':') ? uri.split(':').pop() : uri;
+  const avgRatingObj = inner.rating && inner.rating.averageRating;
+  const ratingAverage = (avgRatingObj && avgRatingObj.showAverage === true && typeof avgRatingObj.average === 'number')
+    ? avgRatingObj.average
+    : null;
+  const ratingCount = (avgRatingObj && avgRatingObj.showAverage === true && typeof avgRatingObj.totalRatings === 'number')
+    ? avgRatingObj.totalRatings
+    : null;
+  const topics = (inner.topics && Array.isArray(inner.topics.items))
+    ? inner.topics.items
+        .filter(t => t && t.title)
+        .map(t => ({ title: String(t.title), uri: String(t.uri || '') }))
+    : [];
+  const showBase = {
+    id: id,
+    source: 'spotify',
+    title: inner.name || '',
+    publisher: (inner.publisher && inner.publisher.name) ||
+      (Array.isArray(inner.authorsV2) && inner.authorsV2[0] && inner.authorsV2[0].name) || '',
+    thumbnail_url: extractImageUrl(inner.coverArt || inner.images || inner.visualIdentity)
+  };
+  const trailerRaw = inner.trailerV2 && inner.trailerV2.data;
+  const trailer = trailerRaw ? parseEpisodeData(trailerRaw, showBase) : null;
+
+  return {
+    id: id,
+    source: 'spotify',
+    title: showBase.title,
+    publisher: showBase.publisher,
+    description: extractHtmlParagraphs(inner),
+    thumbnail_url: showBase.thumbnail_url,
+    media_type: String(inner.mediaType || ''),
+    playable: !(inner.playability && inner.playability.playable === false),
+    is_audiobook: typename === 'Audiobook',
+    is_podcast: typename !== 'Audiobook',
+    rating_average: ratingAverage,
+    rating_count: ratingCount,
+    topics: topics,
+    trailer: trailer,
+    is_pinned: false
+  };
+}
+
+async function fetchShowEpisodeChunk(cleanId, isAudiobook, offset, limit, fallbackShow) {
+  const opName = isAudiobook ? 'queryBookChapters' : 'queryPodcastEpisodes';
+  const hash = isAudiobook ? QUERY_BOOK_CHAPTERS_HASH : QUERY_PODCAST_EPISODES_HASH;
+  const pageKey = isAudiobook ? 'chaptersV2' : 'episodesV2';
+  const data = await queryGraphQL(opName, hash, {
+    uri: 'spotify:show:' + cleanId,
+    offset: offset,
+    limit: limit,
+    includeEpisodeContentRatingsV2: false
+  });
+  const pageVal = (data.data && data.data.podcastUnionV2 && data.data.podcastUnionV2[pageKey]) || {};
+  const totalCount = typeof pageVal.totalCount === 'number' ? pageVal.totalCount : 0;
+  const nextOffset = (pageVal.pagingInfo && typeof pageVal.pagingInfo.nextOffset === 'number')
+    ? pageVal.pagingInfo.nextOffset
+    : null;
+  const rawItems = Array.isArray(pageVal.items) ? pageVal.items : [];
+  const episodes = rawItems
+    .map(it => parseEpisodeData(it && it.entity && it.entity.data, fallbackShow))
+    .filter(Boolean);
+  return { episodes, totalCount, nextOffset };
+}
+
+async function getShow(showId, options = {}) {
+  const cleanId = String(showId || '').includes(':') ? String(showId).split(':').pop() : String(showId || '');
+  const metaData = await queryGraphQL('queryShowMetadataV2', QUERY_SHOW_METADATA_V2_HASH, {
+    uri: 'spotify:show:' + cleanId,
+    includeContentCapabilityTrait: false,
+    includeEpisodeContentRatingsV2: false
+  });
+  const show = parseShowObject(metaData.data && metaData.data.podcastUnionV2);
+  if (!show) {
+    throw new Error('queryShowMetadataV2 returned no Podcast/Audiobook');
+  }
+  const offset = typeof options.offset === 'number' ? options.offset : 0;
+  const limit = typeof options.limit === 'number' ? options.limit : 20;
+  if (limit <= 0) {
+    return { show, episodes: [], total_episodes: 0, next_offset: null };
+  }
+  const sort = String(options.sort || 'newest').toLowerCase();
+  if (sort === 'oldest' && !show.is_audiobook) {
+    const probe = await fetchShowEpisodeChunk(cleanId, false, 0, offset === 0 ? limit : 1, show);
+    const range = oldestPageRange(probe.totalCount, offset, limit);
+    if (!range) {
+      return { show, episodes: [], total_episodes: probe.totalCount, next_offset: null };
+    }
+    const eps = (offset === 0 && range.take === probe.totalCount)
+      ? sortEpisodesOldestFirst(probe.episodes)
+      : sortEpisodesOldestFirst((await fetchShowEpisodeChunk(cleanId, false, range.serverOffset, range.take, show)).episodes);
+    const nextOffset = (offset + range.take < probe.totalCount) ? (offset + range.take) : null;
+    return { show, episodes: eps, total_episodes: probe.totalCount, next_offset: nextOffset };
+  }
+  const chunk = await fetchShowEpisodeChunk(cleanId, show.is_audiobook, offset, limit, show);
+  return {
+    show,
+    episodes: chunk.episodes,
+    total_episodes: chunk.totalCount,
+    next_offset: chunk.nextOffset
+  };
+}
+
+async function getShowEpisodes(showId, options = {}) {
+  const page = await getShow(showId, options);
+  return {
+    episodes: page.episodes,
+    total_episodes: page.total_episodes,
+    next_offset: page.next_offset
+  };
+}
+
+async function getEpisode(episodeId) {
+  const cleanId = String(episodeId || '').includes(':') ? String(episodeId).split(':').pop() : String(episodeId || '');
+  const data = await queryGraphQL('getEpisodeOrChapter', GET_EPISODE_OR_CHAPTER_HASH, {
+    uri: 'spotify:episode:' + cleanId,
+    includeEpisodeContentRatingsV2: false
+  });
+  const ep = parseEpisodeData(data.data && data.data.episodeUnionV2);
+  if (!ep) {
+    throw new Error('getEpisodeOrChapter returned no Episode/Chapter');
+  }
+  return ep;
+}
+
+async function getNpvEpisode(episodeId) {
+  const cleanId = String(episodeId || '').includes(':') ? String(episodeId).split(':').pop() : String(episodeId || '');
+  const data = await queryGraphQL('queryNpvEpisode', QUERY_NPV_EPISODE_HASH, {
+    uri: 'spotify:episode:' + cleanId
+  });
+  const node = (data.data && (data.data.episodeUnionV2 || data.data.episode)) || null;
+  return node ? parseEpisodeData(node) : null;
+}
+
+async function getEpisodeTranscript(transcriptUrl) {
+  const url = String(transcriptUrl || '').trim();
+  if (!url.startsWith(SPOTIFY_TRANSCRIPT_PREFIX)) {
+    throw new Error('Rejected untrusted transcript URL origin');
+  }
+  const sep = url.includes('?') ? '&' : '?';
+  const res = await fetchSpClient(url + sep + 'format=json&maxSentenceLength=500&excludeCC=true');
+  if (res.status !== 200) {
+    throw new Error('getEpisodeTranscript failed with status ' + res.status);
+  }
+  const json = await res.json();
+  return parseTranscriptJson(json);
+}
+
+async function saveShow(showId) {
+  const cleanId = String(showId || '').includes(':') ? String(showId).split(':').pop() : String(showId || '');
+  await queryGraphQL('addToLibrary', PODCAST_LIBRARY_ADD_REMOVE_HASH, {
+    libraryItemUris: ['spotify:show:' + cleanId]
+  });
+  return true;
+}
+
+async function unsaveShow(showId) {
+  const cleanId = String(showId || '').includes(':') ? String(showId).split(':').pop() : String(showId || '');
+  await queryGraphQL('removeFromLibrary', PODCAST_LIBRARY_ADD_REMOVE_HASH, {
+    libraryItemUris: ['spotify:show:' + cleanId]
+  });
+  return true;
+}
+
+async function saveEpisode(episodeId) {
+  const cleanId = String(episodeId || '').includes(':') ? String(episodeId).split(':').pop() : String(episodeId || '');
+  await queryGraphQL('addToLibrary', PODCAST_LIBRARY_ADD_REMOVE_HASH, {
+    libraryItemUris: ['spotify:episode:' + cleanId]
+  });
+  return true;
+}
+
+async function unsaveEpisode(episodeId) {
+  const cleanId = String(episodeId || '').includes(':') ? String(episodeId).split(':').pop() : String(episodeId || '');
+  await queryGraphQL('removeFromLibrary', PODCAST_LIBRARY_ADD_REMOVE_HASH, {
+    libraryItemUris: ['spotify:episode:' + cleanId]
+  });
+  return true;
+}
+
+async function checkEntitiesSaved(uris) {
+  if (!Array.isArray(uris) || uris.length === 0) return {};
+  const data = await queryGraphQL('areEntitiesInLibrary', PODCAST_ARE_IN_LIBRARY_HASH, {
+    uris: uris
+  });
+  const lookups = (data.data && Array.isArray(data.data.lookup)) ? data.data.lookup : [];
+  const results = {};
+  for (let i = 0; i < uris.length; i++) {
+    const entry = lookups[i];
+    results[uris[i]] = Boolean(entry && entry.data && entry.data.saved === true);
+  }
+  return results;
 }
 
 // ---------------------------------------------------------------------------
@@ -4095,6 +4609,16 @@ const SpotifyMetadataCartridge = {
   unpinLibraryItem,
   getTrackGenres,
   getTrackIsrc,
+  getShow,
+  getShowEpisodes,
+  getEpisode,
+  getNpvEpisode,
+  getEpisodeTranscript,
+  saveShow,
+  unsaveShow,
+  saveEpisode,
+  unsaveEpisode,
+  checkEntitiesSaved,
   getDJCapabilities,
   startDJSession,
   nextDJSegment,

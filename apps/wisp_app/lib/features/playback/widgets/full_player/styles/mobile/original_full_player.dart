@@ -1531,22 +1531,31 @@ class _OriginalSingleLineLyricsGateState
     return RepaintBoundary(
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 280),
-        child: WordFillLyricsLine(
+        child: SizedBox(
           key: ValueKey<String>('${line.startTimeMs}_${line.content.trim()}'),
-          line: line,
-          positionMs: effectivePosition,
-          isActive: effectivePosition >= line.startTimeMs,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textStyle: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
+          width: double.infinity,
+          child: Align(
+            alignment: line.isRightSpeaker
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: WordFillLyricsLine(
+              line: line,
+              positionMs: effectivePosition,
+              isActive: effectivePosition >= line.startTimeMs,
+              maxLines: 2,
+              overflow: TextOverflow.clip,
+              textAlign: line.isRightSpeaker ? TextAlign.right : TextAlign.left,
+              textStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              activeColor: Colors.white,
+              inactiveColor: Colors.white.withValues(alpha: 0.45),
+              enableTicker: true,
+              pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+            ),
           ),
-          activeColor: Colors.white,
-          inactiveColor: Colors.white.withValues(alpha: 0.45),
-          enableTicker: true,
-          pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
         ),
       ),
     );

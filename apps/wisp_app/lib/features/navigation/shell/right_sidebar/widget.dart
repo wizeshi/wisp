@@ -77,9 +77,16 @@ class _RightSidebarState extends State<RightSidebar> {
           children: [
             PaneResizeHandle(onResize: widget.onResize),
             Expanded(
-              child: Material(
-                color: colors.sidebar,
-                child: SafeArea(
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: colors.borderSubtle, width: 1),
+                  ),
+                ),
+                child: Material(
+                  color: colors.sidebar,
+                  child: SafeArea(
                     left: false,
                     right: true,
                     top: false,
@@ -117,42 +124,211 @@ class _RightSidebarState extends State<RightSidebar> {
                                     .showLibrarySidebar();
                               },
                             )
-                          : WispSingleChildScrollView(
+                          : _LibrarySidebarBody(
                               key: const ValueKey('library-sidebar-content'),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  RepaintBoundary(
-                                    child: _NowPlayingCard(
-                                      showHoverControls: _isHoveringSidebar,
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: const [
-                                        RepaintBoundary(
-                                          child: _LyricsPreviewCard(),
-                                        ),
-                                        RepaintBoundary(
-                                          child: _ArtistInfoCard(),
-                                        ),
-                                        RepaintBoundary(
-                                          child: _QueuePreviewCard(),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              showHoverControls: _isHoveringSidebar,
                             ),
                     ),
                   ),
                 ),
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibrarySidebarBody extends StatelessWidget {
+  final bool showHoverControls;
+
+  const _LibrarySidebarBody({
+    super.key,
+    required this.showHoverControls,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.select<
+      WispAudioHandler,
+      ({bool hasTrack, bool hasQueue})
+    >(
+      (player) => (
+        hasTrack: player.currentTrack != null,
+        hasQueue: player.queueTracks.isNotEmpty,
+      ),
+    );
+
+    if (!state.hasTrack && !state.hasQueue) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final minHeight = constraints.hasBoundedHeight
+              ? constraints.maxHeight
+              : 0.0;
+          return WispSingleChildScrollView(
+            child: SizedBox(
+              height: minHeight > 260 ? minHeight : 260,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _IdleNowPlayingHeader(showHoverControls: showHoverControls),
+                  const Expanded(child: _RightSidebarEmptyState()),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return WispSingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RepaintBoundary(
+            child: _NowPlayingCard(showHoverControls: showHoverControls),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.hasTrack) ...const [
+                  RepaintBoundary(child: _LyricsPreviewCard()),
+                  RepaintBoundary(child: _ArtistInfoCard()),
+                ],
+                const RepaintBoundary(child: _QueuePreviewCard()),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdleNowPlayingHeader extends StatelessWidget {
+  final bool showHoverControls;
+
+  const _IdleNowPlayingHeader({required this.showHoverControls});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      child: Row(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            width: showHoverControls ? 28 : 0,
+            child: ClipRect(
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                offset: showHoverControls
+                    ? Offset.zero
+                    : const Offset(-0.25, 0),
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: showHoverControls ? 1 : 0,
+                  alwaysIncludeSemantics: true,
+                  child: IgnorePointer(
+                    ignoring: !showHoverControls,
+                    child: GenericIconButton(
+                      tooltip: 'Hide sidebar',
+                      icon: Icon(
+                        Symbols.right_panel_close,
+                        color: colors.textPrimary,
+                      ),
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 20,
+                        maxWidth: 20,
+                        minHeight: 20,
+                        maxHeight: 20,
+                      ),
+                      onPressed: () {
+                        context.read<NavigationState>().toggleRightSidebar();
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Now Playing',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RightSidebarEmptyState extends StatelessWidget {
+  const _RightSidebarEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colors.borderSubtle),
+                ),
+                child: Icon(
+                  Icons.music_note_rounded,
+                  size: 24,
+                  color: colors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Nothing playing',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Play a track to see artwork, lyrics, artist info, and what’s up next.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -162,66 +338,33 @@ class _RightSidebarState extends State<RightSidebar> {
 class _SectionCard extends StatelessWidget {
   final Widget child;
   final Color? backgroundColor;
-  final Widget? background;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
-  final bool showBottomFade;
-  final Color? bottomFadeColor;
-  final double bottomFadeHeight;
+  final BoxBorder? border;
 
   const _SectionCard({
     required this.child,
     this.backgroundColor,
-    this.background,
     this.padding = const EdgeInsets.all(14),
     this.borderRadius = 14,
-    this.showBottomFade = false,
-    this.bottomFadeColor,
-    this.bottomFadeHeight = 24,
+    this.border,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final baseColor = backgroundColor ?? colors.surface;
-    final fadeColor = bottomFadeColor ?? colors.sidebar;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: colors.borderSubtle),
+        border: border ?? Border.all(color: colors.borderSubtle),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: Stack(
-          children: [
-            if (background != null) Positioned.fill(child: background!),
-            Container(
-              color: background == null ? baseColor : Colors.transparent,
-              padding: padding,
-              child: child,
-            ),
-            if (showBottomFade)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    height: bottomFadeHeight,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          fadeColor.withValues(alpha: 0),
-                          fadeColor.withValues(alpha: 0.75),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        child: Container(
+          color: baseColor,
+          padding: padding,
+          child: child,
         ),
       ),
     );
@@ -244,6 +387,279 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
   String? _cachedSource;
   bool? _cachedCanUseCanvas;
   Future<String?>? _canvasFuture;
+  String? _activeCanvasUrl;
+  double? _canvasAspectRatio;
+  bool _canvasInitFailed = false;
+
+  void _syncCanvasUrlState(String? canvasUrl) {
+    final normalized = (canvasUrl != null && canvasUrl.isNotEmpty)
+        ? canvasUrl
+        : null;
+    if (_activeCanvasUrl != normalized) {
+      _activeCanvasUrl = normalized;
+      _canvasAspectRatio = null;
+      _canvasInitFailed = false;
+    }
+  }
+
+  void _handleCanvasAspectRatio(String url, double aspectRatio) {
+    if (!mounted || _activeCanvasUrl != url) return;
+    final clamped = aspectRatio.isFinite
+        ? aspectRatio.clamp(0.4, 2.0)
+        : (9 / 16);
+    if (_canvasAspectRatio == null ||
+        (_canvasAspectRatio! - clamped).abs() > 0.01) {
+      setState(() {
+        _canvasAspectRatio = clamped;
+        _canvasInitFailed = false;
+      });
+    }
+  }
+
+  void _handleCanvasError(String url) {
+    if (!mounted || _activeCanvasUrl != url || _canvasInitFailed) return;
+    setState(() {
+      _canvasInitFailed = true;
+    });
+  }
+
+  Widget _buildHeaderRow(
+    BuildContext context, {
+    required _NowPlayingData data,
+    required LibraryState libraryState,
+    required GenericSong? track,
+    required String headerText,
+    required String? resolvedContextName,
+    required bool canOpenContext,
+    required Color primaryText,
+  }) {
+    return Row(
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          width: showHoverControls ? 28 : 0,
+          child: ClipRect(
+            child: AnimatedSlide(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              offset: showHoverControls
+                  ? Offset.zero
+                  : const Offset(-0.25, 0),
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 180),
+                opacity: showHoverControls ? 1 : 0,
+                alwaysIncludeSemantics: true,
+                child: IgnorePointer(
+                  ignoring: !showHoverControls,
+                  child: GenericIconButton(
+                    tooltip: 'Hide sidebar',
+                    icon: Icon(
+                      Symbols.right_panel_close,
+                      color: primaryText,
+                    ),
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 20,
+                      maxWidth: 20,
+                      minHeight: 20,
+                      maxHeight: 20,
+                    ),
+                    onPressed: () {
+                      context.read<NavigationState>().toggleRightSidebar();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: HoverUnderline(
+            cursor: canOpenContext
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onTap: canOpenContext
+                ? () => _openPlaybackContext(
+                    context,
+                    data.playbackContextType!,
+                    data.playbackContextID!,
+                    resolvedContextName,
+                    source:
+                        data.playbackContextSource ?? data.track?.source,
+                  )
+                : null,
+            onSecondaryTapDown: canOpenContext
+                ? (details) {
+                    _showPlaybackContextMenu(
+                      context,
+                      data,
+                      libraryState,
+                      details.globalPosition,
+                    );
+                  }
+                : null,
+            builder: (isHovering) => Text(
+              headerText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: primaryText,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                decoration: isHovering
+                    ? TextDecoration.underline
+                    : TextDecoration.none,
+              ),
+            ),
+          ),
+        ),
+        AnimatedScale(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          scale: showHoverControls ? 1 : 0.85,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: showHoverControls ? 1 : 0,
+            alwaysIncludeSemantics: true,
+            child: IgnorePointer(
+              ignoring: !showHoverControls,
+              child: Builder(
+                builder: (buttonContext) {
+                  return GenericIconButton(
+                    tooltip: 'More',
+                    icon: Icon(
+                      context.tokens.moreIcon,
+                      color: primaryText,
+                    ),
+                    iconSize: 18,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    onPressed: track == null
+                        ? null
+                        : () async {
+                            final overlay =
+                                Overlay.of(context).context.findRenderObject()
+                                    as RenderBox;
+                            final box =
+                                buttonContext.findRenderObject() as RenderBox?;
+                            if (box == null) return;
+                            final rect = Rect.fromPoints(
+                              box.localToGlobal(
+                                Offset.zero,
+                                ancestor: overlay,
+                              ),
+                              box.localToGlobal(
+                                box.size.bottomRight(Offset.zero),
+                                ancestor: overlay,
+                              ),
+                            );
+                            await EntityContextMenus.showTrackMenuWithCanvasToggle(
+                              context,
+                              track: track,
+                              anchorRect: rect,
+                            );
+                          },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTrackInfoRow(
+    BuildContext context, {
+    required GenericSong track,
+    required Color primaryText,
+    required Color secondaryText,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildTrackTitle(
+                context,
+                track,
+                textColor: primaryText,
+              ),
+              const SizedBox(height: 2),
+              _buildTrackArtists(
+                context,
+                track,
+                textColor: secondaryText,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!track.isNarration) ...[
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                width: showHoverControls ? 28 : 0,
+                child: ClipRect(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: showHoverControls ? 1 : 0,
+                    alwaysIncludeSemantics: true,
+                    child: IgnorePointer(
+                      ignoring: !showHoverControls,
+                      child: GenericIconButton(
+                        tooltip: 'Share',
+                        icon: Icon(
+                          Icons.share,
+                          color: primaryText,
+                        ),
+                        iconSize: 18,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        onPressed: () async {
+                          await EntityContextMenus.copyShareUrl(
+                            context,
+                            source: track.source,
+                            type: 'track',
+                            id: track.id,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            LikeButton(
+              track: track,
+              iconSize: 20,
+              color: secondaryText,
+              padding: const EdgeInsets.all(2),
+              constraints: const BoxConstraints(
+                minWidth: 28,
+                minHeight: 28,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -279,6 +695,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
             useCanvas &&
             track != null &&
             !track.isNarration &&
+            !track.isEpisode &&
             cartridge != null &&
             cartridge.supports(MetadataCapability.canvas);
 
@@ -288,6 +705,9 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
           _cachedTrackId = track?.id;
           _cachedSource = trackSource;
           _cachedCanUseCanvas = canUseCanvas;
+          _activeCanvasUrl = null;
+          _canvasAspectRatio = null;
+          _canvasInitFailed = false;
           if (track != null && canUseCanvas) {
             _canvasFuture = metadataManager.getCanvasUrl(
               track.id,
@@ -299,167 +719,122 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
         }
 
         Widget buildCard({String? canvasUrl}) {
-          final hasCanvas = canvasUrl != null && canvasUrl.isNotEmpty;
+          _syncCanvasUrlState(canvasUrl);
+          final hasCanvas =
+              canvasUrl != null && canvasUrl.isNotEmpty && !_canvasInitFailed;
           final colors = context.colors;
-          final primaryText = hasCanvas ? Colors.white : colors.textPrimary;
-          final secondaryText = hasCanvas
-              ? Colors.white70
-              : colors.textSecondary;
-          return _SectionCard(
-            background: hasCanvas ? _CanvasBackground(url: canvasUrl) : null,
-            backgroundColor: hasCanvas ? null : colors.sidebar,
-            borderRadius: 0,
-            showBottomFade: hasCanvas,
-            bottomFadeColor: colors.sidebar,
-            bottomFadeHeight: 6,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      width: showHoverControls ? 28 : 0,
-                      child: ClipRect(
-                        child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOut,
-                          offset: showHoverControls
-                              ? Offset.zero
-                              : const Offset(-0.25, 0),
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 180),
-                            opacity: showHoverControls ? 1 : 0,
-                            alwaysIncludeSemantics: true,
-                            child: IgnorePointer(
-                              ignoring: !showHoverControls,
-                              child: GenericIconButton(
-                                tooltip: 'Hide sidebar',
-                                icon: Icon(
-                                  Symbols.right_panel_close,
-                                  color: primaryText,
+          final bottomBorder = Border(
+            bottom: BorderSide(color: colors.borderSubtle),
+          );
+
+          if (hasCanvas && track != null) {
+            final targetAspectRatio =
+                (_canvasAspectRatio ?? (9 / 16)).clamp(0.4, 2.0);
+            return Container(
+              decoration: BoxDecoration(
+                color: Colors.black,
+                border: bottomBorder,
+              ),
+              child: ClipRect(
+                child: TweenAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  tween: Tween<double>(end: targetAspectRatio),
+                  builder: (context, aspectRatio, _) {
+                    return AspectRatio(
+                      aspectRatio: aspectRatio,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _CanvasBackground(
+                            url: canvasUrl,
+                            onAspectRatioResolved: (ratio) =>
+                                _handleCanvasAspectRatio(canvasUrl, ratio),
+                            onError: () => _handleCanvasError(canvasUrl),
+                          ),
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: const Alignment(0, -0.35),
+                                  colors: [
+                                    Colors.black.withValues(alpha: 0.58),
+                                    Colors.transparent,
+                                  ],
                                 ),
-                                iconSize: 20,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 20,
-                                  maxWidth: 20,
-                                  minHeight: 20,
-                                  maxHeight: 20,
-                                ),
-                                onPressed: () {
-                                  context
-                                      .read<NavigationState>()
-                                      .toggleRightSidebar();
-                                },
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: HoverUnderline(
-                        cursor: canOpenContext
-                            ? SystemMouseCursors.click
-                            : SystemMouseCursors.basic,
-                        onTap: canOpenContext
-                            ? () => _openPlaybackContext(
-                                context,
-                                data.playbackContextType!,
-                                data.playbackContextID!,
-                                resolvedContextName,
-                                source:
-                                    data.playbackContextSource ??
-                                    data.track?.source,
-                              )
-                            : null,
-                        onSecondaryTapDown: canOpenContext
-                            ? (details) {
-                                _showPlaybackContextMenu(
-                                  context,
-                                  data,
-                                  libraryState,
-                                  details.globalPosition,
-                                );
-                              }
-                            : null,
-                        builder: (isHovering) => Text(
-                          headerText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: primaryText,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            decoration: isHovering
-                                ? TextDecoration.underline
-                                : TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                    AnimatedScale(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      scale: showHoverControls ? 1 : 0.85,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 180),
-                        opacity: showHoverControls ? 1 : 0,
-                        alwaysIncludeSemantics: true,
-                        child: IgnorePointer(
-                          ignoring: !showHoverControls,
-                          child: Builder(
-                            builder: (buttonContext) {
-                              return GenericIconButton(
-                                tooltip: 'More',
-                                icon: Icon(
-                                  context.tokens.moreIcon,
-                                  color: primaryText,
+                          IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: const Alignment(0, 0.25),
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.65),
+                                    colors.sidebar.withValues(alpha: 0.92),
+                                  ],
+                                  stops: const [0.0, 0.62, 1.0],
                                 ),
-                                iconSize: 18,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                onPressed: track == null
-                                    ? null
-                                    : () async {
-                                        final overlay =
-                                            Overlay.of(
-                                                  context,
-                                                ).context.findRenderObject()
-                                                as RenderBox;
-                                        final box =
-                                            buttonContext.findRenderObject()
-                                                as RenderBox?;
-                                        if (box == null) return;
-                                        final rect = Rect.fromPoints(
-                                          box.localToGlobal(
-                                            Offset.zero,
-                                            ancestor: overlay,
-                                          ),
-                                          box.localToGlobal(
-                                            box.size.bottomRight(Offset.zero),
-                                            ancestor: overlay,
-                                          ),
-                                        );
-                                        await EntityContextMenus.showTrackMenuWithCanvasToggle(
-                                          context,
-                                          track: track,
-                                          anchorRect: rect,
-                                        );
-                                      },
-                              );
-                            },
+                              ),
+                            ),
                           ),
-                        ),
+                          Positioned(
+                            top: 14,
+                            left: 14,
+                            right: 14,
+                            child: _buildHeaderRow(
+                              context,
+                              data: data,
+                              libraryState: libraryState,
+                              track: track,
+                              headerText: headerText,
+                              resolvedContextName: resolvedContextName,
+                              canOpenContext: canOpenContext,
+                              primaryText: Colors.white,
+                            ),
+                          ),
+                          Positioned(
+                            left: 14,
+                            right: 14,
+                            bottom: 14,
+                            child: _buildTrackInfoRow(
+                              context,
+                              track: track,
+                              primaryText: Colors.white,
+                              secondaryText: Colors.white70,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                    );
+                  },
+                ),
+              ),
+            );
+          }
+
+          final primaryText = colors.textPrimary;
+          final secondaryText = colors.textSecondary;
+          return _SectionCard(
+            backgroundColor: colors.sidebar,
+            borderRadius: 0,
+            border: bottomBorder,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeaderRow(
+                  context,
+                  data: data,
+                  libraryState: libraryState,
+                  track: track,
+                  headerText: headerText,
+                  resolvedContextName: resolvedContextName,
+                  canOpenContext: canOpenContext,
+                  primaryText: primaryText,
                 ),
                 const SizedBox(height: 12),
                 if (track == null)
@@ -482,90 +857,14 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                                       DJArtworkAvatar(isSpeaking: isPlaying),
                                 ),
                               )
-                            : (hasCanvas
-                                  ? const _BlankArtwork()
-                                  : _TrackArtwork(url: track.thumbnailUrl)),
+                            : _TrackArtwork(url: track.thumbnailUrl),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildTrackTitle(
-                                  context,
-                                  track,
-                                  textColor: primaryText,
-                                ),
-                                const SizedBox(height: 2),
-                                _buildTrackArtists(
-                                  context,
-                                  track,
-                                  textColor: secondaryText,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!track.isNarration) ...[
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: Curves.easeOut,
-                                  width: showHoverControls ? 28 : 0,
-                                  child: ClipRect(
-                                    child: AnimatedOpacity(
-                                      duration: const Duration(
-                                        milliseconds: 180,
-                                      ),
-                                      opacity: showHoverControls ? 1 : 0,
-                                      alwaysIncludeSemantics: true,
-                                      child: IgnorePointer(
-                                        ignoring: !showHoverControls,
-                                        child: GenericIconButton(
-                                          tooltip: 'Share',
-                                          icon: Icon(
-                                            Icons.share,
-                                            color: primaryText,
-                                          ),
-                                          iconSize: 18,
-                                          padding: EdgeInsets.zero,
-                                          constraints: const BoxConstraints(
-                                            minWidth: 28,
-                                            minHeight: 28,
-                                          ),
-                                          onPressed: () async {
-                                            await EntityContextMenus.copyShareUrl(
-                                              context,
-                                              source: track.source,
-                                              type: 'track',
-                                              id: track.id,
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              LikeButton(
-                                track: track,
-                                iconSize: 20,
-                                color: secondaryText,
-                                padding: const EdgeInsets.all(2),
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      _buildTrackInfoRow(
+                        context,
+                        track: track,
+                        primaryText: primaryText,
+                        secondaryText: secondaryText,
                       ),
                     ],
                   ),
@@ -624,6 +923,12 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
             .firstWhere((item) => item?.id == contextId, orElse: () => null);
         final name = artist?.name.trim();
         return _isUsableContextName(name) ? name : null;
+      case PlaybackContextType.show:
+        final show = libraryState.shows
+            .cast<GenericShow?>()
+            .firstWhere((item) => item?.id == contextId, orElse: () => null);
+        final title = show?.title.trim();
+        return _isUsableContextName(title) ? title : null;
       default:
         return null;
     }
@@ -647,7 +952,12 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
     required Color textColor,
   }) {
     final album = track.album;
-    final hasAlbum = !track.isNarration && album != null && album.id.isNotEmpty;
+    final hasAlbum =
+        !track.isNarration &&
+        !track.isEpisode &&
+        album != null &&
+        album.id.isNotEmpty;
+    final isClickable = hasAlbum || track.isEpisode;
     final titleText = track.displayTitle;
     final style = TextStyle(
       color: textColor,
@@ -659,8 +969,14 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
       text: titleText,
       style: style,
       builder: (context, textStyle) => HoverUnderline(
-        cursor: hasAlbum ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onTap: hasAlbum ? () => _openAlbum(context, album) : null,
+        cursor: isClickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onTap: track.isEpisode
+            ? () => AppNavigation.instance.openEpisode(
+                  context,
+                  episodeId: track.id,
+                  source: track.source,
+                )
+            : (hasAlbum ? () => _openAlbum(context, album) : null),
         onSecondaryTapDown: (details) {
           EntityContextMenus.showTrackMenu(
             context,
@@ -671,7 +987,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
         builder: (isHovering) => Text(
           titleText,
           style: textStyle.copyWith(
-            decoration: isHovering && hasAlbum
+            decoration: isHovering && isClickable
                 ? TextDecoration.underline
                 : TextDecoration.none,
           ),
@@ -694,6 +1010,33 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
       fontSize: 13,
       fontWeight: FontWeight.w500,
     );
+
+    if (track.isEpisode) {
+      final showLabel = (track.showName?.trim().isNotEmpty ?? false)
+          ? track.showName!.trim()
+          : joinedText;
+      final canOpenShow = track.showId != null && track.showId!.isNotEmpty;
+      return HoverUnderline(
+        cursor: canOpenShow ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onTap: canOpenShow
+            ? () => AppNavigation.instance.openShow(
+                  context,
+                  showId: track.showId!,
+                  source: track.source,
+                )
+            : null,
+        builder: (isHovering) => Text(
+          showLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(
+            decoration: isHovering && canOpenShow
+                ? TextDecoration.underline
+                : TextDecoration.none,
+          ),
+        ),
+      );
+    }
 
     if (track.isNarration) {
       return Text(
@@ -910,8 +1253,14 @@ class _TrackArtwork extends StatelessWidget {
 
 class _CanvasBackground extends StatefulWidget {
   final String url;
+  final ValueChanged<double>? onAspectRatioResolved;
+  final VoidCallback? onError;
 
-  const _CanvasBackground({required this.url});
+  const _CanvasBackground({
+    required this.url,
+    this.onAspectRatioResolved,
+    this.onError,
+  });
 
   @override
   State<_CanvasBackground> createState() => _CanvasBackgroundState();
@@ -983,6 +1332,12 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
         return;
       }
       _controller = controller;
+      final size = controller.value.size;
+      if (size.width > 0 && size.height > 0) {
+        widget.onAspectRatioResolved?.call(size.width / size.height);
+      } else if (controller.value.aspectRatio > 0) {
+        widget.onAspectRatioResolved?.call(controller.value.aspectRatio);
+      }
       final shouldPlay =
           context.read<PlaybackCoordinator>().effectiveIsPlaying &&
           (!_freezeWhenUnfocused || AppFocusService.instance.isFocused.value);
@@ -1002,6 +1357,7 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
       unawaited(controller.dispose());
       if (mounted && generation == _initGeneration) {
         _initFailed = true;
+        widget.onError?.call();
         setState(() {});
       }
     }
@@ -1063,31 +1419,136 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
     _syncPlayback(controller, shouldPlay);
 
     return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          FittedBox(
-            fit: BoxFit.cover,
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: controller.value.size.width,
-              height: controller.value.size.height,
-              child: VideoPlayer(controller),
-            ),
-          ),
-          Container(color: Colors.black.withValues(alpha: 0.35)),
-        ],
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: SizedBox(
+          width: controller.value.size.width,
+          height: controller.value.size.height,
+          child: VideoPlayer(controller),
+        ),
       ),
     );
   }
 }
 
-class _BlankArtwork extends StatelessWidget {
-  const _BlankArtwork();
+class _ShowInfoCard extends StatelessWidget {
+  final GenericSong track;
+
+  const _ShowInfoCard({required this.track});
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox.expand();
+    final colors = context.colors;
+    final showTitle = (track.showName?.trim().isNotEmpty ?? false)
+        ? track.showName!.trim()
+        : (track.artists.isNotEmpty ? track.artists.first.name : 'Podcast');
+    final canOpenShow = track.showId != null && track.showId!.isNotEmpty;
+
+    return _SectionCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'About the show',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(track.thumbnailUrl),
+                    size: ArtworkSize.small,
+                    fit: BoxFit.cover,
+                    placeholder: ColoredBox(
+                      color: colors.surfaceSubtle,
+                      child: Icon(
+                        Icons.podcasts_rounded,
+                        color: colors.textMuted,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      showTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Podcast',
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (track.description != null &&
+              track.description!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              track.description!.replaceAll('\n', ' ').trim(),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (canOpenShow)
+                OutlinedButton(
+                  onPressed: () => AppNavigation.instance.openShow(
+                    context,
+                    showId: track.showId!,
+                    source: track.source,
+                  ),
+                  child: const Text('Open show'),
+                ),
+              TextButton(
+                onPressed: () => AppNavigation.instance.openEpisode(
+                  context,
+                  episodeId: track.id,
+                  source: track.source,
+                ),
+                child: const Text('Episode & transcript'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1114,6 +1575,9 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
         if (track?.isNarration == true) {
           return const SizedBox.shrink();
         }
+        if (track?.isEpisode == true) {
+          return _ShowInfoCard(track: track!);
+        }
         final metadata = context.read<MetadataManager>();
         final artist = track?.artists.isNotEmpty == true
             ? track!.artists.first
@@ -1134,27 +1598,7 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
         _wasAuthenticated = isAuthenticated;
 
         if (artist == null) {
-          final colors = context.colors;
-          return _SectionCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'About the artist',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'No artist info available',
-                  style: TextStyle(color: colors.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
-          );
+          return const SizedBox.shrink();
         }
 
         return FutureBuilder<GenericArtist?>(
@@ -1403,23 +1847,39 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
     return _cachedNonEmptyLines;
   }
 
-  int _resolveStartIndex(
+  ({int startIndex, Set<int> relativeActiveIndices}) _resolveWindow(
     LyricsResult lyrics,
     List<LyricsLine> lines,
     Duration pos,
     double delaySeconds,
   ) {
     if (lines.isEmpty || lyrics.syncMode == LyricsSyncMode.unsynced) {
-      return 0;
+      return (startIndex: 0, relativeActiveIndices: const <int>{});
     }
     final delayMs = (delaySeconds * 1000).round();
     final effectivePosition = pos.inMilliseconds - delayMs < 0
         ? 0
         : pos.inMilliseconds - delayMs;
     final timing = resolveSyncedLyricsTiming(lines, effectivePosition);
-    return timing.activeIndex >= 0
-        ? timing.activeIndex
-        : (timing.nextIndex ?? timing.previousIndex ?? 0);
+    final startIndex = timing.activeIndices.isNotEmpty
+        ? timing.activeIndices.first
+        : (timing.activeIndex >= 0
+              ? timing.activeIndex
+              : (timing.nextIndex ?? timing.previousIndex ?? 0));
+    final relativeActive = <int>{};
+    for (final idx in timing.activeIndices) {
+      final rel = idx - startIndex;
+      if (rel >= 0 && rel < 3) {
+        relativeActive.add(rel);
+      }
+    }
+    if (relativeActive.isEmpty && timing.activeIndex >= startIndex) {
+      final rel = timing.activeIndex - startIndex;
+      if (rel >= 0 && rel < 3) {
+        relativeActive.add(rel);
+      }
+    }
+    return (startIndex: startIndex, relativeActiveIndices: relativeActive);
   }
 
   @override
@@ -1429,33 +1889,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
     );
     final colors = context.colors;
 
-    if (track == null) {
-      return _SectionCard(
-        child: SizedBox(
-          width: double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Lyrics Preview',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Play a song to see lyrics',
-                style: TextStyle(color: colors.textMuted, fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (track.isNarration) {
+    if (track == null || track.isNarration || track.isEpisode) {
       return const SizedBox.shrink();
     }
 
@@ -1574,12 +2008,12 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                                     trackId: track.id,
                                     fgPrimary: fgPrimary,
                                     freezeWhenUnfocused: freezeWhenUnfocused,
-                                    resolveStartIndex: _resolveStartIndex,
+                                    resolveWindow: _resolveWindow,
                                   );
                                 },
                               ),
                             ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 10),
                           Text(
                             lyrics == null
                                 ? ''
@@ -1652,12 +2086,12 @@ class _SidebarLyricsPreviewBody extends StatefulWidget {
   final String trackId;
   final Color fgPrimary;
   final bool freezeWhenUnfocused;
-  final int Function(
+  final ({int startIndex, Set<int> relativeActiveIndices}) Function(
     LyricsResult lyrics,
     List<LyricsLine> lines,
     Duration pos,
     double delaySeconds,
-  ) resolveStartIndex;
+  ) resolveWindow;
 
   const _SidebarLyricsPreviewBody({
     required this.positionListenable,
@@ -1667,7 +2101,7 @@ class _SidebarLyricsPreviewBody extends StatefulWidget {
     required this.trackId,
     required this.fgPrimary,
     required this.freezeWhenUnfocused,
-    required this.resolveStartIndex,
+    required this.resolveWindow,
   });
 
   @override
@@ -1676,10 +2110,10 @@ class _SidebarLyricsPreviewBody extends StatefulWidget {
 }
 
 class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
-  late int _startIndex;
+  late ({int startIndex, Set<int> relativeActiveIndices}) _window;
 
-  int _computeStartIndex() {
-    return widget.resolveStartIndex(
+  ({int startIndex, Set<int> relativeActiveIndices}) _computeWindow() {
+    return widget.resolveWindow(
       widget.lyrics,
       widget.nonEmptyLines,
       widget.positionListenable.value,
@@ -1687,10 +2121,21 @@ class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
     );
   }
 
+  bool _sameWindow(
+    ({int startIndex, Set<int> relativeActiveIndices}) a,
+    ({int startIndex, Set<int> relativeActiveIndices}) b,
+  ) {
+    if (a.startIndex != b.startIndex) return false;
+    if (a.relativeActiveIndices.length != b.relativeActiveIndices.length) {
+      return false;
+    }
+    return a.relativeActiveIndices.containsAll(b.relativeActiveIndices);
+  }
+
   @override
   void initState() {
     super.initState();
-    _startIndex = _computeStartIndex();
+    _window = _computeWindow();
     widget.positionListenable.addListener(_onPositionTick);
   }
 
@@ -1701,7 +2146,7 @@ class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
       oldWidget.positionListenable.removeListener(_onPositionTick);
       widget.positionListenable.addListener(_onPositionTick);
     }
-    _startIndex = _computeStartIndex();
+    _window = _computeWindow();
   }
 
   @override
@@ -1711,20 +2156,25 @@ class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
   }
 
   void _onPositionTick() {
-    final next = _computeStartIndex();
-    if (next != _startIndex && mounted) {
-      setState(() => _startIndex = next);
+    if (widget.freezeWhenUnfocused && !AppFocusService.instance.isFocused.value) {
+      return;
+    }
+    final next = _computeWindow();
+    if (!_sameWindow(next, _window) && mounted) {
+      setState(() => _window = next);
     }
   }
 
-  Widget _buildPreview(int idx) {
-    final previewLines = widget.lyrics.syncMode == LyricsSyncMode.unsynced
+  Widget _buildPreview(({int startIndex, Set<int> relativeActiveIndices}) win) {
+    final isSynced = widget.lyrics.syncMode != LyricsSyncMode.unsynced;
+    final previewLines = !isSynced
         ? widget.nonEmptyLines.take(3).toList()
-        : widget.nonEmptyLines.skip(idx).take(3).toList();
+        : widget.nonEmptyLines.skip(win.startIndex).take(3).toList();
     return AnimatedLyricsPreviewList(
       lines: previewLines,
       resetKey: widget.trackId,
-      maxLines: 1,
+      activeIndices: isSynced ? win.relativeActiveIndices : null,
+      isSynced: isSynced,
       activeWordColor: widget.fgPrimary,
       inactiveWordColor: widget.fgPrimary.withValues(alpha: 0.45),
       textStyle: TextStyle(
@@ -1749,18 +2199,20 @@ class _SidebarLyricsPreviewBodyState extends State<_SidebarLyricsPreviewBody> {
       ),
     );
     if (widget.freezeWhenUnfocused || prefState.throttleFocused) {
-      return FocusFreezeBuilder<int>(
-        value: _startIndex,
+      return FocusFreezeBuilder<
+        ({int startIndex, Set<int> relativeActiveIndices})
+      >(
+        value: _window,
         freezeWhenUnfocused: widget.freezeWhenUnfocused,
         throttledFps: prefState.behavior == BackgroundWidgetBehavior.throttle
             ? prefState.fps
             : null,
         throttleWhenFocused: prefState.throttleFocused,
         focusedThrottledFps: prefState.throttleFocused ? prefState.fps : null,
-        builder: (context, frozenIdx) => _buildPreview(frozenIdx),
+        builder: (context, frozenWin) => _buildPreview(frozenWin),
       );
     }
-    return _buildPreview(_startIndex);
+    return _buildPreview(_window);
   }
 }
 

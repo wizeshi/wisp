@@ -137,7 +137,10 @@ class _SpotifyDesktopFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
+    if (!canUseCanvas ||
+        currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return null;
     }
     final trackId = currentTrack.id;

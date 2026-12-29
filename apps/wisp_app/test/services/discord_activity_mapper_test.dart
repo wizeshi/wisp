@@ -190,5 +190,41 @@ void main() {
 
       expect(activity.assets?.largeText, 'Standalone Single');
     });
+
+    test('maps podcast episode using episode share type and show name', () async {
+      final capturedTypes = <String>[];
+      final mapper = DiscordActivityMapper(
+        displayNameResolver: (_) => 'Spotify',
+        shareUrlResolver: ({required source, required type, required id}) async {
+          capturedTypes.add('$source:$type:$id');
+          return 'https://open.spotify.com/$type/$id';
+        },
+      );
+
+      final ep = GenericEpisode(
+        id: 'ep99',
+        source: 'spotify',
+        title: 'Episode 99',
+        showId: 'show1',
+        showName: 'My Podcast',
+        durationSecs: 2400,
+      ).toSong();
+
+      final activity = await mapper.mapTrack(
+        track: ep,
+        isPlaying: true,
+        position: const Duration(seconds: 10),
+        duration: const Duration(seconds: 2400),
+        contextId: 'show1',
+        includeWispSchemeButton: false,
+      );
+
+      expect(activity.state, 'My Podcast');
+      expect(activity.assets?.largeText, 'From My Podcast');
+      expect(capturedTypes, contains('spotify:episode:ep99'));
+      expect(capturedTypes, contains('spotify:show:show1'));
+      expect(activity.buttons[0].url, 'https://open.spotify.com/episode/ep99');
+      expect(activity.buttons[1].label, 'View Show');
+    });
   });
 }

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_scroll_metrics.dart'
+    show formatBackgroundVocalContent;
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/shared/widgets/lyrics/lyrics_shared_widgets.dart';
 import 'package:wisp/shared/widgets/lyrics/word_fill_lyrics_line.dart';
@@ -24,6 +26,7 @@ class LyricsLineItem extends StatefulWidget {
   final Future<void> Function(Duration) onSeek;
   final VoidCallback? onLongPress;
   final bool pauseWhenUnfocused;
+  final GlobalKey? contentKey;
 
   const LyricsLineItem({
     super.key,
@@ -38,6 +41,7 @@ class LyricsLineItem extends StatefulWidget {
     required this.onSeek,
     this.onLongPress,
     this.pauseWhenUnfocused = true,
+    this.contentKey,
   });
 
   @override
@@ -63,13 +67,8 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
     }
   }
 
-  String _formatBgContent(String content) {
-    final trimmed = content.trim();
-    if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
-      return trimmed;
-    }
-    return '($trimmed)';
-  }
+  String _formatBgContent(String content) =>
+      formatBackgroundVocalContent(content);
 
   void _initRanges() {
     _bgWordRanges = widget.line.background
@@ -224,6 +223,7 @@ class _LyricsLineItemState extends State<LyricsLineItem> {
         final canSeek = widget.line.startTimeMs > 0;
 
         final lineWidget = Padding(
+          key: widget.contentKey,
           padding: EdgeInsets.symmetric(vertical: widget.isDesktop ? 8 : 12),
           child: Align(
             alignment: alignment,

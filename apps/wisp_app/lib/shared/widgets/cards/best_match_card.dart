@@ -76,6 +76,9 @@ class BestMatchCard extends StatelessWidget {
             globalPosition: globalPosition,
           );
         }
+      case SearchBestMatchKind.show:
+      case SearchBestMatchKind.episode:
+        break;
     }
   }
 
@@ -136,6 +139,22 @@ class BestMatchCard extends StatelessWidget {
           initialThumbnailUrl: playlist.thumbnailUrl,
           source: playlist.source,
         );
+      case SearchBestMatchKind.show:
+        final show = bestMatch.show;
+        if (show == null) return;
+        AppNavigation.instance.openShow(
+          context,
+          showId: show.id,
+          source: show.source,
+        );
+      case SearchBestMatchKind.episode:
+        final episode = bestMatch.episode;
+        if (episode == null) return;
+        AppNavigation.instance.openEpisode(
+          context,
+          episodeId: episode.id,
+          source: episode.source,
+        );
     }
   }
 
@@ -155,6 +174,10 @@ class BestMatchCard extends StatelessWidget {
       SearchBestMatchKind.playlist => context.watchIsPlayingPlaylist(
         playlistId: bestMatch.playlist!.id,
         playlistTitle: bestMatch.playlist!.title,
+      ),
+      SearchBestMatchKind.show => false,
+      SearchBestMatchKind.episode => context.watchIsPlayingTrack(
+        bestMatch.episode!.id,
       ),
     };
   }
@@ -196,6 +219,18 @@ class BestMatchCard extends StatelessWidget {
         subtitle = playlist.author.displayName;
         imageUrl = playlist.thumbnailUrl;
         kindLabel = 'Playlist';
+      case SearchBestMatchKind.show:
+        final show = bestMatch.show!;
+        title = show.title;
+        subtitle = show.publisher;
+        imageUrl = show.thumbnailUrl;
+        kindLabel = show.isAudiobook ? 'Audiobook' : 'Podcast';
+      case SearchBestMatchKind.episode:
+        final episode = bestMatch.episode!;
+        title = episode.title;
+        subtitle = episode.showName;
+        imageUrl = episode.thumbnailUrl;
+        kindLabel = 'Episode';
     }
 
     final handleTap = onTap ?? () => _defaultTap(context);

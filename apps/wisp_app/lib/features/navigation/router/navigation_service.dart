@@ -109,6 +109,34 @@ class NavigationService {
     router.go(uri.toString());
   }
 
+  void pushShow({
+    required String id,
+    String? source,
+  }) {
+    final params = <String, String>{
+      AppRoutes.paramId: id,
+    };
+    if (source != null && source.isNotEmpty) {
+      params[AppRoutes.paramSource] = source;
+    }
+    final uri = Uri(path: AppRoutes.show, queryParameters: params);
+    router.go(uri.toString());
+  }
+
+  void pushEpisode({
+    required String id,
+    String? source,
+  }) {
+    final params = <String, String>{
+      AppRoutes.paramId: id,
+    };
+    if (source != null && source.isNotEmpty) {
+      params[AppRoutes.paramSource] = source;
+    }
+    final uri = Uri(path: AppRoutes.episode, queryParameters: params);
+    router.go(uri.toString());
+  }
+
   void pushUser({
     required String id,
     String? source,

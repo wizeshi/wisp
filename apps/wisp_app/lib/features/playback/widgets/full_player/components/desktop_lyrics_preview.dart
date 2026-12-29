@@ -65,28 +65,46 @@ class _DesktopLyricsPreviewWidgetState
     _ensureDelayLoadedForTrack(widget.player.currentTrack);
   }
 
-  int _resolveStartIndex(
+  ({int startIndex, Set<int> relativeActiveIndices}) _resolveWindow(
     LyricsResult lyrics,
     List<LyricsLine> lines,
     Duration basePosition,
     double delaySeconds,
   ) {
     if (lines.isEmpty || lyrics.syncMode == LyricsSyncMode.unsynced) {
-      return 0;
+      return (startIndex: 0, relativeActiveIndices: const <int>{});
     }
     final delayMs = (delaySeconds * 1000).round();
     final adjustedPosition = basePosition.inMilliseconds - delayMs;
     final effectivePosition = adjustedPosition < 0 ? 0 : adjustedPosition;
     final timing = resolveSyncedLyricsTiming(lines, effectivePosition);
-    return timing.activeIndex >= 0
-        ? timing.activeIndex
-        : (timing.nextIndex ?? timing.previousIndex ?? 0);
+    final startIndex = timing.activeIndices.isNotEmpty
+        ? timing.activeIndices.first
+        : (timing.activeIndex >= 0
+              ? timing.activeIndex
+              : (timing.nextIndex ?? timing.previousIndex ?? 0));
+    final relativeActive = <int>{};
+    for (final idx in timing.activeIndices) {
+      final rel = idx - startIndex;
+      if (rel >= 0 && rel < 5) {
+        relativeActive.add(rel);
+      }
+    }
+    if (relativeActive.isEmpty && timing.activeIndex >= startIndex) {
+      final rel = timing.activeIndex - startIndex;
+      if (rel >= 0 && rel < 5) {
+        relativeActive.add(rel);
+      }
+    }
+    return (startIndex: startIndex, relativeActiveIndices: relativeActive);
   }
 
   @override
   Widget build(BuildContext context) {
     final currentTrack = widget.player.currentTrack;
-    if (currentTrack == null || currentTrack.isNarration) {
+    if (currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return const SizedBox.shrink();
     }
     _ensureDelayLoadedForTrack(currentTrack);
@@ -181,7 +199,7 @@ class _DesktopLyricsPreviewWidgetState
             nonEmptyLines: nonEmptyLines,
             trackId: currentTrack.id,
             delaySeconds: delaySeconds,
-            resolveStartIndex: _resolveStartIndex,
+            resolveWindow: _resolveWindow,
             freezeWhenUnfocused: prefState.freezeWhenUnfocused,
             behavior: prefState.behavior,
             throttleFocused: prefState.throttleFocused,
@@ -221,12 +239,12 @@ class _DesktopLyricsPreviewGate extends StatefulWidget {
   final List<LyricsLine> nonEmptyLines;
   final String trackId;
   final double delaySeconds;
-  final int Function(
+  final ({int startIndex, Set<int> relativeActiveIndices}) Function(
     LyricsResult lyrics,
     List<LyricsLine> lines,
     Duration basePosition,
     double delaySeconds,
-  ) resolveStartIndex;
+  ) resolveWindow;
   final bool freezeWhenUnfocused;
   final BackgroundWidgetBehavior behavior;
   final bool throttleFocused;
@@ -238,7 +256,7 @@ class _DesktopLyricsPreviewGate extends StatefulWidget {
     required this.nonEmptyLines,
     required this.trackId,
     required this.delaySeconds,
-    required this.resolveStartIndex,
+    required this.resolveWindow,
     required this.freezeWhenUnfocused,
     required this.behavior,
     required this.throttleFocused,
@@ -252,6 +270,7 @@ class _DesktopLyricsPreviewGate extends StatefulWidget {
 
 class _DesktopLyricsPreviewGateState extends State<_DesktopLyricsPreviewGate> {
   int _lastStartIndex = -1;
+  Set<int> _lastActiveIndices = const <int>{};
   Widget? _cachedPreview;
 
   @override
@@ -261,21 +280,30 @@ class _DesktopLyricsPreviewGateState extends State<_DesktopLyricsPreviewGate> {
         !identical(oldWidget.lyrics, widget.lyrics) ||
         oldWidget.freezeWhenUnfocused != widget.freezeWhenUnfocused) {
       _lastStartIndex = -1;
+      _lastActiveIndices = const <int>{};
       _cachedPreview = null;
     }
   }
 
-  Widget _buildForIndex(int index) {
-    if (index == _lastStartIndex && _cachedPreview != null) {
+  Widget _buildForWindow(
+    ({int startIndex, Set<int> relativeActiveIndices}) win,
+  ) {
+    if (win.startIndex == _lastStartIndex &&
+        setEquals(win.relativeActiveIndices, _lastActiveIndices) &&
+        _cachedPreview != null) {
       return _cachedPreview!;
     }
-    _lastStartIndex = index;
-    final previewLines = widget.lyrics.syncMode == LyricsSyncMode.unsynced
+    _lastStartIndex = win.startIndex;
+    _lastActiveIndices = Set<int>.unmodifiable(win.relativeActiveIndices);
+    final isSynced = widget.lyrics.syncMode != LyricsSyncMode.unsynced;
+    final previewLines = !isSynced
         ? widget.nonEmptyLines.take(5).toList()
-        : widget.nonEmptyLines.skip(index).take(5).toList();
+        : widget.nonEmptyLines.skip(win.startIndex).take(5).toList();
     final built = AnimatedLyricsPreviewList(
       lines: previewLines,
       resetKey: widget.trackId,
+      activeIndices: isSynced ? _lastActiveIndices : null,
+      isSynced: isSynced,
       textStyle: const TextStyle(
         color: Colors.white,
         fontSize: 16,
@@ -292,25 +320,27 @@ class _DesktopLyricsPreviewGateState extends State<_DesktopLyricsPreviewGate> {
     return ValueListenableBuilder<Duration>(
       valueListenable: widget.positionListenable,
       builder: (context, basePosition, _) {
-        final startIndex = widget.resolveStartIndex(
+        final win = widget.resolveWindow(
           widget.lyrics,
           widget.nonEmptyLines,
           basePosition,
           widget.delaySeconds,
         );
         if (widget.freezeWhenUnfocused || widget.throttleFocused) {
-          return FocusFreezeBuilder<int>(
-            value: startIndex,
+          return FocusFreezeBuilder<
+            ({int startIndex, Set<int> relativeActiveIndices})
+          >(
+            value: win,
             freezeWhenUnfocused: widget.freezeWhenUnfocused,
             throttledFps: widget.behavior == BackgroundWidgetBehavior.throttle
                 ? widget.fps
                 : null,
             throttleWhenFocused: widget.throttleFocused,
             focusedThrottledFps: widget.throttleFocused ? widget.fps : null,
-            builder: (context, frozenIndex) => _buildForIndex(frozenIndex),
+            builder: (context, frozenWin) => _buildForWindow(frozenWin),
           );
         }
-        return _buildForIndex(startIndex);
+        return _buildForWindow(win);
       },
     );
   }

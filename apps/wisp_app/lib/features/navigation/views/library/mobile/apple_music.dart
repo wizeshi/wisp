@@ -114,6 +114,15 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                     'Artists',
                     CupertinoIcons.music_mic,
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 56),
+                    child: Divider(height: 1, color: colors.borderSubtle),
+                  ),
+                  buildCategoryRow(
+                    LibraryView.podcasts,
+                    'Podcasts',
+                    CupertinoIcons.mic_fill,
+                  ),
                   Divider(height: 1, color: colors.borderSubtle),
                 ],
               ),

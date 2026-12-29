@@ -27,6 +27,7 @@ import 'package:wisp/data/sources/audio/audio_resolver.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
+import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/playback_position_interpolator.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
@@ -68,6 +69,7 @@ enum PlaybackContextType {
   artist,
   album,
   playlist,
+  show,
   searchResults,
   dj,
   unknown;
@@ -245,6 +247,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   Duration _lastNotifiedPosition = Duration.zero;
   int _lastPositionNotifyMs = 0;
   int _lastPositionUpdateMs = 0;
+  int _lastEpisodeProgressSaveMs = 0;
   int _lastMediaPositionMs = -1;
   int _lastMediaUpdateMs = 0;
   Duration? _lastKnownDuration;
@@ -1086,6 +1089,21 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (_keepPositionBetweenRestarts && nowMs - _lastSessionSaveMs > 10000) {
       _lastSessionSaveMs = nowMs;
       _saveQueue(queueChanged: false);
+    }
+    final activeTrack = _currentTrack;
+    if (activeTrack != null &&
+        activeTrack.isEpisode &&
+        isPlaying &&
+        nowMs - _lastEpisodeProgressSaveMs >= 1000) {
+      _lastEpisodeProgressSaveMs = nowMs;
+      final trackDurMs = duration.inMilliseconds > 0
+          ? duration.inMilliseconds
+          : activeTrack.durationSecs * 1000;
+      EpisodeProgressStore.instance.recordProgress(
+        activeTrack.id,
+        position.inMilliseconds,
+        trackDurMs,
+      );
     }
     if (!_disposed) {
       _positionNotifier.value = position;
@@ -2061,6 +2079,29 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _setState(PlaybackState.loading);
     _updateMediaItem();
 
+    var effectivePosition = position;
+    if (track.isEpisode) {
+      if (track.playedMs > 0 || track.finished) {
+        EpisodeProgressStore.instance.learnFromServer(
+          track.id,
+          ms: track.playedMs,
+          done: track.finished,
+        );
+      }
+      if (effectivePosition.inMilliseconds <
+          EpisodeProgressStore.kEpisodeBegunMs) {
+        final resumeMs = EpisodeProgressStore.instance.resumeOffsetMs(track.id);
+        final durationMs = track.durationSecs * 1000;
+        final withinBounds =
+            resumeMs >= EpisodeProgressStore.kEpisodeBegunMs &&
+            (durationMs <= 0 ||
+                resumeMs < durationMs - EpisodeProgressStore.kEpisodeOverMs);
+        if (withinBounds) {
+          effectivePosition = Duration(milliseconds: resumeMs);
+        }
+      }
+    }
+
     try {
       await _syncNarrationEngineState(track);
       final source = await _getPlaybackSourceWithRetry(track);
@@ -2069,13 +2110,17 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         throw Exception('Could not get audio source for ${track.title}');
       }
 
-      await _engine.loadCurrent(source, position: position, play: play);
+      await _engine.loadCurrent(
+        source,
+        position: effectivePosition,
+        play: play,
+      );
       if (requestToken != _trackChangeToken) return;
 
       _currentIndex = safeIndex;
       _currentTrack = track;
       _updateActiveQualityForTrack(track);
-      _forcePositionUpdate(position);
+      _forcePositionUpdate(effectivePosition);
       _maybeRefreshBroadcastQueueWindow();
       final nextState = play ? PlaybackState.playing : PlaybackState.paused;
       final stateChanged = _state != nextState;

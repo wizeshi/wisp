@@ -177,6 +177,14 @@ void main() {
         songs: [song1],
       );
       expect(MetadataDiff.hasAlbumChanged(album1, albumChanged), isTrue);
+
+      final copyrightChanged = album1.copyWith(
+        copyrights: const ['© 2024 Label'],
+      );
+      expect(MetadataDiff.hasAlbumChanged(album1, copyrightChanged), isTrue);
+
+      final precisionChanged = album1.copyWith(releaseDatePrecision: 'year');
+      expect(MetadataDiff.hasAlbumChanged(album1, precisionChanged), isTrue);
     });
 
     test('Artist diff detection works accurately', () {
@@ -212,6 +220,56 @@ void main() {
         albums: [],
       );
       expect(MetadataDiff.hasArtistChanged(artistEntity, nameChanged), isTrue);
+
+      expect(
+        MetadataDiff.hasArtistChanged(
+          artistEntity,
+          artistEntity.copyWith(headerImageUrl: 'https://img/banner'),
+        ),
+        isTrue,
+      );
+      expect(
+        MetadataDiff.hasArtistChanged(
+          artistEntity,
+          artistEntity.copyWith(galleryImages: const ['https://img/g1']),
+        ),
+        isTrue,
+      );
+      expect(
+        MetadataDiff.hasArtistChanged(
+          artistEntity,
+          artistEntity.copyWith(
+            singles: [
+              GenericSimpleAlbum(
+                id: 's1',
+                source: 'spotify',
+                title: 'Single 1',
+                thumbnailUrl: '',
+                artists: [artistA],
+                label: '',
+                releaseDate: DateTime(2024, 2, 1),
+                albumType: 'single',
+              ),
+            ],
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        MetadataDiff.hasArtistChanged(
+          artistEntity,
+          artistEntity.copyWith(
+            featuring: [
+              GenericSimplePlaylist(
+                id: 'p1',
+                source: 'spotify',
+                title: 'This Is Artist A',
+              ),
+            ],
+          ),
+        ),
+        isTrue,
+      );
     });
   });
 }

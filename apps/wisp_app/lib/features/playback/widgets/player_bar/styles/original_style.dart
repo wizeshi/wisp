@@ -325,20 +325,22 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
             const SizedBox(width: 8),
 
             // Previous
-            M3EIconButton(
-              variant: navBtnVariant,
-              decoration: navBtnDecoration,
-              shape: M3EIconButtonShapeVariant.round,
-              size: M3EIconButtonSize.sm,
-              tooltip: 'Previous',
-              icon: Icon(
-                tokens.playPrevIcon,
-                color: data.queueNotEmpty
-                    ? colors.textPrimary
-                    : colors.textMuted,
-                size: 22,
+            SkipButtonPreviewHost(
+              direction: SkipPreviewDirection.previous,
+              child: M3EIconButton(
+                variant: navBtnVariant,
+                decoration: navBtnDecoration,
+                shape: M3EIconButtonShapeVariant.round,
+                size: M3EIconButtonSize.sm,
+                icon: Icon(
+                  tokens.playPrevIcon,
+                  color: data.queueNotEmpty
+                      ? colors.textPrimary
+                      : colors.textMuted,
+                  size: 22,
+                ),
+                onPressed: data.queueNotEmpty ? coordinator.skipPrevious : null,
               ),
-              onPressed: data.queueNotEmpty ? coordinator.skipPrevious : null,
             ),
             const SizedBox(width: 12),
 
@@ -347,20 +349,22 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
             const SizedBox(width: 12),
 
             // Next
-            M3EIconButton(
-              variant: navBtnVariant,
-              decoration: navBtnDecoration,
-              shape: M3EIconButtonShapeVariant.round,
-              size: M3EIconButtonSize.sm,
-              tooltip: 'Next',
-              icon: Icon(
-                tokens.playNextIcon,
-                color: data.queueNotEmpty
-                    ? colors.textPrimary
-                    : colors.textMuted,
-                size: 22,
+            SkipButtonPreviewHost(
+              direction: SkipPreviewDirection.next,
+              child: M3EIconButton(
+                variant: navBtnVariant,
+                decoration: navBtnDecoration,
+                shape: M3EIconButtonShapeVariant.round,
+                size: M3EIconButtonSize.sm,
+                icon: Icon(
+                  tokens.playNextIcon,
+                  color: data.queueNotEmpty
+                      ? colors.textPrimary
+                      : colors.textMuted,
+                  size: 22,
+                ),
+                onPressed: data.queueNotEmpty ? coordinator.skipNext : null,
               ),
-              onPressed: data.queueNotEmpty ? coordinator.skipNext : null,
             ),
             const SizedBox(width: 8),
 

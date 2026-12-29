@@ -88,11 +88,13 @@ class LibraryState extends ChangeNotifier {
   Set<String> _hiddenRemotePlaylistIds = {};
   List<GenericAlbum> _albums = [];
   List<GenericSimpleArtist> _artists = [];
+  List<GenericShow> _shows = [];
   List<dynamic>? _allOrganized;
   final Map<String, LightweightPlaylistTracks> _playlistTrackIndex = {};
   List<GenericPlaylist>? _cachedMergedPlaylists;
   Set<String>? _cachedFollowedArtistIds;
   Set<String>? _cachedSavedAlbumIds;
+  Set<String>? _cachedSavedShowIds;
 
   bool _isLoading = false;
   bool _isRefreshing = false;
@@ -108,6 +110,7 @@ class LibraryState extends ChangeNotifier {
       _cachedMergedPlaylists ??= _mergePlaylists();
   List<GenericAlbum> get albums => _albums;
   List<GenericSimpleArtist> get artists => _artists;
+  List<GenericShow> get shows => _shows;
   List<dynamic>? get allOrganized => _allOrganized;
   bool get isLoading => _isLoading;
   bool get isRefreshing => _isRefreshing;
@@ -242,6 +245,7 @@ class LibraryState extends ChangeNotifier {
             ];
             _remotePlaylists = plWithLiked;
             _albums = cachedLib.saved_albums;
+            _shows = cachedLib.saved_shows;
             _artists = cachedLib.saved_artists
                 .map(
                   (a) => GenericSimpleArtist(
@@ -376,6 +380,7 @@ class LibraryState extends ChangeNotifier {
 
       _remotePlaylists = playlistsWithLiked;
       _albums = userLibrary.saved_albums;
+      _shows = userLibrary.saved_shows;
       _artists = userLibrary.saved_artists
           .map(
             (a) => GenericSimpleArtist(
@@ -413,17 +418,26 @@ class LibraryState extends ChangeNotifier {
     return ids.contains(albumId);
   }
 
+  bool isShowSaved(String showId) {
+    final ids = _cachedSavedShowIds ??=
+        _shows.map((show) => show.id).toSet();
+    return ids.contains(showId);
+  }
+
   void setLibrary({
     required List<GenericPlaylist> playlists,
     required List<GenericAlbum> albums,
     required List<GenericSimpleArtist> artists,
+    List<GenericShow>? shows,
     List<dynamic>? allOrganized,
   }) {
     _remotePlaylists = playlists.map(_indexAndStripSongs).toList();
     _albums = albums;
     _artists = artists;
+    if (shows != null) _shows = shows;
     _cachedFollowedArtistIds = null;
     _cachedSavedAlbumIds = null;
+    _cachedSavedShowIds = null;
     _invalidateMergedPlaylists();
     if (allOrganized != null) {
       _allOrganized = allOrganized
@@ -487,6 +501,21 @@ class LibraryState extends ChangeNotifier {
     if (next.length == _albums.length) return;
     _albums = next;
     _cachedSavedAlbumIds?.remove(albumId);
+    notifyListeners();
+  }
+
+  void addShow(GenericShow show) {
+    if (isShowSaved(show.id)) return;
+    _shows = [..._shows, show];
+    _cachedSavedShowIds?.add(show.id);
+    notifyListeners();
+  }
+
+  void removeShow(String showId) {
+    final next = _shows.where((show) => show.id != showId).toList();
+    if (next.length == _shows.length) return;
+    _shows = next;
+    _cachedSavedShowIds?.remove(showId);
     notifyListeners();
   }
 
@@ -957,11 +986,13 @@ class LibraryState extends ChangeNotifier {
     _localPlaylists = [];
     _albums = [];
     _artists = [];
+    _shows = [];
     _allOrganized = null;
     _playlistTrackIndex.clear();
     _cachedMergedPlaylists = null;
     _cachedFollowedArtistIds = null;
     _cachedSavedAlbumIds = null;
+    _cachedSavedShowIds = null;
     notifyListeners();
   }
 
@@ -970,6 +1001,7 @@ class LibraryState extends ChangeNotifier {
     _cachedMergedPlaylists = null;
     _cachedFollowedArtistIds = null;
     _cachedSavedAlbumIds = null;
+    _cachedSavedShowIds = null;
     super.notifyListeners();
   }
 

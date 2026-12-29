@@ -17,6 +17,7 @@ import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'mobile_sort_header.dart';
+import '../widgets/album_footer_info.dart';
 import '../view.dart'
     show
         SharedListType,
@@ -34,6 +35,10 @@ class MobileOriginalListView extends StatefulWidget {
   final String imageUrl;
   final String? subtitleImageUrl;
   final String? description;
+  final DateTime? releaseDate;
+  final String? releaseDatePrecision;
+  final String? label;
+  final List<String> copyrights;
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
@@ -82,6 +87,10 @@ class MobileOriginalListView extends StatefulWidget {
     required this.imageUrl,
     this.subtitleImageUrl,
     this.description,
+    this.releaseDate,
+    this.releaseDatePrecision,
+    this.label,
+    this.copyrights = const [],
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
@@ -283,6 +292,16 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
                     child: _buildRecommendations(context),
+                  ),
+                ),
+              if (widget.type == SharedListType.album)
+                SliverToBoxAdapter(
+                  child: AlbumFooterInfo(
+                    releaseDate: widget.releaseDate,
+                    releaseDatePrecision: widget.releaseDatePrecision,
+                    label: widget.label,
+                    copyrights: widget.copyrights,
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
                   ),
                 ),
               const MobileBottomPaddingSliver(extra: 0),

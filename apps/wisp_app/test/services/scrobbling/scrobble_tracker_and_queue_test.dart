@@ -72,6 +72,7 @@ GenericSong _song(
   int durationSecs = 200,
   String title = 'Test Song',
   bool isNarration = false,
+  bool isEpisode = false,
 }) {
   return GenericSong(
     id: id,
@@ -98,6 +99,7 @@ GenericSong _song(
     explicit: false,
     durationSecs: durationSecs,
     isNarration: isNarration,
+    isEpisode: isEpisode,
   );
 }
 
@@ -463,6 +465,17 @@ void main() {
       final expired = base.add(const Duration(days: 15));
       expect(store2.pruneExpired(now: expired), isTrue);
       expect(store2.totalPendingCount, 0);
+    });
+
+    test('isScrobbleableTrack rejects podcast episodes', () {
+      expect(
+        ScrobbleTrackerService.isScrobbleableTrack(_song('ep1', isEpisode: true)),
+        isFalse,
+      );
+      expect(
+        ScrobbleTrackerService.isScrobbleableTrack(_song('tr1')),
+        isTrue,
+      );
     });
   });
 }

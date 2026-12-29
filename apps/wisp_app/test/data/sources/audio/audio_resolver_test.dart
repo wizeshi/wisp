@@ -15,6 +15,8 @@ class MockAudioSource extends AudioSource {
   final String name;
   @override
   final int priority;
+  @override
+  final bool supportsEpisodes;
 
   final List<AudioTrackCandidate> Function(AudioSearchQuery)? onSearch;
   final AudioStreamResult Function(String mediaId)? onStream;
@@ -23,6 +25,7 @@ class MockAudioSource extends AudioSource {
     required this.id,
     required this.name,
     this.priority = 10,
+    this.supportsEpisodes = false,
     this.onSearch,
     this.onStream,
   });
@@ -260,5 +263,59 @@ void main() {
     expect(spotifyStreamCalls, 1);
     expect(spotifySearchCalls, 0);
     expect(youtubeStreamCalls, 1);
+  });
+
+  test('resolveTrack isolates episodes to matching supportsEpisodes source', () async {
+    var youtubeSearchCalls = 0;
+    AudioSearchQuery? capturedQuery;
+
+    final episode = GenericEpisode(
+      id: 'ep_abc',
+      source: 'spotify',
+      title: 'Deep Dive Episode',
+      showId: 'show_1',
+      showName: 'Science Show',
+      durationSecs: 1800,
+    ).toSong();
+
+    final resolver = AudioResolver.forTesting(
+      orderedSourcesResolver: (_) => [
+        MockAudioSource(
+          id: 'youtube',
+          name: 'YouTube',
+          priority: 90,
+          supportsEpisodes: false,
+          onSearch: (_) {
+            youtubeSearchCalls++;
+            return const [];
+          },
+        ),
+        MockAudioSource(
+          id: 'spotify',
+          name: 'Spotify',
+          priority: 75,
+          supportsEpisodes: true,
+          onSearch: (q) {
+            capturedQuery = q;
+            return [
+              AudioTrackCandidate(
+                mediaId: 'ep_abc',
+                cartridgeId: 'spotify',
+                title: q.title,
+                artist: q.artistNames,
+                duration: const Duration(seconds: 1800),
+              ),
+            ];
+          },
+        ),
+      ],
+    );
+
+    final resolved = await resolver.resolveTrack(episode);
+    expect(resolved, isNotNull);
+    expect(resolved!.cartridgeId, 'spotify');
+    expect(resolved.canonicalKey, 'episode:spotify:ep_abc');
+    expect(capturedQuery?.mediaType, 'episode');
+    expect(youtubeSearchCalls, 0);
   });
 }

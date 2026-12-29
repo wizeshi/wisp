@@ -15,12 +15,18 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
     required int followers,
   }) {
     final colors = context.colors;
+    final resolvedHeroUrl = heroImageUrl.isNotEmpty ? heroImageUrl : imageUrl;
     final hasTopSongs = (artist?.topSongs ?? []).isNotEmpty;
-    final hasAlbums = (artist?.albums ?? []).isNotEmpty;
+    final hasDiscography =
+        (artist?.albums ?? []).isNotEmpty ||
+        (artist?.singles ?? []).isNotEmpty ||
+        (artist?.compilations ?? []).isNotEmpty;
+    final hasFeaturing = (artist?.featuring ?? []).isNotEmpty;
+    final hasAppearsOn = (artist?.appearsOn ?? []).isNotEmpty;
 
     return Stack(
       children: [
-        if (imageUrl.isNotEmpty)
+        if (resolvedHeroUrl.isNotEmpty)
           Positioned.fill(
             child: RepaintBoundary(
               child: ImageFiltered(
@@ -28,7 +34,7 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
                 child: Opacity(
                   opacity: colors.isDark ? 0.35 : 0.25,
                   child: ArtworkThumbnail(
-                    source: ArtworkSource.fromUrl(imageUrl),
+                    source: ArtworkSource.fromUrl(resolvedHeroUrl),
                     size: ArtworkSize.large,
                     sizeOverride: 200,
                     width: double.infinity,
@@ -74,7 +80,7 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
                   child: _buildDesktopHero(
                     name,
-                    imageUrl,
+                    resolvedHeroUrl,
                     followers,
                     artist?.monthlyListeners,
                   ),
@@ -90,8 +96,16 @@ extension DesktopAppleMusicArtistStyle on ArtistDetailViewState {
                         buildDesktopTopSongsSection(),
                         const SizedBox(height: 36),
                       ],
-                      if (hasAlbums) ...[
-                        buildAlbumsGrid(true),
+                      if (hasDiscography) ...[
+                        buildDiscographySection(isDesktop: true, useGrid: true),
+                        const SizedBox(height: 36),
+                      ],
+                      if (hasFeaturing) ...[
+                        buildFeaturingSection(isDesktop: true),
+                        const SizedBox(height: 36),
+                      ],
+                      if (hasAppearsOn) ...[
+                        buildAppearsOnSection(isDesktop: true),
                         const SizedBox(height: 36),
                       ],
                       buildAboutSection(),

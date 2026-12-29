@@ -114,7 +114,7 @@ class ScrobbleTrackerService extends ChangeNotifier
   }
 
   static bool isScrobbleableTrack(GenericSong track) {
-    if (track.isNarration) return false;
+    if (track.isNarration || track.isEpisode) return false;
     final id = track.id.trim();
     if (id.isEmpty) return false;
     final src = track.source.trim().toLowerCase();
@@ -133,6 +133,7 @@ class ScrobbleTrackerService extends ChangeNotifier
         return 'artist';
       case PlaybackContextType.dj:
         return 'dj';
+      case PlaybackContextType.show:
       case PlaybackContextType.searchResults:
       case PlaybackContextType.unknown:
         return null;

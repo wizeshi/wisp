@@ -4,6 +4,7 @@
 library;
 
 import 'dart:math';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +36,7 @@ import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
+import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import '../list/view.dart';
@@ -45,6 +47,8 @@ import 'desktop/original.dart';
 import 'mobile/spotify.dart';
 import 'mobile/apple_music.dart';
 import 'mobile/original.dart';
+
+enum ArtistDiscographyFilter { all, albums, singlesAndEps, compilations }
 
 class ArtistDetailView extends StatefulWidget {
   final String artistId;
@@ -67,9 +71,23 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   bool _isRefreshing = false;
   MetadataRevalidatorToken _revalidationToken = MetadataRevalidatorToken();
   GenericArtist? _artist;
+  ArtistDiscographyFilter _discographyFilter = ArtistDiscographyFilter.all;
+  bool _discographyNewestFirst = true;
   final ScrollController _scrollController = ScrollController();
 
   GenericArtist? get artist => _artist;
+  String get heroImageUrl {
+    final header = _artist?.headerImageUrl?.trim() ?? '';
+    if (header.isNotEmpty) return header;
+    final gallery = _artist?.galleryImages ?? const <String>[];
+    if (gallery.isNotEmpty && gallery.first.trim().isNotEmpty) {
+      return gallery.first.trim();
+    }
+    final thumb = _artist?.thumbnailUrl.trim() ?? '';
+    if (thumb.isNotEmpty) return thumb;
+    return widget.initialArtist?.thumbnailUrl ?? '';
+  }
+
   String get _effectiveSource =>
       _artist?.source ??
       widget.initialArtist?.source ??
@@ -108,8 +126,20 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }) =>
       _buildTopTracksSection(title: title, spotifyStyle: spotifyStyle);
   Widget buildSpotifyAlbumsSection({bool isDesktop = true}) =>
-      _buildSpotifyAlbumsSection(isDesktop: isDesktop);
-  Widget buildAlbumsGrid(bool isDesktop) => _buildAlbumsGrid(isDesktop);
+      buildDiscographySection(isDesktop: isDesktop, useGrid: false);
+  Widget buildAlbumsGrid(bool isDesktop) =>
+      buildDiscographySection(isDesktop: isDesktop, useGrid: true);
+  Widget buildDiscographySection({
+    required bool isDesktop,
+    bool useGrid = false,
+  }) =>
+      _buildDiscographySection(isDesktop: isDesktop, useGrid: useGrid);
+  Widget buildFeaturingSection({required bool isDesktop}) =>
+      _buildFeaturingSection(isDesktop: isDesktop);
+  Widget buildAppearsOnSection({required bool isDesktop}) =>
+      _buildAppearsOnSection(isDesktop: isDesktop);
+  Widget buildGalleryStrip({bool isMobile = false}) =>
+      _buildGalleryStrip(isMobile: isMobile);
   Widget buildAboutSection({bool isMobile = false}) =>
       _buildAboutSection(isMobile: isMobile);
   Widget buildAboutStat(String label, String value) =>
@@ -214,6 +244,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
       _revalidationToken.cancel();
       _revalidationToken = MetadataRevalidatorToken();
       _artist = null;
+      _discographyFilter = ArtistDiscographyFilter.all;
+      _discographyNewestFirst = true;
       _isLoading = true;
       _isRefreshing = false;
       _restoredScrollOffset = false;
@@ -1095,26 +1127,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }
 
   Widget _buildMobileAppleAlbumsRow() {
-    final albums = _artist?.albums ?? [];
-    if (albums.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: CardRail<GenericSimpleAlbum>(
-        title: 'Albums',
-        items: albums,
-        itemWidth: 150,
-        itemSpacing: 12,
-        itemBuilder: (context, album) {
-          return AlbumCard.fromSimpleAlbum(
-            album: album,
-            subtitle: '${album.releaseDate.year}',
-          );
-        },
-      ),
-    );
+    return buildDiscographySection(isDesktop: false, useGrid: false);
   }
 
   Widget _buildActionsRow({
@@ -1534,86 +1547,331 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     );
   }
 
-  Widget _buildSpotifyAlbumsSection({bool isDesktop = true}) {
-    final albums = _artist?.albums ?? [];
-    if (albums.isEmpty) {
+  String _formatAlbumTypeLabel(String? albumType) {
+    switch (albumType?.trim().toLowerCase()) {
+      case 'ep':
+        return 'EP';
+      case 'single':
+        return 'Single';
+      case 'compilation':
+        return 'Compilation';
+      case 'album':
+        return 'Album';
+      default:
+        return '';
+    }
+  }
+
+  String _albumCardSubtitle(GenericSimpleAlbum album) {
+    final year = album.releaseDate.year > 1900 ? '${album.releaseDate.year}' : '';
+    final typeLabel = _formatAlbumTypeLabel(album.albumType);
+    if (year.isNotEmpty && typeLabel.isNotEmpty) {
+      return '$year • $typeLabel';
+    }
+    return year.isNotEmpty ? year : typeLabel;
+  }
+
+  String _discographyFilterLabel(ArtistDiscographyFilter filter) {
+    switch (filter) {
+      case ArtistDiscographyFilter.all:
+        return 'All';
+      case ArtistDiscographyFilter.albums:
+        return 'Albums';
+      case ArtistDiscographyFilter.singlesAndEps:
+        return 'Singles & EPs';
+      case ArtistDiscographyFilter.compilations:
+        return 'Compilations';
+    }
+  }
+
+  List<GenericSimpleAlbum> _dedupeReleases(List<GenericSimpleAlbum> list) {
+    final seen = <String>{};
+    final out = <GenericSimpleAlbum>[];
+    for (final item in list) {
+      final key = '${item.source}:${item.id}';
+      if (seen.add(key)) out.add(item);
+    }
+    return out;
+  }
+
+  Widget _buildDiscographySection({
+    required bool isDesktop,
+    bool useGrid = false,
+  }) {
+    final albums = _artist?.albums ?? const <GenericSimpleAlbum>[];
+    final singles = _artist?.singles ?? const <GenericSimpleAlbum>[];
+    final compilations = _artist?.compilations ?? const <GenericSimpleAlbum>[];
+
+    final availableFilters = <ArtistDiscographyFilter>[];
+    final populatedCategories =
+        (albums.isNotEmpty ? 1 : 0) +
+        (singles.isNotEmpty ? 1 : 0) +
+        (compilations.isNotEmpty ? 1 : 0);
+    if (populatedCategories == 0) {
       return const SizedBox.shrink();
     }
+    if (populatedCategories > 1) {
+      availableFilters.add(ArtistDiscographyFilter.all);
+    }
+    if (albums.isNotEmpty) {
+      availableFilters.add(ArtistDiscographyFilter.albums);
+    }
+    if (singles.isNotEmpty) {
+      availableFilters.add(ArtistDiscographyFilter.singlesAndEps);
+    }
+    if (compilations.isNotEmpty) {
+      availableFilters.add(ArtistDiscographyFilter.compilations);
+    }
 
+    final effectiveFilter = availableFilters.contains(_discographyFilter)
+        ? _discographyFilter
+        : availableFilters.first;
+
+    List<GenericSimpleAlbum> items;
+    switch (effectiveFilter) {
+      case ArtistDiscographyFilter.albums:
+        items = List<GenericSimpleAlbum>.from(albums);
+        break;
+      case ArtistDiscographyFilter.singlesAndEps:
+        items = List<GenericSimpleAlbum>.from(singles);
+        break;
+      case ArtistDiscographyFilter.compilations:
+        items = List<GenericSimpleAlbum>.from(compilations);
+        break;
+      case ArtistDiscographyFilter.all:
+        items = _dedupeReleases([...albums, ...singles, ...compilations]);
+        break;
+    }
+
+    items.sort((a, b) => _discographyNewestFirst
+        ? b.releaseDate.compareTo(a.releaseDate)
+        : a.releaseDate.compareTo(b.releaseDate));
+
+    final colors = context.colors;
+    final hPad = (isDesktop || useGrid) ? 0.0 : 20.0;
+    final titleText = populatedCategories == 1 && albums.isNotEmpty
+        ? 'Albums'
+        : populatedCategories == 1 && singles.isNotEmpty
+        ? 'Singles & EPs'
+        : populatedCategories == 1 && compilations.isNotEmpty
+        ? 'Compilations'
+        : 'Discography';
+
+    final header = Padding(
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: isDesktop
+                    ? _buildSectionTitle(titleText)
+                    : Text(
+                        titleText,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+              ),
+              if (items.length > 1)
+                GenericTextButton(
+                  onPressed: () {
+                    setState(
+                      () => _discographyNewestFirst = !_discographyNewestFirst,
+                    );
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _discographyNewestFirst
+                            ? Icons.arrow_downward_rounded
+                            : Icons.arrow_upward_rounded,
+                        size: 14,
+                        color: colors.textSecondary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _discographyNewestFirst ? 'Newest' : 'Oldest',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (availableFilters.length > 1) ...[
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final filter in availableFilters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(_discographyFilterLabel(filter)),
+                        selected: filter == effectiveFilter,
+                        onSelected: (_) {
+                          if (_discographyFilter != filter) {
+                            setState(() => _discographyFilter = filter);
+                          }
+                        },
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        labelStyle: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: filter == effectiveFilter
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: filter == effectiveFilter
+                              ? Theme.of(context).colorScheme.onPrimary
+                              : colors.textPrimary,
+                        ),
+                        selectedColor: Theme.of(context).colorScheme.primary,
+                        backgroundColor: colors.surface,
+                        side: BorderSide(color: colors.borderSubtle),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (useGrid) {
+      final columns = isDesktop ? 6 : 2;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          const SizedBox(height: 14),
+          if (_isLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 16.0;
+                final totalSpacing = (columns - 1) * spacing;
+                final itemWidth =
+                    (constraints.maxWidth - totalSpacing) / columns;
+                final itemHeight = itemWidth + 56;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    crossAxisSpacing: spacing,
+                    mainAxisSpacing: isDesktop ? 20 : 16,
+                    childAspectRatio: itemWidth / itemHeight,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final album = items[index];
+                    return AlbumCard.fromSimpleAlbum(
+                      album: album,
+                      subtitle: _albumCardSubtitle(album),
+                    );
+                  },
+                );
+              },
+            ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        header,
+        const SizedBox(height: 12),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          child: CardRail<GenericSimpleAlbum>(
+            title: titleText,
+            showTitle: false,
+            items: items,
+            itemWidth: isDesktop ? 180 : 150,
+            itemSpacing: isDesktop ? 16 : 12,
+            itemBuilder: (context, album) {
+              return AlbumCard.fromSimpleAlbum(
+                album: album,
+                subtitle: _albumCardSubtitle(album),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeaturingSection({required bool isDesktop}) {
+    final featuring = _artist?.featuring ?? const <GenericSimplePlaylist>[];
+    if (featuring.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final artistName = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 20),
+      child: CardRail<GenericSimplePlaylist>(
+        title: 'Featuring $artistName',
+        items: featuring,
+        itemWidth: isDesktop ? 180 : 150,
+        itemSpacing: isDesktop ? 16 : 12,
+        itemBuilder: (context, playlist) {
+          return PlaylistCard.fromSimplePlaylist(playlist: playlist);
+        },
+      ),
+    );
+  }
+
+  Widget _buildAppearsOnSection({required bool isDesktop}) {
+    final appearsOn = _artist?.appearsOn ?? const <GenericSimpleAlbum>[];
+    if (appearsOn.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 20),
       child: CardRail<GenericSimpleAlbum>(
-        title: 'Albums',
-        items: albums,
+        title: 'Appears on',
+        items: appearsOn,
         itemWidth: isDesktop ? 180 : 150,
+        itemSpacing: isDesktop ? 16 : 12,
         itemBuilder: (context, album) {
           return AlbumCard.fromSimpleAlbum(
             album: album,
-            subtitle: '${album.releaseDate.year}',
+            subtitle: _albumCardSubtitle(album),
           );
         },
       ),
     );
   }
 
-  Widget _buildAlbumsGrid(bool isDesktop) {
-    final albums = _artist?.albums ?? [];
-
-    if (albums.isEmpty) {
+  Widget _buildGalleryStrip({bool isMobile = false}) {
+    final gallery = _artist?.galleryImages ?? const <String>[];
+    if (gallery.isEmpty) {
       return const SizedBox.shrink();
     }
-
-    final columns = isDesktop ? 6 : 2;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        (isDesktop
-            ? _buildSectionTitle('Albums')
-            : Text(
-                'Albums',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: context.colors.textPrimary,
-                ),
-              )),
-        const SizedBox(height: 12),
-        if (_isLoading)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
-            ),
-          )
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const spacing = 16.0;
-              final totalSpacing = (columns - 1) * spacing;
-              final itemWidth = (constraints.maxWidth - totalSpacing) / columns;
-              final itemHeight = itemWidth + 56;
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  crossAxisSpacing: spacing,
-                  mainAxisSpacing: isDesktop ? 20 : 16,
-                  childAspectRatio: itemWidth / itemHeight,
-                ),
-                itemCount: albums.length,
-                itemBuilder: (context, index) {
-                  final album = albums[index];
-                  return AlbumCard.fromSimpleAlbum(
-                    album: album,
-                    subtitle: '${album.releaseDate.year}',
-                  );
-                },
-              );
-            },
-          ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: ArtistGalleryCarousel(
+        images: gallery,
+        isMobile: isMobile,
+      ),
     );
   }
 
@@ -1652,6 +1910,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _buildGalleryStrip(isMobile: true),
                 Wrap(
                   spacing: 16,
                   runSpacing: 12,
@@ -1700,6 +1959,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _buildGalleryStrip(isMobile: false),
                       if (listeners != null && listeners > 0)
                         _buildAboutStat(
                           'MONTHLY LISTENERS',
@@ -1746,6 +2006,383 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class ArtistGalleryCarousel extends StatefulWidget {
+  final List<String> images;
+  final bool isMobile;
+
+  const ArtistGalleryCarousel({
+    super.key,
+    required this.images,
+    required this.isMobile,
+  });
+
+  @override
+  State<ArtistGalleryCarousel> createState() => _ArtistGalleryCarouselState();
+}
+
+class _ArtistGalleryCarouselState extends State<ArtistGalleryCarousel> {
+  late final PageController _pageController;
+  final Map<String, ImageProvider> _providers = {};
+  final Map<String, double> _aspectRatios = {};
+  final Map<String, (ImageStream, ImageStreamListener)> _activeStreams = {};
+  int _currentPage = 0;
+  bool _hovering = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _resolveAroundCurrentPage();
+  }
+
+  @override
+  void didUpdateWidget(covariant ArtistGalleryCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameImages(oldWidget.images, widget.images)) {
+      _clearActiveStreams();
+      _providers.removeWhere((url, _) => !widget.images.contains(url));
+      _aspectRatios.removeWhere((url, _) => !widget.images.contains(url));
+      _currentPage = 0;
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(0);
+      }
+      _resolveAroundCurrentPage();
+    }
+  }
+
+  ImageProvider? _providerFor(String url) {
+    if (url.isEmpty) return null;
+    final cached = _providers[url];
+    if (cached != null) return cached;
+    final provider = ArtworkSource.fromUrl(url).toImageProvider();
+    if (provider != null) {
+      _providers[url] = provider;
+    }
+    return provider;
+  }
+
+  void _clearActiveStreams() {
+    for (final entry in _activeStreams.values) {
+      entry.$1.removeListener(entry.$2);
+    }
+    _activeStreams.clear();
+  }
+
+  void _resolveAroundCurrentPage() {
+    final images = widget.images;
+    if (images.isEmpty) return;
+    final len = images.length;
+    final current = _currentPage.clamp(0, len - 1);
+    _resolveImageAspectRatio(images[current]);
+    if (len > 1) {
+      _resolveImageAspectRatio(images[(current + 1) % len]);
+      _resolveImageAspectRatio(images[(current - 1 + len) % len]);
+    }
+  }
+
+  void _resolveImageAspectRatio(String url) {
+    if (url.isEmpty ||
+        _aspectRatios.containsKey(url) ||
+        _activeStreams.containsKey(url)) {
+      return;
+    }
+    final provider = _providerFor(url);
+    if (provider == null) return;
+    final stream = provider.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (ImageInfo info, bool synchronousCall) {
+        final w = info.image.width;
+        final h = info.image.height;
+        final removed = _activeStreams.remove(url);
+        removed?.$1.removeListener(removed.$2);
+        if (w > 0 && h > 0) {
+          final ratio = (w / h).clamp(0.4, 3.0);
+          _aspectRatios[url] = ratio;
+          if (!synchronousCall && mounted) {
+            setState(() {});
+          }
+        }
+      },
+      onError: (Object _, StackTrace? _) {
+        final removed = _activeStreams.remove(url);
+        removed?.$1.removeListener(removed.$2);
+      },
+    );
+    _activeStreams[url] = (stream, listener);
+    stream.addListener(listener);
+  }
+
+  bool _sameImages(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  void dispose() {
+    _clearActiveStreams();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _goToPage(int index) {
+    if (!_pageController.hasClients || widget.images.isEmpty) return;
+    final wrapped = (index % widget.images.length + widget.images.length) %
+        widget.images.length;
+    _pageController.animateToPage(
+      wrapped,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.images;
+    if (images.isEmpty) return const SizedBox.shrink();
+
+    final hasMultiple = images.length > 1;
+    final showControls = hasMultiple && (widget.isMobile || _hovering);
+    final activeUrl = images[_currentPage.clamp(0, images.length - 1)];
+    final targetRatio = _aspectRatios[activeUrl] ?? (4 / 3);
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (!widget.isMobile && !_hovering) setState(() => _hovering = true);
+      },
+      onExit: (_) {
+        if (!widget.isMobile && _hovering) setState(() => _hovering = false);
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width =
+                constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : 320.0;
+            final height = width / targetRatio;
+
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: width,
+              height: height,
+              color: context.colors.artworkPlaceholder,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context).copyWith(
+                      dragDevices: const {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.trackpad,
+                      },
+                    ),
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: images.length,
+                      onPageChanged: (index) {
+                        _currentPage = index;
+                        _resolveAroundCurrentPage();
+                        if (mounted) {
+                          setState(() {});
+                        }
+                      },
+                      itemBuilder: (context, index) {
+                        final provider = _providerFor(images[index]);
+                        if (provider == null) {
+                          return ColoredBox(
+                            color: context.colors.artworkPlaceholder,
+                            child: Center(
+                              child: Icon(
+                                Icons.person_outline_rounded,
+                                color: context.colors.textMuted,
+                                size: 36,
+                              ),
+                            ),
+                          );
+                        }
+                        return Image(
+                          image: provider,
+                          fit: BoxFit.contain,
+                          width: double.infinity,
+                          height: double.infinity,
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.medium,
+                          errorBuilder: (context, _, _) => ColoredBox(
+                            color: context.colors.artworkPlaceholder,
+                            child: Center(
+                              child: Icon(
+                                Icons.person_outline_rounded,
+                                color: context.colors.textMuted,
+                                size: 36,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              if (hasMultiple) ...[
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 44,
+                  child: const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black54],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${_currentPage + 1} / ${images.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 160),
+                      opacity: showControls ? 1.0 : 0.0,
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: _CarouselArrowButton(
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: 'Previous image',
+                          onPressed: () => _goToPage(_currentPage - 1),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 160),
+                      opacity: showControls ? 1.0 : 0.0,
+                      child: IgnorePointer(
+                        ignoring: !showControls,
+                        child: _CarouselArrowButton(
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: 'Next image',
+                          onPressed: () => _goToPage(_currentPage + 1),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 10,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < images.length; i++)
+                        GestureDetector(
+                          onTap: () => _goToPage(i),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 3,
+                              vertical: 4,
+                            ),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: i == _currentPage ? 16 : 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: i == _currentPage
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.48),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _CarouselArrowButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  const _CarouselArrowButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.5),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: SizedBox(
+            width: 30,
+            height: 30,
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+        ),
       ),
     );
   }

@@ -2,7 +2,6 @@
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import '../view.dart';
@@ -22,10 +21,17 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
     final headerSubtleInk = headerInk.withValues(alpha: 0.82);
     final monthlyListeners = artist?.monthlyListeners;
 
-    final displayDescription = description.isEmpty
-        ? 'No description available for this artist yet.'
-        : removeUselessSingleNewlines(description);
-    final hasAlbums = (artist?.albums ?? []).isNotEmpty;
+    final headerImageUrl = artist?.headerImageUrl?.trim() ?? '';
+    final hasBanner = headerImageUrl.isNotEmpty;
+    final hasDiscography =
+        (artist?.albums ?? []).isNotEmpty ||
+        (artist?.singles ?? []).isNotEmpty ||
+        (artist?.compilations ?? []).isNotEmpty;
+    final hasFeaturing = (artist?.featuring ?? []).isNotEmpty;
+    final hasAppearsOn = (artist?.appearsOn ?? []).isNotEmpty;
+    final subtitleText = monthlyListeners != null && monthlyListeners > 0
+        ? '${formatNumber(monthlyListeners)} monthly listeners'
+        : '${formatNumber(followers)} followers';
 
     return Stack(
       children: [
@@ -37,48 +43,61 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
             controller: scrollController,
             padding: EdgeInsets.zero,
             children: [
-              Container(
-                width: double.infinity,
-                decoration: BoxDecoration(color: headerColor),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+              if (hasBanner)
+                SizedBox(
+                  height: 300,
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
                       ArtworkThumbnail(
-                        source: ArtworkSource.fromUrl(imageUrl),
-                        size: ArtworkSize.large,
-                        sizeOverride: 180,
-                        shape: ArtworkShape.circle,
-                        fallbackIcon: CupertinoIcons.person_fill,
-                        semanticLabel: 'Photo of $name',
+                        source: ArtworkSource.fromUrl(headerImageUrl),
+                        size: ArtworkSize.full,
+                        width: double.infinity,
+                        height: 300,
+                        borderRadius: BorderRadius.zero,
+                        errorWidget: Container(color: headerColor),
                       ),
-                      const SizedBox(width: 28),
-                      Expanded(
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              CupertinoColors.black.withValues(alpha: 0.12),
+                              CupertinoColors.black.withValues(alpha: 0.55),
+                              CupertinoColors.black.withValues(alpha: 0.85),
+                            ],
+                            stops: const [0, 0.6, 1],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             Text(
                               name,
-                              style: TextStyle(
-                                color: headerInk,
-                                fontSize: 58,
+                              style: const TextStyle(
+                                color: CupertinoColors.white,
+                                fontSize: 64,
                                 height: 0.95,
                                 fontWeight: FontWeight.w800,
                               ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
                             Text(
-                              monthlyListeners != null && monthlyListeners > 0
-                                  ? '${formatNumber(monthlyListeners)} monthly listeners'
-                                  : '${formatNumber(followers)} followers',
+                              subtitleText,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: headerSubtleInk,
+                                color: CupertinoColors.white.withValues(
+                                  alpha: 0.86,
+                                ),
                                 fontSize: 15,
                               ),
                             ),
@@ -87,8 +106,58 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
                       ),
                     ],
                   ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(color: headerColor),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        ArtworkThumbnail(
+                          source: ArtworkSource.fromUrl(imageUrl),
+                          size: ArtworkSize.large,
+                          sizeOverride: 180,
+                          shape: ArtworkShape.circle,
+                          fallbackIcon: CupertinoIcons.person_fill,
+                          semanticLabel: 'Photo of $name',
+                        ),
+                        const SizedBox(width: 28),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                name,
+                                style: TextStyle(
+                                  color: headerInk,
+                                  fontSize: 58,
+                                  height: 0.95,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                subtitleText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: headerSubtleInk,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
               buildActionsRow(
                 useAppleIcons: false,
                 backgroundGradient: LinearGradient(
@@ -110,73 +179,19 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
                       spotifyStyle: true,
                     ),
                     const SizedBox(height: 28),
-                    if (hasAlbums) ...[
-                      buildSpotifyAlbumsSection(isDesktop: true),
+                    if (hasDiscography) ...[
+                      buildDiscographySection(isDesktop: true, useGrid: false),
                       const SizedBox(height: 28),
                     ],
-                    Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'About $name',
-                            style: TextStyle(
-                              fontSize: 31,
-                              fontWeight: FontWeight.w700,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: buildParsedText(
-                                   context,
-                                  displayDescription,
-                                  style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: 15,
-                                    height: 1.45,
-                                  ),
-                                  softWrap: true,
-                                ),
-                              ),
-                              const SizedBox(width: 24),
-                              Expanded(
-                                flex: 2,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (monthlyListeners != null &&
-                                        monthlyListeners > 0)
-                                      buildAboutStat(
-                                        'MONTHLY LISTENERS',
-                                        formatNumber(monthlyListeners),
-                                      ),
-                                    buildAboutStat(
-                                      'FOLLOWERS',
-                                      formatNumber(followers),
-                                    ),
-                                    buildAboutStat(
-                                      'ALBUMS',
-                                      '${artist?.albums.length ?? 0}',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                    if (hasFeaturing) ...[
+                      buildFeaturingSection(isDesktop: true),
+                      const SizedBox(height: 28),
+                    ],
+                    if (hasAppearsOn) ...[
+                      buildAppearsOnSection(isDesktop: true),
+                      const SizedBox(height: 28),
+                    ],
+                    buildAboutSection(),
                   ],
                 ),
               ),

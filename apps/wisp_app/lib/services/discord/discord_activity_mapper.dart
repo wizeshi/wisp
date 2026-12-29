@@ -68,11 +68,16 @@ class DiscordActivityMapper {
     bool includeWispSchemeButton = true,
   }) async {
     final normalizedSource = normalizeSource(track.source).toLowerCase();
-    final artistNames = track.artists
-        .map((a) => a.name.trim())
-        .where((name) => name.isNotEmpty)
-        .join(', ');
-    final albumName = track.album?.title.trim() ?? '';
+    final isEpisode = track.isEpisode;
+    final artistNames = isEpisode && (track.showName?.trim().isNotEmpty ?? false)
+        ? track.showName!.trim()
+        : track.artists
+            .map((a) => a.name.trim())
+            .where((name) => name.isNotEmpty)
+            .join(', ');
+    final albumName = isEpisode
+        ? (track.showName?.trim() ?? '')
+        : (track.album?.title.trim() ?? '');
     final coverUrl = track.thumbnailUrl.isNotEmpty
         ? track.thumbnailUrl
         : fallbackCoverUrl;
@@ -130,16 +135,17 @@ class DiscordActivityMapper {
     );
     final needsTrackShareUrl =
         !includeWispSchemeButton || contextId == null || contextId.trim().isEmpty;
+    final mediaType = track.isEpisode ? 'episode' : 'track';
     final trackShareUrl = needsTrackShareUrl
         ? await _resolveShareUrl(
             source: normalizedSource,
-            type: 'track',
+            type: mediaType,
             id: track.id,
           )
         : null;
 
     if (includeWispSchemeButton) {
-      final wispTrackUrl = buildWispUrlForElement('track', track.toJson());
+      final wispTrackUrl = buildWispUrlForElement(mediaType, track.toJson());
       buttons.add(
         DiscordActivityButton(label: 'Listen on wisp', url: wispTrackUrl),
       );
@@ -153,41 +159,41 @@ class DiscordActivityMapper {
     }
 
     if (contextId != null && contextId.trim().isNotEmpty) {
+      final isEpisode = track.isEpisode;
       final normalizedAlbumId = track.album?.id.split(':').last;
       final normalizedContextId = contextId.split(':').last;
       final isAlbumContext =
+          !isEpisode &&
           track.album != null &&
           normalizedAlbumId != null &&
           normalizedAlbumId.isNotEmpty &&
           normalizedAlbumId == normalizedContextId;
+      final contextType = isEpisode
+          ? 'show'
+          : (isAlbumContext ? 'album' : 'playlist');
+      final contextLabel = isEpisode
+          ? 'View Show'
+          : (isAlbumContext ? 'View Album' : 'View Playlist');
       if (includeWispSchemeButton) {
-        if (isAlbumContext) {
-          final albumUrl = buildWispUrlForElement(
-            'album',
-            track.album!.toJson(),
-          );
-          buttons.add(
-            DiscordActivityButton(label: 'View Album', url: albumUrl),
-          );
-        } else {
-          final playlistUrl = buildWispUrlForElement('playlist', {
-            'source': normalizedSource,
-            'id': contextId,
-          });
-          buttons.add(
-            DiscordActivityButton(label: 'View Playlist', url: playlistUrl),
-          );
-        }
+        final contextUrl = isAlbumContext
+            ? buildWispUrlForElement('album', track.album!.toJson())
+            : buildWispUrlForElement(contextType, {
+                'source': normalizedSource,
+                'id': contextId,
+              });
+        buttons.add(
+          DiscordActivityButton(label: contextLabel, url: contextUrl),
+        );
       } else {
         final contextShareUrl = await _resolveShareUrl(
           source: normalizedSource,
-          type: isAlbumContext ? 'album' : 'playlist',
+          type: contextType,
           id: contextId,
         );
         if (contextShareUrl != null) {
           buttons.add(
             DiscordActivityButton(
-              label: isAlbumContext ? 'View Album' : 'View Playlist',
+              label: contextLabel,
               url: contextShareUrl,
             ),
           );

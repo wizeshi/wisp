@@ -401,6 +401,43 @@ abstract class MetadataCartridge extends ChangeNotifier {
 
   Future<void> unfollowArtist(String artistId) async {}
 
+  Future<GenericShowPage> getShowInfo(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async =>
+      throw UnsupportedError('getShowInfo not supported by $displayName');
+
+  Future<List<GenericEpisode>> getShowEpisodes(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+  }) async => const [];
+
+  Future<GenericEpisode> getEpisodeInfo(
+    String episodeId, {
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async =>
+      throw UnsupportedError('getEpisodeInfo not supported by $displayName');
+
+  Future<EpisodeTranscript?> getEpisodeTranscript(
+    String transcriptUrl,
+  ) async => null;
+
+  Future<void> saveShow(String showId) async {}
+
+  Future<void> unsaveShow(String showId) async {}
+
+  Future<void> saveEpisode(String episodeId) async {}
+
+  Future<void> unsaveEpisode(String episodeId) async {}
+
+  Future<Map<String, bool>> checkEntitiesSaved(List<String> uris) async =>
+      const {};
+
   bool get supportsUserFollow => false;
 
   Future<void> followUser(String userId) {

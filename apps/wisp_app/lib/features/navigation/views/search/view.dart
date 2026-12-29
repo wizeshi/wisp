@@ -12,11 +12,14 @@ import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/best_match_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
+import 'package:wisp/shared/widgets/rows/episode_row.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 import 'package:wisp/shared/widgets/rows/playlist_row.dart';
+import 'package:wisp/shared/widgets/rows/show_row.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
@@ -35,7 +38,7 @@ import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 
-enum SearchTab { tracks, artists, albums, playlists }
+enum SearchTab { tracks, artists, albums, playlists, podcasts, episodes }
 
 class SearchPageView extends StatelessWidget {
   final String? query;
@@ -85,6 +88,8 @@ class _SearchViewState extends State<SearchView> {
   List<GenericSimpleArtist> _artists = [];
   List<GenericAlbum> _albums = [];
   List<GenericPlaylist> _playlists = [];
+  List<GenericShow> _shows = [];
+  List<GenericEpisode> _episodes = [];
   SearchBestMatch? _bestMatch;
 
   int _searchRequestSeq = 0;
@@ -274,11 +279,18 @@ class _SearchViewState extends State<SearchView> {
       _artists = results.artists;
       _albums = results.albums;
       _playlists = results.playlists;
+      _shows = results.shows;
+      _episodes = results.episodes;
       _bestMatch = results.bestMatch ??
           (results.tracks.isNotEmpty
               ? SearchBestMatch.track(results.tracks.first)
               : null);
-      _error = fetchError != null && _tracks.isEmpty ? fetchError : null;
+      _error = fetchError != null &&
+              _tracks.isEmpty &&
+              _shows.isEmpty &&
+              _episodes.isEmpty
+          ? fetchError
+          : null;
       _isLoading = false;
     });
 
@@ -288,7 +300,9 @@ class _SearchViewState extends State<SearchView> {
         (_tracks.isNotEmpty ||
             _artists.isNotEmpty ||
             _albums.isNotEmpty ||
-            _playlists.isNotEmpty)) {
+            _playlists.isNotEmpty ||
+            _shows.isNotEmpty ||
+            _episodes.isNotEmpty)) {
       _searchState.addToHistory(query);
     }
 
@@ -311,6 +325,8 @@ class _SearchViewState extends State<SearchView> {
       _artists = [];
       _albums = [];
       _playlists = [];
+      _shows = [];
+      _episodes = [];
       _bestMatch = null;
       _error = null;
     });
@@ -398,7 +414,9 @@ class _SearchViewState extends State<SearchView> {
         _tracks.isNotEmpty ||
         _artists.isNotEmpty ||
         _albums.isNotEmpty ||
-        _playlists.isNotEmpty;
+        _playlists.isNotEmpty ||
+        _shows.isNotEmpty ||
+        _episodes.isNotEmpty;
     if (!hasAny) {
       return _buildEmptyState('No results found');
     }
@@ -474,13 +492,17 @@ class _SearchViewState extends State<SearchView> {
     final isTrackOnly = (_tracks.isNotEmpty &&
         _artists.isEmpty &&
         _albums.isEmpty &&
-        _playlists.isEmpty);
+        _playlists.isEmpty &&
+        _shows.isEmpty &&
+        _episodes.isEmpty);
     final activeTab = isTrackOnly ? SearchTab.tracks : _selectedTab;
     final itemCount = switch (activeTab) {
       SearchTab.tracks => _tracks.length,
       SearchTab.artists => _artists.length,
       SearchTab.albums => _albums.length,
       SearchTab.playlists => _playlists.length,
+      SearchTab.podcasts => _shows.length,
+      SearchTab.episodes => _episodes.length,
     };
 
     return WispCustomScrollView(
@@ -511,23 +533,47 @@ class _SearchViewState extends State<SearchView> {
         ),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverFixedExtentList(
-            itemExtent: 54,
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final row = switch (activeTab) {
-                  SearchTab.tracks => _buildMobileTrackRow(_tracks[index]),
-                  SearchTab.artists => _buildMobileArtistRow(_artists[index]),
-                  SearchTab.albums => _buildMobileAlbumRow(_albums[index]),
-                  SearchTab.playlists =>
-                    _buildMobilePlaylistRow(_playlists[index]),
-                };
-                return RepaintBoundary(child: row);
-              },
-              childCount: itemCount,
-              addAutomaticKeepAlives: false,
-            ),
-          ),
+          sliver: activeTab == SearchTab.episodes
+              ? SliverList.builder(
+                  itemCount: itemCount,
+                  itemBuilder: (context, index) => RepaintBoundary(
+                    child: EpisodeRow(
+                      episode: _episodes[index],
+                      showShowName: true,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 8,
+                      ),
+                    ),
+                  ),
+                )
+              : SliverFixedExtentList(
+                  itemExtent: 54,
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final row = switch (activeTab) {
+                        SearchTab.tracks => _buildMobileTrackRow(_tracks[index]),
+                        SearchTab.artists =>
+                          _buildMobileArtistRow(_artists[index]),
+                        SearchTab.albums => _buildMobileAlbumRow(_albums[index]),
+                        SearchTab.playlists =>
+                          _buildMobilePlaylistRow(_playlists[index]),
+                        SearchTab.podcasts => ShowRow(
+                          show: _shows[index],
+                          height: 52,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                        ),
+                        SearchTab.episodes => const SizedBox.shrink(),
+                      };
+                      return RepaintBoundary(child: row);
+                    },
+                    childCount: itemCount,
+                    addAutomaticKeepAlives: false,
+                  ),
+                ),
         ),
         SliverToBoxAdapter(
           child: SizedBox(height: mobileBottomBarPadding(context, extra: 16)),
@@ -571,6 +617,13 @@ class _SearchViewState extends State<SearchView> {
               contextId: playlist.id,
               playAction: () => _playPlaylist(context, playlist),
             );
+      case SearchBestMatchKind.show:
+        break;
+      case SearchBestMatchKind.episode:
+        final ep = best.episode!;
+        onPlay = ep.isVideoOnly
+            ? null
+            : () => _toggleTrackPlayback(ep.toSong());
     }
 
     return BestMatchCard(
@@ -585,8 +638,19 @@ class _SearchViewState extends State<SearchView> {
     final isTrackOnly = (_tracks.isNotEmpty &&
         _artists.isEmpty &&
         _albums.isEmpty &&
-        _playlists.isEmpty);
-    final tabs = isTrackOnly ? const [SearchTab.tracks] : SearchTab.values;
+        _playlists.isEmpty &&
+        _shows.isEmpty &&
+        _episodes.isEmpty);
+    final tabs = isTrackOnly
+        ? const [SearchTab.tracks]
+        : [
+            SearchTab.tracks,
+            SearchTab.artists,
+            SearchTab.albums,
+            SearchTab.playlists,
+            if (_shows.isNotEmpty) SearchTab.podcasts,
+            if (_episodes.isNotEmpty) SearchTab.episodes,
+          ];
 
     if (!tabs.contains(_selectedTab)) {
       _selectedTab = tabs.first;
@@ -731,6 +795,10 @@ class _SearchViewState extends State<SearchView> {
         return 'Albums';
       case SearchTab.playlists:
         return 'Playlists';
+      case SearchTab.podcasts:
+        return 'Podcasts';
+      case SearchTab.episodes:
+        return 'Episodes';
     }
   }
 
@@ -773,6 +841,37 @@ class _SearchViewState extends State<SearchView> {
                   return PlaylistCard(playlist: playlist);
                 },
               ),
+            ],
+            if (_shows.isNotEmpty) ...[
+              CardRail(
+                title: 'Podcasts & Shows',
+                items: _shows,
+                itemBuilder: (context, show) {
+                  return ShowCard(show: show);
+                },
+              ),
+            ],
+            if (_episodes.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 16, bottom: 8),
+                child: Text(
+                  'Episodes',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+              ),
+              for (final ep in _episodes.take(10))
+                EpisodeRow(
+                  episode: ep,
+                  showShowName: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
+                  ),
+                ),
             ],
           ],
         ),
@@ -939,6 +1038,13 @@ class _SearchViewState extends State<SearchView> {
               contextId: playlist.id,
               playAction: () => _playPlaylist(context, playlist),
             );
+      case SearchBestMatchKind.show:
+        break;
+      case SearchBestMatchKind.episode:
+        final ep = best.episode!;
+        onPlay = ep.isVideoOnly
+            ? null
+            : () => _toggleTrackPlayback(ep.toSong());
     }
 
     return BestMatchCard(
@@ -1353,6 +1459,12 @@ class _SearchViewState extends State<SearchView> {
     }
     if (_playlists.isNotEmpty) {
       return SearchBestMatch.playlist(_playlists.first);
+    }
+    if (_shows.isNotEmpty) {
+      return SearchBestMatch.show(_shows.first);
+    }
+    if (_episodes.isNotEmpty) {
+      return SearchBestMatch.episode(_episodes.first);
     }
     return null;
   }

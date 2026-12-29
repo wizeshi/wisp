@@ -18,6 +18,7 @@ import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'desktop_list_layout_metrics.dart';
+import '../widgets/album_footer_info.dart';
 import '../view.dart'
     show
         SharedListType,
@@ -35,6 +36,10 @@ class DesktopOriginalListView extends StatefulWidget {
   final String imageUrl;
   final String? subtitleImageUrl;
   final String? description;
+  final DateTime? releaseDate;
+  final String? releaseDatePrecision;
+  final String? label;
+  final List<String> copyrights;
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
@@ -88,6 +93,10 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.imageUrl,
     this.subtitleImageUrl,
     this.description,
+    this.releaseDate,
+    this.releaseDatePrecision,
+    this.label,
+    this.copyrights = const [],
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
@@ -305,6 +314,16 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                       padding: EdgeInsets.symmetric(horizontal: hPad),
                       sliver: _buildSongList(availableWidth, metrics),
                     ),
+                    if (widget.type == SharedListType.album)
+                      SliverToBoxAdapter(
+                        child: AlbumFooterInfo(
+                          releaseDate: widget.releaseDate,
+                          releaseDatePrecision: widget.releaseDatePrecision,
+                          label: widget.label,
+                          copyrights: widget.copyrights,
+                          padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 32),
+                        ),
+                      ),
                     if (widget.showRecommendations)
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 20),

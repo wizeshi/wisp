@@ -131,6 +131,7 @@ void main() {
       expect(json['type'], equals('audio'));
       expect(json['entry'], equals('index.js'));
       expect(json['priority'], equals(75));
+      expect(json['supportsEpisodes'], isTrue);
       expect(json['service'], equals('spotify'));
       expect(json['dependencies'], contains('auth/spotify'));
       expect(

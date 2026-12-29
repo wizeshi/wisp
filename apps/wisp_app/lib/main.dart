@@ -50,6 +50,7 @@ import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
+import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/playback_session_store.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/alert/wisp_toast_host.dart';
@@ -92,6 +93,7 @@ void main() async {
   }
 
   // Initialize audio_service for background audio playback
+  unawaited(EpisodeProgressStore.instance.initialize());
   final handler = await AudioService.init(
     builder: () => WispAudioHandler(),
     cacheManager: Platform.isWindows
@@ -296,10 +298,12 @@ class _WispAppState extends State<WispApp> with WindowListener {
       onExitRequested: _isDesktop ? _handleExitRequested : null,
       onPause: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+        unawaited(EpisodeProgressStore.instance.flush());
         unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
       },
       onHide: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
+        unawaited(EpisodeProgressStore.instance.flush());
         unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
       },
     );
@@ -456,6 +460,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
       _safeStep(
         'playbackSessionStore',
         () => PlaybackSessionStore.instance.flush(),
+        timeout: const Duration(milliseconds: 500),
+      ),
+      _safeStep(
+        'episodeProgressStore',
+        () => EpisodeProgressStore.instance.flush(),
         timeout: const Duration(milliseconds: 500),
       ),
       _safeStep(

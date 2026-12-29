@@ -49,8 +49,18 @@ extension MobileSpotifyArtistStyle on ArtistDetailViewState {
                   children: [
                     buildTopTracksSection(),
                     const SizedBox(height: 24),
-                    if ((artist?.albums ?? []).isNotEmpty) ...[
-                      buildSpotifyAlbumsSection(isDesktop: false),
+                    if ((artist?.albums ?? []).isNotEmpty ||
+                        (artist?.singles ?? []).isNotEmpty ||
+                        (artist?.compilations ?? []).isNotEmpty) ...[
+                      buildDiscographySection(isDesktop: false, useGrid: false),
+                      const SizedBox(height: 24),
+                    ],
+                    if ((artist?.featuring ?? []).isNotEmpty) ...[
+                      buildFeaturingSection(isDesktop: false),
+                      const SizedBox(height: 24),
+                    ],
+                    if ((artist?.appearsOn ?? []).isNotEmpty) ...[
+                      buildAppearsOnSection(isDesktop: false),
                       const SizedBox(height: 24),
                     ],
                   ],

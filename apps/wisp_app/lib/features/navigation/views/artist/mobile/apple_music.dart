@@ -13,13 +13,16 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
     required String name,
     required int followers,
   }) {
+    final resolvedHeroUrl = heroImageUrl.isNotEmpty ? heroImageUrl : imageUrl;
+    final hasFeaturing = (artist?.featuring ?? []).isNotEmpty;
+    final hasAppearsOn = (artist?.appearsOn ?? []).isNotEmpty;
     return WispCustomScrollView(
       key: PageStorageKey('artist_mobile_apple_${widget.artistId}'),
       controller: scrollController,
       slivers: [
         SliverToBoxAdapter(
           child: _buildMobileAppleHero(
-            imageUrl: imageUrl,
+            imageUrl: resolvedHeroUrl,
             name: name,
             followers: followers,
             monthlyListeners: artist?.monthlyListeners,
@@ -43,6 +46,14 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
                 buildMobileAppleTopSongsGrid(),
                 const SizedBox(height: 20),
                 buildMobileAppleAlbumsRow(),
+                if (hasFeaturing) ...[
+                  const SizedBox(height: 24),
+                  buildFeaturingSection(isDesktop: false),
+                ],
+                if (hasAppearsOn) ...[
+                  const SizedBox(height: 24),
+                  buildAppearsOnSection(isDesktop: false),
+                ],
                 const SizedBox(height: 24),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -61,7 +72,13 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
                 const SizedBox(height: 12),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: buildMobileAboutSection(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      buildGalleryStrip(isMobile: true),
+                      buildMobileAboutSection(),
+                    ],
+                  ),
                 ),
               ],
             ),

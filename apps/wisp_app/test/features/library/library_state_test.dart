@@ -154,5 +154,27 @@ void main() {
       await folderState.toggleFolderPin('test_folder_1', pinned: false);
       expect(folderState.folders.first.isPinned, isFalse);
     });
+
+    test('GenericLibrary round-trips saved_shows cleanly', () {
+      final show = GenericShow(
+        id: 'show_1',
+        source: 'spotify',
+        title: 'Tech Pod',
+        publisher: 'wisp Media',
+        thumbnailUrl: 'https://example.com/pod.jpg',
+        isPinned: true,
+      );
+      final lib = GenericLibrary(
+        saved_albums: const [],
+        saved_playlists: const [],
+        saved_artists: const [],
+        saved_shows: [show],
+      );
+      final decoded = GenericLibrary.fromJson(lib.toJson());
+      expect(decoded.saved_shows, hasLength(1));
+      expect(decoded.saved_shows.first.id, 'show_1');
+      expect(decoded.saved_shows.first.publisher, 'wisp Media');
+      expect(decoded.saved_shows.first.isPinned, isTrue);
+    });
   });
 }

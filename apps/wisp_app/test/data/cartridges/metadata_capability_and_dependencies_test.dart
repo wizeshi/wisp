@@ -53,6 +53,7 @@ void main() {
   group('MetadataCapability Tests', () {
     test('fromString parses variations correctly', () {
       expect(MetadataCapability.fromString('search'), equals(MetadataCapability.search));
+      expect(MetadataCapability.fromString('podcasts'), equals(MetadataCapability.podcasts));
       expect(MetadataCapability.fromString('SEARCH'), equals(MetadataCapability.search));
       expect(MetadataCapability.fromString('home'), equals(MetadataCapability.home));
       expect(MetadataCapability.fromString('canvas'), equals(MetadataCapability.canvas));
@@ -89,6 +90,7 @@ void main() {
       expect(MetadataCapability.playlistManagement.toJson(), equals('playlist_management'));
       expect(MetadataCapability.userProfile.toJson(), equals('user_profile'));
       expect(MetadataCapability.search.toJson(), equals('search'));
+      expect(MetadataCapability.podcasts.toJson(), equals('podcasts'));
     });
 
     test('YouTube cartridge capabilities are restricted to search', () {

@@ -102,5 +102,29 @@ void main() {
       final tracks = await cartridge.getTracks([]);
       expect(tracks, isEmpty);
     });
+
+    test('Spotify metadata cartridge manifest and index include podcast parity features', () {
+      final manifestContent = File('../../cartridges/metadata/spotify/manifest.json').readAsStringSync();
+      expect(manifestContent.contains('"podcasts"'), isTrue);
+
+      final content = File('../../cartridges/metadata/spotify/index.js').readAsStringSync();
+      expect(content.contains('getShow'), isTrue);
+      expect(content.contains('getShowEpisodes'), isTrue);
+      expect(content.contains('getEpisode'), isTrue);
+      expect(content.contains('getEpisodeTranscript'), isTrue);
+      expect(content.contains('saveShow'), isTrue);
+      expect(content.contains('unsaveShow'), isTrue);
+      expect(content.contains('saveEpisode'), isTrue);
+      expect(content.contains('unsaveEpisode'), isTrue);
+      expect(content.contains('checkEntitiesSaved'), isTrue);
+      expect(content.contains('oldestPageRange'), isTrue);
+      expect(content.contains('parseTranscriptJson'), isTrue);
+      expect(
+        content.contains('https://spclient.wg.spotify.com/transcript-read-along/v2/episode/'),
+        isTrue,
+      );
+      expect(content.contains('Rejected untrusted transcript URL origin'), isTrue);
+      expect(content.contains('saved_shows'), isTrue);
+    });
   });
 }

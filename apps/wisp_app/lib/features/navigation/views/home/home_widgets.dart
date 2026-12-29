@@ -10,12 +10,14 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/cards/special_card.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 import 'package:wisp/shared/widgets/rows/playlist_row.dart';
+import 'package:wisp/shared/widgets/rows/show_row.dart';
 import 'package:wisp/shared/widgets/rows/song_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -41,6 +43,8 @@ Widget? buildHomeCard(
     GenericPlaylist playlist => PlaylistCard(playlist: playlist),
     GenericAlbum album => AlbumCard(album: album),
     GenericSimpleArtist artist => ArtistCard(artist: artist),
+    GenericShow show => ShowCard(show: show),
+    GenericSimpleShow show => ShowCard.fromSimpleShow(show: show),
     _ => null,
   };
 }
@@ -73,6 +77,9 @@ String? _homeQuickTileKey(dynamic item) => switch (item) {
   GenericPlaylist(:final id) => 'playlist:$id',
   GenericAlbum(:final id) => 'album:$id',
   GenericSimpleArtist(:final id) => 'artist:$id',
+  GenericShow(:final id) => 'show:$id',
+  GenericSimpleShow(:final id) => 'show:$id',
+  GenericEpisode(:final id) => 'episode:$id',
   GenericSong(:final id) => 'song:$id',
   _ => null,
 };
@@ -153,6 +160,27 @@ Widget? buildHomeQuickTile(
       backgroundColor: tileBg,
       showSubtitle: !isMobile,
       playPosition: playPosition,
+    ),
+    GenericShow show => ShowRow(
+      show: show,
+      height: height,
+      backgroundColor: tileBg,
+      showSubtitle: !isMobile,
+    ),
+    GenericSimpleShow show => ShowRow.fromSimpleShow(
+      show: show,
+      height: height,
+      backgroundColor: tileBg,
+      showSubtitle: !isMobile,
+    ),
+    GenericEpisode episode => SongRow(
+      song: episode.toSong(),
+      height: height,
+      backgroundColor: tileBg,
+      showSubtitle: !isMobile,
+      playPosition: playPosition,
+      onTap: () => actions.onPlaySong(episode.toSong()),
+      onLongPress: () => actions.onShowTrackMenu(episode.toSong()),
     ),
     GenericSong song => SongRow(
       song: song,

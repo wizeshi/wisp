@@ -7,6 +7,7 @@
   "author": "wizeshi",
   "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
   "priority": 75,
+  "supportsEpisodes": true,
   "service": "spotify",
   "dependencies": ["auth/spotify"],
   "supportedQualities": ["standard", "high", "lossless", "hiRes"],

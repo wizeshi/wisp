@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_scroll_metrics.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -55,6 +56,34 @@ class FullPlayerLyricsSection extends StatelessWidget {
         child: Text(
           'No track playing',
           style: TextStyle(color: Colors.grey[400], fontSize: 16),
+        ),
+      );
+    }
+
+    if (currentTrack.isEpisode) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.podcasts_rounded,
+                size: 36,
+                color: Colors.white.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Open the episode view to read its transcript.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -283,7 +312,11 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
   bool _autoScrollPaused = false;
   int _programmaticScrollDepth = 0;
   Timer? _resumeAutoScrollTimer;
-  double _avgLineHeight = 56.0;
+  final LyricsScrollLayoutEstimator _scrollEstimator =
+      LyricsScrollLayoutEstimator();
+  int _scrollGeneration = 0;
+  double _lastViewportWidth = 0.0;
+  double _lastViewportHeight = 0.0;
 
   @override
   void initState() {
@@ -607,16 +640,11 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     _currentLineIndex = timing.activeIndex;
     _currentActiveIndices = timing.activeIndices;
 
-    final focusIndex = timing.activeIndex >= 0
-        ? timing.activeIndex
-        : (timing.nextIndex ?? timing.previousIndex ?? 0);
-
-    if (focusIndex != _lastFocusIndex) {
-      _lastFocusIndex = focusIndex;
-      if (!_userInteracting) {
-        _scrollToLine(focusIndex);
-      }
-    }
+    final focusIndex = timing.activeIndices.isNotEmpty
+        ? timing.activeIndices.last
+        : (timing.activeIndex >= 0
+              ? timing.activeIndex
+              : (timing.nextIndex ?? timing.previousIndex ?? 0));
 
     _notifyTimingLines(
       frame,
@@ -624,6 +652,13 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
       previousIndex: previousIndex,
       previousWaitingDotsIndex: previousWaitingDotsIndex,
     );
+
+    if (focusIndex != _lastFocusIndex) {
+      _lastFocusIndex = focusIndex;
+      if (!_userInteracting) {
+        _scrollToLine(focusIndex);
+      }
+    }
   }
 
   void _runProgrammaticJump(double offset) {
@@ -656,57 +691,119 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     }
   }
 
+  void _configureEstimator(double viewportWidth) {
+    _scrollEstimator.configure(
+      lyricsIdentity: widget.lyrics,
+      lines: widget.lyrics.lines,
+      contentWidth: viewportWidth.clamp(1.0, double.infinity),
+      inactiveFontSize: widget.inactiveFontSize,
+      activeFontSize: widget.activeFontSize,
+      verticalPadding: 24.0,
+      backgroundTopSpacing: 2.0,
+      leadLineHeight: 1.1,
+      backgroundLineHeight: 1.2,
+      inactiveFontWeight: FontWeight.w600,
+      activeFontWeight: FontWeight.w700,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+  }
+
   void _scrollToLine(int focusIndex, {bool instant = false, int retries = 3}) {
+    final generation = ++_scrollGeneration;
+    _scrollToLineInternal(
+      focusIndex,
+      generation: generation,
+      instant: instant,
+      retries: retries,
+    );
+  }
+
+  void _scrollToLineInternal(
+    int focusIndex, {
+    required int generation,
+    required bool instant,
+    required int retries,
+  }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
+      if (!mounted || generation != _scrollGeneration) return;
+      if (!_scrollController.hasClients) return;
       if (_userInteracting || _autoScrollPaused) return;
       if (focusIndex < 0 || focusIndex >= _lineKeys.length) return;
-      final lineContext = _lineKeys[focusIndex].currentContext;
       final listContext = _listKey.currentContext;
-      if (lineContext == null || listContext == null) {
-        if (retries > 0) {
-          // Target line may be outside the 1500px cache window (e.g. after a
-          // large seek); jump close to the estimated offset so it mounts, then
-          // refine with exact RenderBox coordinates on the next frame.
-          final pos = _scrollController.position;
-          final estimatedOffset = (focusIndex * _avgLineHeight).clamp(
-            pos.minScrollExtent,
-            pos.maxScrollExtent,
-          );
-          if ((_scrollController.offset - estimatedOffset).abs() > 1.0) {
-            _runProgrammaticJump(estimatedOffset);
-          }
-          _scrollToLine(focusIndex, instant: instant, retries: retries - 1);
-        }
-        return;
-      }
-
-      final lineBox = lineContext.findRenderObject() as RenderBox?;
-      final listBox = listContext.findRenderObject() as RenderBox?;
+      final listBox = listContext?.findRenderObject() as RenderBox?;
+      final lineContext = _lineKeys[focusIndex].currentContext;
+      final lineBox = lineContext?.findRenderObject() as RenderBox?;
       if (lineBox == null ||
           listBox == null ||
           !lineBox.hasSize ||
           !listBox.hasSize) {
         if (retries > 0) {
-          _scrollToLine(focusIndex, instant: instant, retries: retries - 1);
+          final pos = _scrollController.position;
+          final estimatedOffset = _scrollEstimator
+              .estimateScrollOffset(
+                index: focusIndex,
+                topPadding: widget.topPadding,
+                viewportHeight: pos.viewportDimension,
+                anchorMode: LyricsScrollAnchorMode.topBiased,
+                topAnchorPadding: widget.topPadding,
+                topMargin: 12.0,
+                bottomMargin: 24.0,
+              )
+              .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+          if ((_scrollController.offset - estimatedOffset).abs() > 1.0) {
+            _runProgrammaticJump(estimatedOffset);
+          }
+          _scrollToLineInternal(
+            focusIndex,
+            generation: generation,
+            instant: instant,
+            retries: retries - 1,
+          );
         }
         return;
       }
 
-      _avgLineHeight = (_avgLineHeight * 0.7) + (lineBox.size.height * 0.3);
-
-      final lineGlobalTop = lineBox.localToGlobal(Offset.zero).dy;
       final viewportGlobalTop = listBox.localToGlobal(Offset.zero).dy;
+      final lineGlobalTop = lineBox.localToGlobal(Offset.zero).dy;
       final lineTopInViewport = lineGlobalTop - viewportGlobalTop;
+      _scrollEstimator.recordMeasuredHeight(focusIndex, lineBox.size.height);
 
-      final topTargetOffset = widget.topPadding;
-      final currentOffset = _scrollController.offset;
-      final targetOffset =
-          (currentOffset + lineTopInViewport) - topTargetOffset;
-      final clampedOffset = targetOffset.clamp(
-        _scrollController.position.minScrollExtent,
-        _scrollController.position.maxScrollExtent,
+      double? spanTop;
+      double? spanBottom;
+      if (_currentActiveIndices.length > 1) {
+        for (final activeIdx in _currentActiveIndices) {
+          if (activeIdx < 0 || activeIdx >= _lineKeys.length) continue;
+          final activeCtx = _lineKeys[activeIdx].currentContext;
+          final activeBox = activeCtx?.findRenderObject() as RenderBox?;
+          if (activeBox == null || !activeBox.hasSize) continue;
+          final top = activeBox.localToGlobal(Offset.zero).dy - viewportGlobalTop;
+          final bottom = top + activeBox.size.height;
+          _scrollEstimator.recordMeasuredHeight(activeIdx, activeBox.size.height);
+          spanTop = spanTop == null ? top : (top < spanTop ? top : spanTop);
+          spanBottom = spanBottom == null
+              ? bottom
+              : (bottom > spanBottom ? bottom : spanBottom);
+        }
+      }
+
+      final clampedOffset = computeLyricsTargetScrollOffset(
+        currentOffset: _scrollController.offset,
+        viewportHeight: _scrollController.position.viewportDimension,
+        minScrollExtent: _scrollController.position.minScrollExtent,
+        maxScrollExtent: _scrollController.position.maxScrollExtent,
+        primaryLineTopInViewport: lineTopInViewport,
+        primaryLineHeight: lineBox.size.height,
+        activeSpanTopInViewport: spanTop,
+        activeSpanBottomInViewport: spanBottom,
+        anchorMode: LyricsScrollAnchorMode.topBiased,
+        topAnchorPadding: widget.topPadding,
+        topMargin: 12.0,
+        bottomMargin: 24.0,
       );
+
+      if ((_scrollController.offset - clampedOffset).abs() < 2.0) {
+        return;
+      }
 
       if (instant) {
         _runProgrammaticJump(clampedOffset);
@@ -773,6 +870,21 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
     return LayoutBuilder(
       builder: (context, constraints) {
         final bottomPadding = constraints.maxHeight * 0.75;
+        final viewportChanged =
+            _lastViewportWidth > 0 &&
+            _lastViewportHeight > 0 &&
+            ((_lastViewportWidth - constraints.maxWidth).abs() > 2.0 ||
+                (_lastViewportHeight - constraints.maxHeight).abs() > 2.0);
+        _lastViewportWidth = constraints.maxWidth;
+        _lastViewportHeight = constraints.maxHeight;
+        _configureEstimator(constraints.maxWidth);
+        if (viewportChanged &&
+            !_userInteracting &&
+            !_autoScrollPaused &&
+            widget.lyricsRenderMode != LyricsSyncMode.unsynced &&
+            _lastFocusIndex >= 0) {
+          _scrollToLine(_lastFocusIndex, instant: true, retries: 2);
+        }
 
         return ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
@@ -889,7 +1001,8 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                   );
                 }
                 return _FullPlayerLyricsLineItem(
-                  key: _lineKeys[index],
+                  key: ValueKey<String>('fp-lyrics-line-$index'),
+                  contentKey: _lineKeys[index],
                   line: widget.lyrics.lines[index],
                   index: index,
                   syncMode: widget.lyricsRenderMode,
@@ -955,6 +1068,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
   final Color activeColor;
   final Color waitingDotColor;
   final bool pauseWhenUnfocused;
+  final GlobalKey? contentKey;
 
   const _FullPlayerLyricsLineItem({
     super.key,
@@ -970,6 +1084,7 @@ class _FullPlayerLyricsLineItem extends StatefulWidget {
     required this.activeColor,
     required this.waitingDotColor,
     this.pauseWhenUnfocused = true,
+    this.contentKey,
   });
 
   @override
@@ -981,13 +1096,8 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
   late List<List<TextSelection>> _bgWordRanges;
   late List<LyricsLine> _cachedBgLines;
 
-  String _formatBgContent(String content) {
-    final trimmed = content.trim();
-    if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
-      return trimmed;
-    }
-    return '($trimmed)';
-  }
+  String _formatBgContent(String content) =>
+      formatBackgroundVocalContent(content);
 
   @override
   void initState() {
@@ -1153,6 +1263,7 @@ class _FullPlayerLyricsLineItemState extends State<_FullPlayerLyricsLineItem> {
               );
 
         final lineWidget = Padding(
+          key: widget.contentKey,
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),

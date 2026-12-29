@@ -18,6 +18,7 @@ import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_scroll_metrics.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -52,6 +53,9 @@ class _LyricsViewState extends State<LyricsView>
     with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _listKey = GlobalKey();
+  final LyricsScrollLayoutEstimator _scrollEstimator =
+      LyricsScrollLayoutEstimator();
+  int _scrollGeneration = 0;
   final TextEditingController _delayController = TextEditingController(
     text: '0.0',
   );
@@ -531,31 +535,76 @@ class _LyricsViewState extends State<LyricsView>
     _clearLineAllocations();
   }
 
-  void _scrollToLine(int index) {
+  void _scrollToLine(int index, {bool instant = false, int retries = 3}) {
+    final generation = ++_scrollGeneration;
+    _scrollToLineInternal(
+      index,
+      generation: generation,
+      instant: instant,
+      retries: retries,
+    );
+  }
+
+  void _scrollToLineInternal(
+    int index, {
+    required int generation,
+    required bool instant,
+    required int retries,
+  }) {
     if (index < 0 || index >= _lineKeys.length) return;
     if (!_scrollController.hasClients) return;
+    if (generation != _scrollGeneration) return;
 
-    final lineContext = _lineKeys[index].currentContext;
     final listContext = _listKey.currentContext;
+    final listBox = listContext?.findRenderObject() as RenderBox?;
+    final lineContext = _lineKeys[index].currentContext;
+    final lineBox = lineContext?.findRenderObject() as RenderBox?;
+    final viewportHeight = _scrollController.position.viewportDimension;
 
     double? targetOffset;
 
-    if (lineContext != null && listContext != null) {
-      final lineBox = lineContext.findRenderObject() as RenderBox?;
-      final listBox = listContext.findRenderObject() as RenderBox?;
-      if (lineBox != null && listBox != null) {
-        final lineGlobalTop = lineBox.localToGlobal(Offset.zero).dy;
-        final viewportGlobalTop = listBox.localToGlobal(Offset.zero).dy;
-        final lineTopInViewport = lineGlobalTop - viewportGlobalTop;
+    if (lineBox != null &&
+        listBox != null &&
+        lineBox.hasSize &&
+        listBox.hasSize) {
+      final viewportGlobalTop = listBox.localToGlobal(Offset.zero).dy;
+      final lineGlobalTop = lineBox.localToGlobal(Offset.zero).dy;
+      final lineTopInViewport = lineGlobalTop - viewportGlobalTop;
+      _scrollEstimator.recordMeasuredHeight(index, lineBox.size.height);
 
-        final currentOffset = _scrollController.offset;
-        targetOffset = (lineTopInViewport + currentOffset) -
-            ((_scrollController.position.viewportDimension - lineBox.size.height) /
-                2);
+      double? spanTop;
+      double? spanBottom;
+      if (_currentActiveIndices.length > 1) {
+        for (final activeIdx in _currentActiveIndices) {
+          if (activeIdx < 0 || activeIdx >= _lineKeys.length) continue;
+          final activeCtx = _lineKeys[activeIdx].currentContext;
+          final activeBox = activeCtx?.findRenderObject() as RenderBox?;
+          if (activeBox == null || !activeBox.hasSize) continue;
+          final top = activeBox.localToGlobal(Offset.zero).dy - viewportGlobalTop;
+          final bottom = top + activeBox.size.height;
+          _scrollEstimator.recordMeasuredHeight(activeIdx, activeBox.size.height);
+          spanTop = spanTop == null ? top : (top < spanTop ? top : spanTop);
+          spanBottom = spanBottom == null
+              ? bottom
+              : (bottom > spanBottom ? bottom : spanBottom);
+        }
       }
-    }
 
-    if (targetOffset == null && _activeLyrics != null && _lastViewportHeight > 0) {
+      targetOffset = computeLyricsTargetScrollOffset(
+        currentOffset: _scrollController.offset,
+        viewportHeight: viewportHeight,
+        minScrollExtent: _scrollController.position.minScrollExtent,
+        maxScrollExtent: _scrollController.position.maxScrollExtent,
+        primaryLineTopInViewport: lineTopInViewport,
+        primaryLineHeight: lineBox.size.height,
+        activeSpanTopInViewport: spanTop,
+        activeSpanBottomInViewport: spanBottom,
+        anchorMode: LyricsScrollAnchorMode.centered,
+        anchorFraction: 0.45,
+        topMargin: 16.0,
+        bottomMargin: 24.0,
+      );
+    } else if (_activeLyrics != null && _lastViewportHeight > 0) {
       targetOffset = _estimateInitialScrollOffset(
         lyrics: _activeLyrics!,
         index: index,
@@ -566,6 +615,26 @@ class _LyricsViewState extends State<LyricsView>
         horizontalPadding: _lastHorizontalPadding,
         edgeCenterPadding: _lastEdgeCenterPadding,
       );
+      final clampedEst = targetOffset.clamp(
+        _scrollController.position.minScrollExtent,
+        _scrollController.position.maxScrollExtent,
+      );
+      if ((_scrollController.offset - clampedEst).abs() > 1.0) {
+        _runProgrammaticJump(clampedEst);
+      }
+      if (retries > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || generation != _scrollGeneration) return;
+          if (!_autoScrollEnabled || _userInteracting) return;
+          _scrollToLineInternal(
+            index,
+            generation: generation,
+            instant: instant,
+            retries: retries - 1,
+          );
+        });
+      }
+      return;
     }
 
     if (targetOffset == null) return;
@@ -574,8 +643,15 @@ class _LyricsViewState extends State<LyricsView>
       _scrollController.position.minScrollExtent,
       _scrollController.position.maxScrollExtent,
     );
+    if ((_scrollController.offset - clampedOffset).abs() < 2.0) {
+      return;
+    }
 
     _resumeAutoScrollTimer?.cancel();
+    if (instant) {
+      _runProgrammaticJump(clampedOffset);
+      return;
+    }
     unawaited(
       _runProgrammaticAnimateTo(
         clampedOffset,
@@ -641,7 +717,37 @@ class _LyricsViewState extends State<LyricsView>
           _scrollController.position.maxScrollExtent,
         ),
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_autoScrollEnabled || _userInteracting) return;
+        _scrollToLine(index, instant: true, retries: 2);
+      });
     });
+  }
+
+  void _configureEstimator({
+    required LyricsResult lyrics,
+    required double viewportWidth,
+    required double horizontalPadding,
+  }) {
+    final contentWidth =
+        (viewportWidth - (horizontalPadding * 2) - 8.0).clamp(1.0, double.infinity);
+    final fontSize = _isDesktop ? 42.0 : 26.0;
+    final verticalPadding = _isDesktop ? 16.0 : 24.0;
+    _scrollEstimator.configure(
+      lyricsIdentity: lyrics,
+      lines: lyrics.lines,
+      contentWidth: contentWidth,
+      inactiveFontSize: fontSize,
+      activeFontSize: fontSize,
+      verticalPadding: verticalPadding,
+      backgroundTopSpacing: 3.0,
+      leadLineHeight: _isDesktop ? 1.4 : 1.1,
+      backgroundLineHeight: 1.2,
+      inactiveFontWeight: _isDesktop ? FontWeight.w700 : FontWeight.w800,
+      activeFontWeight: _isDesktop ? FontWeight.w700 : FontWeight.w800,
+      letterSpacing: _isDesktop ? -1.5 : -0.3,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
   }
 
   double _estimateInitialScrollOffset({
@@ -652,9 +758,20 @@ class _LyricsViewState extends State<LyricsView>
     required double horizontalPadding,
     required double edgeCenterPadding,
   }) {
-    final avgLineHeight = _isDesktop ? 76.0 : 52.0;
-    final offset = edgeCenterPadding + (index * avgLineHeight);
-    return offset - ((viewportHeight - avgLineHeight) / 2);
+    _configureEstimator(
+      lyrics: lyrics,
+      viewportWidth: viewportWidth,
+      horizontalPadding: horizontalPadding,
+    );
+    return _scrollEstimator.estimateScrollOffset(
+      index: index,
+      topPadding: edgeCenterPadding,
+      viewportHeight: viewportHeight,
+      anchorMode: LyricsScrollAnchorMode.centered,
+      anchorFraction: 0.45,
+      topMargin: 16.0,
+      bottomMargin: 24.0,
+    );
   }
 
   void _onSyncModeChanged(LyricsSyncMode mode) {
@@ -1042,6 +1159,35 @@ class _LyricsViewState extends State<LyricsView>
     Color backgroundColor,
     Color ink,
   ) {
+    if (track.isEpisode) {
+      _stopPositionTimer();
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.podcasts_rounded,
+                size: 40,
+                color: ink.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Transcripts are available in the episode view.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: ink.withValues(alpha: 0.8),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (track.isNarration) {
       _stopPositionTimer();
       final transcript = track.narrationText?.trim();
@@ -1255,13 +1401,9 @@ class _LyricsViewState extends State<LyricsView>
               LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 600 || _isMobile;
-                  final edgeCenterPadding = isCompact
-                      ? ((constraints.maxHeight - 56.0) * 0.38)
-                            .clamp(32.0, double.infinity)
-                            .toDouble()
-                      : ((constraints.maxHeight - 56.0) / 4)
-                            .clamp(16.0, double.infinity)
-                            .toDouble();
+                  final edgeCenterPadding = (constraints.maxHeight * 0.45 - 28.0)
+                      .clamp(32.0, double.infinity)
+                      .toDouble();
 
                   final widgetWidth = constraints.maxWidth;
                   final horizontalPadding = isCompact
@@ -1269,10 +1411,44 @@ class _LyricsViewState extends State<LyricsView>
                       : (widgetWidth * 0.2).clamp(24.0, double.infinity);
                   final topPadding = edgeCenterPadding;
 
+                  final viewportChanged =
+                      _lastViewportWidth > 0 &&
+                      _lastViewportHeight > 0 &&
+                      ((_lastViewportWidth - constraints.maxWidth).abs() > 2.0 ||
+                          (_lastViewportHeight - constraints.maxHeight).abs() >
+                              2.0);
+
                   _lastViewportWidth = constraints.maxWidth;
                   _lastViewportHeight = constraints.maxHeight;
                   _lastHorizontalPadding = horizontalPadding;
                   _lastEdgeCenterPadding = edgeCenterPadding;
+
+                  _configureEstimator(
+                    lyrics: lyrics,
+                    viewportWidth: constraints.maxWidth,
+                    horizontalPadding: horizontalPadding,
+                  );
+
+                  if (viewportChanged &&
+                      _didInitialCenter &&
+                      _autoScrollEnabled &&
+                      !_userInteracting &&
+                      _syncMode != LyricsSyncMode.unsynced) {
+                    final target = (_timingState != null
+                            ? _scrollTargetIndex(_timingState!)
+                            : null) ??
+                        _currentLineIndex;
+                    if (target >= 0) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted ||
+                            !_autoScrollEnabled ||
+                            _userInteracting) {
+                          return;
+                        }
+                        _scrollToLine(target, instant: true, retries: 2);
+                      });
+                    }
+                  }
 
                   _scheduleInitialCenterIfNeeded(
                     lyrics,
@@ -1324,8 +1500,12 @@ class _LyricsViewState extends State<LyricsView>
                                       return;
                                     }
                                     _autoScrollEnabled = true;
-                                    if (_currentLineIndex >= 0) {
-                                      _scrollToLine(_currentLineIndex);
+                                    final target = (_timingState != null
+                                            ? _scrollTargetIndex(_timingState!)
+                                            : null) ??
+                                        _currentLineIndex;
+                                    if (target >= 0) {
+                                      _scrollToLine(target);
                                     }
                                   },
                                 );
@@ -1344,8 +1524,12 @@ class _LyricsViewState extends State<LyricsView>
                                       return;
                                     }
                                     _autoScrollEnabled = true;
-                                    if (_currentLineIndex >= 0) {
-                                      _scrollToLine(_currentLineIndex);
+                                    final target = (_timingState != null
+                                            ? _scrollTargetIndex(_timingState!)
+                                            : null) ??
+                                        _currentLineIndex;
+                                    if (target >= 0) {
+                                      _scrollToLine(target);
                                     }
                                   },
                                 );
@@ -1358,6 +1542,7 @@ class _LyricsViewState extends State<LyricsView>
                           child: WispListView.builder(
                             key: _listKey,
                             controller: _scrollController,
+                            scrollCacheExtent: ScrollCacheExtent.pixels(1500),
                             padding: EdgeInsets.fromLTRB(
                               horizontalPadding,
                               topPadding,
@@ -1412,7 +1597,8 @@ class _LyricsViewState extends State<LyricsView>
                               }
                               final line = lyrics.lines[index];
                               return LyricsLineItem(
-                                key: _lineKeys[index],
+                                key: ValueKey<String>('lyrics-line-$index'),
+                                contentKey: _lineKeys[index],
                                 line: line,
                                 index: index,
                                 isDesktop: _isDesktop,
@@ -1468,8 +1654,12 @@ class _LyricsViewState extends State<LyricsView>
                           onTap: () {
                             _resumeAutoScrollTimer?.cancel();
                             _autoScrollEnabled = true;
-                            if (_currentLineIndex >= 0) {
-                              _scrollToLine(_currentLineIndex);
+                            final target = (_timingState != null
+                                    ? _scrollTargetIndex(_timingState!)
+                                    : null) ??
+                                _currentLineIndex;
+                            if (target >= 0) {
+                              _scrollToLine(target);
                             }
                           },
                           child: Container(
@@ -1615,7 +1805,9 @@ class _LyricsViewState extends State<LyricsView>
     bool isCompact = false,
     required Color ink,
   }) {
-    if (widget.hideHeader || track.isNarration) return const SizedBox.shrink();
+    if (widget.hideHeader || track.isNarration || track.isEpisode) {
+      return const SizedBox.shrink();
+    }
     final wordState = lyricsCartridge.getState(track, LyricsSyncMode.word);
     final lineState = lyricsCartridge.getState(track, LyricsSyncMode.line);
     final wordAvailable =

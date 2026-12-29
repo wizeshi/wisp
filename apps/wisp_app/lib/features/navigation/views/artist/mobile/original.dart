@@ -125,16 +125,33 @@ extension MobileOriginalArtistStyle on ArtistDetailViewState {
               spotifyStyle: false,
             ),
           ),
-        if (currentArtist != null && currentArtist.albums.isNotEmpty)
+        if ((currentArtist?.albums ?? []).isNotEmpty ||
+            (currentArtist?.singles ?? []).isNotEmpty ||
+            (currentArtist?.compilations ?? []).isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: 20),
-              child: buildSpotifyAlbumsSection(isDesktop: false),
+              child: buildDiscographySection(isDesktop: false, useGrid: false),
+            ),
+          ),
+        if ((currentArtist?.featuring ?? []).isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: buildFeaturingSection(isDesktop: false),
+            ),
+          ),
+        if ((currentArtist?.appearsOn ?? []).isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: buildAppearsOnSection(isDesktop: false),
             ),
           ),
         if (description.trim().isNotEmpty ||
             followers > 0 ||
-            (monthlyListeners ?? 0) > 0)
+            (monthlyListeners ?? 0) > 0 ||
+            (currentArtist?.galleryImages ?? []).isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),

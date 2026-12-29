@@ -79,11 +79,17 @@ class MetadataDiff {
         a.thumbnailUrl != b.thumbnailUrl ||
         a.label != b.label ||
         a.releaseDate != b.releaseDate ||
+        a.releaseDatePrecision != b.releaseDatePrecision ||
         a.explicit != b.explicit ||
         a.durationSecs != b.durationSecs ||
         a.total != b.total ||
         a.hasMore != b.hasMore) {
       return true;
+    }
+
+    if (a.copyrights.length != b.copyrights.length) return true;
+    for (int i = 0; i < a.copyrights.length; i++) {
+      if (a.copyrights[i] != b.copyrights[i]) return true;
     }
 
     if (a.artists.length != b.artists.length) return true;
@@ -133,6 +139,24 @@ class MetadataDiff {
     return false;
   }
 
+  static bool _hasSimpleAlbumListChanged(
+    List<GenericSimpleAlbum> a,
+    List<GenericSimpleAlbum> b,
+  ) {
+    if (a.length != b.length) return true;
+    for (int i = 0; i < a.length; i++) {
+      if (identical(a[i], b[i])) continue;
+      if (a[i].id != b[i].id ||
+          a[i].title != b[i].title ||
+          a[i].thumbnailUrl != b[i].thumbnailUrl ||
+          a[i].albumType != b[i].albumType ||
+          a[i].releaseDate != b[i].releaseDate) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Compares two [GenericArtist] objects.
   static bool hasArtistChanged(GenericArtist? a, GenericArtist? b) {
     if (identical(a, b)) return false;
@@ -141,20 +165,31 @@ class MetadataDiff {
     if (a.id != b.id ||
         a.name != b.name ||
         a.thumbnailUrl != b.thumbnailUrl ||
+        a.headerImageUrl != b.headerImageUrl ||
         a.description != b.description ||
         a.followers != b.followers ||
         a.monthlyListeners != b.monthlyListeners) {
       return true;
     }
 
-    if (hasSongListChanged(a.topSongs, b.topSongs)) return true;
+    if (a.galleryImages.length != b.galleryImages.length) return true;
+    for (int i = 0; i < a.galleryImages.length; i++) {
+      if (a.galleryImages[i] != b.galleryImages[i]) return true;
+    }
 
-    if (a.albums.length != b.albums.length) return true;
-    for (int i = 0; i < a.albums.length; i++) {
-      if (identical(a.albums[i], b.albums[i])) continue;
-      if (a.albums[i].id != b.albums[i].id ||
-          a.albums[i].title != b.albums[i].title ||
-          a.albums[i].thumbnailUrl != b.albums[i].thumbnailUrl) {
+    if (hasSongListChanged(a.topSongs, b.topSongs)) return true;
+    if (_hasSimpleAlbumListChanged(a.albums, b.albums)) return true;
+    if (_hasSimpleAlbumListChanged(a.singles, b.singles)) return true;
+    if (_hasSimpleAlbumListChanged(a.compilations, b.compilations)) return true;
+    if (_hasSimpleAlbumListChanged(a.appearsOn, b.appearsOn)) return true;
+
+    if (a.featuring.length != b.featuring.length) return true;
+    for (int i = 0; i < a.featuring.length; i++) {
+      if (identical(a.featuring[i], b.featuring[i])) continue;
+      if (a.featuring[i].id != b.featuring[i].id ||
+          a.featuring[i].title != b.featuring[i].title ||
+          a.featuring[i].thumbnailUrl != b.featuring[i].thumbnailUrl ||
+          a.featuring[i].description != b.featuring[i].description) {
         return true;
       }
     }

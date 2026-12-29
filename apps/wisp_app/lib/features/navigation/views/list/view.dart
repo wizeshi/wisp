@@ -1539,6 +1539,15 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     final recContext = _recommendationsViewContext;
     final songsList = _cachedSongsList;
     final datesAdded = _cachedDatesAdded;
+    final isAlbum = widget.type == SharedListType.album;
+    final albumReleaseDate = isAlbum ? _album?.releaseDate : null;
+    final albumReleaseDatePrecision = isAlbum
+        ? _album?.releaseDatePrecision
+        : null;
+    final albumLabel = isAlbum ? _album?.label : null;
+    final albumCopyrights = isAlbum
+        ? (_album?.copyrights ?? const <String>[])
+        : const <String>[];
     final scrollController =
         isDesktop ? _desktopScrollController : _mobileScrollController;
 
@@ -1555,6 +1564,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,
@@ -1602,6 +1615,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,
@@ -1646,6 +1663,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,
@@ -1693,6 +1714,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,
@@ -1741,6 +1766,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,
@@ -1788,6 +1817,10 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
                 imageUrl: imageUrl,
                 subtitleImageUrl: subtitleImageUrl,
                 description: description,
+                releaseDate: albumReleaseDate,
+                releaseDatePrecision: albumReleaseDatePrecision,
+                label: albumLabel,
+                copyrights: albumCopyrights,
                 totalTracks: total,
                 totalDurationSecs: totalDurationSecs,
                 isLiked: isLiked,

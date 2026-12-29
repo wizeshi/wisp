@@ -14,6 +14,8 @@ class AppRoutes {
   static const String settingsYouTubeEngines = '/settings/youtube-engines';
   static const String list = '/list';
   static const String artist = '/artist';
+  static const String show = '/show';
+  static const String episode = '/episode';
   static const String user = '/user';
   static const String dj = '/dj';
   static const String habits = '/habits';

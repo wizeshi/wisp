@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum LibraryView { all, playlists, albums, artists }
+enum LibraryView { all, playlists, albums, artists, podcasts }
 
 enum RightSidebarContent { library, connect }
 

@@ -2,7 +2,6 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import '../view.dart';
@@ -32,13 +31,18 @@ extension DesktopOriginalArtistStyle on ArtistDetailViewState {
     ];
     final metadataLine = statsParts.join(' • ');
 
-    final displayDescription = description.trim().isEmpty
-        ? 'No description available for this artist yet.'
-        : removeUselessSingleNewlines(description.trim());
+    final hasDiscography =
+        (currentArtist?.albums ?? []).isNotEmpty ||
+        (currentArtist?.singles ?? []).isNotEmpty ||
+        (currentArtist?.compilations ?? []).isNotEmpty;
+    final hasFeaturing = (currentArtist?.featuring ?? []).isNotEmpty;
+    final hasAppearsOn = (currentArtist?.appearsOn ?? []).isNotEmpty;
+    final hasGallery = (currentArtist?.galleryImages ?? []).isNotEmpty;
     final hasAbout =
         description.trim().isNotEmpty ||
         followers > 0 ||
-        (monthlyListeners ?? 0) > 0;
+        (monthlyListeners ?? 0) > 0 ||
+        hasGallery;
 
     return Stack(
       children: [
@@ -152,74 +156,19 @@ extension DesktopOriginalArtistStyle on ArtistDetailViewState {
                 ),
                 const SizedBox(height: 28),
               ],
-              if (currentArtist != null && currentArtist.albums.isNotEmpty) ...[
-                buildSpotifyAlbumsSection(isDesktop: true),
+              if (hasDiscography) ...[
+                buildDiscographySection(isDesktop: true, useGrid: false),
                 const SizedBox(height: 28),
               ],
-              if (hasAbout)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'About $name',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: buildParsedText(
-                              context,
-                              displayDescription,
-                              style: TextStyle(
-                                color: colors.textSecondary,
-                                fontSize: 15,
-                                height: 1.45,
-                              ),
-                              softWrap: true,
-                            ),
-                          ),
-                          const SizedBox(width: 24),
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (monthlyListeners != null &&
-                                    monthlyListeners > 0)
-                                  buildAboutStat(
-                                    'MONTHLY LISTENERS',
-                                    formatNumber(monthlyListeners),
-                                  ),
-                                buildAboutStat(
-                                  'FOLLOWERS',
-                                  formatNumber(followers),
-                                ),
-                                buildAboutStat(
-                                  'ALBUMS',
-                                  '${currentArtist?.albums.length ?? 0}',
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+              if (hasFeaturing) ...[
+                buildFeaturingSection(isDesktop: true),
+                const SizedBox(height: 28),
+              ],
+              if (hasAppearsOn) ...[
+                buildAppearsOnSection(isDesktop: true),
+                const SizedBox(height: 28),
+              ],
+              if (hasAbout) buildAboutSection(),
             ],
           ),
         ),

@@ -1,0 +1,719 @@
+// Copyright © 2026 wizeshi
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/services/audio/episode_progress_store.dart';
+import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/rows/episode_row.dart';
+
+class EpisodeView extends StatefulWidget {
+  final String id;
+  final String? source;
+
+  const EpisodeView({
+    super.key,
+    required this.id,
+    this.source,
+  });
+
+  @override
+  State<EpisodeView> createState() => _EpisodeViewState();
+}
+
+class _EpisodeViewState extends State<EpisodeView> {
+  GenericEpisode? _episode;
+  EpisodeTranscript? _transcript;
+  bool _isLoading = true;
+  bool _isLoadingTranscript = false;
+  bool _isSaved = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadEpisode());
+  }
+
+  @override
+  void didUpdateWidget(covariant EpisodeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id || oldWidget.source != widget.source) {
+      _transcript = null;
+      unawaited(_loadEpisode());
+    }
+  }
+
+  Future<void> _loadEpisode() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final metadata = context.read<MetadataManager>();
+      final ep = await metadata.getEpisodeInfo(
+        widget.id,
+        source: widget.source,
+        policy: MetadataFetchPolicy.refreshIfExpired,
+      );
+      if (ep.playedMs > 0 || ep.finished) {
+        EpisodeProgressStore.instance.learnFromServer(
+          ep.id,
+          ms: ep.playedMs,
+          done: ep.finished,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _episode = ep;
+        _isLoading = false;
+      });
+      unawaited(_refreshSavedState(ep));
+      final transcriptUrl = ep.transcriptUrl;
+      if (transcriptUrl != null && transcriptUrl.isNotEmpty) {
+        unawaited(_loadTranscript(ep.source, transcriptUrl));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _refreshSavedState(GenericEpisode ep) async {
+    try {
+      final metadata = context.read<MetadataManager>();
+      final savedMap = await metadata.checkEntitiesSaved(
+        ['spotify:episode:${ep.id}'],
+        source: ep.source,
+      );
+      final remote = savedMap['spotify:episode:${ep.id}'];
+      if (mounted && remote != null) {
+        setState(() => _isSaved = remote);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadTranscript(String source, String url) async {
+    setState(() => _isLoadingTranscript = true);
+    try {
+      final metadata = context.read<MetadataManager>();
+      final transcript = await metadata.getEpisodeTranscript(
+        url,
+        source: source,
+      );
+      if (!mounted) return;
+      setState(() {
+        _transcript = transcript;
+        _isLoadingTranscript = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoadingTranscript = false);
+    }
+  }
+
+  Future<void> _toggleSaved() async {
+    final ep = _episode;
+    if (ep == null) return;
+    final nextSaved = !_isSaved;
+    setState(() => _isSaved = nextSaved);
+    try {
+      final metadata = context.read<MetadataManager>();
+      if (nextSaved) {
+        await metadata.saveEpisode(ep.id, source: ep.source);
+      } else {
+        await metadata.unsaveEpisode(ep.id, source: ep.source);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaved = !nextSaved);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update saved state: $e')),
+      );
+    }
+  }
+
+  Future<void> _playOrToggle({int? seekToMs}) async {
+    final ep = _episode;
+    if (ep == null) return;
+    if (ep.isVideoOnly) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Video-only episodes are not supported for audio playback.'),
+        ),
+      );
+      return;
+    }
+    final coordinator = context.read<PlaybackCoordinator>();
+    final handler = context.read<WispAudioHandler>();
+    final isCurrent = handler.currentTrack?.id == ep.id;
+
+    if (seekToMs != null) {
+      if (isCurrent) {
+        await handler.seek(Duration(milliseconds: seekToMs));
+        if (!handler.isPlaying) {
+          await coordinator.play();
+        }
+        return;
+      }
+      await EpisodeProgressStore.instance.markDone(
+        ep.id,
+        false,
+        durationMs: ep.durationMs > 0 ? ep.durationMs : ep.durationSecs * 1000,
+      );
+      if (seekToMs >= EpisodeProgressStore.kEpisodeBegunMs) {
+        EpisodeProgressStore.instance.recordProgress(
+          ep.id,
+          seekToMs,
+          ep.durationMs > 0 ? ep.durationMs : ep.durationSecs * 1000,
+        );
+      }
+      await coordinator.setQueue(
+        [ep.toSong()],
+        startIndex: 0,
+        play: true,
+        playbackContext: PlaybackContext(
+          type: PlaybackContextType.show,
+          id: ep.showId,
+          name: ep.showName,
+          source: ep.source,
+        ),
+      );
+      return;
+    }
+
+    if (isCurrent) {
+      await (handler.isPlaying ? coordinator.pause() : coordinator.play());
+      return;
+    }
+
+    await coordinator.setQueue(
+      [ep.toSong()],
+      startIndex: 0,
+      play: true,
+      playbackContext: PlaybackContext(
+        type: PlaybackContextType.show,
+        id: ep.showId,
+        name: ep.showName,
+        source: ep.source,
+      ),
+    );
+  }
+
+  Future<void> _shareEpisode() async {
+    final ep = _episode;
+    if (ep == null) return;
+    final metadata = context.read<MetadataManager>();
+    final url = await metadata.getShareUrl(
+      type: 'episode',
+      id: ep.id,
+      source: ep.source,
+    );
+    if (url != null && url.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Episode link copied to clipboard')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final accent = Theme.of(context).colorScheme.primary;
+
+    if (_isLoading && _episode == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _episode == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.podcasts_rounded, size: 42, color: colors.textMuted),
+              const SizedBox(height: 12),
+              Text(
+                'Failed to load episode',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.textMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: _loadEpisode,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final ep = _episode!;
+    final dateText = formatEpisodeReleaseDate(ep.releaseDate);
+    final durationMs = ep.durationMs > 0 ? ep.durationMs : ep.durationSecs * 1000;
+    final durationText = formatEpisodeDuration(ep.durationSecs);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 160,
+                height: 160,
+                child: ArtworkThumbnail(
+                  source: ArtworkSource.fromUrl(ep.thumbnailUrl),
+                  size: ArtworkSize.large,
+                  fit: BoxFit.cover,
+                  placeholder: ColoredBox(
+                    color: colors.surfaceSubtle,
+                    child: Icon(
+                      Icons.podcasts_rounded,
+                      size: 52,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 24),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (ep.showName.isNotEmpty)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: ep.showId.isNotEmpty
+                          ? () => AppNavigation.instance.openShow(
+                                context,
+                                showId: ep.showId,
+                                source: ep.source,
+                              )
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          ep.showName,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  Text(
+                    ep.title,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                      height: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (ep.explicit)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.textMuted.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Text(
+                            'E',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      if (ep.isVideoOnly)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: colors.borderSubtle),
+                          ),
+                          child: Text(
+                            'Video only',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      Text(
+                        [
+                          if (dateText.isNotEmpty) dateText,
+                          if (durationText.isNotEmpty) durationText,
+                        ].join(' • '),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        ListenableBuilder(
+          listenable: EpisodeProgressStore.instance,
+          builder: (context, _) {
+            final store = EpisodeProgressStore.instance;
+            final entry = store.getEntry(ep.id);
+            final done = entry?.done ?? ep.finished;
+            final playedMs = entry?.ms ?? ep.playedMs;
+            final fraction = store.progressFraction(
+              ep.id,
+              durationMs: durationMs,
+              fallbackPlayedMs: ep.playedMs,
+              fallbackFinished: ep.finished,
+            );
+            final remainingSecs = durationMs > 0 && playedMs > 0 && !done
+                ? ((durationMs - playedMs).clamp(0, durationMs) ~/ 1000)
+                : 0;
+            final isPlaying = context.select<WispAudioHandler, bool>(
+              (h) => h.currentTrack?.id == ep.id && h.isPlaying,
+            );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: ep.isVideoOnly ? null : () => _playOrToggle(),
+                      icon: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                      label: Text(
+                        ep.isVideoOnly
+                            ? 'Video only'
+                            : (isPlaying
+                                ? 'Pause'
+                                : (playedMs >= EpisodeProgressStore.kEpisodeBegunMs &&
+                                        !done
+                                    ? 'Resume'
+                                    : 'Play')),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => store.markDone(
+                        ep.id,
+                        !done,
+                        durationMs: durationMs,
+                      ),
+                      icon: Icon(
+                        done
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 18,
+                      ),
+                      label: Text(done ? 'Played' : 'Mark played'),
+                    ),
+                    IconButton(
+                      tooltip: _isSaved ? 'Remove from library' : 'Save episode',
+                      onPressed: _toggleSaved,
+                      icon: Icon(
+                        _isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        color: _isSaved ? accent : colors.textSecondary,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Share episode',
+                      onPressed: _shareEpisode,
+                      icon: Icon(
+                        Icons.share_outlined,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (fraction > 0 && !done) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: fraction,
+                            minHeight: 4,
+                            backgroundColor: colors.borderSubtle,
+                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                          ),
+                        ),
+                      ),
+                      if (remainingSecs > 0) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          '${formatEpisodeDuration(remainingSecs)} left',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        if (ep.description.trim().isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Text(
+            'Episode Description',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final paragraph in ep.description.split('\n\n'))
+            if (paragraph.trim().isNotEmpty) ...[
+              Text(
+                paragraph.trim(),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: colors.textSecondary,
+                  height: 1.55,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+        ],
+        if (_isLoadingTranscript) ...[
+          const SizedBox(height: 24),
+          const Center(child: CircularProgressIndicator()),
+        ] else if (_transcript != null && _transcript!.segments.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Text(
+                'Transcript',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (_transcript!.byAuthor)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: colors.borderSubtle),
+                  ),
+                  child: Text(
+                    'Creator provided',
+                    style: TextStyle(fontSize: 11, color: colors.textMuted),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _TranscriptPanel(
+            episodeId: ep.id,
+            transcript: _transcript!,
+            onSeek: (startMs) => _playOrToggle(seekToMs: startMs),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TranscriptPanel extends StatelessWidget {
+  final String episodeId;
+  final EpisodeTranscript transcript;
+  final ValueChanged<int> onSeek;
+
+  const _TranscriptPanel({
+    required this.episodeId,
+    required this.transcript,
+    required this.onSeek,
+  });
+
+  int _activeIndex(int positionMs) {
+    final segments = transcript.segments;
+    var active = -1;
+    for (var i = 0; i < segments.length; i++) {
+      if (segments[i].isSpeaker) continue;
+      if (segments[i].startMs <= positionMs) {
+        active = i;
+      } else {
+        break;
+      }
+    }
+    return active;
+  }
+
+  static String _formatTimestamp(int ms) {
+    final totalSecs = (ms ~/ 1000).clamp(0, 86400 * 10);
+    final hours = totalSecs ~/ 3600;
+    final mins = (totalSecs % 3600) ~/ 60;
+    final secs = totalSecs % 60;
+    final mm = mins.toString().padLeft(hours > 0 ? 2 : 1, '0');
+    final ss = secs.toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$mm:$ss' : '$mm:$ss';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final handler = context.read<WispAudioHandler>();
+    final isCurrentEpisode = context.select<WispAudioHandler, bool>(
+      (h) => h.currentTrack?.id == episodeId,
+    );
+
+    return ValueListenableBuilder<Duration>(
+      valueListenable: handler.positionListenable,
+      builder: (context, pos, _) {
+        final activeIdx = isCurrentEpisode ? _activeIndex(pos.inMilliseconds) : -1;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.borderSubtle),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < transcript.segments.length; i++)
+                _buildSegment(
+                  context,
+                  transcript.segments[i],
+                  isActive: i == activeIdx,
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSegment(
+    BuildContext context,
+    TranscriptSegment segment, {
+    required bool isActive,
+  }) {
+    final colors = context.colors;
+    final accent = Theme.of(context).colorScheme.primary;
+    if (segment.isSpeaker) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Text(
+          segment.text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: accent,
+            letterSpacing: 0.3,
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: () => onSeek(segment.startMs),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        color: isActive ? accent.withValues(alpha: 0.14) : Colors.transparent,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 52,
+              child: Text(
+                _formatTimestamp(segment.startMs),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: isActive ? accent : colors.textMuted,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                segment.text,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: isActive ? colors.textPrimary : colors.textSecondary,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

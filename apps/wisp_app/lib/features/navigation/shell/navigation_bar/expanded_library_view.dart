@@ -23,6 +23,7 @@ import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/folder_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/cards/track_card.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
@@ -481,6 +482,8 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
                 _buildFilterPill(context, LibraryView.albums, 'Albums'),
                 const SizedBox(width: 8),
                 _buildFilterPill(context, LibraryView.artists, 'Artists'),
+                const SizedBox(width: 8),
+                _buildFilterPill(context, LibraryView.podcasts, 'Podcasts'),
               ],
             ),
           )
@@ -673,6 +676,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
           LibraryView.playlists => 'No playlists in your library',
           LibraryView.albums => 'No saved albums in your library',
           LibraryView.artists => 'No followed artists in your library',
+          LibraryView.podcasts => 'No saved podcasts in your library',
         };
       }
       return Center(
@@ -791,6 +795,14 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
           isPinned: item.isPinned,
         ),
       );
+    }
+
+    if (item is GenericShow) {
+      return ShowCard(show: item);
+    }
+
+    if (item is GenericSimpleShow) {
+      return ShowCard.fromSimpleShow(show: item);
     }
 
     if (item is GenericSong) {

@@ -20,7 +20,9 @@ enum SearchBestMatchKind {
   track,
   artist,
   album,
-  playlist;
+  playlist,
+  show,
+  episode;
 
   String toJson() => name;
 
@@ -38,6 +40,8 @@ class SearchBestMatch {
   final GenericSimpleArtist? artist;
   final GenericAlbum? album;
   final GenericPlaylist? playlist;
+  final GenericShow? show;
+  final GenericEpisode? episode;
 
   const SearchBestMatch._({
     required this.kind,
@@ -45,6 +49,8 @@ class SearchBestMatch {
     this.artist,
     this.album,
     this.playlist,
+    this.show,
+    this.episode,
   });
 
   const SearchBestMatch.track(GenericSong track)
@@ -59,12 +65,20 @@ class SearchBestMatch {
   const SearchBestMatch.playlist(GenericPlaylist playlist)
     : this._(kind: SearchBestMatchKind.playlist, playlist: playlist);
 
+  const SearchBestMatch.show(GenericShow show)
+    : this._(kind: SearchBestMatchKind.show, show: show);
+
+  const SearchBestMatch.episode(GenericEpisode episode)
+    : this._(kind: SearchBestMatchKind.episode, episode: episode);
+
   Map<String, dynamic> toJson() => {
     'kind': kind.toJson(),
     'track': track?.toJson(),
     'artist': artist?.toJson(),
     'album': album?.toJson(),
     'playlist': playlist?.toJson(),
+    if (show != null) 'show': show!.toJson(),
+    if (episode != null) 'episode': episode!.toJson(),
   };
 
   factory SearchBestMatch.fromJson(Map<String, dynamic> json) {
@@ -94,6 +108,22 @@ class SearchBestMatch {
           return SearchBestMatch.playlist(GenericPlaylist.fromJson(playlist));
         }
         break;
+      case SearchBestMatchKind.show:
+        final show = json['show'] as Map?;
+        if (show != null) {
+          return SearchBestMatch.show(
+            GenericShow.fromJson(show.cast<String, dynamic>()),
+          );
+        }
+        break;
+      case SearchBestMatchKind.episode:
+        final episode = json['episode'] as Map?;
+        if (episode != null) {
+          return SearchBestMatch.episode(
+            GenericEpisode.fromJson(episode.cast<String, dynamic>()),
+          );
+        }
+        break;
     }
     throw const FormatException('Invalid SearchBestMatch payload');
   }
@@ -104,6 +134,8 @@ class SearchResults {
   final List<GenericSimpleArtist> artists;
   final List<GenericAlbum> albums;
   final List<GenericPlaylist> playlists;
+  final List<GenericShow> shows;
+  final List<GenericEpisode> episodes;
   final SearchBestMatch? bestMatch;
 
   SearchResults({
@@ -111,6 +143,8 @@ class SearchResults {
     required this.artists,
     required this.albums,
     required this.playlists,
+    this.shows = const [],
+    this.episodes = const [],
     this.bestMatch,
   });
 
@@ -119,6 +153,9 @@ class SearchResults {
     'artists': artists.map((a) => a.toJson()).toList(),
     'albums': albums.map((a) => a.toJson()).toList(),
     'playlists': playlists.map((p) => p.toJson()).toList(),
+    if (shows.isNotEmpty) 'shows': shows.map((s) => s.toJson()).toList(),
+    if (episodes.isNotEmpty)
+      'episodes': episodes.map((e) => e.toJson()).toList(),
     'best_match': bestMatch?.toJson(),
   };
 
@@ -141,6 +178,14 @@ class SearchResults {
       playlists: (json['playlists'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(GenericPlaylist.fromJson)
+          .toList(),
+      shows: (json['shows'] as List? ?? const [])
+          .whereType<Map>()
+          .map((s) => GenericShow.fromJson(s.cast<String, dynamic>()))
+          .toList(),
+      episodes: (json['episodes'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => GenericEpisode.fromJson(e.cast<String, dynamic>()))
           .toList(),
       bestMatch: bestMatchJson == null
           ? (tracks.isNotEmpty ? SearchBestMatch.track(tracks.first) : null)
@@ -221,6 +266,7 @@ class GenericSimpleAlbum {
   final List<GenericSimpleArtist> artists;
   final String label;
   final DateTime releaseDate;
+  final String? albumType;
   final bool isPinned;
 
   GenericSimpleAlbum({
@@ -231,6 +277,7 @@ class GenericSimpleAlbum {
     required this.artists,
     required this.label,
     required this.releaseDate,
+    this.albumType,
     this.isPinned = false,
   });
 
@@ -242,6 +289,7 @@ class GenericSimpleAlbum {
     List<GenericSimpleArtist>? artists,
     String? label,
     DateTime? releaseDate,
+    String? albumType,
     bool? isPinned,
   }) {
     return GenericSimpleAlbum(
@@ -252,6 +300,7 @@ class GenericSimpleAlbum {
       artists: artists ?? this.artists,
       label: label ?? this.label,
       releaseDate: releaseDate ?? this.releaseDate,
+      albumType: albumType ?? this.albumType,
       isPinned: isPinned ?? this.isPinned,
     );
   }
@@ -264,6 +313,7 @@ class GenericSimpleAlbum {
     'artists': artists.map((a) => a.toJson()).toList(),
     'label': label,
     'release_date': releaseDate.toIso8601String(),
+    if (albumType != null) 'album_type': albumType,
     'is_pinned': isPinned,
   };
 
@@ -281,6 +331,7 @@ class GenericSimpleAlbum {
       releaseDate:
           DateTime.tryParse(json['release_date'] as String? ?? '') ??
           DateTime(1970),
+      albumType: json['album_type'] as String? ?? json['type'] as String?,
       isPinned: json['is_pinned'] as bool? ?? false,
     );
   }
@@ -326,6 +377,15 @@ class GenericSong {
   final String? narrationText;
   final String? directStreamUrl;
   final String? narrationAudioBase64;
+  final bool isEpisode;
+  final String? showId;
+  final String? showName;
+  final String? releaseDate;
+  final String? description;
+  final int playedMs;
+  final bool finished;
+  final bool isVideoOnly;
+  final String? transcriptUrl;
 
   GenericSong({
     required this.id,
@@ -341,6 +401,15 @@ class GenericSong {
     this.narrationText,
     this.directStreamUrl,
     this.narrationAudioBase64,
+    this.isEpisode = false,
+    this.showId,
+    this.showName,
+    this.releaseDate,
+    this.description,
+    this.playedMs = 0,
+    this.finished = false,
+    this.isVideoOnly = false,
+    this.transcriptUrl,
   });
 
   /// Returns the spoken narration caption when this is a DJ speech clip with
@@ -366,6 +435,15 @@ class GenericSong {
     String? narrationText,
     String? directStreamUrl,
     String? narrationAudioBase64,
+    bool? isEpisode,
+    String? showId,
+    String? showName,
+    String? releaseDate,
+    String? description,
+    int? playedMs,
+    bool? finished,
+    bool? isVideoOnly,
+    String? transcriptUrl,
   }) {
     return GenericSong(
       id: id ?? this.id,
@@ -382,6 +460,15 @@ class GenericSong {
       directStreamUrl: directStreamUrl ?? this.directStreamUrl,
       narrationAudioBase64:
           narrationAudioBase64 ?? this.narrationAudioBase64,
+      isEpisode: isEpisode ?? this.isEpisode,
+      showId: showId ?? this.showId,
+      showName: showName ?? this.showName,
+      releaseDate: releaseDate ?? this.releaseDate,
+      description: description ?? this.description,
+      playedMs: playedMs ?? this.playedMs,
+      finished: finished ?? this.finished,
+      isVideoOnly: isVideoOnly ?? this.isVideoOnly,
+      transcriptUrl: transcriptUrl ?? this.transcriptUrl,
     );
   }
 
@@ -400,10 +487,20 @@ class GenericSong {
     if (directStreamUrl != null) 'direct_stream_url': directStreamUrl,
     if (narrationAudioBase64 != null)
       'narration_audio_base64': narrationAudioBase64,
+    if (isEpisode) 'is_episode': true,
+    if (showId != null) 'show_id': showId,
+    if (showName != null) 'show_name': showName,
+    if (releaseDate != null) 'release_date': releaseDate,
+    if (description != null) 'description': description,
+    if (playedMs > 0) 'played_ms': playedMs,
+    if (finished) 'finished': true,
+    if (isVideoOnly) 'is_video_only': true,
+    if (transcriptUrl != null) 'transcript_url': transcriptUrl,
   };
 
   factory GenericSong.fromJson(Map<String, dynamic> json) {
     final isNarration = (json['is_narration'] ?? json['isNarration']) == true;
+    final isEpisode = (json['is_episode'] ?? json['isEpisode']) == true;
     return GenericSong(
       id: json['id'] as String,
       source: normalizeSource(json['source']),
@@ -432,6 +529,16 @@ class GenericSong {
       narrationAudioBase64:
           (json['narration_audio_base64'] ?? json['narrationAudioBase64'])
               ?.toString(),
+      isEpisode: isEpisode,
+      showId: (json['show_id'] ?? json['showId'])?.toString(),
+      showName: (json['show_name'] ?? json['showName'])?.toString(),
+      releaseDate: (json['release_date'] ?? json['releaseDate'])?.toString(),
+      description: json['description']?.toString(),
+      playedMs: ((json['played_ms'] ?? json['playedMs']) as num?)?.toInt() ?? 0,
+      finished: json['finished'] == true,
+      isVideoOnly: (json['is_video_only'] ?? json['isVideoOnly']) == true,
+      transcriptUrl: (json['transcript_url'] ?? json['transcriptUrl'])
+          ?.toString(),
     );
   }
 
@@ -455,6 +562,8 @@ class GenericAlbum {
   final List<GenericSimpleArtist> artists;
   final String label;
   final DateTime releaseDate;
+  final String? releaseDatePrecision;
+  final List<String> copyrights;
   final bool explicit;
   final List<GenericSong>? songs;
   final int durationSecs;
@@ -470,6 +579,8 @@ class GenericAlbum {
     required this.artists,
     required this.label,
     required this.releaseDate,
+    this.releaseDatePrecision,
+    this.copyrights = const [],
     required this.explicit,
     this.songs,
     required this.durationSecs,
@@ -486,6 +597,8 @@ class GenericAlbum {
     List<GenericSimpleArtist>? artists,
     String? label,
     DateTime? releaseDate,
+    String? releaseDatePrecision,
+    List<String>? copyrights,
     bool? explicit,
     List<GenericSong>? songs,
     int? durationSecs,
@@ -501,6 +614,8 @@ class GenericAlbum {
       artists: artists ?? this.artists,
       label: label ?? this.label,
       releaseDate: releaseDate ?? this.releaseDate,
+      releaseDatePrecision: releaseDatePrecision ?? this.releaseDatePrecision,
+      copyrights: copyrights ?? this.copyrights,
       explicit: explicit ?? this.explicit,
       songs: songs ?? this.songs,
       durationSecs: durationSecs ?? this.durationSecs,
@@ -518,6 +633,9 @@ class GenericAlbum {
     'artists': artists.map((a) => a.toJson()).toList(),
     'label': label,
     'release_date': releaseDate.toIso8601String(),
+    if (releaseDatePrecision != null)
+      'release_date_precision': releaseDatePrecision,
+    'copyrights': copyrights,
     'explicit': explicit,
     'songs': songs?.map((s) => s.toJson()).toList(),
     'duration_secs': durationSecs,
@@ -540,6 +658,11 @@ class GenericAlbum {
       releaseDate:
           DateTime.tryParse(json['release_date'] as String? ?? '') ??
           DateTime(1970),
+      releaseDatePrecision: json['release_date_precision'] as String?,
+      copyrights: (json['copyrights'] as List? ?? const [])
+          .whereType<String>()
+          .where((s) => s.trim().isNotEmpty)
+          .toList(),
       explicit: json['explicit'] as bool? ?? false,
       songs: json['songs'] != null
           ? (json['songs'] as List)
@@ -613,6 +736,7 @@ class GenericSimplePlaylist {
   final String source;
   final String title;
   final String? thumbnailUrl;
+  final String? description;
   final GenericSimpleUser? owner;
   final int? followerCount;
   final String? profileUrl;
@@ -622,6 +746,7 @@ class GenericSimplePlaylist {
     required this.source,
     required this.title,
     this.thumbnailUrl,
+    this.description,
     this.owner,
     this.followerCount,
     this.profileUrl,
@@ -632,6 +757,7 @@ class GenericSimplePlaylist {
     'source': source,
     'title': title,
     'thumbnail_url': thumbnailUrl,
+    if (description != null) 'description': description,
     'owner': owner?.toJson(),
     'follower_count': followerCount,
     'profile_url': profileUrl,
@@ -643,6 +769,7 @@ class GenericSimplePlaylist {
       source: normalizeSource(json['source']),
       title: json['title'] as String,
       thumbnailUrl: json['thumbnail_url'] as String?,
+      description: json['description'] as String?,
       owner: json['owner'] != null
           ? GenericSimpleUser.fromJson(json['owner'] as Map<String, dynamic>)
           : null,
@@ -656,6 +783,7 @@ class GenericSimplePlaylist {
       id: id,
       source: source,
       title: title,
+      description: description ?? '',
       thumbnailUrl: thumbnailUrl ?? '',
       author: owner ?? GenericSimpleUser(id: '', source: source, displayName: ''),
       songs: null,
@@ -672,6 +800,7 @@ class GenericSimplePlaylist {
           source == other.source &&
           title == other.title &&
           thumbnailUrl == other.thumbnailUrl &&
+          description == other.description &&
           owner == other.owner &&
           followerCount == other.followerCount &&
           profileUrl == other.profileUrl;
@@ -682,6 +811,7 @@ class GenericSimplePlaylist {
       source.hashCode ^
       title.hashCode ^
       thumbnailUrl.hashCode ^
+      description.hashCode ^
       owner.hashCode ^
       followerCount.hashCode ^
       profileUrl.hashCode;
@@ -948,10 +1078,16 @@ class GenericArtist {
   final String name;
   final String? description;
   final String thumbnailUrl;
+  final String? headerImageUrl;
+  final List<String> galleryImages;
   final int followers;
   final int? monthlyListeners;
   final List<GenericSong> topSongs;
   final List<GenericSimpleAlbum> albums;
+  final List<GenericSimpleAlbum> singles;
+  final List<GenericSimpleAlbum> compilations;
+  final List<GenericSimplePlaylist> featuring;
+  final List<GenericSimpleAlbum> appearsOn;
   final bool isPinned;
 
   GenericArtist({
@@ -959,9 +1095,15 @@ class GenericArtist {
     required this.source,
     required this.name,
     required this.thumbnailUrl,
+    this.headerImageUrl,
+    this.galleryImages = const [],
     required this.followers,
     required this.topSongs,
     required this.albums,
+    this.singles = const [],
+    this.compilations = const [],
+    this.featuring = const [],
+    this.appearsOn = const [],
     this.description,
     this.monthlyListeners,
     this.isPinned = false,
@@ -973,10 +1115,16 @@ class GenericArtist {
     String? name,
     String? description,
     String? thumbnailUrl,
+    String? headerImageUrl,
+    List<String>? galleryImages,
     int? followers,
     int? monthlyListeners,
     List<GenericSong>? topSongs,
     List<GenericSimpleAlbum>? albums,
+    List<GenericSimpleAlbum>? singles,
+    List<GenericSimpleAlbum>? compilations,
+    List<GenericSimplePlaylist>? featuring,
+    List<GenericSimpleAlbum>? appearsOn,
     bool? isPinned,
   }) {
     return GenericArtist(
@@ -985,10 +1133,16 @@ class GenericArtist {
       name: name ?? this.name,
       description: description ?? this.description,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      headerImageUrl: headerImageUrl ?? this.headerImageUrl,
+      galleryImages: galleryImages ?? this.galleryImages,
       followers: followers ?? this.followers,
       monthlyListeners: monthlyListeners ?? this.monthlyListeners,
       topSongs: topSongs ?? this.topSongs,
       albums: albums ?? this.albums,
+      singles: singles ?? this.singles,
+      compilations: compilations ?? this.compilations,
+      featuring: featuring ?? this.featuring,
+      appearsOn: appearsOn ?? this.appearsOn,
       isPinned: isPinned ?? this.isPinned,
     );
   }
@@ -998,9 +1152,15 @@ class GenericArtist {
     'source': source,
     'name': name,
     'thumbnail_url': thumbnailUrl,
+    if (headerImageUrl != null) 'header_image_url': headerImageUrl,
+    'gallery_images': galleryImages,
     'monthly_listeners': monthlyListeners,
     'top_songs': topSongs.map((s) => s.toJson()).toList(),
     'albums': albums.map((a) => a.toJson()).toList(),
+    'singles': singles.map((a) => a.toJson()).toList(),
+    'compilations': compilations.map((a) => a.toJson()).toList(),
+    'featuring': featuring.map((p) => p.toJson()).toList(),
+    'appears_on': appearsOn.map((a) => a.toJson()).toList(),
     'description': description,
     'followers': followers,
     'is_pinned': isPinned,
@@ -1012,6 +1172,11 @@ class GenericArtist {
       source: normalizeSource(json['source']),
       name: json['name'] as String,
       thumbnailUrl: json['thumbnail_url'] as String? ?? '',
+      headerImageUrl: json['header_image_url'] as String?,
+      galleryImages: (json['gallery_images'] as List? ?? const [])
+          .whereType<String>()
+          .where((s) => s.isNotEmpty)
+          .toList(),
       monthlyListeners: json['monthly_listeners'] as int?,
       followers: (json['followers'] as num?)?.toInt() ?? 0,
       topSongs: (json['top_songs'] as List? ?? const [])
@@ -1019,6 +1184,22 @@ class GenericArtist {
           .map(GenericSong.fromJson)
           .toList(),
       albums: (json['albums'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleAlbum.fromJson)
+          .toList(),
+      singles: (json['singles'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleAlbum.fromJson)
+          .toList(),
+      compilations: (json['compilations'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimpleAlbum.fromJson)
+          .toList(),
+      featuring: (json['featuring'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GenericSimplePlaylist.fromJson)
+          .toList(),
+      appearsOn: (json['appears_on'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(GenericSimpleAlbum.fromJson)
           .toList(),
@@ -1292,6 +1473,7 @@ class GenericLibrary {
   final List<GenericAlbum> saved_albums;
   final List<GenericPlaylist> saved_playlists;
   final List<GenericArtist> saved_artists;
+  final List<GenericShow> saved_shows;
 
   final List<dynamic>? all_organized;
   final Map<String, String>? folderAssignments;
@@ -1300,6 +1482,7 @@ class GenericLibrary {
     required this.saved_albums,
     required this.saved_playlists,
     required this.saved_artists,
+    this.saved_shows = const [],
     this.all_organized,
     this.folderAssignments,
   });
@@ -1308,6 +1491,7 @@ class GenericLibrary {
     'saved_albums': saved_albums.map((a) => a.toJson()).toList(),
     'saved_playlists': saved_playlists.map((p) => p.toJson()).toList(),
     'saved_artists': saved_artists.map((a) => a.toJson()).toList(),
+    'saved_shows': saved_shows.map((s) => s.toJson()).toList(),
     'all_organized': all_organized?.map(_serializeLibraryItem).toList(),
     'folderAssignments': folderAssignments,
   };
@@ -1321,6 +1505,15 @@ class GenericLibrary {
     }
     if (item is GenericArtist) {
       return {'__wispType': 'GenericArtist', 'data': item.toJson()};
+    }
+    if (item is GenericShow) {
+      return {'__wispType': 'GenericShow', 'data': item.toJson()};
+    }
+    if (item is GenericSimpleShow) {
+      return {'__wispType': 'GenericSimpleShow', 'data': item.toJson()};
+    }
+    if (item is GenericEpisode) {
+      return {'__wispType': 'GenericEpisode', 'data': item.toJson()};
     }
     if (item is GenericSimpleAlbum) {
       return {'__wispType': 'GenericSimpleAlbum', 'data': item.toJson()};
@@ -1346,6 +1539,12 @@ class GenericLibrary {
           return GenericPlaylist.fromJson(data);
         case 'GenericArtist':
           return GenericArtist.fromJson(data);
+        case 'GenericShow':
+          return GenericShow.fromJson(data);
+        case 'GenericSimpleShow':
+          return GenericSimpleShow.fromJson(data);
+        case 'GenericEpisode':
+          return GenericEpisode.fromJson(data);
         case 'GenericSimpleAlbum':
           return GenericSimpleAlbum.fromJson(data);
         case 'GenericSimpleArtist':
@@ -1365,6 +1564,9 @@ class GenericLibrary {
     if (item.containsKey('artists') && item.containsKey('title')) {
       return GenericSimpleAlbum.fromJson(item);
     }
+    if (item.containsKey('publisher') && item.containsKey('title')) {
+      return GenericShow.fromJson(item);
+    }
     if (item.containsKey('name') && !item.containsKey('title')) {
       return GenericSimpleArtist.fromJson(item);
     }
@@ -1381,6 +1583,10 @@ class GenericLibrary {
           .toList(),
       saved_artists: (json['saved_artists'] as List)
           .map((a) => GenericArtist.fromJson(a as Map<String, dynamic>))
+          .toList(),
+      saved_shows: (json['saved_shows'] as List? ?? const [])
+          .whereType<Map>()
+          .map((s) => GenericShow.fromJson(s.cast<String, dynamic>()))
           .toList(),
       all_organized: (json['all_organized'] as List?)
           ?.map(_deserializeLibraryItem)
@@ -1405,6 +1611,9 @@ class GenericHome {
           if (item is GenericPlaylist) return {'__wispType': 'GenericPlaylist', 'data': item.toJson()};
           if (item is GenericAlbum) return {'__wispType': 'GenericAlbum', 'data': item.toJson()};
           if (item is GenericArtist) return {'__wispType': 'GenericArtist', 'data': item.toJson()};
+          if (item is GenericShow) return {'__wispType': 'GenericShow', 'data': item.toJson()};
+          if (item is GenericSimpleShow) return {'__wispType': 'GenericSimpleShow', 'data': item.toJson()};
+          if (item is GenericEpisode) return {'__wispType': 'GenericEpisode', 'data': item.toJson()};
           if (item is GenericSimpleArtist) return {'__wispType': 'GenericSimpleArtist', 'data': item.toJson()};
           if (item is GenericSong) return {'__wispType': 'GenericSong', 'data': item.toJson()};
           return item;
@@ -1426,6 +1635,12 @@ class GenericHome {
           return GenericPlaylist.fromJson(data);
         case 'GenericArtist':
           return GenericArtist.fromJson(data);
+        case 'GenericShow':
+          return GenericShow.fromJson(data);
+        case 'GenericSimpleShow':
+          return GenericSimpleShow.fromJson(data);
+        case 'GenericEpisode':
+          return GenericEpisode.fromJson(data);
         case 'GenericSimpleArtist':
           return GenericSimpleArtist.fromJson(data);
         case 'GenericSong':
@@ -1446,6 +1661,15 @@ class GenericHome {
         case 'Artist':
         case 'ArtistResponseWrapper':
           return GenericSimpleArtist.fromJson(map);
+        case 'Podcast':
+        case 'Audiobook':
+        case 'Show':
+        case 'PodcastResponseWrapper':
+          return GenericShow.fromJson(map);
+        case 'Episode':
+        case 'Chapter':
+        case 'EpisodeResponseWrapper':
+          return GenericEpisode.fromJson(map);
         case 'Track':
         case 'TrackResponseWrapper':
           return GenericSong.fromJson(map);
@@ -1465,6 +1689,463 @@ class GenericHome {
               : const <dynamic>[],
         ),
       ),
+    );
+  }
+}
+
+class GenericShowTopic {
+  final String title;
+  final String uri;
+
+  const GenericShowTopic({required this.title, this.uri = ''});
+
+  Map<String, dynamic> toJson() => {'title': title, 'uri': uri};
+
+  factory GenericShowTopic.fromJson(Map<String, dynamic> json) =>
+      GenericShowTopic(
+        title: json['title']?.toString() ?? '',
+        uri: json['uri']?.toString() ?? '',
+      );
+}
+
+class GenericSimpleShow {
+  final String id;
+  final String source;
+  final String title;
+  final String publisher;
+  final String thumbnailUrl;
+  final bool isAudiobook;
+
+  const GenericSimpleShow({
+    required this.id,
+    required this.source,
+    required this.title,
+    this.publisher = '',
+    this.thumbnailUrl = '',
+    this.isAudiobook = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'title': title,
+    'publisher': publisher,
+    'thumbnail_url': thumbnailUrl,
+    'is_audiobook': isAudiobook,
+  };
+
+  factory GenericSimpleShow.fromJson(Map<String, dynamic> json) {
+    return GenericSimpleShow(
+      id: json['id']?.toString() ?? '',
+      source: normalizeSource(json['source'], fallback: 'spotify'),
+      title: (json['title'] ?? json['name'])?.toString() ?? '',
+      publisher: json['publisher']?.toString() ?? '',
+      thumbnailUrl:
+          (json['thumbnail_url'] ?? json['thumbnailUrl'])?.toString() ?? '',
+      isAudiobook: (json['is_audiobook'] ?? json['isAudiobook']) == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GenericSimpleShow &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          source == other.source;
+
+  @override
+  int get hashCode => id.hashCode ^ source.hashCode;
+}
+
+class GenericShow {
+  final String id;
+  final String source;
+  final String title;
+  final String publisher;
+  final String description;
+  final String thumbnailUrl;
+  final String mediaType;
+  final bool playable;
+  final bool isAudiobook;
+  final bool isPodcast;
+  final double? ratingAverage;
+  final int? ratingCount;
+  final List<GenericShowTopic> topics;
+  final GenericEpisode? trailer;
+  final bool isPinned;
+
+  const GenericShow({
+    required this.id,
+    required this.source,
+    required this.title,
+    this.publisher = '',
+    this.description = '',
+    this.thumbnailUrl = '',
+    this.mediaType = '',
+    this.playable = true,
+    this.isAudiobook = false,
+    this.isPodcast = true,
+    this.ratingAverage,
+    this.ratingCount,
+    this.topics = const [],
+    this.trailer,
+    this.isPinned = false,
+  });
+
+  GenericSimpleShow toSimple() => GenericSimpleShow(
+    id: id,
+    source: source,
+    title: title,
+    publisher: publisher,
+    thumbnailUrl: thumbnailUrl,
+    isAudiobook: isAudiobook,
+  );
+
+  GenericShow copyWith({
+    String? id,
+    String? source,
+    String? title,
+    String? publisher,
+    String? description,
+    String? thumbnailUrl,
+    String? mediaType,
+    bool? playable,
+    bool? isAudiobook,
+    bool? isPodcast,
+    double? ratingAverage,
+    int? ratingCount,
+    List<GenericShowTopic>? topics,
+    GenericEpisode? trailer,
+    bool? isPinned,
+  }) {
+    return GenericShow(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      title: title ?? this.title,
+      publisher: publisher ?? this.publisher,
+      description: description ?? this.description,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      mediaType: mediaType ?? this.mediaType,
+      playable: playable ?? this.playable,
+      isAudiobook: isAudiobook ?? this.isAudiobook,
+      isPodcast: isPodcast ?? this.isPodcast,
+      ratingAverage: ratingAverage ?? this.ratingAverage,
+      ratingCount: ratingCount ?? this.ratingCount,
+      topics: topics ?? this.topics,
+      trailer: trailer ?? this.trailer,
+      isPinned: isPinned ?? this.isPinned,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'title': title,
+    'publisher': publisher,
+    'description': description,
+    'thumbnail_url': thumbnailUrl,
+    'media_type': mediaType,
+    'playable': playable,
+    'is_audiobook': isAudiobook,
+    'is_podcast': isPodcast,
+    if (ratingAverage != null) 'rating_average': ratingAverage,
+    if (ratingCount != null) 'rating_count': ratingCount,
+    if (topics.isNotEmpty) 'topics': topics.map((t) => t.toJson()).toList(),
+    if (trailer != null) 'trailer': trailer!.toJson(),
+    if (isPinned) 'is_pinned': true,
+  };
+
+  factory GenericShow.fromJson(Map<String, dynamic> json) {
+    final isAudiobook = (json['is_audiobook'] ?? json['isAudiobook']) == true;
+    final rawTopics = json['topics'];
+    final topics = rawTopics is List
+        ? rawTopics
+            .whereType<Map>()
+            .map((t) => GenericShowTopic.fromJson(t.cast<String, dynamic>()))
+            .where((t) => t.title.isNotEmpty)
+            .toList()
+        : const <GenericShowTopic>[];
+    final rawTrailer = json['trailer'];
+    return GenericShow(
+      id: json['id']?.toString() ?? '',
+      source: normalizeSource(json['source'], fallback: 'spotify'),
+      title: (json['title'] ?? json['name'])?.toString() ?? '',
+      publisher: json['publisher']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      thumbnailUrl:
+          (json['thumbnail_url'] ?? json['thumbnailUrl'])?.toString() ?? '',
+      mediaType: (json['media_type'] ?? json['mediaType'])?.toString() ?? '',
+      playable: json['playable'] != false,
+      isAudiobook: isAudiobook,
+      isPodcast: json['is_podcast'] is bool
+          ? json['is_podcast'] as bool
+          : !isAudiobook,
+      ratingAverage: ((json['rating_average'] ?? json['ratingAverage']) as num?)
+          ?.toDouble(),
+      ratingCount: ((json['rating_count'] ?? json['ratingCount']) as num?)
+          ?.toInt(),
+      topics: topics,
+      trailer: rawTrailer is Map
+          ? GenericEpisode.fromJson(rawTrailer.cast<String, dynamic>())
+          : null,
+      isPinned: (json['is_pinned'] ?? json['isPinned']) == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GenericShow &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          source == other.source;
+
+  @override
+  int get hashCode => id.hashCode ^ source.hashCode;
+}
+
+class GenericEpisode {
+  final String id;
+  final String source;
+  final String title;
+  final String showId;
+  final String showName;
+  final String publisher;
+  final String description;
+  final String thumbnailUrl;
+  final int durationSecs;
+  final int durationMs;
+  final String? releaseDate;
+  final bool explicit;
+  final bool playable;
+  final List<String> mediaTypes;
+  final bool isVideo;
+  final bool isVideoOnly;
+  final String? transcriptUrl;
+  final int playedMs;
+  final bool finished;
+
+  const GenericEpisode({
+    required this.id,
+    required this.source,
+    required this.title,
+    required this.showId,
+    required this.showName,
+    this.publisher = '',
+    this.description = '',
+    this.thumbnailUrl = '',
+    this.durationSecs = 0,
+    this.durationMs = 0,
+    this.releaseDate,
+    this.explicit = false,
+    this.playable = true,
+    this.mediaTypes = const [],
+    this.isVideo = false,
+    this.isVideoOnly = false,
+    this.transcriptUrl,
+    this.playedMs = 0,
+    this.finished = false,
+  });
+
+  /// Converts this episode into a playable [GenericSong] mirroring rustify's `Episode::as_track()`.
+  GenericSong toSong() {
+    final effectiveDurationSecs =
+        durationSecs > 0 ? durationSecs : (durationMs ~/ 1000);
+    final artistLabel = showName.isNotEmpty ? showName : publisher;
+    return GenericSong(
+      id: id,
+      source: source,
+      title: title,
+      artists: [
+        if (artistLabel.isNotEmpty)
+          GenericSimpleArtist(
+            id: showId,
+            source: source,
+            name: artistLabel,
+            thumbnailUrl: thumbnailUrl,
+          ),
+      ],
+      thumbnailUrl: thumbnailUrl,
+      explicit: explicit,
+      durationSecs: effectiveDurationSecs,
+      isEpisode: true,
+      showId: showId.isNotEmpty ? showId : null,
+      showName: showName.isNotEmpty ? showName : null,
+      releaseDate: releaseDate,
+      description: description.isNotEmpty ? description : null,
+      playedMs: playedMs,
+      finished: finished,
+      isVideoOnly: isVideoOnly,
+      transcriptUrl: transcriptUrl,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'title': title,
+    'show_id': showId,
+    'show_name': showName,
+    'publisher': publisher,
+    'description': description,
+    'thumbnail_url': thumbnailUrl,
+    'duration_secs': durationSecs,
+    'duration_ms': durationMs > 0 ? durationMs : durationSecs * 1000,
+    if (releaseDate != null) 'release_date': releaseDate,
+    'explicit': explicit,
+    'playable': playable,
+    if (mediaTypes.isNotEmpty) 'media_types': mediaTypes,
+    if (isVideo) 'is_video': true,
+    if (isVideoOnly) 'is_video_only': true,
+    if (transcriptUrl != null) 'transcript_url': transcriptUrl,
+    if (playedMs > 0) 'played_ms': playedMs,
+    if (finished) 'finished': true,
+  };
+
+  factory GenericEpisode.fromJson(Map<String, dynamic> json) {
+    final durationMs =
+        ((json['duration_ms'] ?? json['durationMs']) as num?)?.toInt() ?? 0;
+    final durationSecs =
+        ((json['duration_secs'] ?? json['durationSecs']) as num?)?.toInt() ??
+        (durationMs ~/ 1000);
+    final rawMediaTypes = json['media_types'] ?? json['mediaTypes'];
+    final mediaTypes = rawMediaTypes is List
+        ? rawMediaTypes.map((e) => e.toString()).toList()
+        : const <String>[];
+    final isVideo = (json['is_video'] ?? json['isVideo']) == true ||
+        mediaTypes.any((m) => m.toUpperCase() == 'VIDEO');
+    final isVideoOnly = (json['is_video_only'] ?? json['isVideoOnly']) == true ||
+        (isVideo && !mediaTypes.any((m) => m.toUpperCase() == 'AUDIO'));
+    return GenericEpisode(
+      id: json['id']?.toString() ?? '',
+      source: normalizeSource(json['source'], fallback: 'spotify'),
+      title: (json['title'] ?? json['name'])?.toString() ?? '',
+      showId: (json['show_id'] ?? json['showId'])?.toString() ?? '',
+      showName: (json['show_name'] ?? json['showName'])?.toString() ?? '',
+      publisher: json['publisher']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      thumbnailUrl:
+          (json['thumbnail_url'] ?? json['thumbnailUrl'])?.toString() ?? '',
+      durationSecs: durationSecs,
+      durationMs: durationMs > 0 ? durationMs : durationSecs * 1000,
+      releaseDate: (json['release_date'] ?? json['releaseDate'])?.toString(),
+      explicit: json['explicit'] == true,
+      playable: json['playable'] != false,
+      mediaTypes: mediaTypes,
+      isVideo: isVideo,
+      isVideoOnly: isVideoOnly,
+      transcriptUrl: (json['transcript_url'] ?? json['transcriptUrl'])
+          ?.toString(),
+      playedMs: ((json['played_ms'] ?? json['playedMs']) as num?)?.toInt() ?? 0,
+      finished: json['finished'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GenericEpisode &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          source == other.source;
+
+  @override
+  int get hashCode => id.hashCode ^ source.hashCode;
+}
+
+class GenericShowPage {
+  final GenericShow show;
+  final List<GenericEpisode> episodes;
+  final int totalEpisodes;
+  final int? nextOffset;
+
+  const GenericShowPage({
+    required this.show,
+    required this.episodes,
+    required this.totalEpisodes,
+    this.nextOffset,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'show': show.toJson(),
+    'episodes': episodes.map((e) => e.toJson()).toList(),
+    'total_episodes': totalEpisodes,
+    if (nextOffset != null) 'next_offset': nextOffset,
+  };
+
+  factory GenericShowPage.fromJson(Map<String, dynamic> json) {
+    final showJson = json['show'] is Map
+        ? (json['show'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final rawEpisodes = json['episodes'];
+    return GenericShowPage(
+      show: GenericShow.fromJson(showJson),
+      episodes: rawEpisodes is List
+          ? rawEpisodes
+              .whereType<Map>()
+              .map((e) => GenericEpisode.fromJson(e.cast<String, dynamic>()))
+              .toList()
+          : const [],
+      totalEpisodes:
+          ((json['total_episodes'] ?? json['totalEpisodes']) as num?)?.toInt() ??
+          0,
+      nextOffset: ((json['next_offset'] ?? json['nextOffset']) as num?)?.toInt(),
+    );
+  }
+}
+
+class TranscriptSegment {
+  final int startMs;
+  final String text;
+  final bool isSpeaker;
+
+  const TranscriptSegment({
+    required this.startMs,
+    required this.text,
+    this.isSpeaker = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'start_ms': startMs,
+    'text': text,
+    if (isSpeaker) 'is_speaker': true,
+  };
+
+  factory TranscriptSegment.fromJson(Map<String, dynamic> json) {
+    return TranscriptSegment(
+      startMs: ((json['start_ms'] ?? json['startMs']) as num?)?.toInt() ?? 0,
+      text: json['text']?.toString() ?? '',
+      isSpeaker: (json['is_speaker'] ?? json['isSpeaker']) == true,
+    );
+  }
+}
+
+class EpisodeTranscript {
+  final bool byAuthor;
+  final List<TranscriptSegment> segments;
+
+  const EpisodeTranscript({
+    this.byAuthor = false,
+    this.segments = const [],
+  });
+
+  Map<String, dynamic> toJson() => {
+    'by_author': byAuthor,
+    'segments': segments.map((s) => s.toJson()).toList(),
+  };
+
+  factory EpisodeTranscript.fromJson(Map<String, dynamic> json) {
+    final rawSegments = json['segments'];
+    return EpisodeTranscript(
+      byAuthor: (json['by_author'] ?? json['byAuthor']) == true,
+      segments: rawSegments is List
+          ? rawSegments
+              .whereType<Map>()
+              .map((s) => TranscriptSegment.fromJson(s.cast<String, dynamic>()))
+              .where((s) => s.text.isNotEmpty)
+              .toList()
+          : const [],
     );
   }
 }

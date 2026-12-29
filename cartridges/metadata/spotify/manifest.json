@@ -17,7 +17,8 @@
     "playlist_management",
     "recommendations",
     "user_profile",
-    "dj"
+    "dj",
+    "podcasts"
   ],
   "priority": 100,
   "homepage": "https://spotify.com"

@@ -193,6 +193,9 @@ class AudioSourceManager extends ChangeNotifier {
           final supportsIsrcSearch = manifestJson['supportsIsrcSearch'] is bool
               ? manifestJson['supportsIsrcSearch'] as bool
               : true;
+          final supportsEpisodes = manifestJson['supportsEpisodes'] is bool
+              ? manifestJson['supportsEpisodes'] as bool
+              : false;
 
           final scriptFile = File(p.join(folder.path, entryName));
           if (!await scriptFile.exists()) continue;
@@ -242,6 +245,7 @@ class AudioSourceManager extends ChangeNotifier {
             description: description,
             priority: priority,
             supportsIsrcSearch: supportsIsrcSearch,
+            supportsEpisodes: supportsEpisodes,
             supportedQualities: qualities,
             serviceId: service,
             allowedServices: allowedServices,

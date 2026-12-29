@@ -10,7 +10,8 @@ enum MetadataCapability {
   playlistManagement('playlist_management'),
   recommendations('recommendations'),
   userProfile('user_profile'),
-  dj('dj');
+  dj('dj'),
+  podcasts('podcasts');
 
   final String id;
   const MetadataCapability(this.id);

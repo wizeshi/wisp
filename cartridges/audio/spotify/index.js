@@ -433,15 +433,21 @@ async function searchAudio(query) {
 
     // Direct match optimization when metadata already originates from Spotify
     if (query.metadataSource === 'spotify' && query.trackId) {
+      const isEpisode = String(query.mediaType || '').toLowerCase() === 'episode' ||
+        String(query.trackId).startsWith('spotify:episode:');
+      const rawId = String(query.trackId).trim();
+      const mediaId = isEpisode
+        ? (rawId.startsWith('spotify:episode:') ? rawId : ('spotify:episode:' + (rawId.includes(':') ? rawId.split(':').pop() : rawId)))
+        : rawId;
       return [{
-        mediaId: query.trackId,
+        mediaId: mediaId,
         cartridgeId: 'spotify',
         title: query.title || '',
         artist: query.artist || (Array.isArray(query.artists) ? query.artists.join(', ') : ''),
         album: query.album || null,
         duration: query.durationSecs || 0,
         thumbnailUrl: null,
-        qualityLabel: qualityLabel,
+        qualityLabel: isEpisode ? (session.isPremium ? '160–320 kbps (Podcast)' : '96 kbps Ogg (Podcast)') : qualityLabel,
         score: 1.0
       }];
     }
@@ -889,18 +895,29 @@ async function getStreamUrl(mediaId, options = {}) {
     }
 
     const rawId = String(mediaId || '').trim();
-    const requestedUri = rawId.startsWith('spotify:') ? rawId : ('spotify:track:' + rawId);
+    const isEpisode = rawId.startsWith('spotify:episode:') ||
+      String(options.mediaType || '').toLowerCase() === 'episode';
+    const requestedUri = rawId.startsWith('spotify:')
+      ? rawId
+      : (isEpisode ? ('spotify:episode:' + rawId) : ('spotify:track:' + rawId));
     const preferredQuality = options.preferredQuality || 'auto';
     const sessionRef = { current: session };
 
-    // 1. Track relinking (prefer AUDIO over paired music VIDEO versions)
-    const primaryUri = await resolveTrackUri(requestedUri);
+    // 1. Track relinking (prefer AUDIO over paired music VIDEO versions; skip for episodes)
+    const primaryUri = isEpisode ? requestedUri : await resolveTrackUri(requestedUri);
 
-    // 2. Acquire PlayPlay v5 license (with canonical relisted-ID + alternative-release fallback on 403)
+    // 2. Acquire PlayPlay v5 license (with canonical relisted-ID + alternative-release fallback on 403 for tracks)
     let resolved;
     try {
       resolved = await resolveRelease(primaryUri, preferredQuality, sessionRef);
     } catch (primaryErr) {
+      if (isEpisode) {
+        const msg = String(primaryErr && primaryErr.message || primaryErr || '');
+        if (msg.indexOf('No supported Spotify audio format') !== -1 || msg.indexOf('missing field') !== -1) {
+          throw new Error('Video-only episodes are not yet supported for audio playback.');
+        }
+        throw primaryErr;
+      }
       if (!primaryErr || primaryErr.status !== 403) throw primaryErr;
       const sourceMeta = await fetchTrackMetadataKind10(primaryUri);
       const fallbackUris = [];

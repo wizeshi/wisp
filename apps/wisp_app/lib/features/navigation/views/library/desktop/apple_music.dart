@@ -86,6 +86,8 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
                       buildSegment(LibraryView.albums, 'Albums'),
                       const SizedBox(width: 8),
                       buildSegment(LibraryView.artists, 'Artists'),
+                      const SizedBox(width: 8),
+                      buildSegment(LibraryView.podcasts, 'Podcasts'),
                     ],
                   ),
                 ),

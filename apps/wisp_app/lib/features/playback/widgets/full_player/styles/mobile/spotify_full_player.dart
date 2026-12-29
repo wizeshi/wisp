@@ -143,7 +143,10 @@ class _SpotifyMobileFullScreenPlayerState
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
+    if (!canUseCanvas ||
+        currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return null;
     }
     final trackId = currentTrack.id;
@@ -468,7 +471,9 @@ class _SpotifyMobileFullScreenPlayerState
     LyricsCartridge lyricsCartridge,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null || currentTrack.isNarration) {
+    if (currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return const SizedBox.shrink();
     }
 
@@ -651,7 +656,9 @@ class _SpotifyMobileFullScreenPlayerState
     Color? btnColor,
   ) {
     final currentTrack = player.currentTrack;
-    if (currentTrack == null || currentTrack.isNarration) {
+    if (currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return const SizedBox.shrink();
     }
 
@@ -1743,24 +1750,34 @@ class _SpotifySingleLineLyricsGateState
               width: double.infinity,
               height: 19,
             )
-          : WordFillLyricsLine(
+          : SizedBox(
               key: ValueKey<String>(
                 '${line.startTimeMs}_${line.content.trim()}',
               ),
-              line: line,
-              positionMs: effectivePosition,
-              isActive: effectivePosition >= line.startTimeMs,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
+              width: double.infinity,
+              child: Align(
+                alignment: line.isRightSpeaker
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: WordFillLyricsLine(
+                  line: line,
+                  positionMs: effectivePosition,
+                  isActive: effectivePosition >= line.startTimeMs,
+                  maxLines: 2,
+                  overflow: TextOverflow.clip,
+                  textAlign:
+                      line.isRightSpeaker ? TextAlign.right : TextAlign.left,
+                  textStyle: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  activeColor: Colors.white,
+                  inactiveColor: Colors.grey[400]!,
+                  enableTicker: true,
+                  pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
+                ),
               ),
-              activeColor: Colors.white,
-              inactiveColor: Colors.grey[400]!,
-              enableTicker: true,
-              pauseWhenUnfocused: widget.pauseLyricsWhenUnfocused,
             ),
       ),
     );
@@ -1969,26 +1986,57 @@ class _SpotifyPreviewPositionGate extends StatefulWidget {
 
 class _SpotifyPreviewPositionGateState
     extends State<_SpotifyPreviewPositionGate> {
-  late int _startIndex;
+  late ({int startIndex, Set<int> relativeActiveIndices}) _window;
 
-  int _computeStartIndex() {
+  int _computeEffectiveMs() {
+    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
+    return rawMs < 0 ? 0 : rawMs;
+  }
+
+  ({int startIndex, Set<int> relativeActiveIndices}) _computeWindow() {
     final lyrics = widget.lyrics;
     final lines = widget.nonEmptyLines;
     if (lyrics == null || lines.isEmpty || !lyrics.isSynced) {
-      return 0;
+      return (startIndex: 0, relativeActiveIndices: const <int>{});
     }
-    final rawMs = widget.positionListenable.value.inMilliseconds - widget.delayMs;
-    final effectiveMs = rawMs < 0 ? 0 : rawMs;
+    final effectiveMs = _computeEffectiveMs();
     final timing = resolveSyncedLyricsTiming(lines, effectiveMs);
-    return timing.activeIndex >= 0
-        ? timing.activeIndex
-        : (timing.nextIndex ?? timing.previousIndex ?? 0);
+    final startIndex = timing.activeIndices.isNotEmpty
+        ? timing.activeIndices.first
+        : (timing.activeIndex >= 0
+              ? timing.activeIndex
+              : (timing.nextIndex ?? timing.previousIndex ?? 0));
+    final relativeActive = <int>{};
+    for (final idx in timing.activeIndices) {
+      final rel = idx - startIndex;
+      if (rel >= 0 && rel < 5) {
+        relativeActive.add(rel);
+      }
+    }
+    if (relativeActive.isEmpty && timing.activeIndex >= startIndex) {
+      final rel = timing.activeIndex - startIndex;
+      if (rel >= 0 && rel < 5) {
+        relativeActive.add(rel);
+      }
+    }
+    return (startIndex: startIndex, relativeActiveIndices: relativeActive);
+  }
+
+  bool _sameWindow(
+    ({int startIndex, Set<int> relativeActiveIndices}) a,
+    ({int startIndex, Set<int> relativeActiveIndices}) b,
+  ) {
+    if (a.startIndex != b.startIndex) return false;
+    if (a.relativeActiveIndices.length != b.relativeActiveIndices.length) {
+      return false;
+    }
+    return a.relativeActiveIndices.containsAll(b.relativeActiveIndices);
   }
 
   @override
   void initState() {
     super.initState();
-    _startIndex = _computeStartIndex();
+    _window = _computeWindow();
     widget.positionListenable.addListener(_onPositionChanged);
     AppFocusService.instance.isFocused.addListener(_onFocusChanged);
   }
@@ -2000,7 +2048,7 @@ class _SpotifyPreviewPositionGateState
       oldWidget.positionListenable.removeListener(_onPositionChanged);
       widget.positionListenable.addListener(_onPositionChanged);
     }
-    _startIndex = _computeStartIndex();
+    _window = _computeWindow();
   }
 
   @override
@@ -2013,9 +2061,9 @@ class _SpotifyPreviewPositionGateState
   void _onFocusChanged() {
     if (!widget.pauseWhenUnfocused) return;
     if (!AppFocusService.instance.isFocused.value) return;
-    final next = _computeStartIndex();
-    if (next != _startIndex && mounted) {
-      setState(() => _startIndex = next);
+    final next = _computeWindow();
+    if (!_sameWindow(next, _window) && mounted) {
+      setState(() => _window = next);
     }
   }
 
@@ -2024,20 +2072,21 @@ class _SpotifyPreviewPositionGateState
         !AppFocusService.instance.isFocused.value) {
       return;
     }
-    final next = _computeStartIndex();
-    if (next != _startIndex && mounted) {
-      setState(() => _startIndex = next);
+    final next = _computeWindow();
+    if (!_sameWindow(next, _window) && mounted) {
+      setState(() => _window = next);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final lyrics = widget.lyrics;
+    final isSynced = lyrics?.isSynced ?? false;
     final previewLines = lyrics == null || widget.nonEmptyLines.isEmpty
         ? const <LyricsLine>[]
-        : !lyrics.isSynced
+        : !isSynced
         ? widget.nonEmptyLines.take(5).toList()
-        : widget.nonEmptyLines.skip(_startIndex).take(5).toList();
+        : widget.nonEmptyLines.skip(_window.startIndex).take(5).toList();
 
     if (!widget.isLoading && (lyrics == null || previewLines.isEmpty)) {
       return const SizedBox.shrink();
@@ -2101,6 +2150,9 @@ class _SpotifyPreviewPositionGateState
               AnimatedLyricsPreviewList(
                 lines: previewLines,
                 resetKey: widget.trackId,
+                activeIndices: isSynced ? _window.relativeActiveIndices : null,
+                isSynced: isSynced,
+                pauseWhenUnfocused: widget.pauseWhenUnfocused,
                 textStyle: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,

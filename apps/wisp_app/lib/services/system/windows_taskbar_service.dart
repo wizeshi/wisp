@@ -20,7 +20,7 @@ typedef _ToolbarStateSnapshot = ({
   bool canNext,
 });
 
-/// Bridges Wisp playback and like state to the native Win32 taskbar thumbnail
+/// Bridges wisp playback and like state to the native Win32 taskbar thumbnail
 /// toolbar (`ITaskbarList3`) hosted in the Windows runner.
 class WindowsTaskbarService {
   WindowsTaskbarService._(this._channel, this._isWindowsOverride);

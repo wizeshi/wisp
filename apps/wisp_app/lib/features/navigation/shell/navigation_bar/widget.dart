@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
+import 'package:wisp/shared/widgets/rows/show_row.dart';
 import 'package:wisp/shared/widgets/rows/folder_row.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 import 'package:wisp/shared/widgets/rows/playlist_row.dart';
@@ -557,6 +558,18 @@ class _WispNavigationState extends State<WispNavigation> {
         artist: resolvedItem,
         padding: rowPadding,
         playPosition: playButtonPosition,
+        isCollapsed: isCollapsed,
+      );
+    } else if (resolvedItem is GenericShow) {
+      tile = ShowRow(
+        show: resolvedItem,
+        padding: rowPadding,
+        isCollapsed: isCollapsed,
+      );
+    } else if (resolvedItem is GenericSimpleShow) {
+      tile = ShowRow.fromSimpleShow(
+        show: resolvedItem,
+        padding: rowPadding,
         isCollapsed: isCollapsed,
       );
     } else if (resolvedItem is GenericSong) {

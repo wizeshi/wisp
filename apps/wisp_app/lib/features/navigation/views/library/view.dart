@@ -26,12 +26,14 @@ import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/folder_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
+import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
+import 'package:wisp/shared/widgets/rows/show_row.dart';
 import 'package:wisp/shared/widgets/rows/folder_row.dart';
 import 'package:wisp/shared/widgets/rows/playlist_row.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
@@ -161,6 +163,9 @@ class LibraryTabViewState extends State<LibraryTabView> {
         return LibraryView.albums;
       case 'artists':
         return LibraryView.artists;
+      case 'podcasts':
+      case 'shows':
+        return LibraryView.podcasts;
       default:
         return null;
     }
@@ -301,6 +306,12 @@ class LibraryTabViewState extends State<LibraryTabView> {
           isPinned: item.isPinned,
         ),
       );
+    }
+    if (item is GenericShow) {
+      return ShowCard(show: item);
+    }
+    if (item is GenericSimpleShow) {
+      return ShowCard.fromSimpleShow(show: item);
     }
     return buildEntryTile(
       context,
@@ -487,6 +498,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
           _buildTabChip(LibraryView.albums, 'Albums'),
           const SizedBox(width: 8),
           _buildTabChip(LibraryView.artists, 'Artists'),
+          const SizedBox(width: 8),
+          _buildTabChip(LibraryView.podcasts, 'Podcasts'),
         ],
       ),
     );
@@ -782,6 +795,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
       LibraryView.playlists => 'No playlists in your library',
       LibraryView.albums => 'No saved albums in your library',
       LibraryView.artists => 'No followed artists in your library',
+      LibraryView.podcasts => 'No saved podcasts in your library',
     };
   }
 
@@ -862,6 +876,22 @@ class LibraryTabViewState extends State<LibraryTabView> {
     if (item is GenericSimpleArtist || item is GenericArtist) {
       return ArtistRow(
         artist: item,
+        height: 64,
+        padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+      );
+    }
+
+    if (item is GenericShow) {
+      return ShowRow(
+        show: item,
+        height: 64,
+        padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
+      );
+    }
+
+    if (item is GenericSimpleShow) {
+      return ShowRow.fromSimpleShow(
+        show: item,
         height: 64,
         padding: EdgeInsets.symmetric(horizontal: padding, vertical: 8),
       );

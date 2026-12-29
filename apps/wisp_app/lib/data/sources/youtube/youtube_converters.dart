@@ -127,44 +127,45 @@ GenericAlbum innerTubeAlbumToGenericAlbum(InnerTubeAlbum album) {
 }
 
 GenericArtist innerTubeArtistToGenericArtist(InnerTubeArtist artist) {
-  final allAlbums = [
-    ...artist.albums.map((a) {
-      return GenericSimpleAlbum(
-        id: a.id,
-        source: 'youtube',
-        title: a.title,
-        thumbnailUrl: a.thumbnailUrl ?? '',
-        artists: [
-          GenericSimpleArtist(
-            id: artist.browseId,
-            source: 'youtube',
-            name: artist.name,
-            thumbnailUrl: artist.avatarUrl ?? '',
-          ),
-        ],
-        label: '',
-        releaseDate: DateTime(2020),
-      );
-    }),
-    ...artist.singles.map((s) {
-      return GenericSimpleAlbum(
-        id: s.id,
-        source: 'youtube',
-        title: s.title,
-        thumbnailUrl: s.thumbnailUrl ?? '',
-        artists: [
-          GenericSimpleArtist(
-            id: artist.browseId,
-            source: 'youtube',
-            name: artist.name,
-            thumbnailUrl: artist.avatarUrl ?? '',
-          ),
-        ],
-        label: '',
-        releaseDate: DateTime(2020),
-      );
-    }),
-  ];
+  final albums = artist.albums.map((a) {
+    return GenericSimpleAlbum(
+      id: a.id,
+      source: 'youtube',
+      title: a.title,
+      thumbnailUrl: a.thumbnailUrl ?? '',
+      artists: [
+        GenericSimpleArtist(
+          id: artist.browseId,
+          source: 'youtube',
+          name: artist.name,
+          thumbnailUrl: artist.avatarUrl ?? '',
+        ),
+      ],
+      label: '',
+      releaseDate: DateTime(2020),
+      albumType: 'album',
+    );
+  }).toList();
+
+  final singles = artist.singles.map((s) {
+    return GenericSimpleAlbum(
+      id: s.id,
+      source: 'youtube',
+      title: s.title,
+      thumbnailUrl: s.thumbnailUrl ?? '',
+      artists: [
+        GenericSimpleArtist(
+          id: artist.browseId,
+          source: 'youtube',
+          name: artist.name,
+          thumbnailUrl: artist.avatarUrl ?? '',
+        ),
+      ],
+      label: '',
+      releaseDate: DateTime(2020),
+      albumType: 'single',
+    );
+  }).toList();
 
   return GenericArtist(
     id: artist.browseId,
@@ -173,7 +174,8 @@ GenericArtist innerTubeArtistToGenericArtist(InnerTubeArtist artist) {
     thumbnailUrl: artist.avatarUrl ?? '',
     followers: 0,
     topSongs: artist.topTracks.map(innerTubeSearchResultToGenericSong).toList(),
-    albums: allAlbums,
+    albums: albums,
+    singles: singles,
   );
 }
 

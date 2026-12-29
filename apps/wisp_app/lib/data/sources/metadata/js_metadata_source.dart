@@ -1483,6 +1483,136 @@ class JsMetadataSource extends MetadataCartridge {
   }
 
   @override
+  Future<GenericShowPage> getShowInfo(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    final cleanId = _cleanId(showId);
+    final normalizedSort = sort.toLowerCase() == 'oldest' ? 'oldest' : 'newest';
+    return _getWithCache<GenericShowPage>(
+      type: 'show',
+      id: cleanId,
+      pageKey: 'offset_${offset}_limit_${limit}_sort_$normalizedSort',
+      policy: policy,
+      fetcher: () => _invoke('getShow', [
+        cleanId,
+        {'offset': offset, 'limit': limit, 'sort': normalizedSort},
+      ]),
+      toJson: (p) => p.toJson(),
+      fromJson: GenericShowPage.fromJson,
+    );
+  }
+
+  @override
+  Future<List<GenericEpisode>> getShowEpisodes(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+  }) async {
+    final cleanId = _cleanId(showId);
+    final normalizedSort = sort.toLowerCase() == 'oldest' ? 'oldest' : 'newest';
+    final res = await _invoke('getShowEpisodes', [
+      cleanId,
+      {'offset': offset, 'limit': limit, 'sort': normalizedSort},
+    ]);
+    if (res is Map && res['episodes'] is List) {
+      return (res['episodes'] as List)
+          .whereType<Map>()
+          .map((e) => GenericEpisode.fromJson(e.cast<String, dynamic>()))
+          .toList();
+    }
+    if (res is List) {
+      return res
+          .whereType<Map>()
+          .map((e) => GenericEpisode.fromJson(e.cast<String, dynamic>()))
+          .toList();
+    }
+    return const [];
+  }
+
+  @override
+  Future<GenericEpisode> getEpisodeInfo(
+    String episodeId, {
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    final cleanId = _cleanId(episodeId);
+    return _getWithCache<GenericEpisode>(
+      type: 'episode',
+      id: cleanId,
+      policy: policy,
+      fetcher: () => _invoke('getEpisode', [cleanId]),
+      toJson: (e) => e.toJson(),
+      fromJson: GenericEpisode.fromJson,
+    );
+  }
+
+  @override
+  Future<EpisodeTranscript?> getEpisodeTranscript(
+    String transcriptUrl,
+  ) async {
+    final url = transcriptUrl.trim();
+    if (url.isEmpty) return null;
+    try {
+      final res = await _invoke('getEpisodeTranscript', [url]);
+      if (res is Map) {
+        return EpisodeTranscript.fromJson(res.cast<String, dynamic>());
+      }
+    } catch (e) {
+      logger.w(
+        '[JsMetadataSource/$cartridgeId] getEpisodeTranscript failed: $e',
+      );
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveShow(String showId) async {
+    await _invoke('saveShow', [_cleanId(showId)]);
+  }
+
+  @override
+  Future<void> unsaveShow(String showId) async {
+    await _invoke('unsaveShow', [_cleanId(showId)]);
+  }
+
+  @override
+  Future<void> saveEpisode(String episodeId) async {
+    await _invoke('saveEpisode', [_cleanId(episodeId)]);
+  }
+
+  @override
+  Future<void> unsaveEpisode(String episodeId) async {
+    await _invoke('unsaveEpisode', [_cleanId(episodeId)]);
+  }
+
+  @override
+  Future<Map<String, bool>> checkEntitiesSaved(List<String> uris) async {
+    if (uris.isEmpty) return const {};
+    try {
+      final res = await _invoke('checkEntitiesSaved', [uris]);
+      if (res is Map) {
+        return res.map((k, v) => MapEntry(k.toString(), v == true));
+      }
+      if (res is List) {
+        final map = <String, bool>{};
+        for (var i = 0; i < uris.length && i < res.length; i++) {
+          map[uris[i]] = res[i] == true;
+        }
+        return map;
+      }
+    } catch (e) {
+      logger.w(
+        '[JsMetadataSource/$cartridgeId] checkEntitiesSaved failed: $e',
+      );
+    }
+    return const {};
+  }
+
+  @override
   Future<String?> getTrackIsrc(String trackId) async {
     final cleanId = _cleanId(trackId);
     try {

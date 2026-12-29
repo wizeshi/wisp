@@ -88,10 +88,12 @@ class AudioResolver {
     bool bypassCache = false,
   }) async {
     final artistNames = track.artists.map((a) => a.name).toList();
-    final canonicalKey = AudioMappingStore.canonicalKey(
-      title: track.title,
-      artists: artistNames,
-    );
+    final canonicalKey = track.isEpisode
+        ? 'episode:${track.source.trim().toLowerCase()}:${track.id}'
+        : AudioMappingStore.canonicalKey(
+            title: track.title,
+            artists: artistNames,
+          );
 
     final effectiveQuality =
         preferredQuality ?? preferences?.preferredAudioQuality ?? AudioQuality.auto;
@@ -146,8 +148,24 @@ class AudioResolver {
     PreferencesProvider? preferences,
     List<AudioSource>? providedSources,
   }) async {
-    final orderedSources =
+    var orderedSources =
         providedSources ?? await _orderedSourcesResolver(preferences);
+    if (track.isEpisode) {
+      final trackSource = track.source.trim().toLowerCase();
+      orderedSources = orderedSources
+          .where(
+            (s) =>
+                s.supportsEpisodes &&
+                (trackSource.isEmpty || s.id.toLowerCase() == trackSource),
+          )
+          .toList();
+      if (orderedSources.isEmpty) {
+        logger.w(
+          '[AudioResolver] No episode-capable audio cartridge matches source "${track.source}" for "${track.title}"',
+        );
+        return null;
+      }
+    }
     if (orderedSources.isEmpty) {
       logger.w('[AudioResolver] No audio cartridges currently enabled');
       return null;
@@ -270,8 +288,9 @@ class AudioResolver {
 
       // Query the cartridge catalog
       try {
-        final resolvedIsrc =
-            source.supportsIsrcSearch ? await resolveIsrcIfNeeded() : null;
+        final resolvedIsrc = (!track.isEpisode && source.supportsIsrcSearch)
+            ? await resolveIsrcIfNeeded()
+            : null;
         final query = AudioSearchQuery(
           title: track.title,
           artists: artistNames,
@@ -280,6 +299,7 @@ class AudioResolver {
           isrc: resolvedIsrc,
           trackId: track.id,
           metadataSource: track.source,
+          mediaType: track.isEpisode ? 'episode' : null,
         );
         logger.d('[AudioResolver] Searching ${source.id} for "${track.title}"');
         final candidates = await source.searchAudio(query);

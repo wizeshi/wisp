@@ -203,6 +203,21 @@ class AppNavigation {
       return;
     }
 
+    if (item is GenericShow) {
+      NavigationService.instance.pushShow(id: item.id, source: item.source);
+      return;
+    }
+
+    if (item is GenericSimpleShow) {
+      NavigationService.instance.pushShow(id: item.id, source: item.source);
+      return;
+    }
+
+    if (item is GenericEpisode) {
+      NavigationService.instance.pushEpisode(id: item.id, source: item.source);
+      return;
+    }
+
     if (item is GenericSimpleUser) {
       NavigationService.instance.pushUser(id: item.id, source: item.source);
     }
@@ -252,6 +267,30 @@ class AppNavigation {
     );
   }
 
+  void openShow(
+    BuildContext context, {
+    required String showId,
+    String? source,
+  }) {
+    _collapseExpandedLibrary(context);
+    NavigationService.instance.pushShow(
+      id: showId,
+      source: source,
+    );
+  }
+
+  void openEpisode(
+    BuildContext context, {
+    required String episodeId,
+    String? source,
+  }) {
+    _collapseExpandedLibrary(context);
+    NavigationService.instance.pushEpisode(
+      id: episodeId,
+      source: source,
+    );
+  }
+
   void openUser(
     BuildContext context, {
     required String userId,
@@ -278,6 +317,15 @@ class AppNavigation {
         context,
         artistId: contextId,
         fallbackName: contextName,
+        source: source,
+      );
+      return;
+    }
+
+    if (contextType == PlaybackContextType.show) {
+      openShow(
+        context,
+        showId: contextId,
         source: source,
       );
       return;

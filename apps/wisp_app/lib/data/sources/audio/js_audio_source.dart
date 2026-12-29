@@ -30,6 +30,9 @@ class JsAudioSource extends AudioSource {
   @override
   final bool supportsIsrcSearch;
 
+  @override
+  final bool supportsEpisodes;
+
   final String? serviceId;
   final Set<String> allowedServices;
   final Set<String> permissions;
@@ -49,6 +52,7 @@ class JsAudioSource extends AudioSource {
     },
     this.priority = 0,
     this.supportsIsrcSearch = true,
+    this.supportsEpisodes = false,
     this.serviceId,
     this.allowedServices = const {},
     this.permissions = const {},
@@ -91,6 +95,7 @@ class JsAudioSource extends AudioSource {
       'isrc': query.isrc,
       'trackId': query.trackId,
       'metadataSource': query.metadataSource,
+      if (query.mediaType != null) 'mediaType': query.mediaType,
     };
 
     try {

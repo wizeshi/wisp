@@ -722,17 +722,8 @@ class MetadataManager extends ChangeNotifier {
       }
     }
 
-    final full = GenericAlbum(
-      id: album.id,
-      source: album.source,
-      title: album.title,
-      thumbnailUrl: album.thumbnailUrl,
-      artists: album.artists,
-      label: album.label,
-      releaseDate: album.releaseDate,
-      explicit: album.explicit,
+    final full = album.copyWith(
       songs: items,
-      durationSecs: album.durationSecs,
       total: album.total ?? items.length,
       hasMore: false,
     );
@@ -1022,6 +1013,106 @@ class MetadataManager extends ChangeNotifier {
   }) async {
     final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
     return cartridge.getArtistInfo(artistId, policy: policy);
+  }
+
+  Future<GenericShowPage> getShowInfo(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+    String? cartridgeId,
+    String? source,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getShowInfo(
+      showId,
+      offset: offset,
+      limit: limit,
+      sort: sort,
+      policy: policy,
+    );
+  }
+
+  Future<List<GenericEpisode>> getShowEpisodes(
+    String showId, {
+    int offset = 0,
+    int limit = 20,
+    String sort = 'newest',
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getShowEpisodes(
+      showId,
+      offset: offset,
+      limit: limit,
+      sort: sort,
+    );
+  }
+
+  Future<GenericEpisode> getEpisodeInfo(
+    String episodeId, {
+    String? cartridgeId,
+    String? source,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getEpisodeInfo(episodeId, policy: policy);
+  }
+
+  Future<EpisodeTranscript?> getEpisodeTranscript(
+    String transcriptUrl, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.getEpisodeTranscript(transcriptUrl);
+  }
+
+  Future<void> saveShow(
+    String showId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.saveShow(showId);
+  }
+
+  Future<void> unsaveShow(
+    String showId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.unsaveShow(showId);
+  }
+
+  Future<void> saveEpisode(
+    String episodeId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.saveEpisode(episodeId);
+  }
+
+  Future<void> unsaveEpisode(
+    String episodeId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.unsaveEpisode(episodeId);
+  }
+
+  Future<Map<String, bool>> checkEntitiesSaved(
+    List<String> uris, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    return cartridge.checkEntitiesSaved(uris);
   }
 
   final Map<String, Future<String?>> _canvasFutureCache = {};

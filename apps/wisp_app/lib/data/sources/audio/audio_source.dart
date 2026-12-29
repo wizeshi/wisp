@@ -33,6 +33,7 @@ class AudioSearchQuery {
   final String? isrc;
   final String? trackId;
   final String? metadataSource;
+  final String? mediaType;
 
   AudioSearchQuery({
     required this.title,
@@ -42,6 +43,7 @@ class AudioSearchQuery {
     this.isrc,
     this.trackId,
     this.metadataSource,
+    this.mediaType,
   });
 
   String get artistNames => artists.join(', ');
@@ -201,6 +203,9 @@ abstract class AudioSource {
 
   /// Whether this audio source uses ISRC metadata during search.
   bool get supportsIsrcSearch => false;
+
+  /// Whether this audio source supports podcast/audiobook episode playback.
+  bool get supportsEpisodes => false;
 
   /// Audio qualities delivered by this cartridge.
   Set<AudioQuality> get supportedQualities => {

@@ -225,40 +225,44 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                     Row(
                       spacing: 16,
                       children: [
-                        GenericIconButton(
-                          style: AppStyle.AppleMusic,
-                          mouseCursor: data.queueNotEmpty
-                              ? SystemMouseCursors.click
-                              : SystemMouseCursors.basic,
-                          tooltip: 'Previous',
-                          icon: Icon(
-                            tokens.playPrevIcon,
-                            color: data.queueNotEmpty
-                                ? colors.textPrimary
-                                : colors.textMuted,
-                            size: 22,
+                        SkipButtonPreviewHost(
+                          direction: SkipPreviewDirection.previous,
+                          child: GenericIconButton(
+                            style: AppStyle.AppleMusic,
+                            mouseCursor: data.queueNotEmpty
+                                ? SystemMouseCursors.click
+                                : SystemMouseCursors.basic,
+                            icon: Icon(
+                              tokens.playPrevIcon,
+                              color: data.queueNotEmpty
+                                  ? colors.textPrimary
+                                  : colors.textMuted,
+                              size: 22,
+                            ),
+                            onPressed: data.queueNotEmpty
+                                ? coordinator.skipPrevious
+                                : null,
                           ),
-                          onPressed: data.queueNotEmpty
-                              ? coordinator.skipPrevious
-                              : null,
                         ),
                         const _AppleMusicDesktopPlayPauseButton(),
-                        GenericIconButton(
-                          style: AppStyle.AppleMusic,
-                          mouseCursor: data.queueNotEmpty
-                              ? SystemMouseCursors.click
-                              : SystemMouseCursors.basic,
-                          tooltip: 'Next',
-                          icon: Icon(
-                            tokens.playNextIcon,
-                            color: data.queueNotEmpty
-                                ? colors.textPrimary
-                                : colors.textMuted,
-                            size: 22,
+                        SkipButtonPreviewHost(
+                          direction: SkipPreviewDirection.next,
+                          child: GenericIconButton(
+                            style: AppStyle.AppleMusic,
+                            mouseCursor: data.queueNotEmpty
+                                ? SystemMouseCursors.click
+                                : SystemMouseCursors.basic,
+                            icon: Icon(
+                              tokens.playNextIcon,
+                              color: data.queueNotEmpty
+                                  ? colors.textPrimary
+                                  : colors.textMuted,
+                              size: 22,
+                            ),
+                            onPressed: data.queueNotEmpty
+                                ? coordinator.skipNext
+                                : null,
                           ),
-                          onPressed: data.queueNotEmpty
-                              ? coordinator.skipNext
-                              : null,
                         ),
                       ],
                     ),

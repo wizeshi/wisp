@@ -41,6 +41,7 @@ import 'package:wisp/shared/widgets/playback/track_cache_indicator.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/audio_quality_badge.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/mobile_swipe_track_switcher.dart';
 import 'package:wisp/features/playback/widgets/player_bar/components/playback_speed_popup.dart';
+import 'package:wisp/features/playback/widgets/player_bar/components/skip_button_preview.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 
@@ -784,22 +785,25 @@ class _DesktopPlaybackControls extends StatelessWidget {
             SizedBox(width: controlSpacing),
 
             // Previous
-            GenericIconButton(
-              style: appStyle,
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints(),
-              icon: Icon(
-                tokens.playPrevIcon,
-                color: data.queueNotEmpty
-                    ? colors.textPrimary
-                    : colors.textMuted,
-                size: 24,
+            SkipButtonPreviewHost(
+              direction: SkipPreviewDirection.previous,
+              child: GenericIconButton(
+                style: appStyle,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(),
+                icon: Icon(
+                  tokens.playPrevIcon,
+                  color: data.queueNotEmpty
+                      ? colors.textPrimary
+                      : colors.textMuted,
+                  size: 24,
+                ),
+                onPressed: data.queueNotEmpty
+                    ? () {
+                        context.read<PlaybackCoordinator>().skipPrevious();
+                      }
+                    : null,
               ),
-              onPressed: data.queueNotEmpty
-                  ? () {
-                      context.read<PlaybackCoordinator>().skipPrevious();
-                    }
-                  : null,
             ),
 
             SizedBox(width: controlSpacing),
@@ -810,22 +814,25 @@ class _DesktopPlaybackControls extends StatelessWidget {
             SizedBox(width: controlSpacing),
 
             // Next
-            GenericIconButton(
-              style: appStyle,
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints(),
-              icon: Icon(
-                tokens.playNextIcon,
-                color: data.queueNotEmpty
-                    ? colors.textPrimary
-                    : colors.textMuted,
-                size: 24,
+            SkipButtonPreviewHost(
+              direction: SkipPreviewDirection.next,
+              child: GenericIconButton(
+                style: appStyle,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(),
+                icon: Icon(
+                  tokens.playNextIcon,
+                  color: data.queueNotEmpty
+                      ? colors.textPrimary
+                      : colors.textMuted,
+                  size: 24,
+                ),
+                onPressed: data.queueNotEmpty
+                    ? () {
+                        context.read<PlaybackCoordinator>().skipNext();
+                      }
+                    : null,
               ),
-              onPressed: data.queueNotEmpty
-                  ? () {
-                      context.read<PlaybackCoordinator>().skipNext();
-                    }
-                  : null,
             ),
 
             SizedBox(width: controlSpacing),

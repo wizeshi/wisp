@@ -20,6 +20,8 @@ import '../views/search/view.dart';
 import '../views/library/view.dart';
 import '../views/list/view.dart';
 import '../views/artist/view.dart';
+import '../views/show/view.dart';
+import '../views/episode/view.dart';
 import '../views/user/view.dart';
 import '../views/settings/view.dart';
 import '../views/settings/settings_downloads_view.dart';
@@ -190,6 +192,28 @@ class AppRouter {
                 state: state,
                 isTab: false,
                 child: ArtistView(
+                  id: state.uri.queryParameters[AppRoutes.paramId] ?? '',
+                  source: state.uri.queryParameters[AppRoutes.paramSource],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.show,
+              pageBuilder: (context, state) => _buildAdaptivePage(
+                state: state,
+                isTab: false,
+                child: ShowView(
+                  id: state.uri.queryParameters[AppRoutes.paramId] ?? '',
+                  source: state.uri.queryParameters[AppRoutes.paramSource],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.episode,
+              pageBuilder: (context, state) => _buildAdaptivePage(
+                state: state,
+                isTab: false,
+                child: EpisodeView(
                   id: state.uri.queryParameters[AppRoutes.paramId] ?? '',
                   source: state.uri.queryParameters[AppRoutes.paramSource],
                 ),

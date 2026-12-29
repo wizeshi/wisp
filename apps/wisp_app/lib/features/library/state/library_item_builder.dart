@@ -25,6 +25,7 @@ bool isLibraryItemPinned(dynamic item) {
   if (item is GenericSimpleAlbum) return item.isPinned;
   if (item is GenericSimpleArtist) return item.isPinned;
   if (item is GenericArtist) return item.isPinned;
+  if (item is GenericShow) return item.isPinned;
   if (item is Map<String, dynamic>) {
     return item['is_pinned'] == true;
   }
@@ -38,6 +39,8 @@ String libraryItemTitle(dynamic item) {
   if (item is GenericSimpleAlbum) return item.title;
   if (item is GenericSimpleArtist) return item.name;
   if (item is GenericArtist) return item.name;
+  if (item is GenericShow) return item.title;
+  if (item is GenericSimpleShow) return item.title;
   if (item is GenericSong) return item.title;
   if (item is Map<String, dynamic>) {
     return (item['title'] ?? item['name'] ?? '') as String;
@@ -68,6 +71,12 @@ bool _matchesLibrarySearchQuery(dynamic item, String normalizedQuery) {
       (artist) => artist.name.toLowerCase().contains(normalizedQuery),
     );
   }
+  if (item is GenericShow) {
+    return item.publisher.toLowerCase().contains(normalizedQuery);
+  }
+  if (item is GenericSimpleShow) {
+    return item.publisher.toLowerCase().contains(normalizedQuery);
+  }
   return false;
 }
 
@@ -85,6 +94,10 @@ String? _libraryItemKey(dynamic item) {
         ? item.id
         : (item as GenericArtist).id;
     return 'artist:$id';
+  }
+  if (item is GenericShow || item is GenericSimpleShow) {
+    final id = item is GenericShow ? item.id : (item as GenericSimpleShow).id;
+    return 'show:$id';
   }
   if (item is GenericSong) return 'song:${item.id}';
   if (item is Map<String, dynamic>) {
@@ -194,6 +207,29 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
       return aOrig.compareTo(bOrig);
     });
     return [for (final artist in artists) LibraryDisplayEntry(item: artist)];
+  }
+
+  if (view == LibraryView.podcasts) {
+    final shows = List<GenericShow>.from(library.shows);
+    final showListIndex = <String, int>{
+      for (var i = 0; i < shows.length; i++) shows[i].id: i,
+    };
+    shows.sort((a, b) {
+      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+      final aOrig = originalOrder['show:${a.id}'] ??
+          (1000000 + (showListIndex[a.id] ?? 0));
+      final bOrig = originalOrder['show:${b.id}'] ??
+          (1000000 + (showListIndex[b.id] ?? 0));
+      if (a.isPinned && b.isPinned) {
+        return aOrig.compareTo(bOrig);
+      }
+      if (sortMode == LibrarySortMode.alphabetical) {
+        final cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (cmp != 0) return cmp;
+      }
+      return aOrig.compareTo(bOrig);
+    });
+    return [for (final show in shows) LibraryDisplayEntry(item: show)];
   }
 
   // LibraryView.all or LibraryView.playlists
@@ -323,6 +359,13 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
       return;
     }
 
+    if (raw is GenericShow) {
+      if (seenTopLevelKeys.add('show:${raw.id}')) {
+        topLevelItems.add(raw);
+      }
+      return;
+    }
+
     if (raw is GenericSong) {
       if (seenTopLevelKeys.add('song:${raw.id}')) {
         topLevelItems.add(raw);
@@ -357,6 +400,11 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
         topLevelItems.add(artist);
       }
     }
+    for (final show in library.shows) {
+      if (seenTopLevelKeys.add('show:${show.id}')) {
+        topLevelItems.add(show);
+      }
+    }
   }
 
   // Assign deterministic fallback indices for items not present in allOrganized.
@@ -383,6 +431,8 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
     if (item is GenericSimpleAlbum) return item.id;
     if (item is GenericSimpleArtist) return item.id;
     if (item is GenericArtist) return item.id;
+    if (item is GenericShow) return item.id;
+    if (item is GenericSimpleShow) return item.id;
     if (item is GenericSong) return item.id;
     return null;
   }
@@ -528,7 +578,9 @@ List<LibraryDisplayEntry> buildExpandedLibraryEntries({
   }
 
   if (activeFolderId == null &&
-      (view == LibraryView.albums || view == LibraryView.artists)) {
+      (view == LibraryView.albums ||
+          view == LibraryView.artists ||
+          view == LibraryView.podcasts)) {
     final baseEntries = buildLibraryDisplayEntries(
       library: library,
       folderState: folderState,
