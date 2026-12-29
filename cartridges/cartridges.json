@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-29T02:33:56.846Z",
+  "updatedAt": "2026-12-29T02:45:45.247Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -11,6 +11,13 @@
       "author": "wizeshi",
       "service": "deezer",
       "minAppVersion": "26.12.1",
+      "priority": 68,
+      "supportedQualities": [
+        "standard",
+        "high",
+        "lossless"
+      ],
+      "supportsIsrcSearch": true,
       "permissions": [
         "network"
       ],
@@ -32,6 +39,13 @@
       "version": "1.2.0",
       "description": "High-resolution lossless CD and Hi-Res streaming cartridge powered by Jumo and Qobuz",
       "author": "wizeshi",
+      "priority": 90,
+      "supportedQualities": [
+        "standard",
+        "high",
+        "lossless",
+        "hiRes"
+      ],
       "permissions": [
         "network"
       ],
@@ -51,6 +65,12 @@
       "description": "Zero-auth audio streaming fallback from SoundCloud (HLS AAC / Legacy Opus & MP3).",
       "author": "wizeshi",
       "minAppVersion": "26.12.1",
+      "priority": 40,
+      "supportedQualities": [
+        "standard",
+        "high"
+      ],
+      "supportsIsrcSearch": false,
       "permissions": [
         "network"
       ],
@@ -66,10 +86,18 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
-      "version": "2.0.6",
+      "version": "2.0.7",
       "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
       "author": "wizeshi",
       "service": "spotify",
+      "priority": 75,
+      "supportedQualities": [
+        "standard",
+        "high",
+        "lossless",
+        "hiRes"
+      ],
+      "supportsEpisodes": true,
       "dependencies": [
         "auth/spotify"
       ],
@@ -91,7 +119,9 @@
       "description": "Authentication and session management cartridge for Deezer",
       "author": "wizeshi",
       "service": "deezer",
+      "homepage": "https://www.deezer.com/",
       "minAppVersion": "26.12.1",
+      "priority": 80,
       "permissions": [
         "network"
       ],
@@ -111,6 +141,7 @@
       "description": "User token authentication and session management for ListenBrainz.",
       "author": "wisp",
       "service": "listenbrainz",
+      "priority": 50,
       "permissions": [
         "network"
       ],
@@ -130,6 +161,7 @@
       "description": "API Key management for SpicyLyrics",
       "author": "wizeshi",
       "service": "spicylyrics",
+      "priority": 90,
       "entry": "index.js",
       "path": "auth/spicylyrics",
       "files": [
@@ -146,6 +178,7 @@
       "description": "OAuth 2.0 Device Flow authentication and session management for Spotify",
       "author": "wisp",
       "service": "spotify",
+      "priority": 100,
       "permissions": [
         "network",
         "tcp"
@@ -197,6 +230,13 @@
       "version": "1.1.0",
       "description": "Word-synced and line-synced lyrics using BetterLyrics TTML API",
       "author": "wizeshi",
+      "homepage": "https://betterlyrics.net",
+      "priority": 70,
+      "supportedSyncModes": [
+        "word",
+        "line",
+        "unsynced"
+      ],
       "entry": "index.js",
       "path": "lyrics/betterlyrics",
       "files": [
@@ -212,6 +252,12 @@
       "version": "1.1.0",
       "description": "Synchronized lyrics cartridge using LRCLIB API",
       "author": "wizeshi",
+      "homepage": "https://lrclib.net",
+      "priority": 50,
+      "supportedSyncModes": [
+        "line",
+        "unsynced"
+      ],
       "entry": "index.js",
       "path": "lyrics/lrclib",
       "files": [
@@ -228,6 +274,13 @@
       "description": "Word-synced, syllable-synced, and opposite-aligned lyrics using the SpicyLyrics Public v1 API",
       "author": "wizeshi",
       "service": "spicylyrics",
+      "homepage": "https://spicylyrics.org/",
+      "priority": 85,
+      "supportedSyncModes": [
+        "word",
+        "line",
+        "unsynced"
+      ],
       "dependencies": [
         "auth/spicylyrics"
       ],
@@ -247,6 +300,12 @@
       "description": "Line-synced and unsynced lyrics directly from Spotify Color Lyrics API",
       "author": "wizeshi",
       "service": "spotify",
+      "homepage": "https://spotify.com",
+      "priority": 60,
+      "supportedSyncModes": [
+        "line",
+        "unsynced"
+      ],
       "dependencies": [
         "auth/spotify"
       ],
@@ -262,10 +321,12 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.5.4",
+      "version": "1.6.0",
       "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",
+      "homepage": "https://spotify.com",
+      "priority": 100,
       "capabilities": [
         "search",
         "home",

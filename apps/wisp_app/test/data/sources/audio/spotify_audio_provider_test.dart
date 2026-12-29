@@ -127,7 +127,7 @@ void main() {
       final json = jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
       expect(json['id'], equals('spotify'));
       expect(json['name'], equals('Spotify'));
-      expect(json['version'], equals('2.0.6'));
+      expect(json['version'], equals('2.0.7'));
       expect(json['type'], equals('audio'));
       expect(json['entry'], equals('index.js'));
       expect(json['priority'], equals(75));

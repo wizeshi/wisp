@@ -118,11 +118,13 @@ export const GenericArtistSchema = z.object({
 });
 
 export const SearchBestMatchSchema = z.object({
-  kind: z.enum(['track', 'artist', 'album', 'playlist']),
+  kind: z.enum(['track', 'artist', 'album', 'playlist', 'show', 'episode']),
   track: GenericSongSchema.nullable().optional(),
   artist: GenericSimpleArtistSchema.nullable().optional(),
   album: GenericAlbumSchema.nullable().optional(),
   playlist: GenericPlaylistSchema.nullable().optional(),
+  show: z.record(z.unknown()).nullable().optional(),
+  episode: z.record(z.unknown()).nullable().optional(),
 });
 
 export const SearchResultsSchema = z.object({
@@ -130,6 +132,8 @@ export const SearchResultsSchema = z.object({
   artists: z.array(GenericSimpleArtistSchema),
   albums: z.array(GenericAlbumSchema),
   playlists: z.array(GenericPlaylistSchema),
+  shows: z.array(z.record(z.unknown())).optional(),
+  episodes: z.array(z.record(z.unknown())).optional(),
   best_match: SearchBestMatchSchema.nullable().optional(),
 });
 
@@ -137,6 +141,7 @@ export const GenericLibrarySchema = z.object({
   saved_albums: z.array(GenericAlbumSchema),
   saved_playlists: z.array(GenericPlaylistSchema),
   saved_artists: z.array(GenericArtistSchema),
+  saved_shows: z.array(z.record(z.unknown())).optional(),
   all_organized: z.array(z.record(z.unknown())).optional(),
   folderAssignments: z.record(z.string()).optional(),
 });

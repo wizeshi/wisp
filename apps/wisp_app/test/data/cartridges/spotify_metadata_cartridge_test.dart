@@ -125,6 +125,16 @@ void main() {
       );
       expect(content.contains('Rejected untrusted transcript URL origin'), isTrue);
       expect(content.contains('saved_shows'), isTrue);
+      expect(
+        content.contains('dd4baf2c2759133c5422531bda654eadd8363589991778e0496abb8b9d9a40bc'),
+        isTrue,
+      );
+      expect(
+        content.contains('397a4e93a21d140d088cfd26641133c5146a2f5f08e420654868153e720f5571'),
+        isTrue,
+      );
+      expect(content.contains('searchEpisodes'), isTrue);
+      expect(content.contains('itemsV2'), isTrue);
     });
   });
 }

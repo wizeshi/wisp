@@ -175,6 +175,24 @@ describe('Cartridge CLI Authoring & Testing Workflow', () => {
     expect(keys).toContain('audio/soundcloud');
     expect(keys).toContain('auth/deezer');
     expect(keys).toContain('metadata/spotify');
+
+    const byKey = new Map(index.cartridges.map((c) => [`${c.type}/${c.id}`, c]));
+    expect(byKey.get('metadata/spotify')?.priority).toBe(100);
+    expect(byKey.get('audio/spotify')?.priority).toBe(75);
+    expect(byKey.get('audio/spotify')?.supportsEpisodes).toBe(true);
+    expect(byKey.get('audio/spotify')?.supportedQualities).toEqual([
+      'standard',
+      'high',
+      'lossless',
+      'hiRes',
+    ]);
+    expect(byKey.get('audio/qobuz')?.priority).toBe(90);
+    expect(byKey.get('lyrics/spicylyrics')?.priority).toBe(85);
+    expect(byKey.get('lyrics/spicylyrics')?.supportedSyncModes).toEqual([
+      'word',
+      'line',
+      'unsynced',
+    ]);
   });
 });
 

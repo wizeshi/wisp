@@ -598,7 +598,6 @@ class TrackRow extends StatelessWidget {
                         waitDuration: const Duration(milliseconds: 500),
                         child: SizedBox(
                           height: height,
-                          width: height,
                           child: AspectRatio(
                             aspectRatio: 1,
                             child:
@@ -660,7 +659,6 @@ class TrackRow extends StatelessWidget {
 
                     SizedBox(
                       height: height,
-                      width: height,
                       child: AspectRatio(
                         aspectRatio: 1,
                         child: effectivePlayIconLocation == PlayIconLocation.art

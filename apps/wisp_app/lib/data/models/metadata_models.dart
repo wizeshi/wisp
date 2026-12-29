@@ -160,24 +160,26 @@ class SearchResults {
   };
 
   factory SearchResults.fromJson(Map<String, dynamic> json) {
-    final bestMatchJson = json['best_match'] as Map<String, dynamic>?;
+    final rawBest = json['best_match'];
+    final bestMatchJson =
+        rawBest is Map ? rawBest.cast<String, dynamic>() : null;
     final tracks = (json['tracks'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(GenericSong.fromJson)
+        .whereType<Map>()
+        .map((t) => GenericSong.fromJson(t.cast<String, dynamic>()))
         .toList();
     return SearchResults(
       tracks: tracks,
       artists: (json['artists'] as List? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(GenericSimpleArtist.fromJson)
+          .whereType<Map>()
+          .map((a) => GenericSimpleArtist.fromJson(a.cast<String, dynamic>()))
           .toList(),
       albums: (json['albums'] as List? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(GenericAlbum.fromJson)
+          .whereType<Map>()
+          .map((a) => GenericAlbum.fromJson(a.cast<String, dynamic>()))
           .toList(),
       playlists: (json['playlists'] as List? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(GenericPlaylist.fromJson)
+          .whereType<Map>()
+          .map((p) => GenericPlaylist.fromJson(p.cast<String, dynamic>()))
           .toList(),
       shows: (json['shows'] as List? ?? const [])
           .whereType<Map>()

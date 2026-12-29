@@ -533,47 +533,64 @@ class _SearchViewState extends State<SearchView> {
         ),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: activeTab == SearchTab.episodes
-              ? SliverList.builder(
-                  itemCount: itemCount,
-                  itemBuilder: (context, index) => RepaintBoundary(
-                    child: EpisodeRow(
-                      episode: _episodes[index],
-                      showShowName: true,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 8,
+          sliver: itemCount == 0
+              ? SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: Text(
+                        'No ${_labelForTab(activeTab).toLowerCase()} found',
+                        style: TextStyle(color: colors.textSecondary),
                       ),
                     ),
                   ),
                 )
-              : SliverFixedExtentList(
-                  itemExtent: 54,
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final row = switch (activeTab) {
-                        SearchTab.tracks => _buildMobileTrackRow(_tracks[index]),
-                        SearchTab.artists =>
-                          _buildMobileArtistRow(_artists[index]),
-                        SearchTab.albums => _buildMobileAlbumRow(_albums[index]),
-                        SearchTab.playlists =>
-                          _buildMobilePlaylistRow(_playlists[index]),
-                        SearchTab.podcasts => ShowRow(
-                          show: _shows[index],
-                          height: 52,
+              : activeTab == SearchTab.episodes
+                  ? SliverList.builder(
+                      itemCount: itemCount,
+                      itemBuilder: (context, index) => RepaintBoundary(
+                        child: EpisodeRow(
+                          episode: _episodes[index],
+                          showShowName: true,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
+                            horizontal: 4,
+                            vertical: 8,
                           ),
                         ),
-                        SearchTab.episodes => const SizedBox.shrink(),
-                      };
-                      return RepaintBoundary(child: row);
-                    },
-                    childCount: itemCount,
-                    addAutomaticKeepAlives: false,
-                  ),
-                ),
+                      ),
+                    )
+                  : SliverFixedExtentList(
+                      itemExtent: 66,
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final row = switch (activeTab) {
+                            SearchTab.tracks =>
+                              _buildMobileTrackRow(_tracks[index]),
+                            SearchTab.artists =>
+                              _buildMobileArtistRow(_artists[index]),
+                            SearchTab.albums =>
+                              _buildMobileAlbumRow(_albums[index]),
+                            SearchTab.playlists =>
+                              _buildMobilePlaylistRow(_playlists[index]),
+                            SearchTab.podcasts => Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: ShowRow(
+                                show: _shows[index],
+                                height: 52,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                              ),
+                            ),
+                            SearchTab.episodes => const SizedBox.shrink(),
+                          };
+                          return RepaintBoundary(child: row);
+                        },
+                        childCount: itemCount,
+                        addAutomaticKeepAlives: false,
+                      ),
+                    ),
         ),
         SliverToBoxAdapter(
           child: SizedBox(height: mobileBottomBarPadding(context, extra: 16)),
@@ -641,6 +658,10 @@ class _SearchViewState extends State<SearchView> {
         _playlists.isEmpty &&
         _shows.isEmpty &&
         _episodes.isEmpty);
+    final supportsPodcasts = context.read<MetadataManager>().hasCapability(
+      MetadataCapability.podcasts,
+      cartridgeId: effectiveSource.isNotEmpty ? effectiveSource : null,
+    );
     final tabs = isTrackOnly
         ? const [SearchTab.tracks]
         : [
@@ -648,8 +669,8 @@ class _SearchViewState extends State<SearchView> {
             SearchTab.artists,
             SearchTab.albums,
             SearchTab.playlists,
-            if (_shows.isNotEmpty) SearchTab.podcasts,
-            if (_episodes.isNotEmpty) SearchTab.episodes,
+            if (_shows.isNotEmpty || supportsPodcasts) SearchTab.podcasts,
+            if (_episodes.isNotEmpty || supportsPodcasts) SearchTab.episodes,
           ];
 
     if (!tabs.contains(_selectedTab)) {

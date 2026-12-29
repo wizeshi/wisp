@@ -12,9 +12,16 @@ export interface CartridgeIndexEntry {
   author?: string;
   service?: string;
   icon?: string;
+  homepage?: string;
   minAppVersion?: string;
+  priority?: number;
+  capabilityTier?: number;
   capabilities?: string[];
+  supportedSyncModes?: string[];
+  supportedQualities?: string[];
   supportedSources?: string[];
+  supportsIsrcSearch?: boolean;
+  supportsEpisodes?: boolean;
   permissions?: string[];
   dependencies?: unknown[];
   entry: string;
@@ -99,9 +106,16 @@ export function generateCartridgeIndex(
       ...(parsed.author ? { author: parsed.author } : {}),
       ...(parsed.service ? { service: parsed.service } : {}),
       ...(parsed.icon ? { icon: parsed.icon } : {}),
+      ...(parsed.homepage ? { homepage: parsed.homepage } : {}),
       ...(parsed.minAppVersion ? { minAppVersion: parsed.minAppVersion } : {}),
+      ...(parsed.priority !== undefined ? { priority: parsed.priority } : {}),
+      ...(parsed.capabilityTier !== undefined ? { capabilityTier: parsed.capabilityTier } : {}),
       ...(parsed.capabilities ? { capabilities: parsed.capabilities } : {}),
+      ...(parsed.supportedSyncModes ? { supportedSyncModes: parsed.supportedSyncModes } : {}),
+      ...(parsed.supportedQualities ? { supportedQualities: parsed.supportedQualities } : {}),
       ...(parsed.supportedSources ? { supportedSources: parsed.supportedSources } : {}),
+      ...(parsed.supportsIsrcSearch !== undefined ? { supportsIsrcSearch: parsed.supportsIsrcSearch } : {}),
+      ...(parsed.supportsEpisodes !== undefined ? { supportsEpisodes: parsed.supportsEpisodes } : {}),
       ...(parsed.permissions ? { permissions: parsed.permissions } : {}),
       ...(parsed.dependencies ? { dependencies: parsed.dependencies } : {}),
       entry,

@@ -282,6 +282,7 @@ class BestMatchCard extends StatelessWidget {
     final artwork = ArtworkThumbnail(
       source: ArtworkSource.fromUrl(imageUrl),
       size: ArtworkSize.medium,
+      sizeOverride: 56,
       shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
       fallbackIcon: isArtist ? context.tokens.personIcon : Icons.music_note,
       semanticLabel: 'Artwork for $title',

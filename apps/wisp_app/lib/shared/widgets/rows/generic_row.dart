@@ -65,7 +65,6 @@ class GenericRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final artworkWidget = SizedBox(
       height: height,
-      width: height,
       child: AspectRatio(
         aspectRatio: 1,
         child: playPosition == GenericRowPlayPosition.cover
