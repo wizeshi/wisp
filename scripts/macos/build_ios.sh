@@ -234,7 +234,7 @@ if [[ "$PACKAGE_IPA" == "true" ]]; then
   rm -f "$IPA_PATH"
   (cd "$STAGE_DIR" && zip -qry "$IPA_PATH" Payload)
 
-  if ! unzip -l "$IPA_PATH" | grep -qE 'Payload/Runner\.app/Runner$'; then
+  if ! unzip -l "$IPA_PATH" Payload/Runner.app/Runner >/dev/null 2>&1; then
     echo "[build_ios] Verification failed: Payload/Runner.app/Runner not found inside $IPA_PATH" >&2
     exit 1
   fi
