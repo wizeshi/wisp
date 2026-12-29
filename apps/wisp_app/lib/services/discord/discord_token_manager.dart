@@ -53,7 +53,12 @@ class DiscordStoredSession {
 /// Manages secure persistence of Discord OAuth2 tokens and cached profile info.
 class DiscordTokenManager {
   DiscordTokenManager({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              iOptions: IOSOptions(
+                accessibility: KeychainAccessibility.first_unlock,
+              ),
+            );
 
   static const _keyAccessToken = 'discord_sdk_access_token';
   static const _keyRefreshToken = 'discord_sdk_refresh_token';

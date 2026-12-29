@@ -13,7 +13,9 @@ class ServiceSessionManager {
   static final ServiceSessionManager instance = ServiceSessionManager._();
   ServiceSessionManager._();
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  );
   final Map<String, Map<String, dynamic>> _inMemorySessions = {};
   final Map<String, Future<Map<String, dynamic>?>> _inFlightReads = {};
   final Map<String, Completer<Map<String, dynamic>?>> _activeRefreshLocks = {};

@@ -3902,11 +3902,22 @@ class ConnectSessionProvider extends ChangeNotifier
 class SystemUi {
   static const _channel = MethodChannel('dev.wizeshi.wisp/system_ui');
 
-  /// Returns false if unsupported (pre-Android 11, or this isn't Android
+  /// Returns false if unsupported (pre-Android 11, or this isn't Android/iOS
   /// at all) — callers should keep their existing fallback UI in that case.
-  static Future<bool> showOutputSwitcher() async {
+  static Future<bool> showOutputSwitcher({Rect? anchorRect}) async {
     try {
-      final opened = await _channel.invokeMethod<bool>('showOutputSwitcher');
+      final args = anchorRect == null
+          ? null
+          : <String, double>{
+              'x': anchorRect.left,
+              'y': anchorRect.top,
+              'width': anchorRect.width,
+              'height': anchorRect.height,
+            };
+      final opened = await _channel.invokeMethod<bool>(
+        'showOutputSwitcher',
+        args,
+      );
       return opened ?? false;
     } on PlatformException {
       return false;

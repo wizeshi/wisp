@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:app_links/app_links.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/views/marketplace_view.dart';
@@ -99,6 +100,89 @@ class AppRouter {
     );
   }
 
+  /// Resolves an incoming deep link [Uri] into an in-app GoRouter location,
+  /// returning `null` for native OAuth callback schemes (Discord, wisp-login)
+  /// or unrecognized links so callers never hijack SDK auth handoffs.
+  static String? resolveDeepLinkLocation(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'wisp-login' || scheme.startsWith('discord-')) {
+      return null;
+    }
+    if (scheme != 'wisp') {
+      return null;
+    }
+    if (uri.host.toLowerCase() != 'play') {
+      return null;
+    }
+
+    final segments = uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList(growable: false);
+    if (segments.length < 2) {
+      return null;
+    }
+
+    final type = segments[0].toLowerCase();
+    final id = Uri.decodeComponent(segments[1]);
+    if (id.isEmpty) {
+      return null;
+    }
+
+    final rawSource = uri.queryParameters[AppRoutes.paramSource]?.trim();
+    final source =
+        (rawSource != null && rawSource.isNotEmpty) ? rawSource : null;
+
+    switch (type) {
+      case 'album':
+      case 'playlist':
+        return Uri(
+          path: AppRoutes.list,
+          queryParameters: {
+            AppRoutes.paramId: id,
+            AppRoutes.paramType: type,
+            AppRoutes.paramSource: ?source,
+          },
+        ).toString();
+      case 'artist':
+        return Uri(
+          path: AppRoutes.artist,
+          queryParameters: {
+            AppRoutes.paramId: id,
+            AppRoutes.paramSource: ?source,
+          },
+        ).toString();
+      case 'show':
+        return Uri(
+          path: AppRoutes.show,
+          queryParameters: {
+            AppRoutes.paramId: id,
+            AppRoutes.paramSource: ?source,
+          },
+        ).toString();
+      case 'episode':
+        return Uri(
+          path: AppRoutes.episode,
+          queryParameters: {
+            AppRoutes.paramId: id,
+            AppRoutes.paramSource: ?source,
+          },
+        ).toString();
+      case 'user':
+        return Uri(
+          path: AppRoutes.user,
+          queryParameters: {
+            AppRoutes.paramId: id,
+            AppRoutes.paramSource: ?source,
+          },
+        ).toString();
+      case 'track':
+        // No standalone /track route exists yet; fall back cleanly to home.
+        return AppRoutes.home;
+      default:
+        return null;
+    }
+  }
+
   static GoRouter createRouter({
     required AppLinks appLinks,
     PreferencesProvider? preferences,
@@ -122,6 +206,12 @@ class AppRouter {
       navigatorKey: rootNavigatorKey,
       initialLocation: AppRoutes.home,
       refreshListenable: refreshListenable ?? internalRefreshNotifier,
+      onException: (context, state, router) {
+        logger.w(
+          '[AppRouter] Unhandled route "${state.uri}", redirecting to home',
+        );
+        router.go(AppRoutes.home);
+      },
       redirect: (context, state) {
         if (preferences == null) return null;
         final isMobile = isMobilePlatform;

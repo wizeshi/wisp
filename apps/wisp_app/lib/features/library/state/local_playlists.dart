@@ -96,6 +96,27 @@ class LocalPlaylistState extends ChangeNotifier {
     var migratedPlaylists = false;
     var migratedTrash = false;
 
+    Future<bool> rebasePlaylistList(List<LocalPlaylist> target) async {
+      var migrated = false;
+      for (var i = 0; i < target.length; i++) {
+        final rawPath = target[i].thumbnailPath;
+        if (rawPath != null && rawPath.isNotEmpty) {
+          final portable = FolderThumbnailStore.instance.toPortableThumbnailPath(
+            rawPath,
+          );
+          if (portable != rawPath) {
+            migrated = true;
+          }
+          final resolved = await FolderThumbnailStore.instance
+              .resolveThumbnailPath(rawPath);
+          if (resolved != rawPath) {
+            target[i] = target[i].copyWith(thumbnailPath: resolved);
+          }
+        }
+      }
+      return migrated;
+    }
+
     if (!_usePrefsFallback && _playlistsFile != null && await _playlistsFile!.exists()) {
       final raw = await _playlistsFile!.readAsString();
       if (raw.trim().isNotEmpty) {
@@ -120,6 +141,9 @@ class LocalPlaylistState extends ChangeNotifier {
           await prefs.remove(_prefsKey);
         }
       }
+    }
+    if (await rebasePlaylistList(_playlists)) {
+      migratedPlaylists = true;
     }
 
     if (!_usePrefsFallback && _trashFile != null && await _trashFile!.exists()) {
@@ -146,6 +170,9 @@ class LocalPlaylistState extends ChangeNotifier {
           await prefs.remove(_prefsTrashKey);
         }
       }
+    }
+    if (await rebasePlaylistList(_trashed)) {
+      migratedTrash = true;
     }
 
     final hiddenRaw = prefs.getString(_prefsHiddenKey);
@@ -192,8 +219,12 @@ class LocalPlaylistState extends ChangeNotifier {
         _pendingSaveHidden = false;
 
         if (doPlaylists) {
-          final snapshot =
-              _playlists.map((p) => p.toJson()).toList(growable: false);
+          final snapshot = _playlists.map((p) {
+            final map = p.toJson();
+            map['thumbnail_path'] = FolderThumbnailStore.instance
+                .toPortableThumbnailPath(p.thumbnailPath);
+            return map;
+          }).toList(growable: false);
           final encoded = await JsonUtils.encode(
             snapshot,
             itemCountHint: snapshot.length,
@@ -205,8 +236,12 @@ class LocalPlaylistState extends ChangeNotifier {
           }
         }
         if (doTrash) {
-          final snapshot =
-              _trashed.map((p) => p.toJson()).toList(growable: false);
+          final snapshot = _trashed.map((p) {
+            final map = p.toJson();
+            map['thumbnail_path'] = FolderThumbnailStore.instance
+                .toPortableThumbnailPath(p.thumbnailPath);
+            return map;
+          }).toList(growable: false);
           final encoded = await JsonUtils.encode(
             snapshot,
             itemCountHint: snapshot.length,

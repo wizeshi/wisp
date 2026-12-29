@@ -146,6 +146,7 @@ class PlaylistFolderModals {
 
     Future<void> pickThumbnail(StateSetter setModalState) async {
       final result = await FilePicker.pickFiles(type: FileType.image);
+      if (result.isEmpty) return;
       final filePath = result.first.path;
       if (filePath == null) return;
       setModalState(() {
@@ -339,6 +340,7 @@ class PlaylistFolderModals {
 
     Future<void> pickThumbnail(StateSetter setModalState) async {
       final result = await FilePicker.pickFiles(type: FileType.image);
+      if (result.isEmpty) return;
       final filePath = result.first.path;
       if (filePath == null) return;
       setModalState(() {
@@ -745,6 +747,7 @@ class PlaylistFolderModals {
     PlaylistFolder folder,
   ) async {
     final result = await FilePicker.pickFiles(type: FileType.image);
+    if (result.isEmpty) return;
     final filePath = result.first.path;
     if (filePath == null) return;
     if (context.mounted) {
@@ -760,6 +763,7 @@ class PlaylistFolderModals {
     GenericPlaylist playlist,
   ) async {
     final result = await FilePicker.pickFiles(type: FileType.image);
+    if (result.isEmpty) return;
     final filePath = result.first.path;
     if (filePath == null) return;
     if (context.mounted) {

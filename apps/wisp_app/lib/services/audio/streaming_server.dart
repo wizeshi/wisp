@@ -31,6 +31,7 @@ class AudioStreamingProxy {
 
   HttpServer? _server;
   int _port = 0;
+  Future<bool>? _ensureRunningFuture;
   final Map<String, Future<void>> _inFlightSpools = {};
 
   int get port => _port;
@@ -151,6 +152,56 @@ class AudioStreamingProxy {
     } catch (e) {
       logger.e('[AudioStreamingProxy] Failed to start server', error: e);
     }
+  }
+
+  /// Verifies the loopback HTTP server is still accepting connections and
+  /// rebinds it if iOS reclaimed the listening socket during background suspension.
+  Future<bool> ensureRunning() {
+    final pending = _ensureRunningFuture;
+    if (pending != null) return pending;
+
+    final future = _ensureRunningInternal();
+    _ensureRunningFuture = future;
+    return future.whenComplete(() {
+      if (identical(_ensureRunningFuture, future)) {
+        _ensureRunningFuture = null;
+      }
+    });
+  }
+
+  Future<bool> _ensureRunningInternal() async {
+    if (_server == null || _port == 0) {
+      await start();
+      return isRunning;
+    }
+
+    try {
+      final probe = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        _port,
+        timeout: const Duration(milliseconds: 250),
+      );
+      probe.destroy();
+      return true;
+    } catch (e) {
+      logger.w(
+        '[AudioStreamingProxy] Loopback server on port $_port appears dead ($e); rebinding...',
+      );
+      try {
+        await _server?.close(force: true);
+      } catch (_) {}
+      _server = null;
+      _port = 0;
+      await start();
+      return isRunning;
+    }
+  }
+
+  /// Closes the underlying server socket without clearing [_server] to simulate
+  /// OS socket reclamation during background suspension.
+  @visibleForTesting
+  Future<void> closeServerForTesting() async {
+    await _server?.close(force: true);
   }
 
   /// Stop the proxy server.

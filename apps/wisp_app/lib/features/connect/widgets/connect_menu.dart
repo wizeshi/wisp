@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
@@ -15,7 +17,7 @@ import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
 
-class ConnectMenu extends StatelessWidget {
+class ConnectMenu extends StatefulWidget {
   final VoidCallback onClose;
   final ScrollController? scrollController;
   final bool compact;
@@ -26,6 +28,22 @@ class ConnectMenu extends StatelessWidget {
     this.scrollController,
     this.compact = false,
   });
+
+  @override
+  State<ConnectMenu> createState() => _ConnectMenuState();
+}
+
+class _ConnectMenuState extends State<ConnectMenu> {
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isIOS) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<ConnectSessionProvider>().refreshConnectMenuData();
+      });
+    }
+  }
 
   Future<void> _showSecurityRetryDialog(
     BuildContext context,
@@ -105,9 +123,9 @@ class ConnectMenu extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _ConnectMenuHeader(
-                onClose: onClose,
+                onClose: widget.onClose,
                 accent: accent,
-                compact: compact,
+                compact: widget.compact,
                 deviceName: connect.localDeviceName,
               ),
               const SizedBox(height: 4),
@@ -168,7 +186,7 @@ class ConnectMenu extends StatelessWidget {
                 child: _CurrentOutputCard(
                   connect: connect,
                   accent: accent,
-                  compact: compact,
+                  compact: widget.compact,
                 ),
               ),
               const SizedBox(height: 12),
@@ -179,7 +197,7 @@ class ConnectMenu extends StatelessWidget {
               const SizedBox(height: 14),
               Expanded(
                 child: WispListView(
-                  controller: scrollController,
+                  controller: widget.scrollController,
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
                   children: [
                     if (!isMobile && outputDevices.isNotEmpty) ...[
@@ -380,7 +398,7 @@ class _ConnectMenuHeader extends StatelessWidget {
   }
 }
 
-class _CurrentOutputCard extends StatelessWidget {
+class _CurrentOutputCard extends StatefulWidget {
   final ConnectSessionProvider connect;
   final Color accent;
   final bool compact;
@@ -392,7 +410,25 @@ class _CurrentOutputCard extends StatelessWidget {
   });
 
   @override
+  State<_CurrentOutputCard> createState() => _CurrentOutputCardState();
+}
+
+class _CurrentOutputCardState extends State<_CurrentOutputCard> {
+  final GlobalKey _outputSwitcherKey = GlobalKey();
+
+  void _openOutputSwitcher() {
+    Rect? anchorRect;
+    final renderObject = _outputSwitcherKey.currentContext?.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      anchorRect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
+    SystemUi.showOutputSwitcher(anchorRect: anchorRect);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final connect = widget.connect;
+    final accent = widget.accent;
     final connectionKind = connect.activeConnectionKind;
     final audioDevice = connect.activeAudioOutputDevice;
     final handoffType = connect.linkedDeviceType;
@@ -477,8 +513,9 @@ class _CurrentOutputCard extends StatelessWidget {
               ),
               if (isMobile)
                 GenericIconButton(
+                  key: _outputSwitcherKey,
                   tooltip: 'Switch System Output',
-                  onPressed: SystemUi.showOutputSwitcher,
+                  onPressed: _openOutputSwitcher,
                   icon: Icon(
                     Icons.output,
                     color: colors.textSecondary,

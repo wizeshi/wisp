@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
 import 'package:permission_handler/permission_handler.dart';
@@ -15,6 +16,7 @@ import 'package:wisp/features/connect/services/connect_transport.dart';
 import 'package:flutter_multicast_lock/flutter_multicast_lock.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/services/system/connectivity_service.dart';
 
 class LanConnectService implements ConnectTransport {
   static const int _discoveryPort = 47110;
@@ -91,9 +93,14 @@ class LanConnectService implements ConnectTransport {
   final Map<String, DateTime> _lastDiscoveryReplyAt = {};
 
   static const Duration _discoveryReplyThrottle = Duration(seconds: 2);
+  static const Duration _iosScanCooldown = Duration(seconds: 5);
+  static const int _iosScanBatchSize = 32;
+  static const Duration _iosScanBatchDelay = Duration(milliseconds: 30);
 
   bool _started = false;
   bool _stopping = false;
+  bool _iosScanInFlight = false;
+  DateTime? _lastIosScanAt;
   Future<void>? _startFuture;
   String? _localDeviceId;
   String? _localDeviceName;
@@ -111,8 +118,11 @@ class LanConnectService implements ConnectTransport {
   /// it's handled here with a short, bounded retry rather than failing
   /// LAN discovery outright the first time this happens to lose the race.
   Future<bool> _requestLocalNetworkPermission() async {
-    // Neither Linux nor macOS need to request this permission.
-    if (Platform.isMacOS || Platform.isLinux) return true;
+    // Linux and macOS do not need a runtime prompt. On iOS, permission_handler
+    // maps accessLocalNetwork to UnknownPermissionStrategy (returning
+    // permanentlyDenied without throwing), so defer to iOS's native socket
+    // Local Network prompt instead.
+    if (Platform.isMacOS || Platform.isLinux || Platform.isIOS) return true;
 
     const maxAttempts = 5;
     const retryDelay = Duration(milliseconds: 200);
@@ -331,6 +341,7 @@ class LanConnectService implements ConnectTransport {
     }
     _peerTcpConnections.clear();
 
+    _lastIosScanAt = null;
     _started = false;
   }
 
@@ -1269,6 +1280,127 @@ class LanConnectService implements ConnectTransport {
     }
   }
 
+  /// Returns true if [address] is a valid RFC 1918 private IPv4 address.
+  @visibleForTesting
+  static bool isPrivateIpv4(String address) {
+    final parts = address.split('.');
+    if (parts.length != 4) return false;
+    final octets = parts.map(int.tryParse).toList(growable: false);
+    if (octets.any((o) => o == null || o < 0 || o > 255)) return false;
+    final a = octets[0]!;
+    final b = octets[1]!;
+    if (a == 10) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    if (a == 192 && b == 168) return true;
+    return false;
+  }
+
+  /// Selects the active local private IPv4 address, preferring `en0` (iOS Wi-Fi).
+  @visibleForTesting
+  static String? selectLocalPrivateIpv4(
+    List<({String name, List<String> addresses})> interfaces,
+  ) {
+    String? fallback;
+    for (final iface in interfaces) {
+      for (final addr in iface.addresses) {
+        if (!isPrivateIpv4(addr)) continue;
+        if (iface.name == 'en0') return addr;
+        fallback ??= addr;
+      }
+    }
+    return fallback;
+  }
+
+  /// Builds `/24` directed unicast host targets (`.1`–`.254`), excluding self.
+  @visibleForTesting
+  static List<String> buildSlash24Targets(String localIpv4) {
+    final parts = localIpv4.split('.');
+    if (parts.length != 4) return const [];
+    final octets = parts.map(int.tryParse).toList(growable: false);
+    if (octets.any((o) => o == null || o < 0 || o > 255)) return const [];
+    final prefix = '${octets[0]}.${octets[1]}.${octets[2]}.';
+    final selfOctet = octets[3]!;
+    return [
+      for (var host = 1; host <= 254; host++)
+        if (host != selfOctet) '$prefix$host',
+    ];
+  }
+
+  Future<void> _scanIosSubnetDiscovery(
+    RawDatagramSocket socket,
+    List<int> data,
+  ) async {
+    if (_iosScanInFlight || _stopping) return;
+    if (!ConnectivityService.instance.isOnWifiOrEthernet) {
+      logger.d('[Connect/LAN] Skipping iOS /24 scan: not on Wi-Fi/Ethernet.');
+      return;
+    }
+    final lastScan = _lastIosScanAt;
+    if (lastScan != null &&
+        DateTime.now().difference(lastScan) < _iosScanCooldown) {
+      logger.d('[Connect/LAN] Skipping iOS /24 scan: cooldown active.');
+      return;
+    }
+
+    _iosScanInFlight = true;
+    _lastIosScanAt = DateTime.now();
+    try {
+      final rawInterfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+        includeLinkLocal: false,
+      );
+      final localIp = selectLocalPrivateIpv4([
+        for (final iface in rawInterfaces)
+          (
+            name: iface.name,
+            addresses: iface.addresses.map((a) => a.address).toList(),
+          ),
+      ]);
+      if (localIp == null) {
+        logger.d(
+          '[Connect/LAN] Skipping iOS /24 scan: no private IPv4 interface found.',
+        );
+        return;
+      }
+
+      final targets = buildSlash24Targets(localIp);
+      logger.d(
+        '[Connect/LAN] Starting iOS paced /24 unicast scan from $localIp (${targets.length} hosts)',
+      );
+
+      for (var i = 0; i < targets.length; i += _iosScanBatchSize) {
+        if (_stopping || !identical(_discoverySocket, socket)) break;
+        final end = (i + _iosScanBatchSize).clamp(0, targets.length);
+        var permissionDenied = false;
+        for (var j = i; j < end; j++) {
+          if (_stopping || !identical(_discoverySocket, socket)) break;
+          try {
+            socket.send(data, InternetAddress(targets[j]), _discoveryPort);
+          } on SocketException catch (e) {
+            final osCode = e.osError?.errorCode;
+            // EPERM (1) or EACCES (13) indicates Local Network permission denied.
+            if (i == 0 && j == 0 && (osCode == 1 || osCode == 13)) {
+              logger.w(
+                '[Connect/LAN] iOS Local Network permission denied on unicast probe: $e',
+              );
+              permissionDenied = true;
+              break;
+            }
+          } catch (_) {}
+        }
+        if (permissionDenied) break;
+        if (end < targets.length) {
+          await Future.delayed(_iosScanBatchDelay);
+        }
+      }
+    } catch (error) {
+      logger.w('[Connect/LAN] iOS /24 discovery scan failed', error: error);
+    } finally {
+      _iosScanInFlight = false;
+    }
+  }
+
   void _broadcastDiscovery() async {
     final socket = _discoverySocket;
     final localDeviceId = _localDeviceId;
@@ -1301,18 +1433,16 @@ class LanConnectService implements ConnectTransport {
       });
 
     final data = utf8.encode(json.encode(payload));
+    if (Platform.isIOS) {
+      unawaited(_scanIosSubnetDiscovery(socket, data));
+      return;
+    }
     try {
       socket.send(data, InternetAddress('255.255.255.255'), _discoveryPort);
-    } on SocketException catch (e) {
-      if (Platform.isIOS) {
-        logger.w(
-          '[Connect/LAN] UDP broadcast unavailable on iOS without the multicast entitlement: $e',
-        );
-      } else {
-        logger.e(
-          '[Connect/LAN] Failed to broadcast discovery to global broadcast subnet (255.255.255.255).',
-        );
-      }
+    } on SocketException catch (_) {
+      logger.e(
+        '[Connect/LAN] Failed to broadcast discovery to global broadcast subnet (255.255.255.255).',
+      );
     } catch (_) {}
   }
 

@@ -98,6 +98,7 @@ class LyricsShareExporter {
   static Future<void> sharePng({
     required Uint8List pngBytes,
     required GenericSong track,
+    Rect? sharePositionOrigin,
   }) async {
     final tempDir = await getTemporaryDirectory();
     final filePath = p.join(tempDir.path, buildFileName(track));
@@ -108,6 +109,7 @@ class LyricsShareExporter {
       ShareParams(
         files: [XFile(filePath, mimeType: 'image/png')],
         text: '${track.title} — ${track.artists.map((a) => a.name).join(', ')}',
+        sharePositionOrigin: sharePositionOrigin,
       ),
     );
   }

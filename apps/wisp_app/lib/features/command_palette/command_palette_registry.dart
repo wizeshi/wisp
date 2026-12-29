@@ -1,11 +1,11 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/habits/models/habits_analytics.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -28,7 +28,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
   final nav = context.read<NavigationState>();
   final library = context.read<LibraryState>();
   final habits = context.read<ListeningHabitsService>();
-  final mod = Platform.isMacOS ? '⌘' : 'Ctrl';
+  final mod = isApplePlatform ? '⌘' : 'Ctrl';
 
   final items = <CommandPaletteItem>[
     // Playback

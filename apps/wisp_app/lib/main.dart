@@ -247,6 +247,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
   late final ValueNotifier<(bool, bool)> _onboardingRefreshNotifier;
   late final VoidCallback _onboardingPrefListener;
   Timer? _metadataPruneTimer;
+  StreamSubscription<Uri>? _appLinksSub;
   ConnectSessionProvider? _connectSession;
   Future<void>? _shutdownFuture;
   AppLifecycleListener? _lifecycleListener;
@@ -287,6 +288,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
       preferences: _preferences,
       refreshListenable: _onboardingRefreshNotifier,
     );
+    _initDeepLinkListener();
     _metadataPruneTimer = Timer(const Duration(seconds: 15), () {
       unawaited(MetadataCacheStore.instance.pruneExpired());
     });
@@ -296,6 +298,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
     }
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: _isDesktop ? _handleExitRequested : null,
+      onResume: () {
+        unawaited(AudioStreamingProxy.instance.ensureRunning());
+      },
       onPause: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
         unawaited(EpisodeProgressStore.instance.flush());
@@ -307,6 +312,33 @@ class _WispAppState extends State<WispApp> with WindowListener {
         unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
       },
     );
+  }
+
+  void _initDeepLinkListener() {
+    unawaited(() async {
+      try {
+        final initialUri = await widget.appLinks.getInitialLink();
+        if (initialUri != null && mounted) {
+          _handleIncomingDeepLink(initialUri);
+        }
+      } catch (e) {
+        logger.d('[Main] Initial deep link lookup failed: $e');
+      }
+    }());
+
+    _appLinksSub = widget.appLinks.uriLinkStream.listen(
+      _handleIncomingDeepLink,
+      onError: (Object error) {
+        logger.d('[Main] Deep link stream error: $error');
+      },
+    );
+  }
+
+  void _handleIncomingDeepLink(Uri uri) {
+    final location = AppRouter.resolveDeepLinkLocation(uri);
+    if (location == null || !mounted) return;
+    logger.i('[Main] Handling deep link "$uri" -> "$location"');
+    _router.go(location);
   }
 
   Future<void> _enablePreventClose() async {
@@ -332,6 +364,8 @@ class _WispAppState extends State<WispApp> with WindowListener {
 
   @override
   void dispose() {
+    _appLinksSub?.cancel();
+    _appLinksSub = null;
     _metadataPruneTimer?.cancel();
     _lifecycleListener?.dispose();
     _preferences.removeListener(_syncUiScaleToBinding);
@@ -579,7 +613,9 @@ class _WispAppState extends State<WispApp> with WindowListener {
         >(
           create: (ctx) {
             final m = MetadataManager(
-              youtubeCartridge: ctx.read<YouTubeMetadataCartridge>(),
+              youtubeCartridge: Platform.isIOS
+                  ? null
+                  : ctx.read<YouTubeMetadataCartridge>(),
               preferences: ctx.read<PreferencesProvider>(),
             );
             ListeningHabitsService.instance.bindMetadataManager(m);
@@ -591,7 +627,7 @@ class _WispAppState extends State<WispApp> with WindowListener {
             final m =
                 manager ??
                 MetadataManager(
-                  youtubeCartridge: youtube,
+                  youtubeCartridge: Platform.isIOS ? null : youtube,
                   preferences: preferences,
                 );
             m.bindPreferences(preferences);

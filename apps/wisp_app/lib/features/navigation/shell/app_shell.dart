@@ -165,7 +165,7 @@ class _AppShellState extends State<AppShell> {
 
   bool _handleCommandPaletteShortcut(LogicalKeyboardKey logicalKey) {
     final keyboard = HardwareKeyboard.instance;
-    final hasPrimaryModifier = Platform.isMacOS
+    final hasPrimaryModifier = isApplePlatform
         ? keyboard.isMetaPressed &&
               !keyboard.isControlPressed &&
               !keyboard.isAltPressed
@@ -181,7 +181,7 @@ class _AppShellState extends State<AppShell> {
 
   bool _handleZoomShortcut(LogicalKeyboardKey logicalKey) {
     final keyboard = HardwareKeyboard.instance;
-    final hasPrimaryModifier = Platform.isMacOS
+    final hasPrimaryModifier = isApplePlatform
         ? keyboard.isMetaPressed &&
               !keyboard.isControlPressed &&
               !keyboard.isAltPressed

@@ -264,9 +264,21 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
     }
   });
 
+  final GlobalKey _shareButtonKey = GlobalKey();
+
   Future<void> _handleShare() => _runExport(() async {
+    Rect? sharePositionOrigin;
+    final renderObject = _shareButtonKey.currentContext?.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      sharePositionOrigin =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
     final bytes = await LyricsShareExporter.capturePng(_cardBoundaryKey);
-    await LyricsShareExporter.sharePng(pngBytes: bytes, track: widget.track);
+    await LyricsShareExporter.sharePng(
+      pngBytes: bytes,
+      track: widget.track,
+      sharePositionOrigin: sharePositionOrigin,
+    );
   });
 
   @override
@@ -495,6 +507,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
           label: const Text('Save PNG'),
         ),
         FilledButton.icon(
+          key: _shareButtonKey,
           onPressed: _isExporting ? null : _handleShare,
           icon: const Icon(Icons.ios_share_rounded, size: 17),
           label: const Text('Share'),

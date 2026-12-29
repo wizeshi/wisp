@@ -73,14 +73,28 @@ class LibraryFolderState extends ChangeNotifier {
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
 
+    var migratedFolderThumbs = false;
     final foldersJson = prefs.getString(_prefsFolders);
     if (foldersJson != null) {
       final list = json.decode(foldersJson) as List;
-      _folders
-        ..clear()
-        ..addAll(
-          list.map((e) => PlaylistFolder.fromJson(e as Map<String, dynamic>)),
-        );
+      _folders.clear();
+      for (final item in list) {
+        final folder = PlaylistFolder.fromJson(item as Map<String, dynamic>);
+        final rawPath = folder.thumbnailPath;
+        if (rawPath != null && rawPath.isNotEmpty) {
+          final portable = FolderThumbnailStore.instance.toPortableThumbnailPath(
+            rawPath,
+          );
+          if (portable != rawPath) {
+            migratedFolderThumbs = true;
+          }
+          final resolved = await FolderThumbnailStore.instance
+              .resolveThumbnailPath(rawPath);
+          _folders.add(folder.copyWith(thumbnailPath: resolved));
+        } else {
+          _folders.add(folder);
+        }
+      }
     }
 
     final assignmentsJson = prefs.getString(_prefsAssignments);
@@ -120,6 +134,9 @@ class LibraryFolderState extends ChangeNotifier {
     }
 
     _initialized = true;
+    if (migratedFolderThumbs) {
+      await _savePrefs(keys: const {_prefsFolders});
+    }
     notifyListeners();
   }
 
@@ -132,7 +149,14 @@ class LibraryFolderState extends ChangeNotifier {
     if (shouldWrite(_prefsFolders)) {
       await prefs.setString(
         _prefsFolders,
-        json.encode(_folders.map((f) => f.toJson()).toList()),
+        json.encode(
+          _folders.map((f) {
+            final map = f.toJson();
+            map['thumbnail_path'] = FolderThumbnailStore.instance
+                .toPortableThumbnailPath(f.thumbnailPath);
+            return map;
+          }).toList(),
+        ),
       );
     }
     if (shouldWrite(_prefsAssignments)) {

@@ -81,8 +81,20 @@ import YouTubeKit
 
       switch call.method {
       case "showOutputSwitcher":
+        let args = call.arguments as? [String: Any]
+        let anchorRect: CGRect?
+        if let x = args?["x"] as? Double,
+           let y = args?["y"] as? Double,
+           let width = args?["width"] as? Double,
+           let height = args?["height"] as? Double,
+           width > 0,
+           height > 0 {
+          anchorRect = CGRect(x: x, y: y, width: width, height: height)
+        } else {
+          anchorRect = nil
+        }
         DispatchQueue.main.async {
-          result(self.presentOutputSwitcher())
+          result(self.presentOutputSwitcher(anchorRect: anchorRect))
         }
       case "excludeFromBackup":
         guard
@@ -99,26 +111,42 @@ import YouTubeKit
     }
   }
 
-  private func presentOutputSwitcher() -> Bool {
+  private func presentOutputSwitcher(anchorRect: CGRect?) -> Bool {
     guard let hostView = activeRootView() else {
       return false
+    }
+
+    let pickerFrame: CGRect
+    if let anchorRect {
+      pickerFrame = anchorRect
+    } else if UIDevice.current.userInterfaceIdiom == .pad {
+      pickerFrame = CGRect(
+        x: hostView.bounds.midX - 1,
+        y: hostView.bounds.midY - 1,
+        width: 2,
+        height: 2
+      )
+    } else {
+      pickerFrame = CGRect(x: 0, y: 0, width: 1, height: 1)
     }
 
     let picker: AVRoutePickerView
     if let existing = hiddenRoutePicker {
       picker = existing
     } else {
-      let created = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let created = AVRoutePickerView(frame: pickerFrame)
       created.alpha = 0.01
       created.isHidden = false
       hiddenRoutePicker = created
       picker = created
     }
+    picker.frame = pickerFrame
 
     if picker.superview !== hostView {
       picker.removeFromSuperview()
       hostView.addSubview(picker)
     }
+    picker.layoutIfNeeded()
 
     for subview in picker.subviews {
       if let button = subview as? UIButton {

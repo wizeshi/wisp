@@ -375,6 +375,7 @@ WISP_EXPORT void wisp_discord_get_token(
         };
         cbs.token(evt);
       });
+  wake_worker();
 }
 
 WISP_EXPORT void wisp_discord_refresh_token(
@@ -445,6 +446,7 @@ WISP_EXPORT void wisp_discord_revoke_token(
         };
         cbs.result(evt);
       });
+  wake_worker();
 }
 
 WISP_EXPORT void wisp_discord_update_token(

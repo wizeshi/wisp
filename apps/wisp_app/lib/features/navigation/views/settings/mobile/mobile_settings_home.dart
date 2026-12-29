@@ -1,5 +1,7 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
@@ -89,7 +91,9 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
           MobileSettingsCategoryTile(
             icon: Icons.person_outline_rounded,
             title: 'Accounts',
-            description: 'YouTube Music, cartridges, library writes',
+            description: Platform.isIOS
+                ? 'Cartridges, library writes'
+                : 'YouTube Music, cartridges, library writes',
             onTap: () => _openCategory(MobileSettingsCategory.accounts),
           ),
           _buildMarketplaceTile(context),

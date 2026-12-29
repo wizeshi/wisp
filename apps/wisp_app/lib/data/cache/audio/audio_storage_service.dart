@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/json.dart';
@@ -45,6 +46,7 @@ class AudioStorageService extends ChangeNotifier {
     _userDownloadsSizeBytes = 0;
     _autoCacheSizeBytes = 0;
     _cachedIndexSizeBytes = 0;
+    _rebasedPathsDuringLoad = false;
     _initialized = false;
   }
 
@@ -67,6 +69,7 @@ class AudioStorageService extends ChangeNotifier {
   int _cachedIndexSizeBytes = 0;
   int _userDownloadCount = 0;
   int _autoCacheCount = 0;
+  bool _rebasedPathsDuringLoad = false;
   List<AudioCacheEntry>? _cachedUserDownloads;
   List<AudioCacheEntry>? _cachedAutoCachedTracks;
   Future<void>? _activeFlush;
@@ -188,6 +191,49 @@ class AudioStorageService extends ChangeNotifier {
   String _normalizeDiskPath(String path) {
     final unified = path.replaceAll('\\', '/');
     return Platform.isWindows ? unified.toLowerCase() : unified;
+  }
+
+  /// Converts a managed cache file path inside [_cacheDirectory] to a portable
+  /// relative filename so sandbox container UUID rotation (e.g. iOS updates or
+  /// 7-day sideload re-signs) does not invalidate persisted index entries.
+  @visibleForTesting
+  String toStoredFilePath(String filePath) {
+    final dir = _cacheDirectory;
+    if (dir == null || filePath.isEmpty) return filePath;
+    final normDir = _normalizeDiskPath(dir.path);
+    final normPath = _normalizeDiskPath(filePath);
+    if (normPath.startsWith('$normDir/')) {
+      return p.posix.basename(filePath.replaceAll('\\', '/'));
+    }
+    return filePath;
+  }
+
+  /// Resolves a stored cache entry path (relative filename or legacy absolute
+  /// path inside `/audio_cache/`) onto the current [_cacheDirectory].
+  @visibleForTesting
+  (String resolvedPath, bool migrated) resolveStoredFilePath(String rawPath) {
+    final dir = _cacheDirectory;
+    if (dir == null || rawPath.isEmpty) return (rawPath, false);
+
+    if (!rawPath.contains('/') && !rawPath.contains('\\')) {
+      return (p.join(dir.path, rawPath), false);
+    }
+
+    final unified = rawPath.replaceAll('\\', '/');
+    const marker = '/audio_cache/';
+    final markerIdx = unified.toLowerCase().lastIndexOf(marker);
+    if (markerIdx >= 0) {
+      final fileName = p.posix.basename(unified);
+      if (fileName.isNotEmpty) {
+        final rebased = p.join(dir.path, fileName);
+        if (_normalizeDiskPath(rawPath) != _normalizeDiskPath(rebased)) {
+          return (rebased, true);
+        }
+        return (rawPath, false);
+      }
+    }
+
+    return (rawPath, false);
   }
 
   void _indexEntry(String key, AudioCacheEntry entry) {
@@ -574,8 +620,9 @@ class AudioStorageService extends ChangeNotifier {
           _unindexEntry(k, _cacheEntries.remove(k));
         }
       }
-      if (missingKeys.isNotEmpty || migratedEntries) {
+      if (missingKeys.isNotEmpty || migratedEntries || _rebasedPathsDuringLoad) {
         await _saveCacheEntries(immediate: true);
+        _rebasedPathsDuringLoad = false;
       }
     } catch (e) {
       logger.w('[AudioStorageService] Error reconciling disk files', error: e);
@@ -593,6 +640,7 @@ class AudioStorageService extends ChangeNotifier {
   }
 
   Future<void> _loadCacheEntries({Directory? supportDir}) async {
+    _rebasedPathsDuringLoad = false;
     try {
       final dir = supportDir ?? await getApplicationSupportDirectory();
       _indexFile = File('${dir.path}/audio_cache_index.json');
@@ -658,9 +706,18 @@ class AudioStorageService extends ChangeNotifier {
       }
       for (final entry in decoded.entries) {
         try {
-          final cacheEntry = AudioCacheEntry.fromJson(
+          final parsedEntry = AudioCacheEntry.fromJson(
             entry.value as Map<String, dynamic>,
           );
+          final (resolvedPath, migrated) = resolveStoredFilePath(
+            parsedEntry.filePath,
+          );
+          final cacheEntry = migrated || resolvedPath != parsedEntry.filePath
+              ? parsedEntry.copyWith(filePath: resolvedPath)
+              : parsedEntry;
+          if (migrated) {
+            _rebasedPathsDuringLoad = true;
+          }
           _cacheEntries[entry.key] = cacheEntry;
           _indexEntry(entry.key, cacheEntry);
         } catch (e) {
@@ -688,10 +745,20 @@ class AudioStorageService extends ChangeNotifier {
         for (final entry in legacyMap.entries) {
           if (!_cacheEntries.containsKey(entry.key)) {
             try {
-              final cacheEntry = AudioCacheEntry.fromJson(
+              final parsedEntry = AudioCacheEntry.fromJson(
                 entry.value as Map<String, dynamic>,
               );
+              final (resolvedPath, wasRebased) = resolveStoredFilePath(
+                parsedEntry.filePath,
+              );
+              final cacheEntry =
+                  wasRebased || resolvedPath != parsedEntry.filePath
+                      ? parsedEntry.copyWith(filePath: resolvedPath)
+                      : parsedEntry;
               if (await File(cacheEntry.filePath).exists()) {
+                if (wasRebased) {
+                  _rebasedPathsDuringLoad = true;
+                }
                 _cacheEntries[entry.key] = cacheEntry;
                 _indexEntry(entry.key, cacheEntry);
                 migrated++;
@@ -746,7 +813,9 @@ class AudioStorageService extends ChangeNotifier {
         try {
           final entriesMap = <String, dynamic>{};
           for (final entry in _cacheEntries.entries) {
-            entriesMap[entry.key] = entry.value.toJson();
+            final entryJson = entry.value.toJson();
+            entryJson['filePath'] = toStoredFilePath(entry.value.filePath);
+            entriesMap[entry.key] = entryJson;
           }
           final jsonString = await JsonUtils.encode(
             entriesMap,

@@ -1841,13 +1841,29 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     );
   }
 
-  Uri? _parseArtUri(String? primary, String? fallback) {
+  Uri? _parseArtUri(String? primary, String? fallback) =>
+      parseArtUri(primary, fallback);
+
+  /// Parses artwork URIs for Lock Screen / Control Center Now Playing.
+  /// Supports remote URLs, `file://` URIs (whose host is empty), and bare
+  /// local filesystem paths.
+  @visibleForTesting
+  static Uri? parseArtUri(String? primary, String? fallback) {
+    final windowsDrivePattern = RegExp(r'^[a-zA-Z]:[\\/]');
     for (final raw in [primary, fallback]) {
       final trimmed = raw?.trim() ?? '';
       if (trimmed.isEmpty) continue;
       final parsed = Uri.tryParse(trimmed);
-      if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
-        return parsed;
+      if (parsed != null && parsed.hasScheme) {
+        if (parsed.scheme == 'file' && parsed.path.isNotEmpty) {
+          return parsed;
+        }
+        if (parsed.host.isNotEmpty) {
+          return parsed;
+        }
+      }
+      if (trimmed.startsWith('/') || windowsDrivePattern.hasMatch(trimmed)) {
+        return Uri.file(trimmed);
       }
     }
     return null;
@@ -2129,6 +2145,13 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         throw Exception('Could not get audio source for ${track.title}');
       }
 
+      if (play) {
+        try {
+          await _audioSession?.setActive(true);
+        } catch (e) {
+          logger.d('[Audio/Session] setActive(true) on load failed: $e');
+        }
+      }
       await _engine.loadCurrent(
         source,
         position: effectivePosition,
@@ -2570,9 +2593,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     // cannot play fMP4 HLS .m3u8 playlists with #EXT-X-MAP directly, so live HLS streams
     // must also go through AudioStreamingProxy._handleHlsStream.
     final proxy = AudioStreamingProxy.instance;
-    if (!proxy.isRunning) {
-      await proxy.start();
-    }
+    await proxy.ensureRunning();
 
     final playUri = proxy.isRunning
         ? Uri.parse(
@@ -2724,9 +2745,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
         String streamUrl = resolved.stream.url;
         if (needsProxy || proxy.isRunning) {
-          if (!proxy.isRunning) {
-            await proxy.start();
-          }
+          await proxy.ensureRunning();
           if (proxy.isRunning) {
             streamUrl = proxy.buildProxyUrl(
               trackId: track.id,
@@ -3381,9 +3400,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
         String streamUrl = resolved.stream.url;
         if (needsProxy || proxy.isRunning) {
-          if (!proxy.isRunning) {
-            await proxy.start();
-          }
+          await proxy.ensureRunning();
           if (proxy.isRunning) {
             streamUrl = proxy.buildProxyUrl(
               trackId: track.id,
