@@ -1,28 +1,12 @@
 TODOs for version v26.12:
 
 - Bugs:
-  - [ ] Qobuz lossless streams are not seekable according to media_kit (files are tho)
-  - [ ] Fix lyrics highlighting when lines overflow
   - [ ] Previous lyrics lines only get grayed out if they played while the app was focused
   - [ ] Adding track to playlist resets current track position
-  - [ ] AM full player's lyrics autoscrolls past active lyrics lines if there are multiple 
-  - [ ] Fix mobile DJ view spacing
   - [ ] Shuffle button in original style plays the playlist
 - Features/Changes:
   - [ ] Change search view history to show both queries and selected/played items
-  - [ ] Add special card from the home screen on mobile. 
   - [ ] Audio compressor utility. Since the app now supports multiple file types, we should, at some point, consider having a utility in the settings to compress audio into a standard format.
-  - [ ] Finish styles integration
-    - [ ] Improve user view style
-    - [x] Add cached metadata preview + refresh to library view
-    - [x] Spotify
-    - [ ] Apple Music
-      - [ ] Mobile Library
-      - [ ] Search
-      - [x] Mobile Full Player (spacing issues mostly) 
-    - [ ] Original
-      - [x] Mobile Full Player
-      - [ ] Make buttons based on M3E
   - [ ] Add CI/CD pipeline
     - [x] Replace installer remote download with local extraction
     - [x] Windows

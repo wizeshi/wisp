@@ -972,6 +972,7 @@ async function getStreamUrl(mediaId, options = {}) {
           format: container,
           alignMod: 16,
           alignRem: 8,
+          skipBytes: isFlac ? 0 : 167,
           validateAudioMagic: true,
           fallbackUrls: cdnUrls.slice(1)
         }

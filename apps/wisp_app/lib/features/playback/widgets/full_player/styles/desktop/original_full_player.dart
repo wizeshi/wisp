@@ -75,6 +75,7 @@ class _OriginalDesktopFullScreenPlayerState
     if (!canUseCanvas ||
         currentTrack == null ||
         currentTrack.isNarration ||
+        currentTrack.isEpisode ||
         currentTrack.id.isEmpty) {
       return null;
     }

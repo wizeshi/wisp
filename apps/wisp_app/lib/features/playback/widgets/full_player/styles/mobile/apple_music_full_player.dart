@@ -526,7 +526,10 @@ class AppleMusicFullScreenPlayer extends StatelessWidget {
     GenericSong? currentTrack,
     bool canUseCanvas,
   ) {
-    if (!canUseCanvas || currentTrack == null || currentTrack.isNarration) {
+    if (!canUseCanvas ||
+        currentTrack == null ||
+        currentTrack.isNarration ||
+        currentTrack.isEpisode) {
       return null;
     }
     final trackId = currentTrack.id;

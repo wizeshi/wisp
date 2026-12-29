@@ -3403,14 +3403,56 @@ const QUERY_BOOK_CHAPTERS_HASH = '8f342d1c624755901657fa65cbb80dd3bacbcca2f6d802
 const GET_EPISODE_OR_CHAPTER_HASH = 'ba44ed60ac53e1dee63e6a9afd961ed14ecfd222fe5a1c0d8864172be1508266';
 const QUERY_NPV_EPISODE_HASH = '5704293e4a52b987c87bc11afe210aaca52813405c85ff8d0632e7587ebc6e18';
 
+const NAMED_HTML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  rdquo: '\u201D',
+  ldquo: '\u201C',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  bull: '\u2022',
+  middot: '\u00B7',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122'
+};
+
 function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+  let current = String(str || '');
+  if (!current.includes('&')) return current;
+  for (let pass = 0; pass < 2; pass++) {
+    let changed = false;
+    current = current.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity) => {
+      const lower = entity.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, lower)) {
+        changed = true;
+        return NAMED_HTML_ENTITIES[lower];
+      }
+      if (lower.startsWith('#x')) {
+        const cp = parseInt(lower.slice(2), 16);
+        if (Number.isFinite(cp) && cp >= 0 && cp <= 0x10FFFF) {
+          changed = true;
+          return String.fromCodePoint(cp);
+        }
+      } else if (lower.startsWith('#')) {
+        const cp = parseInt(lower.slice(1), 10);
+        if (Number.isFinite(cp) && cp >= 0 && cp <= 0x10FFFF) {
+          changed = true;
+          return String.fromCodePoint(cp);
+        }
+      }
+      return match;
+    });
+    if (!changed || !current.includes('&')) break;
+  }
+  return current;
 }
 
 function extractHtmlParagraphs(htmlOrObj) {

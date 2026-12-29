@@ -1240,17 +1240,97 @@ class AudioStreamingProxy {
     }
   }
 
-  static bool _hasValidAudioMagic(Uint8List bytes) {
-    if (bytes.length < 4) return false;
-    final isOgg = bytes[0] == 0x4F && // O
-        bytes[1] == 0x67 && // g
-        bytes[2] == 0x67 && // g
-        bytes[3] == 0x53; // S
-    final isFlac = bytes[0] == 0x66 && // f
-        bytes[1] == 0x4C && // L
-        bytes[2] == 0x61 && // a
-        bytes[3] == 0x43; // C
+  /// Spotify Ogg Vorbis streams (formats 0/1/2) prepend a custom 167-byte
+  /// (`0xA7`) pseudo-Ogg header page before the genuine Vorbis BOS page.
+  static const int spotifyOggHeaderBytes = 167;
+
+  static bool _matchesAscii(Uint8List bytes, int offset, List<int> magic) {
+    if (offset < 0 || bytes.length < offset + magic.length) return false;
+    for (var i = 0; i < magic.length; i++) {
+      if (bytes[offset + i] != magic[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _hasAudioMagicAt(Uint8List bytes, int offset) {
+    if (offset < 0 || bytes.length < offset + 4) return false;
+    final isOgg = bytes[offset] == 0x4F && // O
+        bytes[offset + 1] == 0x67 && // g
+        bytes[offset + 2] == 0x67 && // g
+        bytes[offset + 3] == 0x53; // S
+    final isFlac = bytes[offset] == 0x66 && // f
+        bytes[offset + 1] == 0x4C && // L
+        bytes[offset + 2] == 0x61 && // a
+        bytes[offset + 3] == 0x43; // C
     return isOgg || isFlac;
+  }
+
+  static bool _hasValidAudioMagic(Uint8List bytes) => _hasAudioMagicAt(bytes, 0);
+
+  static const List<List<int>> _oggCodecIdMagics = <List<int>>[
+    <int>[0x01, 0x76, 0x6F, 0x72, 0x62, 0x69, 0x73], // \x01vorbis
+    <int>[0x4F, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64], // OpusHead
+    <int>[0x7F, 0x46, 0x4C, 0x41, 0x43], // \x7fFLAC
+    <int>[0x53, 0x70, 0x65, 0x65, 0x78, 0x20, 0x20, 0x20], // Speex   
+    <int>[0x80, 0x74, 0x68, 0x65, 0x6F, 0x72, 0x61], // \x80theora
+  ];
+
+  static bool _isStandardOggBosPageAt(Uint8List bytes, int offset) {
+    if (offset < 0 || bytes.length < offset + 28) return false;
+    final isOgg = bytes[offset] == 0x4F &&
+        bytes[offset + 1] == 0x67 &&
+        bytes[offset + 2] == 0x67 &&
+        bytes[offset + 3] == 0x53;
+    if (!isOgg) return false;
+    if (bytes[offset + 4] != 0x00) return false;
+    if ((bytes[offset + 5] & 0x02) == 0) return false; // BOS flag
+    final segCount = bytes[offset + 26];
+    if (segCount < 1) return false;
+    final payloadStart = offset + 27 + segCount;
+    for (final magic in _oggCodecIdMagics) {
+      if (_matchesAscii(bytes, payloadStart, magic)) return true;
+    }
+    return false;
+  }
+
+  /// Returns true if [bytes] begins with Spotify's custom 167-byte Ogg header
+  /// page rather than a standard Ogg audio BOS identification page.
+  @visibleForTesting
+  static bool hasLeadingSpotifyOggHeader(Uint8List bytes) {
+    if (bytes.length < spotifyOggHeaderBytes + 4) return false;
+    final startsWithOgg = bytes[0] == 0x4F &&
+        bytes[1] == 0x67 &&
+        bytes[2] == 0x67 &&
+        bytes[3] == 0x53;
+    if (!startsWithOgg) return false;
+    if (_isStandardOggBosPageAt(bytes, 0)) return false;
+    final oggAtHeaderEnd = bytes[spotifyOggHeaderBytes] == 0x4F &&
+        bytes[spotifyOggHeaderBytes + 1] == 0x67 &&
+        bytes[spotifyOggHeaderBytes + 2] == 0x67 &&
+        bytes[spotifyOggHeaderBytes + 3] == 0x53;
+    if (!oggAtHeaderEnd) return false;
+    if (bytes.length >= spotifyOggHeaderBytes + 35) {
+      return _isStandardOggBosPageAt(bytes, spotifyOggHeaderBytes) ||
+          (bytes[spotifyOggHeaderBytes + 5] & 0x02) != 0;
+    }
+    return true;
+  }
+
+  /// Inspects the leading bytes of [file] to detect legacy cached Spotify Ogg
+  /// files whose 167-byte custom header was not stripped.
+  static Future<bool> isUnstrippedSpotifyOggFile(File file) async {
+    RandomAccessFile? raf;
+    try {
+      raf = await file.open(mode: FileMode.read);
+      final header = await raf.read(256);
+      return hasLeadingSpotifyOggHeader(header);
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        await raf?.close();
+      } catch (_) {}
+    }
   }
 
   /// Downloads and decrypts audio via a cartridge-shipped WASM cipher module
@@ -1273,10 +1353,12 @@ class AudioStreamingProxy {
       final storage = AudioStorageService.instance;
       final cacheDir = storage.cacheDirectory;
       final format = cipherMap['format']?.toString() ?? 'ogg';
+      final isOggFormat = format.toLowerCase() == 'ogg';
       final wasmModule = cipherMap['wasmModule']?.toString().trim() ?? '';
       final configHex = cipherMap['configHex']?.toString().trim() ?? '';
       final alignMod = (cipherMap['alignMod'] as num?)?.toInt() ?? 0;
       final alignRem = (cipherMap['alignRem'] as num?)?.toInt() ?? 0;
+      final skipBytes = ((cipherMap['skipBytes'] as num?)?.toInt() ?? 0).clamp(0, 1024 * 1024);
       final validateAudioMagic = cipherMap['validateAudioMagic'] == true;
       final rawFallbacks = cipherMap['fallbackUrls'];
       final fallbackUrls = rawFallbacks is List
@@ -1287,6 +1369,7 @@ class AudioStreamingProxy {
           : const <String>[];
 
       if (wasmModule.isEmpty || configHex.isEmpty) {
+        logger.w('[AudioStreamingProxy] Missing wasm-cipher wasmModule or configHex for $cartridgeId');
         return shelf.Response.badRequest(
           body: 'Missing wasm-cipher wasmModule or configHex',
         );
@@ -1294,6 +1377,7 @@ class AudioStreamingProxy {
 
       final cartridgeDir = AudioSourceManager.instance.getCartridgeDirectory(cartridgeId);
       if (cartridgeDir == null || cartridgeDir.isEmpty) {
+        logger.w('[AudioStreamingProxy] Cartridge directory not registered for "$cartridgeId"');
         return shelf.Response.forbidden(
           'Cartridge directory not registered for "$cartridgeId"',
         );
@@ -1309,6 +1393,7 @@ class AudioStreamingProxy {
         logger.w('[AudioStreamingProxy] Rejected WASM cipher path for $cartridgeId: $e');
         return shelf.Response.forbidden('Invalid WASM cipher module path: ${e.message}');
       } on FileSystemException catch (e) {
+        logger.w('[AudioStreamingProxy] WASM cipher module missing for $cartridgeId: ${e.message}');
         return shelf.Response.notFound('WASM cipher module missing: ${e.message}');
       }
 
@@ -1325,12 +1410,22 @@ class AudioStreamingProxy {
       if (cachedPath != null) {
         final cachedFile = File(cachedPath);
         if (await cachedFile.exists()) {
-          logger.i('[AudioStreamingProxy] Serving cached WASM-decrypted audio: $trackTitle');
-          return await _serveLocalFile(
-            file: cachedFile,
-            request: request,
-            contentType: _contentTypeForFormat(format),
-          );
+          if (isOggFormat && await isUnstrippedSpotifyOggFile(cachedFile)) {
+            logger.w('[AudioStreamingProxy] Evicting unstripped legacy Spotify Ogg cache entry: $trackTitle');
+            await storage.removeEntry(normalizedTrackId);
+            if (await cachedFile.exists()) {
+              try {
+                await cachedFile.delete();
+              } catch (_) {}
+            }
+          } else {
+            logger.i('[AudioStreamingProxy] Serving cached WASM-decrypted audio: $trackTitle');
+            return await _serveLocalFile(
+              file: cachedFile,
+              request: request,
+              contentType: _contentTypeForFormat(format),
+            );
+          }
         }
       }
 
@@ -1482,9 +1577,6 @@ class AudioStreamingProxy {
 
       int computeReadyLength(int bufferedLen, bool ended) {
         if (ended) return bufferedLen;
-        if (validateAudioMagic && decryptedOffset == 0 && bufferedLen < 4) {
-          return 0;
-        }
         if (alignMod <= 0) return bufferedLen;
         final end = decryptedOffset + bufferedLen;
         final normalizedRem = alignRem % alignMod;
@@ -1511,39 +1603,78 @@ class AudioStreamingProxy {
           offset: decryptedOffset,
           chunk: slice,
         );
-        if (validateAudioMagic && decryptedOffset == 0) {
-          if (!_hasValidAudioMagic(decrypted)) {
-            throw const FormatException('Decrypted WASM stream is not valid Ogg/FLAC audio');
-          }
-        }
         decryptedOffset += ready;
         return decrypted;
       }
 
-      // Prime the first upstream response and validate magic bytes BEFORE
-      // sending HTTP 200 or creating a cache .part file.
+      // Prime the first upstream response, strip any leading header (explicit
+      // skipBytes or legacy unstripped Spotify 167-byte Ogg header), and
+      // validate magic bytes BEFORE sending HTTP 200 or creating a cache .part file.
+      // NOTE: decryptedOffset remains strictly aligned to the raw upstream cipher
+      // byte stream so subsequent chunks stay aligned with alignMod/alignRem.
       var activeResponse = await openNextUpstream(0);
       initialStatusCode = activeResponse.statusCode;
       var activeIterator = StreamIterator<List<int>>(activeResponse.stream);
+      var primedEof = false;
 
-      if (validateAudioMagic) {
-        var eof = false;
-        while (firstOutputChunk == null && !eof) {
+      final int minPrimedBytes;
+      if (skipBytes > 0) {
+        minPrimedBytes = skipBytes +
+            (validateAudioMagic ? (isOggFormat ? 40 : 4) : 0);
+      } else if (isOggFormat && validateAudioMagic) {
+        minPrimedBytes = spotifyOggHeaderBytes + 40;
+      } else if (validateAudioMagic) {
+        minPrimedBytes = 4;
+      } else {
+        minPrimedBytes = 0;
+      }
+
+      if (minPrimedBytes > 0) {
+        final primed = BytesBuilder(copy: false);
+        while (primed.length < minPrimedBytes && !primedEof) {
           if (await activeIterator.moveNext()) {
             final chunk = activeIterator.current;
             if (chunk.isNotEmpty) {
               upstreamOffset += chunk.length;
               waiting.add(chunk);
-              if (waiting.length >= 4) {
-                firstOutputChunk = await decryptReady(ended: false);
+              final decrypted = await decryptReady(ended: false);
+              if (decrypted != null && decrypted.isNotEmpty) {
+                primed.add(decrypted);
               }
             }
           } else {
-            eof = true;
-            firstOutputChunk = await decryptReady(ended: true);
+            primedEof = true;
+            final tail = await decryptReady(ended: true);
+            if (tail != null && tail.isNotEmpty) {
+              primed.add(tail);
+            }
           }
         }
-        if (firstOutputChunk == null || !_hasValidAudioMagic(firstOutputChunk)) {
+        final rawPrimed = primed.takeBytes();
+        final int effectiveSkip;
+        if (skipBytes > 0) {
+          if (_hasAudioMagicAt(rawPrimed, skipBytes)) {
+            effectiveSkip = skipBytes;
+          } else if (isOggFormat && _isStandardOggBosPageAt(rawPrimed, 0)) {
+            effectiveSkip = 0;
+          } else {
+            effectiveSkip = skipBytes;
+          }
+        } else if (isOggFormat && hasLeadingSpotifyOggHeader(rawPrimed)) {
+          effectiveSkip = spotifyOggHeaderBytes;
+        } else {
+          effectiveSkip = 0;
+        }
+        firstOutputChunk = effectiveSkip >= rawPrimed.length
+            ? Uint8List(0)
+            : Uint8List.fromList(Uint8List.sublistView(rawPrimed, effectiveSkip));
+        if (validateAudioMagic &&
+            (firstOutputChunk.isEmpty || !_hasValidAudioMagic(firstOutputChunk))) {
+          logger.e(
+            '[AudioStreamingProxy] Decrypted WASM stream failed audio magic check for '
+            '$trackTitle (format=$format, skipBytes=$skipBytes, effectiveSkip=$effectiveSkip, '
+            'primedLen=${rawPrimed.length})',
+          );
           await activeIterator.cancel();
           await abortWasmStream();
           return shelf.Response.internalServerError(
@@ -1818,7 +1949,7 @@ class AudioStreamingProxy {
               await emitSpooledChunk(firstOutputChunk);
             }
 
-            while (!finalizedOrAborted) {
+            while (!primedEof && !finalizedOrAborted) {
               bool hasNext;
               try {
                 hasNext = await activeIterator.moveNext();
@@ -1871,7 +2002,7 @@ class AudioStreamingProxy {
 
             final localPart = partFile;
             await closeWriteRafSafely();
-            if (localPart != null && decryptedOffset > 0) {
+            if (localPart != null && spooledBytes > 0) {
               try {
                 // Ensure any in-flight disk read closes its handle before Windows rename.
                 promotionRequested = true;
@@ -1981,7 +2112,7 @@ class AudioStreamingProxy {
             streamController.add(firstOutputChunk);
           }
 
-          while (!finalizedOrAborted && !streamController.isClosed) {
+          while (!primedEof && !finalizedOrAborted && !streamController.isClosed) {
             bool hasNext;
             try {
               hasNext = await activeIterator.moveNext();

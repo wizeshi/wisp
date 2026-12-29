@@ -1512,7 +1512,9 @@ class _ShowInfoCard extends StatelessWidget {
               track.description!.trim().isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(
-              track.description!.replaceAll('\n', ' ').trim(),
+              TextParser.decodeHtmlEntities(
+                track.description!,
+              ).replaceAll('\n', ' ').trim(),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

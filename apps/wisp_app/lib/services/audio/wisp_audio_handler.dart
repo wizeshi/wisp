@@ -2390,11 +2390,25 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     final cacheManager = AudioCacheManager.instance;
 
+    Future<bool> isValidCachedAudioFile(String cacheTrackId, String path) async {
+      final file = File(path);
+      if (!await file.exists()) return false;
+      if (path.toLowerCase().endsWith('.ogg') &&
+          await AudioStreamingProxy.isUnstrippedSpotifyOggFile(file)) {
+        logger.w(
+          '[Audio/Player] Evicting legacy unstripped Spotify Ogg cache file for $cacheTrackId',
+        );
+        await cacheManager.removeFromCache(cacheTrackId);
+        return false;
+      }
+      return true;
+    }
+
     // 1. ALWAYS check local cache first by track.id before using any prefetched network stream!
     final cachedPath = track.id.isNotEmpty
         ? cacheManager.getCachedPath(track.id)
         : null;
-    if (cachedPath != null && await File(cachedPath).exists()) {
+    if (cachedPath != null && await isValidCachedAudioFile(track.id, cachedPath)) {
       await cacheManager.updateLastPlayed(track.id);
       final cacheEntry = cacheManager.getEntry(track.id);
       final quality = cacheEntry?.qualityInfo ??
@@ -2423,7 +2437,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         // If prefetched is a network stream, double check if it was downloaded meanwhile
         if (!prefetched.uri.isScheme('file')) {
           final lateCachedPath = cacheManager.getCachedPath(track.id);
-          if (lateCachedPath != null && await File(lateCachedPath).exists()) {
+          if (lateCachedPath != null &&
+              await isValidCachedAudioFile(track.id, lateCachedPath)) {
             await cacheManager.updateLastPlayed(track.id);
             final cacheEntry = cacheManager.getEntry(track.id);
             final quality = cacheEntry?.qualityInfo ??
@@ -2471,7 +2486,8 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     // 3. Re-check disk cache by resolved.mediaId! (e.g. Spotify track ID or YouTube video ID)
     if (resolved.mediaId.isNotEmpty && resolved.mediaId != track.id) {
       final resolvedCachedPath = cacheManager.getCachedPath(resolved.mediaId);
-      if (resolvedCachedPath != null && await File(resolvedCachedPath).exists()) {
+      if (resolvedCachedPath != null &&
+          await isValidCachedAudioFile(resolved.mediaId, resolvedCachedPath)) {
         await cacheManager.updateLastPlayed(resolved.mediaId);
         final cacheEntry = cacheManager.getEntry(resolved.mediaId) ??
             cacheManager.getEntry(track.id);

@@ -6,15 +6,20 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class ShowView extends StatefulWidget {
   final String id;
@@ -33,6 +38,9 @@ class ShowView extends StatefulWidget {
 class _ShowViewState extends State<ShowView> {
   static const int _pageSize = 20;
 
+  final ScrollController _scrollController = ScrollController();
+  bool _showStickyBar = false;
+
   GenericShow? _show;
   List<GenericEpisode> _episodes = [];
   int _totalEpisodes = 0;
@@ -47,7 +55,23 @@ class _ShowViewState extends State<ShowView> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     unawaited(_loadShow(reset: true));
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 220;
+    if (shouldShow != _showStickyBar) {
+      setState(() => _showStickyBar = shouldShow);
+    }
   }
 
   @override
@@ -206,13 +230,28 @@ class _ShowViewState extends State<ShowView> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final accent = Theme.of(context).colorScheme.primary;
+    final isMobile = isMobilePlatform || MediaQuery.sizeOf(context).width < 640;
 
     if (_isLoading && _show == null) {
-      return const Center(child: CircularProgressIndicator());
+      final body = const Center(child: CircularProgressIndicator());
+      if (!isMobile) return body;
+      return Scaffold(
+        backgroundColor: colors.canvas,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: GenericIconButton(
+            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            onPressed: () => NavigationHistory.instance.goBack(),
+          ),
+        ),
+        body: SafeArea(child: body),
+      );
     }
 
     if (_error != null && _show == null) {
-      return Center(
+      final body = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -243,125 +282,219 @@ class _ShowViewState extends State<ShowView> {
           ),
         ),
       );
+      if (!isMobile) return body;
+      return Scaffold(
+        backgroundColor: colors.canvas,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: GenericIconButton(
+            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            onPressed: () => NavigationHistory.instance.goBack(),
+          ),
+        ),
+        body: SafeArea(child: body),
+      );
     }
 
     final show = _show!;
-    final description = show.description.trim();
+    final description = TextParser.decodeHtmlEntities(show.description.trim());
     final kindLabel = show.isAudiobook ? 'Audiobook' : 'Podcast';
+    final topPadding = isMobile
+        ? MediaQuery.paddingOf(context).top + kToolbarHeight + 8
+        : 24.0;
+    final hPad = isMobile ? 16.0 : 24.0;
 
-    return CustomScrollView(
+    final actionButtons = Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      alignment: isMobile ? WrapAlignment.center : WrapAlignment.start,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FilledButton.icon(
+          onPressed: _toggleSaved,
+          icon: Icon(
+            _isSaved ? Icons.check_rounded : Icons.add_rounded,
+            size: 18,
+          ),
+          label: Text(_isSaved ? 'Following' : 'Follow'),
+        ),
+        if (show.trailer != null)
+          OutlinedButton.icon(
+            onPressed: _playTrailer,
+            icon: const Icon(
+              Icons.play_arrow_rounded,
+              size: 18,
+            ),
+            label: const Text('Trailer'),
+          ),
+        IconButton(
+          tooltip: 'Share show',
+          onPressed: _shareShow,
+          icon: Icon(
+            Icons.share_outlined,
+            color: colors.textSecondary,
+          ),
+        ),
+        if (show.ratingAverage != null)
+          _RatingPill(
+            average: show.ratingAverage!,
+            count: show.ratingCount,
+          ),
+      ],
+    );
+
+    final scrollView = CustomScrollView(
+      controller: _scrollController,
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            padding: EdgeInsets.fromLTRB(hPad, topPadding, hPad, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        width: 168,
-                        height: 168,
-                        child: ArtworkThumbnail(
-                          source: ArtworkSource.fromUrl(show.thumbnailUrl),
-                          size: ArtworkSize.large,
-                          fit: BoxFit.cover,
-                          placeholder: ColoredBox(
-                            color: colors.surfaceSubtle,
-                            child: Icon(
-                              Icons.podcasts_rounded,
-                              size: 56,
-                              color: colors.textMuted,
+                if (isMobile)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.28),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: ArtworkThumbnail(
+                            source: ArtworkSource.fromUrl(show.thumbnailUrl),
+                            size: ArtworkSize.full,
+                            sizeOverride: 200,
+                            fit: BoxFit.cover,
+                            placeholder: ColoredBox(
+                              color: colors.surfaceSubtle,
+                              child: Icon(
+                                Icons.podcasts_rounded,
+                                size: 64,
+                                color: colors.textMuted,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 24),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            kindLabel.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.0,
-                              color: accent,
+                      const SizedBox(height: 18),
+                      Text(
+                        kindLabel.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.0,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        show.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: colors.textPrimary,
+                          height: 1.2,
+                        ),
+                      ),
+                      if (show.publisher.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          show.publisher,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      SizedBox(width: double.infinity, child: actionButtons),
+                    ],
+                  )
+                else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 168,
+                          height: 168,
+                          child: ArtworkThumbnail(
+                            source: ArtworkSource.fromUrl(show.thumbnailUrl),
+                            size: ArtworkSize.large,
+                            sizeOverride: 168,
+                            fit: BoxFit.cover,
+                            placeholder: ColoredBox(
+                              color: colors.surfaceSubtle,
+                              child: Icon(
+                                Icons.podcasts_rounded,
+                                size: 56,
+                                color: colors.textMuted,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            show.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              color: colors.textPrimary,
-                              height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              kindLabel.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.0,
+                                color: accent,
+                              ),
                             ),
-                          ),
-                          if (show.publisher.isNotEmpty) ...[
                             const SizedBox(height: 6),
                             Text(
-                              show.publisher,
+                              show.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textSecondary,
+                                fontSize: 30,
+                                fontWeight: FontWeight.w800,
+                                color: colors.textPrimary,
+                                height: 1.15,
                               ),
                             ),
-                          ],
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: _toggleSaved,
-                                icon: Icon(
-                                  _isSaved
-                                      ? Icons.check_rounded
-                                      : Icons.add_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(_isSaved ? 'Following' : 'Follow'),
-                              ),
-                              if (show.trailer != null)
-                                OutlinedButton.icon(
-                                  onPressed: _playTrailer,
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Trailer'),
-                                ),
-                              IconButton(
-                                tooltip: 'Share show',
-                                onPressed: _shareShow,
-                                icon: Icon(
-                                  Icons.share_outlined,
+                            if (show.publisher.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                show.publisher,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
                                   color: colors.textSecondary,
                                 ),
                               ),
-                              if (show.ratingAverage != null)
-                                _RatingPill(
-                                  average: show.ratingAverage!,
-                                  count: show.ratingCount,
-                                ),
                             ],
-                          ),
-                        ],
+                            const SizedBox(height: 12),
+                            actionButtons,
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
                 if (show.topics.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Wrap(
@@ -427,7 +560,11 @@ class _ShowViewState extends State<ShowView> {
                   ),
                 ],
                 const SizedBox(height: 24),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       show.isAudiobook
@@ -439,9 +576,11 @@ class _ShowViewState extends State<ShowView> {
                         color: colors.textPrimary,
                       ),
                     ),
-                    const Spacer(),
-                    if (!show.isAudiobook) ...[
+                    if (!show.isAudiobook)
                       SegmentedButton<String>(
+                        style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                        ),
                         segments: const [
                           ButtonSegment(value: 'newest', label: Text('Newest')),
                           ButtonSegment(value: 'oldest', label: Text('Oldest')),
@@ -451,7 +590,6 @@ class _ShowViewState extends State<ShowView> {
                           if (sel.isNotEmpty) _setSort(sel.first);
                         },
                       ),
-                    ],
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -469,12 +607,12 @@ class _ShowViewState extends State<ShowView> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 4 : 12),
             sliver: SliverList.separated(
               itemCount: _episodes.length,
               separatorBuilder: (context, index) => Divider(
                 height: 1,
-                indent: 88,
+                indent: isMobile ? 84 : 88,
                 endIndent: 12,
                 color: colors.borderSubtle,
               ),
@@ -505,8 +643,41 @@ class _ShowViewState extends State<ShowView> {
               ),
             ),
           ),
-        const SliverToBoxAdapter(child: SizedBox(height: 36)),
+        if (isMobile)
+          const MobileBottomPaddingSliver(extra: 24)
+        else
+          const SliverToBoxAdapter(child: SizedBox(height: 36)),
       ],
+    );
+
+    if (!isMobile) return scrollView;
+
+    return Scaffold(
+      backgroundColor: colors.canvas,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: _showStickyBar ? colors.chrome : Colors.transparent,
+        elevation: _showStickyBar ? 2 : 0,
+        leading: GenericIconButton(
+          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          onPressed: () => NavigationHistory.instance.goBack(),
+        ),
+        title: AnimatedOpacity(
+          opacity: _showStickyBar ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            show.title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      body: scrollView,
     );
   }
 }

@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-29T02:45:45.247Z",
+  "updatedAt": "2026-12-29T03:12:12.461Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -86,7 +86,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
       "author": "wizeshi",
       "service": "spotify",
@@ -321,7 +321,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.6.0",
+      "version": "1.6.1",
       "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",

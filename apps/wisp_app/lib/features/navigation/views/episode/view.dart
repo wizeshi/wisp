@@ -6,15 +6,20 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class EpisodeView extends StatefulWidget {
   final String id;
@@ -31,6 +36,9 @@ class EpisodeView extends StatefulWidget {
 }
 
 class _EpisodeViewState extends State<EpisodeView> {
+  final ScrollController _scrollController = ScrollController();
+  bool _showStickyBar = false;
+
   GenericEpisode? _episode;
   EpisodeTranscript? _transcript;
   bool _isLoading = true;
@@ -41,7 +49,23 @@ class _EpisodeViewState extends State<EpisodeView> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     unawaited(_loadEpisode());
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 220;
+    if (shouldShow != _showStickyBar) {
+      setState(() => _showStickyBar = shouldShow);
+    }
   }
 
   @override
@@ -235,12 +259,27 @@ class _EpisodeViewState extends State<EpisodeView> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final accent = Theme.of(context).colorScheme.primary;
+    final isMobile = isMobilePlatform || MediaQuery.sizeOf(context).width < 640;
 
     if (_isLoading && _episode == null) {
-      return const Center(child: CircularProgressIndicator());
+      final body = const Center(child: CircularProgressIndicator());
+      if (!isMobile) return body;
+      return Scaffold(
+        backgroundColor: colors.canvas,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: GenericIconButton(
+            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            onPressed: () => NavigationHistory.instance.goBack(),
+          ),
+        ),
+        body: SafeArea(child: body),
+      );
     }
     if (_error != null && _episode == null) {
-      return Center(
+      final body = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -271,138 +310,243 @@ class _EpisodeViewState extends State<EpisodeView> {
           ),
         ),
       );
+      if (!isMobile) return body;
+      return Scaffold(
+        backgroundColor: colors.canvas,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: GenericIconButton(
+            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            onPressed: () => NavigationHistory.instance.goBack(),
+          ),
+        ),
+        body: SafeArea(child: body),
+      );
     }
 
     final ep = _episode!;
     final dateText = formatEpisodeReleaseDate(ep.releaseDate);
     final durationMs = ep.durationMs > 0 ? ep.durationMs : ep.durationSecs * 1000;
     final durationText = formatEpisodeDuration(ep.durationSecs);
+    final decodedDescription = TextParser.decodeHtmlEntities(
+      ep.description.trim(),
+    );
+    final topPadding = isMobile
+        ? MediaQuery.paddingOf(context).top + kToolbarHeight + 8
+        : 24.0;
+    final bottomPadding = isMobile
+        ? mobileBottomBarPadding(context, extra: 24)
+        : 48.0;
+    final hPad = isMobile ? 16.0 : 24.0;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+    final metaWrap = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      alignment: isMobile ? WrapAlignment.center : WrapAlignment.start,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                width: 160,
-                height: 160,
-                child: ArtworkThumbnail(
-                  source: ArtworkSource.fromUrl(ep.thumbnailUrl),
-                  size: ArtworkSize.large,
-                  fit: BoxFit.cover,
-                  placeholder: ColoredBox(
-                    color: colors.surfaceSubtle,
-                    child: Icon(
-                      Icons.podcasts_rounded,
-                      size: 52,
-                      color: colors.textMuted,
+        if (ep.explicit)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 5,
+              vertical: 1,
+            ),
+            decoration: BoxDecoration(
+              color: colors.textMuted.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Text(
+              'E',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+        if (ep.isVideoOnly)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 2,
+            ),
+            decoration: BoxDecoration(
+              color: colors.surfaceSubtle,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: colors.borderSubtle),
+            ),
+            child: Text(
+              'Video only',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: colors.textMuted,
+              ),
+            ),
+          ),
+        Text(
+          [
+            if (dateText.isNotEmpty) dateText,
+            if (durationText.isNotEmpty) durationText,
+          ].join(' • '),
+          style: TextStyle(
+            fontSize: 13,
+            color: colors.textSecondary,
+          ),
+        ),
+      ],
+    );
+
+    final listView = ListView(
+      controller: _scrollController,
+      padding: EdgeInsets.fromLTRB(hPad, topPadding, hPad, bottomPadding),
+      children: [
+        if (isMobile)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(ep.thumbnailUrl),
+                    size: ArtworkSize.full,
+                    sizeOverride: 200,
+                    fit: BoxFit.cover,
+                    placeholder: ColoredBox(
+                      color: colors.surfaceSubtle,
+                      child: Icon(
+                        Icons.podcasts_rounded,
+                        size: 64,
+                        color: colors.textMuted,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 24),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (ep.showName.isNotEmpty)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: ep.showId.isNotEmpty
-                          ? () => AppNavigation.instance.openShow(
-                                context,
-                                showId: ep.showId,
-                                source: ep.source,
-                              )
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          ep.showName,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: accent,
-                          ),
-                        ),
+              const SizedBox(height: 18),
+              if (ep.showName.isNotEmpty)
+                InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: ep.showId.isNotEmpty
+                      ? () => AppNavigation.instance.openShow(
+                            context,
+                            showId: ep.showId,
+                            source: ep.source,
+                          )
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      ep.showName,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
                       ),
                     ),
-                  const SizedBox(height: 6),
-                  Text(
-                    ep.title,
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: colors.textPrimary,
-                      height: 1.2,
-                    ),
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (ep.explicit)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.textMuted.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(
-                            'E',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      if (ep.isVideoOnly)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: colors.borderSubtle),
-                          ),
-                          child: Text(
-                            'Video only',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                        ),
-                      Text(
-                        [
-                          if (dateText.isNotEmpty) dateText,
-                          if (durationText.isNotEmpty) durationText,
-                        ].join(' • '),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
+              const SizedBox(height: 6),
+              Text(
+                ep.title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: colors.textPrimary,
+                  height: 1.25,
+                ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(height: 8),
+              metaWrap,
+            ],
+          )
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 160,
+                  height: 160,
+                  child: ArtworkThumbnail(
+                    source: ArtworkSource.fromUrl(ep.thumbnailUrl),
+                    size: ArtworkSize.large,
+                    sizeOverride: 160,
+                    fit: BoxFit.cover,
+                    placeholder: ColoredBox(
+                      color: colors.surfaceSubtle,
+                      child: Icon(
+                        Icons.podcasts_rounded,
+                        size: 52,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (ep.showName.isNotEmpty)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: ep.showId.isNotEmpty
+                            ? () => AppNavigation.instance.openShow(
+                                  context,
+                                  showId: ep.showId,
+                                  source: ep.source,
+                                )
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            ep.showName,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Text(
+                      ep.title,
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: colors.textPrimary,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    metaWrap,
+                  ],
+                ),
+              ),
+            ],
+          ),
         const SizedBox(height: 20),
         ListenableBuilder(
           listenable: EpisodeProgressStore.instance,
@@ -516,7 +660,7 @@ class _EpisodeViewState extends State<EpisodeView> {
             );
           },
         ),
-        if (ep.description.trim().isNotEmpty) ...[
+        if (decodedDescription.isNotEmpty) ...[
           const SizedBox(height: 24),
           Text(
             'Episode Description',
@@ -527,7 +671,7 @@ class _EpisodeViewState extends State<EpisodeView> {
             ),
           ),
           const SizedBox(height: 8),
-          for (final paragraph in ep.description.split('\n\n'))
+          for (final paragraph in decodedDescription.split('\n\n'))
             if (paragraph.trim().isNotEmpty) ...[
               Text(
                 paragraph.trim(),
@@ -582,6 +726,36 @@ class _EpisodeViewState extends State<EpisodeView> {
           ),
         ],
       ],
+    );
+
+    if (!isMobile) return listView;
+
+    return Scaffold(
+      backgroundColor: colors.canvas,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: _showStickyBar ? colors.chrome : Colors.transparent,
+        elevation: _showStickyBar ? 2 : 0,
+        leading: GenericIconButton(
+          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+          onPressed: () => NavigationHistory.instance.goBack(),
+        ),
+        title: AnimatedOpacity(
+          opacity: _showStickyBar ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 200),
+          child: Text(
+            ep.title,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      body: listView,
     );
   }
 }
@@ -668,7 +842,7 @@ class _TranscriptPanel extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Text(
-          segment.text,
+          TextParser.decodeHtmlEntities(segment.text),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
@@ -702,7 +876,7 @@ class _TranscriptPanel extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                segment.text,
+                TextParser.decodeHtmlEntities(segment.text),
                 style: TextStyle(
                   fontSize: 14,
                   height: 1.45,

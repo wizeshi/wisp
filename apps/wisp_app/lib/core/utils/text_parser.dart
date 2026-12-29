@@ -207,20 +207,34 @@ class TextParser {
       return input;
     }
 
-    final buffer = StringBuffer();
-    var currentIndex = 0;
+    var current = input;
+    for (var pass = 0; pass < 2; pass++) {
+      final buffer = StringBuffer();
+      var currentIndex = 0;
+      var changed = false;
 
-    for (final match in _htmlEntityRegex.allMatches(input)) {
-      buffer.write(input.substring(currentIndex, match.start));
-      buffer.write(_decodeHtmlEntity(match.group(1) ?? ''));
-      currentIndex = match.end;
+      for (final match in _htmlEntityRegex.allMatches(current)) {
+        buffer.write(current.substring(currentIndex, match.start));
+        final raw = match.group(0) ?? '';
+        final decoded = _decodeHtmlEntity(match.group(1) ?? '');
+        if (decoded != raw) {
+          changed = true;
+        }
+        buffer.write(decoded);
+        currentIndex = match.end;
+      }
+
+      if (currentIndex < current.length) {
+        buffer.write(current.substring(currentIndex));
+      }
+
+      current = buffer.toString();
+      if (!changed || !current.contains('&')) {
+        break;
+      }
     }
 
-    if (currentIndex < input.length) {
-      buffer.write(input.substring(currentIndex));
-    }
-
-    return buffer.toString();
+    return current;
   }
 
   static String _decodeHtmlEntity(String entity) {
@@ -238,6 +252,30 @@ class TextParser {
         return '\'';
       case 'nbsp':
         return ' ';
+      case 'rsquo':
+        return '’';
+      case 'lsquo':
+        return '‘';
+      case 'rdquo':
+        return '”';
+      case 'ldquo':
+        return '“';
+      case 'mdash':
+        return '—';
+      case 'ndash':
+        return '–';
+      case 'hellip':
+        return '…';
+      case 'bull':
+        return '•';
+      case 'middot':
+        return '·';
+      case 'copy':
+        return '©';
+      case 'reg':
+        return '®';
+      case 'trade':
+        return '™';
       default:
         if (entity.startsWith('#x') || entity.startsWith('#X')) {
           final codePoint = int.tryParse(entity.substring(2), radix: 16);

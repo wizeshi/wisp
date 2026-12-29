@@ -127,7 +127,7 @@ void main() {
       final json = jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
       expect(json['id'], equals('spotify'));
       expect(json['name'], equals('Spotify'));
-      expect(json['version'], equals('2.0.7'));
+      expect(json['version'], equals('2.0.8'));
       expect(json['type'], equals('audio'));
       expect(json['entry'], equals('index.js'));
       expect(json['priority'], equals(75));
@@ -166,6 +166,7 @@ void main() {
       expect(indexContent.contains('Time-Zone'), isTrue);
       expect(indexContent.contains('Accept-Language'), isTrue);
       expect(indexContent.contains('Sec-Fetch-Site'), isTrue);
+      expect(indexContent.contains('skipBytes: isFlac ? 0 : 167'), isTrue);
       expect(indexContent.contains('wisp.audio.resolveKey'), isFalse);
       expect(indexContent.contains('72e067fbddcbcf77ebe8bc643f630d93'), isFalse);
     });

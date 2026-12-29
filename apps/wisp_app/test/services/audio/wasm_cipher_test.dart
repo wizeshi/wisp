@@ -600,5 +600,213 @@ void main() {
         client.close();
       }
     });
+
+    test('strips 167-byte Spotify Ogg header explicitly, automatically, and preserves unprefixed Ogg', () async {
+      final cartridgeDir = _resolveSpotifyCartridgeDir();
+      final wasmPath = File(p.join(cartridgeDir.path, 'playplay.wasm')).absolute.path;
+
+      // Build a synthetic standard Vorbis BOS Ogg page body (> 4KB)
+      final vorbisBody = Uint8List(4096);
+      // OggS capture pattern
+      vorbisBody.setRange(0, 4, utf8.encode('OggS'));
+      vorbisBody[4] = 0x00; // version 0
+      vorbisBody[5] = 0x02; // BOS flag
+      vorbisBody[26] = 0x01; // 1 segment
+      vorbisBody[27] = 0x1E; // 30 bytes
+      vorbisBody.setRange(28, 35, [0x01, 0x76, 0x6F, 0x72, 0x62, 0x69, 0x73]); // \x01vorbis
+      for (var i = 35; i < vorbisBody.length; i++) {
+        vorbisBody[i] = (i * 29 + 11) & 0xff;
+      }
+
+      // Build Spotify-style 167-byte non-BOS header + standard Vorbis BOS body
+      final spotifyHeader = Uint8List(AudioStreamingProxy.spotifyOggHeaderBytes);
+      spotifyHeader.setRange(0, 4, utf8.encode('OggS'));
+      spotifyHeader[4] = 0x00; // version 0
+      spotifyHeader[5] = 0x00; // non-BOS flag (Spotify custom page)
+      spotifyHeader[26] = 0x01;
+      spotifyHeader[27] = 139;
+      spotifyHeader.setRange(28, 32, utf8.encode('Spot'));
+      final prefixedPlain = Uint8List(spotifyHeader.length + vorbisBody.length);
+      prefixedPlain.setRange(0, spotifyHeader.length, spotifyHeader);
+      prefixedPlain.setRange(spotifyHeader.length, prefixedPlain.length, vorbisBody);
+
+      // Verify static detection helper & file helper
+      expect(AudioStreamingProxy.hasLeadingSpotifyOggHeader(prefixedPlain), isTrue);
+      expect(AudioStreamingProxy.hasLeadingSpotifyOggHeader(vorbisBody), isFalse);
+
+      final prefixedFile = File(p.join(tempDir.path, 'legacy_spotify.ogg'))
+        ..writeAsBytesSync(prefixedPlain);
+      final cleanFile = File(p.join(tempDir.path, 'clean_vorbis.ogg'))
+        ..writeAsBytesSync(vorbisBody);
+      expect(await AudioStreamingProxy.isUnstrippedSpotifyOggFile(prefixedFile), isTrue);
+      expect(await AudioStreamingProxy.isUnstrippedSpotifyOggFile(cleanFile), isFalse);
+
+      // Encrypt both payloads with playplay.wasm (XOR stream cipher is its own inverse)
+      final encEngine = WasmCipherEngine();
+      final Uint8List encryptedPrefixed;
+      final Uint8List encryptedClean;
+      try {
+        final s1 = await encEngine.openStream(
+          canonicalWasmPath: wasmPath,
+          configBytes: JumoCryptoUtils.hexToBytes(refLicenseHex),
+        );
+        encryptedPrefixed = encEngine.decryptChunk(s1, 0, prefixedPlain);
+        encEngine.closeStream(s1);
+
+        final s2 = await encEngine.openStream(
+          canonicalWasmPath: wasmPath,
+          configBytes: JumoCryptoUtils.hexToBytes(refLicenseHex),
+        );
+        encryptedClean = encEngine.decryptChunk(s2, 0, vorbisBody);
+        encEngine.closeStream(s2);
+      } finally {
+        encEngine.dispose();
+      }
+
+      final oggCdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      oggCdn.listen((req) async {
+        final data = req.uri.path == '/clean' ? encryptedClean : encryptedPrefixed;
+        req.response.statusCode = 200;
+        // Stream in unaligned chunks to exercise alignMod/alignRem + priming loop
+        for (var i = 0; i < data.length; i += 100) {
+          final end = (i + 100).clamp(0, data.length);
+          req.response.add(data.sublist(i, end));
+        }
+        await req.response.close();
+      });
+
+      final client = http.Client();
+      try {
+        final proxy = AudioStreamingProxy.instance;
+
+        // 1. Explicit skipBytes: 167 strips header, caches clean Vorbis, serves 206 Range
+        final explicitUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_spotify_ogg_explicit',
+          videoId: 'wasm_spotify_ogg_explicit_vid',
+          trackTitle: 'Spotify Ep Explicit',
+          artistName: 'Podcast',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${oggCdn.port}/prefixed',
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'skipBytes': 167,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final res1 = await client.get(Uri.parse(explicitUrl));
+        expect(res1.statusCode, equals(200));
+        expect(res1.bodyBytes, equals(vorbisBody));
+
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final cachedPath = AudioStorageService.instance.getCachedPath('wasm_spotify_ogg_explicit');
+        expect(cachedPath, isNotNull);
+        expect(File(cachedPath!).readAsBytesSync(), equals(vorbisBody));
+
+        final rangeReq = http.Request('GET', Uri.parse(explicitUrl))
+          ..headers['range'] = 'bytes=0-34';
+        final rangeRes = await http.Response.fromStream(await client.send(rangeReq));
+        expect(rangeRes.statusCode, equals(206));
+        expect(rangeRes.bodyBytes, equals(vorbisBody.sublist(0, 35)));
+
+        // 2. Omitted skipBytes (v2.0.7 cartridge compat) auto-detects and strips 167-byte header
+        final autoUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_spotify_ogg_auto',
+          videoId: 'wasm_spotify_ogg_auto_vid',
+          trackTitle: 'Spotify Ep Auto',
+          artistName: 'Podcast',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${oggCdn.port}/prefixed',
+          spool: false,
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final res2 = await client.get(Uri.parse(autoUrl));
+        expect(res2.statusCode, equals(200));
+        expect(res2.bodyBytes, equals(vorbisBody));
+
+        // 3. Standard unprefixed Ogg safeguard preserves offset 0 even when skipBytes: 167
+        final unprefixedUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_spotify_ogg_clean',
+          videoId: 'wasm_spotify_ogg_clean_vid',
+          trackTitle: 'Clean Vorbis',
+          artistName: 'Podcast',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${oggCdn.port}/clean',
+          spool: false,
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'skipBytes': 167,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final res3 = await client.get(Uri.parse(unprefixedUrl));
+        expect(res3.statusCode, equals(200));
+        expect(res3.bodyBytes, equals(vorbisBody));
+
+        // 4. Proxy evicts pre-existing unstripped legacy cached .ogg and re-streams clean audio
+        final legacyTrackId = 'wasm_spotify_ogg_legacy_cache';
+        final legacyTemp = File(p.join(tempDir.path, 'legacy.part'))
+          ..writeAsBytesSync(prefixedPlain);
+        final legacyFinal = File(p.join(tempDir.path, 'legacy_cached.ogg'));
+        await AudioStorageService.instance.registerCompletedDownload(
+          trackId: legacyTrackId,
+          videoId: 'wasm_spotify_ogg_legacy_vid',
+          tempPartPath: legacyTemp.path,
+          finalFilePath: legacyFinal.path,
+          trackTitle: 'Legacy Cached Ep',
+          artistName: 'Podcast',
+          isUserDownload: false,
+        );
+        final legacyUrl = proxy.buildProxyUrl(
+          trackId: legacyTrackId,
+          videoId: 'wasm_spotify_ogg_legacy_vid',
+          trackTitle: 'Legacy Cached Ep',
+          artistName: 'Podcast',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${oggCdn.port}/prefixed',
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'skipBytes': 167,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final res4 = await client.get(Uri.parse(legacyUrl));
+        expect(res4.statusCode, equals(200));
+        expect(res4.bodyBytes, equals(vorbisBody));
+      } finally {
+        client.close();
+        await oggCdn.close(force: true);
+      }
+    });
   });
 }

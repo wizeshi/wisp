@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -167,6 +168,7 @@ class EpisodeRow extends StatelessWidget {
                       child: ArtworkThumbnail(
                         source: ArtworkSource.fromUrl(episode.thumbnailUrl),
                         size: ArtworkSize.medium,
+                        sizeOverride: 64,
                         fit: BoxFit.cover,
                         placeholder: ColoredBox(
                           color: colors.surfaceSubtle,
@@ -211,7 +213,9 @@ class EpisodeRow extends StatelessWidget {
                         if (episode.description.trim().isNotEmpty) ...[
                           const SizedBox(height: 3),
                           Text(
-                            episode.description.replaceAll('\n', ' ').trim(),
+                            TextParser.decodeHtmlEntities(
+                              episode.description,
+                            ).replaceAll('\n', ' ').trim(),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

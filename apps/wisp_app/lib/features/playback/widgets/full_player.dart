@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async' show unawaited;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -304,9 +305,16 @@ class _DismissibleFullPlayerSheetState
                 ? FullPlayerCoverMode.opaqueSettled
                 : FullPlayerCoverMode.translucentSettled)
             : FullPlayerCoverMode.none;
-    if (FullScreenPlayer.coverMode.value != nextMode) {
-      FullScreenPlayer.coverMode.value = nextMode;
+    if (FullScreenPlayer.coverMode.value == nextMode) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _updateCoverMode();
+      });
+      return;
     }
+    FullScreenPlayer.coverMode.value = nextMode;
   }
 
   @override
