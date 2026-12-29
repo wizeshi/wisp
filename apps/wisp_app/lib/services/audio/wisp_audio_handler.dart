@@ -1876,6 +1876,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   void _onCompleted() {
     if (_isHandlingCompletion) return;
     if (_engineIsTransitioning || _isTrackTransitioning) return;
+    if (_state == PlaybackState.error) return;
 
     _isHandlingCompletion = true;
     final token = _trackChangeToken;

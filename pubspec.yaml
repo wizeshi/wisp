@@ -26,3 +26,7 @@ dependency_overrides:
     path: packages/fvp
   zikzak_webview_windows:
     path: packages/zikzak_webview_windows
+  # Temporary override enabling -Daudiounit=enabled on iOS Simulator pending
+  # https://github.com/media-kit/libmpv-darwin-build/pull/60
+  media_kit_libs_ios_audio:
+    path: packages/media_kit_libs_ios_audio

@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,12 +12,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/cache/audio/audio_storage_service.dart';
 import 'package:wisp/data/cache/folder_thumbnail_store.dart';
 import 'package:wisp/data/cache/models/audio_cache_entry.dart';
+import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/lan_connect_service.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
 import 'package:wisp/features/navigation/router/app_routes.dart';
 import 'package:wisp/services/audio/streaming_server.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp_audio_output_info/models/types.dart';
+import 'package:wisp_playback_engine/wisp_playback_engine.dart';
 
 class _FakePathProviderPlatform extends Fake
     with MockPlatformInterfaceMixin
@@ -32,6 +36,116 @@ class _FakePathProviderPlatform extends Fake
 
   @override
   Future<String?> getApplicationDocumentsPath() async => root.path;
+}
+
+class _FakePlaybackEngine implements WispPlaybackEngine {
+  PlaybackEngineSettings _settings = PlaybackEngineSettings();
+  PlaybackEngineState _state = PlaybackEngineState.initial;
+  final StreamController<PlaybackEngineState> _states =
+      StreamController<PlaybackEngineState>.broadcast();
+  final StreamController<void> _completed = StreamController<void>.broadcast();
+  final StreamController<List<AudioOutputDevice>> _devices =
+      StreamController<List<AudioOutputDevice>>.broadcast();
+  final StreamController<AudioOutputDevice?> _activeDevice =
+      StreamController<AudioOutputDevice?>.broadcast();
+
+  void emitState(PlaybackEngineState next) {
+    _state = next;
+    _states.add(next);
+  }
+
+  void emitCompleted() => _completed.add(null);
+
+  @override
+  PlaybackEngineSettings get settings => _settings;
+
+  @override
+  PlaybackEngineState get state => _state;
+
+  @override
+  Stream<PlaybackEngineState> get states => _states.stream;
+
+  @override
+  Stream<void> get completed => _completed.stream;
+
+  @override
+  Stream<List<AudioOutputDevice>> get outputDevices => _devices.stream;
+
+  @override
+  Stream<AudioOutputDevice?> get activeOutputDevice => _activeDevice.stream;
+
+  @override
+  Future<void> updateSettings(PlaybackEngineSettings settings) async {
+    _settings = settings;
+  }
+
+  @override
+  Future<void> loadCurrent(
+    PlaybackSource source, {
+    Duration position = Duration.zero,
+    bool play = false,
+  }) async {
+    emitState(
+      _state.copyWith(
+        source: source,
+        position: position,
+        isPlaying: play,
+        isBuffering: false,
+      ),
+    );
+  }
+
+  @override
+  Future<void> preloadNext(PlaybackSource source) async {
+    _state = _state.copyWith(preloadedSource: source);
+  }
+
+  @override
+  Future<void> clearPreload() async {}
+
+  @override
+  Future<void> transitionToPreloaded({bool play = true}) async {}
+
+  @override
+  Future<void> play() async {
+    emitState(_state.copyWith(isPlaying: true));
+  }
+
+  @override
+  Future<void> pause() async {
+    emitState(_state.copyWith(isPlaying: false));
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    emitState(_state.copyWith(position: position));
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    _state = _state.copyWith(volume: volume);
+  }
+
+  @override
+  Future<void> setPlaybackRate(double rate) async {
+    _state = _state.copyWith(playbackRate: rate);
+  }
+
+  @override
+  Future<void> setOutputDevice(String deviceId) async {}
+
+  @override
+  Future<void> stop() async {
+    emitState(_state.copyWith(isPlaying: false));
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _states.close();
+    await _completed.close();
+    await _devices.close();
+    await _activeDevice.close();
+  }
 }
 
 void main() {
@@ -369,6 +483,82 @@ void main() {
         isEmpty,
       );
       manager.dispose();
+    });
+  });
+
+  group('WispAudioHandler native playback error handling', () {
+    test('does not auto-skip normal track on spurious completed event after error', () async {
+      final engine = _FakePlaybackEngine();
+      final audio = WispAudioHandler(engine: engine);
+      final track1 = GenericSong(
+        id: 'track_1',
+        source: 'spotify',
+        title: 'First Song',
+        artists: [
+          GenericSimpleArtist(
+            id: 'artist_1',
+            source: 'spotify',
+            name: 'Artist 1',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 200,
+      );
+      final track2 = GenericSong(
+        id: 'track_2',
+        source: 'spotify',
+        title: 'Second Song',
+        artists: [
+          GenericSimpleArtist(
+            id: 'artist_2',
+            source: 'spotify',
+            name: 'Artist 2',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 180,
+      );
+
+      await audio.setQueue([track1, track2], startIndex: 0, play: false);
+      expect(audio.currentIndex, 0);
+
+      // Simulate the source being loaded in the engine before `_init()` finishes
+      // attaching listeners so `_prepareCurrentTrackOnStartup()` doesn't overwrite
+      // the error state with paused.
+      await engine.loadCurrent(
+        PlaybackSource(
+          uri: Uri.parse('http://127.0.0.1:8080/track_1'),
+          debugLabel: 'track_1',
+        ),
+        play: true,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      audio.handleEngineStateForTesting(
+        engine.state.copyWith(
+          error: const PlaybackEngineError(
+            operation: 'nativePlayback',
+            message: 'Could not open/initialize audio device -> no sound.',
+          ),
+          isPlaying: false,
+        ),
+      );
+      expect(audio.state, PlaybackState.error);
+
+      // Spurious completion emitted by mpv after audio device init failure
+      // must not auto-skip normal tracks.
+      engine.emitCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(audio.state, PlaybackState.error);
+      expect(audio.currentIndex, 0);
+      expect(audio.currentTrack?.id, 'track_1');
+
+      audio.dispose();
     });
   });
 }

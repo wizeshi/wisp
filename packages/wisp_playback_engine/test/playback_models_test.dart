@@ -169,4 +169,89 @@ void main() {
       expect(buildAudioFilterString(settings), isEmpty);
     });
   });
+
+  group('MediaKitPlaybackEngine.detectIosSimulator', () {
+    test('returns false on non-iOS even with simulator env vars', () {
+      expect(
+        MediaKitPlaybackEngine.detectIosSimulator(
+          isIOS: false,
+          environment: {
+            'SIMULATOR_DEVICE_NAME': 'iPhone 16 Pro',
+            'SIMULATOR_UDID': '00000000-0000-0000-0000-000000000000',
+            'SIMULATOR_MODEL_IDENTIFIER': 'iPhone17,1',
+          },
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns false on iOS without simulator env vars', () {
+      expect(
+        MediaKitPlaybackEngine.detectIosSimulator(
+          isIOS: true,
+          environment: {'HOME': '/var/mobile/Containers/Data/Application/ABC'},
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns true on iOS when any simulator env var is present', () {
+      expect(
+        MediaKitPlaybackEngine.detectIosSimulator(
+          isIOS: true,
+          environment: {'SIMULATOR_DEVICE_NAME': 'iPhone 16 Pro'},
+        ),
+        isTrue,
+      );
+      expect(
+        MediaKitPlaybackEngine.detectIosSimulator(
+          isIOS: true,
+          environment: {'SIMULATOR_UDID': '12345678-1234-1234-1234-1234567890AB'},
+        ),
+        isTrue,
+      );
+      expect(
+        MediaKitPlaybackEngine.detectIosSimulator(
+          isIOS: true,
+          environment: {'SIMULATOR_MODEL_IDENTIFIER': 'iPhone17,1'},
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('MediaKitPlaybackEngine.mpvBuildLacksIosAudioDriver', () {
+    test('returns true for simulator build config without audio drivers', () {
+      const simConfig =
+          '-Dalsa=disabled -Daudiounit=disabled -Dcoreaudio=disabled '
+          '-Djack=disabled -Dopenal=disabled';
+      expect(
+        MediaKitPlaybackEngine.mpvBuildLacksIosAudioDriver(simConfig),
+        isTrue,
+      );
+    });
+
+    test('returns false for device build config with audiounit enabled', () {
+      const deviceConfig =
+          '-Dalsa=disabled -Daudiounit=enabled -Dcoreaudio=disabled '
+          '-Djack=disabled -Dopenal=disabled';
+      expect(
+        MediaKitPlaybackEngine.mpvBuildLacksIosAudioDriver(deviceConfig),
+        isFalse,
+      );
+    });
+
+    test('returns false when coreaudio is enabled', () {
+      const macConfig =
+          '-Dalsa=disabled -Daudiounit=disabled -Dcoreaudio=enabled';
+      expect(
+        MediaKitPlaybackEngine.mpvBuildLacksIosAudioDriver(macConfig),
+        isFalse,
+      );
+    });
+
+    test('returns false for empty configuration string', () {
+      expect(MediaKitPlaybackEngine.mpvBuildLacksIosAudioDriver(''), isFalse);
+    });
+  });
 }

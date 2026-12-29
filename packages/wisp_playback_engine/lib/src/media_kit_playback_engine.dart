@@ -31,8 +31,36 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   static const Duration _positionPublishInterval = Duration(milliseconds: 100);
   Timer? _standbyIdleTimer;
   Timer? _throttledPublishTimer;
+  Timer? _pendingCompletionTimer;
+  int _activeSourceGeneration = 0;
   final Stopwatch _publishStopwatch = Stopwatch()..start();
   int _lastPublishMs = -1000;
+
+  @visibleForTesting
+  static bool detectIosSimulator({
+    required bool isIOS,
+    required Map<String, String> environment,
+  }) {
+    if (!isIOS) return false;
+    return environment.containsKey('SIMULATOR_DEVICE_NAME') ||
+        environment.containsKey('SIMULATOR_UDID') ||
+        environment.containsKey('SIMULATOR_MODEL_IDENTIFIER');
+  }
+
+  @visibleForTesting
+  static bool mpvBuildLacksIosAudioDriver(String mpvConfiguration) {
+    if (mpvConfiguration.isEmpty) return false;
+    final hasAudioUnit = mpvConfiguration.contains('-Daudiounit=enabled');
+    final hasCoreAudio = mpvConfiguration.contains('-Dcoreaudio=enabled');
+    final audioUnitDisabled =
+        mpvConfiguration.contains('-Daudiounit=disabled');
+    return audioUnitDisabled && !hasAudioUnit && !hasCoreAudio;
+  }
+
+  static bool get isIosSimulator => detectIosSimulator(
+    isIOS: Platform.isIOS,
+    environment: Platform.environment,
+  );
 
   late Player _active;
   Player? _standby;
@@ -230,6 +258,14 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         _publishState();
       });
 
+  void _cancelPendingCompletion({bool bumpGeneration = false}) {
+    _pendingCompletionTimer?.cancel();
+    _pendingCompletionTimer = null;
+    if (bumpGeneration) {
+      _activeSourceGeneration++;
+    }
+  }
+
   @override
   Future<void> loadCurrent(
     PlaybackSource source, {
@@ -239,9 +275,11 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _cancelTransition();
     return _enqueue(() async {
       try {
+        _cancelPendingCompletion(bumpGeneration: true);
         _isTransitioning = false;
         _preloadedSource = null;
         _activeSource = source;
+        _lastError = null;
         if (_standby != null) {
           await _standby!.stop();
           await _maybeDisposeStandbyPlayer();
@@ -260,7 +298,6 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         if (_standby != null && _preloadedSource == null) {
           _scheduleStandbyIdleDisposal();
         }
-        _lastError = null;
         _publishState();
       } catch (error) {
         _publishFailure('loadCurrent', error);
@@ -330,6 +367,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
             _reportingPlayer = standby;
             _activeSource = incomingSource;
           }
+          _lastError = null;
           _isTransitioning = shouldFade;
           _publishState();
 
@@ -346,7 +384,6 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
           _isTransitioning = false;
           _reportingPlayer = null;
           _fadeOutgoingSource = null;
-          _lastError = null;
           await _maybeDisposeStandbyPlayer();
           _scheduleStandbyIdleDisposal();
           _publishState();
@@ -365,8 +402,8 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> play() => _enqueue(() async {
         _cancelStandbyIdleTimer();
         try {
-          await _active.play();
           _lastError = null;
+          await _active.play();
           _publishState();
         } catch (error) {
           _publishFailure('play', error);
@@ -566,6 +603,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   Future<void> stop() {
     _cancelTransition();
     return _enqueue(() async {
+      _cancelPendingCompletion(bumpGeneration: true);
       _isTransitioning = false;
       _preloadedSource = null;
       _activeSource = null;
@@ -587,6 +625,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     _cancelStandbyIdleTimer();
     _throttledPublishTimer?.cancel();
     _throttledPublishTimer = null;
+    _cancelPendingCompletion(bumpGeneration: true);
     _cancelTransition();
     await _operations.catchError((_) {});
     final players = _playerSubscriptions.keys.toList(growable: false);
@@ -681,6 +720,7 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
   void _swapSlots() {
     final standby = _standby;
     if (standby == null) return;
+    _cancelPendingCompletion(bumpGeneration: true);
     final previous = _active;
     _active = standby;
     _standby = previous;
@@ -701,6 +741,21 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await platform.setProperty('audio-display', 'no');
         await platform.setProperty('sub', 'no');
         await platform.setProperty('vo', 'null');
+        if (Platform.isIOS) {
+          final mpvConfig = await platform.getProperty('mpv-configuration');
+          if (mpvBuildLacksIosAudioDriver(mpvConfig) ||
+              (mpvConfig.isEmpty && isIosSimulator)) {
+            // media_kit_libs_ios_audio's iossimulator slice is compiled with
+            // -Daudiounit=disabled -Dcoreaudio=disabled (no hardware AO drivers).
+            // Select ao=null directly so mpv does not emit "Could not
+            // open/initialize audio device -> no sound." and plays in real time.
+            log(
+              'libmpv iOS build has no hardware audio driver (-Daudiounit=disabled); '
+              'selecting ao=null for silent real-time playback.',
+            );
+            await platform.setProperty('ao', 'null');
+          }
+        }
       }
     } catch (_) {}
   }
@@ -754,13 +809,38 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
       _scheduleThrottledStatePublish();
     }));
     subs.add(player.stream.duration.listen((_) => publishIfReported()));
-    subs.add(player.stream.completed.listen((didComplete) {
-      if (didComplete && identical(player, _active) && !_disposed) {
-        _completed.add(null);
+    subs.add(player.stream.log.listen((entry) {
+      if (entry.prefix == 'ao' || entry.prefix.startsWith('ao/')) {
+        log('mpv [${entry.prefix}] (${entry.level}): ${entry.text}');
       }
+    }));
+    subs.add(player.stream.completed.listen((didComplete) {
+      if (!didComplete ||
+          !identical(player, _active) ||
+          _disposed ||
+          _lastError != null) {
+        return;
+      }
+      if (player.state.position < const Duration(milliseconds: 500)) {
+        _cancelPendingCompletion();
+        final generation = _activeSourceGeneration;
+        _pendingCompletionTimer = Timer(const Duration(milliseconds: 25), () {
+          _pendingCompletionTimer = null;
+          if (_disposed ||
+              !identical(player, _active) ||
+              _activeSourceGeneration != generation ||
+              _lastError != null) {
+            return;
+          }
+          _completed.add(null);
+        });
+        return;
+      }
+      _completed.add(null);
     }));
     subs.add(player.stream.error.listen((error) {
       if (identical(player, _active)) {
+        _cancelPendingCompletion();
         _publishFailure('nativePlayback', error);
       }
     }));
