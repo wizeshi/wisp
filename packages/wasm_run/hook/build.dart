@@ -46,14 +46,17 @@ void main(List<String> args) async {
       return;
     }
 
-    // Upstream wasm_run-v0.2.0 prebuilt Windows and Linux x64/arm64 binaries
-    // mistakenly shipped wasmi 0.31.2 instead of wasmtime + Cranelift JIT.
-    final useWasmtimeCheckout = code.targetOS == OS.windows ||
+    // Windows and Linux x64/arm64 build wasmtime + Cranelift JIT locally
+    // (upstream wasm_run-v0.2.0 prebuilt binaries shipped wasmi 0.31.2).
+    // iOS builds wasmi 2.0.6 locally from native/ instead of fetching the
+    // outdated upstream wasmi 0.31.2 binary.
+    final useLocalCheckout = code.targetOS == OS.windows ||
+        code.targetOS == OS.iOS ||
         (code.targetOS == OS.linux &&
             (code.targetArchitecture == Architecture.x64 ||
                 code.targetArchitecture == Architecture.arm64));
 
-    final defaultBuildOptions = useWasmtimeCheckout
+    final defaultBuildOptions = useLocalCheckout
         ? SourceBinariesOptions(
             buildMode: BuildModeEnum.checkout,
             checkoutPath: input.packageRoot.resolve('native/'),

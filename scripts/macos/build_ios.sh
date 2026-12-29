@@ -36,7 +36,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for candidate in "/opt/homebrew/bin" "/usr/local/bin" "$HOME/flutter/bin" "$HOME/development/flutter/bin"; do
+for candidate in "/opt/homebrew/bin" "/usr/local/bin" "$HOME/.cargo/bin" "$HOME/flutter/bin" "$HOME/development/flutter/bin"; do
   if [[ -d "$candidate" && ":$PATH:" != *":$candidate:"* ]]; then
     export PATH="$candidate:$PATH"
   fi
@@ -65,6 +65,8 @@ fi
 if [[ "$NO_CODESIGN" == "true" && "$SIMULATOR" != "true" ]]; then
   BUILD_ARGS+=(--no-codesign)
 fi
+
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-15.0}"
 
 echo "[build_ios] Building wisp_app for iOS (${BUILD_ARGS[*]})..."
 (cd "$APP_DIR" && flutter "${BUILD_ARGS[@]}")

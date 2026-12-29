@@ -17,6 +17,7 @@ fi
 for candidate in \
   "/opt/homebrew/bin" \
   "/usr/local/bin" \
+  "$HOME/.cargo/bin" \
   "$HOME/development/flutter/bin" \
   "$HOME/flutter/bin" \
   "$HOME/fvm/default/bin" \
@@ -89,6 +90,33 @@ if ! command -v flutter >/dev/null 2>&1; then
 fi
 
 info "Using Flutter: $(flutter --version | head -n 1)"
+
+# ---------------------------------------------------------------------------
+# 3b. Rust toolchain (required for building wasm_run/wasmi 2.0.6 on iOS)
+# ---------------------------------------------------------------------------
+if ! command -v rustc >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
+  error "Rust (rustc/cargo) was not found on PATH."
+  error "Install Rust >= 1.86 via rustup: https://rustup.rs"
+  exit 1
+fi
+
+RUSTC_VER="$(rustc --version | awk '{print $2}')"
+RUSTC_MAJOR="${RUSTC_VER%%.*}"
+RUSTC_REST="${RUSTC_VER#*.}"
+RUSTC_MINOR="${RUSTC_REST%%.*}"
+if (( RUSTC_MAJOR < 1 || (RUSTC_MAJOR == 1 && RUSTC_MINOR < 86) )); then
+  error "Rust >= 1.86 is required by wasmi 2.0.6 / wasmi_wasi 2.0.6 (found rustc $RUSTC_VER)."
+  error "Run 'rustup update stable' and re-run setup."
+  exit 1
+fi
+info "Using Rust: rustc $RUSTC_VER"
+
+if command -v rustup >/dev/null 2>&1; then
+  info "Ensuring iOS Rust targets are installed..."
+  rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+else
+  warn "rustup not found; make sure targets aarch64-apple-ios and aarch64-apple-ios-sim are installed."
+fi
 
 # ---------------------------------------------------------------------------
 # 4. Git LFS assets (Discord Social SDK native binaries)

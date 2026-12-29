@@ -5,7 +5,7 @@ use anyhow::Result;
 
 use crate::external::*;
 #[cfg(not(feature = "wasmtime"))]
-use wasmi::{core::ValueType, *};
+use wasmi::*;
 #[cfg(not(feature = "wasmtime"))]
 pub use wasmi::{Func, Global, GlobalType, Memory, Mutability, Table};
 #[cfg(feature = "wasmtime")]
@@ -33,32 +33,55 @@ pub enum WasmVal {
 impl WasmVal {
     #[cfg(not(feature = "wasmtime"))]
     #[allow(clippy::wrong_self_convention)]
-    pub fn to_value(self, ctx: impl AsContextMut) -> Value {
+    pub fn to_value(self, ctx: impl AsContextMut) -> Val {
         match self {
-            WasmVal::i32(i) => Value::I32(i),
-            WasmVal::i64(i) => Value::I64(i),
-            WasmVal::f32(i) => Value::F32(i.to_bits().into()),
-            WasmVal::f64(i) => Value::F64(i.to_bits().into()),
+            WasmVal::i32(i) => Val::I32(i),
+            WasmVal::i64(i) => Val::I64(i),
+            WasmVal::f32(i) => Val::F32(F32::from_bits(i.to_bits())),
+            WasmVal::f64(i) => Val::F64(F64::from_bits(i.to_bits())),
             WasmVal::v128(_i) => panic!("v128 is not supported in wasmi"),
-            WasmVal::funcRef(i) => {
-                let inner = i.map(|f| Func::clone(&f.func_wasmi));
-                Value::FuncRef(FuncRef::new(inner))
-            }
-            WasmVal::externRef(i) => Value::ExternRef(ExternRef::new::<u32>(ctx, i)),
+            WasmVal::funcRef(i) => Val::FuncRef(match i {
+                Some(f) => Nullable::Val(f.func_wasmi),
+                None => Nullable::Null,
+            }),
+            WasmVal::externRef(i) => Val::ExternRef(match i {
+                Some(v) => Nullable::Val(ExternRef::new(ctx, v)),
+                None => Nullable::Null,
+            }),
         }
     }
 
     #[cfg(not(feature = "wasmtime"))]
-    pub fn from_value<'a, T: 'a>(value: &Value, ctx: impl Into<StoreContext<'a, T>>) -> Self {
+    #[allow(clippy::wrong_self_convention)]
+    pub fn to_ref(self, ctx: impl AsContextMut) -> Result<Ref> {
+        match self {
+            WasmVal::funcRef(i) => Ok(Ref::Func(match i {
+                Some(f) => Nullable::Val(f.func_wasmi),
+                None => Nullable::Null,
+            })),
+            WasmVal::externRef(i) => Ok(Ref::Extern(match i {
+                Some(v) => Nullable::Val(ExternRef::new(ctx, v)),
+                None => Nullable::Null,
+            })),
+            other => Err(anyhow::anyhow!(
+                "Expected reference value for table operation, got {:?}",
+                other
+            )),
+        }
+    }
+
+    #[cfg(not(feature = "wasmtime"))]
+    pub fn from_value<'a, T: 'a>(value: &Val, ctx: impl Into<StoreContext<'a, T>>) -> Self {
         match value {
-            Value::I32(i) => WasmVal::i32(*i),
-            Value::I64(i) => WasmVal::i64(*i),
-            Value::F32(i) => WasmVal::f32(i.to_float()),
-            Value::F64(i) => WasmVal::f64(i.to_float()),
-            Value::FuncRef(i) => WasmVal::funcRef(i.func().map(|f| RustOpaque::new((*f).into()))), // NonZeroU32::new(1).unwrap()),
-            Value::ExternRef(i) => {
-                WasmVal::externRef(i.data(ctx).map(|i| *i.downcast_ref::<u32>().unwrap()))
-            } // NonZeroU32::new(1).unwrap()),
+            Val::I32(i) => WasmVal::i32(*i),
+            Val::I64(i) => WasmVal::i64(*i),
+            Val::F32(i) => WasmVal::f32(i.to_float()),
+            Val::F64(i) => WasmVal::f64(i.to_float()),
+            Val::V128(i) => WasmVal::v128(i.as_u128().to_ne_bytes()),
+            Val::FuncRef(i) => WasmVal::funcRef(i.val().map(|f| RustOpaque::new((*f).into()))),
+            Val::ExternRef(i) => {
+                WasmVal::externRef(i.val().map(|e| *e.data(ctx).downcast_ref::<u32>().unwrap()))
+            }
         }
     }
 
@@ -136,9 +159,12 @@ pub struct TableTy {
 impl From<&TableType> for TableTy {
     fn from(value: &TableType) -> Self {
         TableTy {
-            element: (&value.element()).into(),
-            minimum: value.minimum(),
-            maximum: value.maximum(),
+            element: match value.element() {
+                RefType::Func => ValueTy::funcRef,
+                RefType::Extern => ValueTy::externRef,
+            },
+            minimum: value.minimum().try_into().unwrap(),
+            maximum: value.maximum().map(|v| v.try_into().unwrap()),
         }
     }
 }
@@ -174,15 +200,16 @@ pub enum ValueTy {
 }
 
 #[cfg(not(feature = "wasmtime"))]
-impl From<&ValueType> for ValueTy {
-    fn from(value: &ValueType) -> Self {
+impl From<&ValType> for ValueTy {
+    fn from(value: &ValType) -> Self {
         match value {
-            ValueType::I32 => ValueTy::i32,
-            ValueType::I64 => ValueTy::i64,
-            ValueType::F32 => ValueTy::f32,
-            ValueType::F64 => ValueTy::f64,
-            ValueType::FuncRef => ValueTy::funcRef,
-            ValueType::ExternRef => ValueTy::externRef,
+            ValType::I32 => ValueTy::i32,
+            ValType::I64 => ValueTy::i64,
+            ValType::F32 => ValueTy::f32,
+            ValType::F64 => ValueTy::f64,
+            ValType::V128 => ValueTy::v128,
+            ValType::FuncRef => ValueTy::funcRef,
+            ValType::ExternRef => ValueTy::externRef,
         }
     }
 }
@@ -203,16 +230,16 @@ impl From<&wasmtime::ValType> for ValueTy {
 }
 
 #[cfg(not(feature = "wasmtime"))]
-impl From<ValueTy> for ValueType {
+impl From<ValueTy> for ValType {
     fn from(value: ValueTy) -> Self {
         match value {
-            ValueTy::i32 => ValueType::I32,
-            ValueTy::i64 => ValueType::I64,
-            ValueTy::f32 => ValueType::F32,
-            ValueTy::f64 => ValueType::F64,
-            ValueTy::v128 => panic!("V128 not supported for wasmi"),
-            ValueTy::funcRef => ValueType::FuncRef,
-            ValueTy::externRef => ValueType::ExternRef,
+            ValueTy::i32 => ValType::I32,
+            ValueTy::i64 => ValType::I64,
+            ValueTy::f32 => ValType::F32,
+            ValueTy::f64 => ValType::F64,
+            ValueTy::v128 => ValType::V128,
+            ValueTy::funcRef => ValType::FuncRef,
+            ValueTy::externRef => ValType::ExternRef,
         }
     }
 }
@@ -532,7 +559,7 @@ pub struct MemoryTy {
 impl MemoryTy {
     #[cfg(not(feature = "wasmtime"))]
     pub fn to_memory_type(&self) -> Result<MemoryType> {
-        MemoryType::new(self.minimum, self.maximum).map_err(to_anyhow)
+        Ok(MemoryType::new(self.minimum, self.maximum))
     }
 
     #[cfg(feature = "wasmtime")]
@@ -553,8 +580,8 @@ impl MemoryTy {
 impl From<&MemoryType> for MemoryTy {
     fn from(memory_type: &MemoryType) -> Self {
         MemoryTy {
-            minimum: memory_type.initial_pages().into(),
-            maximum: memory_type.maximum_pages().map(|v| v.into()),
+            minimum: memory_type.minimum().try_into().unwrap(),
+            maximum: memory_type.maximum().map(|v| v.try_into().unwrap()),
             shared: false,
         }
     }

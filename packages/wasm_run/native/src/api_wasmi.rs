@@ -7,14 +7,14 @@ use crate::types::*;
 use anyhow::{Ok, Result};
 use flutter_rust_bridge::{frb, DartAbi, IntoDart};
 use once_cell::sync::Lazy;
+#[cfg(feature = "wasi")]
 use std::io::Write;
 pub use std::sync::RwLock;
 use std::{collections::HashMap, sync::Arc};
 #[cfg(feature = "wasi")]
 use wasi_common::pipe::WritePipe;
-use wasmi::core::Trap;
-pub use wasmi::{core::Pages, Func, Global, GlobalType, Memory, Module, Table};
-use wasmi::{core::ValueType, *};
+pub use wasmi::{Func, Global, GlobalType, Memory, Module, Table};
+use wasmi::*;
 
 static ARRAY: Lazy<RwLock<GlobalState>> = Lazy::new(|| RwLock::new(Default::default()));
 
@@ -41,6 +41,7 @@ struct StoreState {
     stdout: Option<StreamSink<Vec<u8>>>,
     stderr: Option<StreamSink<Vec<u8>>>,
     stack: CallStack,
+    total_fuel_added: u64,
     // TODO: add to stdin?
 }
 
@@ -60,13 +61,14 @@ pub struct CallStack(Arc<RwLock<Vec<RwLock<StoreContextMut<'static, StoreState>>
 #[derive(Debug, Clone, Copy)]
 pub struct WasmRunInstanceId(pub u32);
 
+#[cfg(feature = "wasi")]
 fn make_wasi_ctx(
     id: &WasmRunModuleId,
     wasi_config: &Option<WasiConfigNative>,
 ) -> Result<Option<wasi_common::WasiCtx>> {
     let mut wasi_ctx = None;
     if let Some(wasi_config) = wasi_config {
-        let mut wasi = wasi_config.to_wasi_ctx()?;
+        let wasi = wasi_config.to_wasi_ctx()?;
 
         if wasi_config.capture_stdout {
             let stdout_handler = ModuleIOWriter {
@@ -132,6 +134,7 @@ pub fn module_builder(
             stdout: None,
             stderr: None,
             stack,
+            total_fuel_added: 0,
         },
     );
     let module_builder = WasmiModuleImpl {
@@ -145,11 +148,13 @@ pub fn module_builder(
     Ok(module_id)
 }
 
+#[cfg(feature = "wasi")]
 struct ModuleIOWriter {
     id: WasmRunModuleId,
     is_stdout: bool,
 }
 
+#[cfg(feature = "wasi")]
 impl Write for ModuleIOWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.id.with_module(|store| {
@@ -203,8 +208,7 @@ impl WasmRunModuleId {
         }
         let instance = module
             .linker
-            .instantiate(&mut module.store, &module.module.lock().unwrap())?
-            .start(&mut module.store)?;
+            .instantiate_and_start(&mut module.store, &module.module.lock().unwrap())?;
 
         module.instance = Some(instance);
         Ok(WasmRunInstanceId(self.0))
@@ -268,13 +272,13 @@ impl WasmRunModuleId {
     ) -> Result<Vec<WasmVal>> {
         let func = func.func_wasmi;
         self.with_module_mut(|mut store| {
-            let mut outputs: Vec<Value> = func
+            let mut outputs: Vec<Val> = func
                 .ty(&store)
                 .results()
                 .iter()
-                .map(|t| Value::default(*t))
+                .map(|t| Val::default_for_ty(*t))
                 .collect();
-            let inputs: Vec<Value> = args.into_iter().map(|v| v.to_value(&mut store)).collect();
+            let inputs: Vec<Val> = args.into_iter().map(|v| v.to_value(&mut store)).collect();
             func.call(&mut store, inputs.as_slice(), &mut outputs)?;
             Ok(outputs
                 .into_iter()
@@ -384,8 +388,8 @@ impl WasmRunModuleId {
             let func = Func::new(
                 store,
                 FuncType::new(
-                    param_types.into_iter().map(ValueType::from),
-                    result_types.into_iter().map(ValueType::from),
+                    param_types.into_iter().map(ValType::from),
+                    result_types.into_iter().map(ValType::from),
                 ),
                 move |mut caller, params, results| {
                     let mapped: Vec<WasmVal> = params
@@ -413,9 +417,9 @@ impl WasmRunModuleId {
                     let last_caller = stack.0.write().unwrap().pop();
 
                     if output.len() != results.len() {
-                        return std::result::Result::Err(Trap::new("Invalid output length"));
+                        return std::result::Result::Err(wasmi::Error::new("Invalid output length"));
                     } else if last_caller.is_none() {
-                        return std::result::Result::Err(Trap::new("CALLER_STACK is empty"));
+                        return std::result::Result::Err(wasmi::Error::new("CALLER_STACK is empty"));
                     } else if output.is_empty() {
                         return std::result::Result::Ok(());
                     }
@@ -461,11 +465,11 @@ impl WasmRunModuleId {
     #[frb(sync)]
     pub fn create_table(&self, value: WasmVal, table_type: TableArgs) -> Result<RustOpaque<Table>> {
         self.with_module_mut(|mut store| {
-            let mapped_value = value.to_value(&mut store);
+            let mapped_ref = value.to_ref(&mut store)?;
             let table = Table::new(
                 &mut store,
-                TableType::new(mapped_value.ty(), table_type.minimum, table_type.maximum),
-                mapped_value,
+                TableType::new(mapped_ref.ty(), table_type.minimum, table_type.maximum),
+                mapped_ref,
             )
             .map_err(to_anyhow)?;
             Ok(RustOpaque::new(table))
@@ -543,7 +547,7 @@ impl WasmRunModuleId {
     }
     #[frb(sync)]
     pub fn get_memory_pages(&self, memory: RustOpaque<Memory>) -> u32 {
-        self.with_module(|store| memory.current_pages(store).into())
+        self.with_module(|store| memory.size(store).try_into().unwrap())
     }
 
     #[frb(sync)]
@@ -559,11 +563,8 @@ impl WasmRunModuleId {
     pub fn grow_memory(&self, memory: RustOpaque<Memory>, pages: u32) -> Result<u32> {
         self.with_module_mut(|store| {
             memory
-                .grow(
-                    store,
-                    Pages::new(pages).ok_or(anyhow::anyhow!("Invalid pages"))?,
-                )
-                .map(|p| p.into())
+                .grow(store, u64::from(pages))
+                .map(|p| p.try_into().unwrap())
                 .map_err(to_anyhow)
         })
     }
@@ -572,7 +573,7 @@ impl WasmRunModuleId {
 
     #[frb(sync)]
     pub fn get_table_size(&self, table: RustOpaque<Table>) -> u32 {
-        self.with_module(|store| table.size(store))
+        self.with_module(|store| table.size(store).try_into().unwrap())
     }
 
     #[frb(sync)]
@@ -583,8 +584,11 @@ impl WasmRunModuleId {
     #[frb(sync)]
     pub fn grow_table(&self, table: RustOpaque<Table>, delta: u32, value: WasmVal) -> Result<u32> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_value(&mut store);
-            table.grow(&mut store, delta, mapped).map_err(to_anyhow)
+            let mapped = value.to_ref(&mut store)?;
+            table
+                .grow(&mut store, u64::from(delta), mapped)
+                .map(|p| p.try_into().unwrap())
+                .map_err(to_anyhow)
         })
     }
 
@@ -592,16 +596,18 @@ impl WasmRunModuleId {
     pub fn get_table(&self, table: RustOpaque<Table>, index: u32) -> Option<WasmVal> {
         self.with_module(|store| {
             table
-                .get(store, index)
-                .map(|v| WasmVal::from_value(&v, store))
+                .get(store, u64::from(index))
+                .map(|r| WasmVal::from_value(&Val::from(r), store))
         })
     }
 
     #[frb(sync)]
     pub fn set_table(&self, table: RustOpaque<Table>, index: u32, value: WasmVal) -> Result<()> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_value(&mut store);
-            table.set(&mut store, index, mapped).map_err(to_anyhow)
+            let mapped = value.to_ref(&mut store)?;
+            table
+                .set(&mut store, u64::from(index), mapped)
+                .map_err(to_anyhow)
         })
     }
 
@@ -614,10 +620,9 @@ impl WasmRunModuleId {
         len: u32,
     ) -> Result<()> {
         self.with_module_mut(|mut store| {
-            let mapped = value.to_value(&mut store);
+            let mapped = value.to_ref(&mut store)?;
             table
-                .fill(&mut store, index, mapped, len)
-                .map(|_| ())
+                .fill(&mut store, u64::from(index), mapped, u64::from(len))
                 .map_err(to_anyhow)
         })
     }
@@ -627,19 +632,36 @@ impl WasmRunModuleId {
 
     #[frb(sync)]
     pub fn add_fuel(&self, delta: i64) -> Result<()> {
-        self.with_module_mut2(|store| store.add_fuel(delta.cast_unsigned()).map_err(to_anyhow))
+        self.with_module_mut2(|store| {
+            let add = delta as u64;
+            let remaining = store.get_fuel().unwrap_or(0);
+            store
+                .set_fuel(remaining.saturating_add(add))
+                .map_err(to_anyhow)?;
+            store.data_mut().total_fuel_added =
+                store.data().total_fuel_added.saturating_add(add);
+            Ok(())
+        })
     }
     #[frb(sync)]
     pub fn fuel_consumed(&self) -> Option<i64> {
-        self.with_module_mut2(|store| store.fuel_consumed().map(|f| f.cast_signed()))
+        self.with_module_mut2(|store| {
+            store
+                .get_fuel()
+                .ok()
+                .map(|rem| store.data().total_fuel_added.saturating_sub(rem) as i64)
+        })
     }
     #[frb(sync)]
     pub fn consume_fuel(&self, delta: i64) -> Result<i64> {
         self.with_module_mut2(|store| {
-            store
-                .consume_fuel(delta.cast_unsigned())
-                .map_err(to_anyhow)
-                .map(|f| f.cast_signed())
+            let cost = delta as u64;
+            let remaining = store.get_fuel().map_err(to_anyhow)?;
+            let next = remaining
+                .checked_sub(cost)
+                .ok_or_else(|| anyhow::anyhow!("not enough fuel remaining"))?;
+            store.set_fuel(next).map_err(to_anyhow)?;
+            Ok(next as i64)
         })
     }
 }
@@ -692,7 +714,7 @@ impl From<Module> for CompiledModule {
 pub fn compile_wasm(module_wasm: Vec<u8>, config: ModuleConfig) -> Result<CompiledModule> {
     let config: Config = config.into();
     let engine = Engine::new(&config);
-    let module = Module::new(&engine, &mut &module_wasm[..])?;
+    let module = Module::new(&engine, &module_wasm)?;
     Ok(module.into())
 }
 

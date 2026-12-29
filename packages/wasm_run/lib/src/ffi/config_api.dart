@@ -20,6 +20,11 @@ Future<bool> configApi(String impl, String prefix) async {
       ? File(join([prefix, 'Cargo.wasmi.toml']))
       : File(join([prefix, 'Cargo.wasmtime.toml']));
 
+  final cargoLockFile = File(join([prefix, 'Cargo.lock']));
+  final cargoLockSourceFile = impl == 'wasmi'
+      ? File(join([prefix, 'Cargo.wasmi.lock']))
+      : File(join([prefix, 'Cargo.wasmtime.lock']));
+
   final apiFile = File(join([prefix, 'src', 'api.rs']));
   final apiSourceFile = impl == 'wasmi'
       ? File(join([prefix, 'src', 'api_wasmi.rs']))
@@ -27,6 +32,9 @@ Future<bool> configApi(String impl, String prefix) async {
 
   await apiSourceFile.copy(apiFile.path);
   await cargoTomlSourceFile.copy(cargoTomlFile.path);
+  if (await cargoLockSourceFile.exists()) {
+    await cargoLockSourceFile.copy(cargoLockFile.path);
+  }
   print('config_api: using WASM runtime "$impl"');
   return true;
 }
@@ -35,29 +43,44 @@ Future<void> runProcessWithConfigAPI(
   BuildInputParams input,
   CliCommand command,
 ) async {
-  if (command.executable == 'cargo' &&
-      command.args.contains('rustc') &&
-      const [
-        'aarch64-apple-ios-sim',
-        'armv7-linux-androideabi',
-        'i686-linux-android',
-        'x86_64-linux-android',
-        'aarch64-apple-ios',
-        'x86_64-apple-ios',
-        'armv7-unknown-linux-gnueabihf',
-      ].contains(input.rustTarget)) {
+  const wasmiTargets = [
+    'aarch64-apple-ios-sim',
+    'armv7-linux-androideabi',
+    'i686-linux-android',
+    'x86_64-linux-android',
+    'aarch64-apple-ios',
+    'x86_64-apple-ios',
+    'armv7-unknown-linux-gnueabihf',
+  ];
+  if (command.executable == 'cargo' && command.args.contains('rustc')) {
     final prefix = command.workingDirectory!.absolute.uri.toFilePath();
-    bool updated = false;
-    try {
-      updated = await configApi('wasmi', prefix);
-      await CliCommand.defaultRunProcess(command);
-    } finally {
-      if (updated) {
-        // Restore to wasmtime after the build
-        await configApi('wasmtime', prefix);
+    String? forceRuntime =
+        Platform.environment['WASM_RUN_FORCE_RUNTIME']?.trim().toLowerCase();
+    if (forceRuntime == null || forceRuntime.isEmpty) {
+      final markerFile = File(join([prefix, '.wasm_run_force_runtime']));
+      if (await markerFile.exists()) {
+        forceRuntime = (await markerFile.readAsString()).trim().toLowerCase();
       }
     }
-  } else {
-    return CliCommand.defaultRunProcess(command);
+    final useWasmi = switch (forceRuntime) {
+      'wasmi' => true,
+      'wasmtime' => false,
+      _ => wasmiTargets.contains(input.rustTarget),
+    };
+
+    if (useWasmi) {
+      bool updated = false;
+      try {
+        updated = await configApi('wasmi', prefix);
+        await CliCommand.defaultRunProcess(command);
+      } finally {
+        if (updated) {
+          // Restore to wasmtime after the build
+          await configApi('wasmtime', prefix);
+        }
+      }
+      return;
+    }
   }
+  return CliCommand.defaultRunProcess(command);
 }

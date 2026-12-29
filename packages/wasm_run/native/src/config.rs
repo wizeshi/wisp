@@ -42,9 +42,6 @@ impl WasiConfigNative {
         use wasmtime_wasi::{ambient_authority, WasiCtxBuilder};
 
         // add wasi to linker
-        #[cfg(not(feature = "wasmtime"))]
-        let mut wasi_builder = WasiCtxBuilder::new();
-        #[cfg(feature = "wasmtime")]
         let mut wasi_builder = &mut WasiCtxBuilder::new();
         if self.inherit_args {
             wasi_builder = wasi_builder.inherit_args()?;
@@ -77,6 +74,9 @@ impl WasiConfigNative {
                 host_path,
             } in &self.preopened_dirs
             {
+                #[cfg(not(feature = "wasmtime"))]
+                let dir = wasmi_wasi::Dir::open_ambient_dir(host_path, ambient_authority())?;
+                #[cfg(feature = "wasmtime")]
                 let dir = cap_std::fs::Dir::open_ambient_dir(host_path, ambient_authority())?;
                 wasi_builder = wasi_builder.preopened_dir(dir, wasm_guest_path)?;
             }
@@ -128,7 +128,7 @@ impl Default for WasmRuntimeFeatures {
     fn default() -> Self {
         WasmRuntimeFeatures {
             name: "wasmi".to_string(),
-            version: "0.31.0".to_string(),
+            version: "2.0.6".to_string(),
             is_browser: false,
             supported_features: WasmFeatures::supported(),
             default_features: WasmFeatures::default(),
@@ -215,10 +215,13 @@ impl From<ModuleConfig> for wasmi::Config {
         c.reference_types.map(|v| config.wasm_reference_types(v));
         c.consume_fuel.map(|v| config.consume_fuel(v));
         if let Some(wic) = c.wasmi {
-            wic.stack_limits
-                .map(|v| config.set_stack_limits(v.try_into().unwrap()));
+            if let Some(v) = wic.stack_limits {
+                config.set_min_stack_height(v.initial_value_stack_height.try_into().unwrap());
+                config.set_max_stack_height(v.maximum_value_stack_height.try_into().unwrap());
+                config.set_max_recursion_depth(v.maximum_recursion_depth.try_into().unwrap());
+            }
             wic.cached_stacks
-                .map(|v| config.set_cached_stacks(v.try_into().unwrap()));
+                .map(|v| config.set_max_cached_stacks(v.try_into().unwrap()));
             wic.mutable_global.map(|v| config.wasm_mutable_global(v));
             wic.sign_extension.map(|v| config.wasm_sign_extension(v));
             wic.saturating_float_to_int
@@ -265,22 +268,6 @@ pub struct WasiStackLimits {
     pub maximum_value_stack_height: i64,
     /// The maximum number of nested calls that the Wasm stack allows.
     pub maximum_recursion_depth: i64,
-}
-
-#[cfg(not(feature = "wasmtime"))]
-impl TryFrom<WasiStackLimits> for wasmi::StackLimits {
-    type Error = anyhow::Error;
-
-    fn try_from(value: WasiStackLimits) -> std::result::Result<Self, Self::Error> {
-        use crate::types::to_anyhow;
-
-        Self::new(
-            value.initial_value_stack_height.try_into().unwrap(),
-            value.maximum_value_stack_height.try_into().unwrap(),
-            value.maximum_recursion_depth.try_into().unwrap(),
-        )
-        .map_err(to_anyhow)
-    }
 }
 
 #[derive(Debug)]
@@ -468,16 +455,16 @@ impl WasmFeatures {
             mutable_global: true,
             saturating_float_to_int: true,
             sign_extension: true,
-            tail_call: false,      // Default false
-            extended_const: false, // Default false
+            tail_call: true,
+            extended_const: true,
             floats: true,
-            // Unsupported
+            // Unsupported / disabled by default
             component_model: false,
             garbage_collection: false,
             simd: false,
             relaxed_simd: false,
             threads: false,
-            multi_memory: false,
+            multi_memory: true,
             exceptions: false,
             memory64: false,
             memory_control: false,
@@ -533,15 +520,15 @@ impl WasmFeatures {
             tail_call: true,
             extended_const: true,
             floats: true,
-            // Unsupported
+            // Unsupported / feature-gated
             component_model: false,
             garbage_collection: false,
             simd: false,
             relaxed_simd: false,
             threads: false,
-            multi_memory: false,
+            multi_memory: true,
             exceptions: false,
-            memory64: false,
+            memory64: true,
             memory_control: false,
             type_reflection: true,
             wasi_features: if cfg!(feature = "wasi") {
