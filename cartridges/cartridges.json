@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-28T20:50:16.733Z",
+  "updatedAt": "2026-12-29T02:33:56.846Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -162,7 +162,7 @@
       "id": "spotify",
       "name": "Spotify Connect",
       "type": "handoff",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Two-way Spotify Connect device discovery, transfer, and remote playback control.",
       "author": "wisp",
       "service": "spotify",
@@ -275,7 +275,8 @@
         "playlist_management",
         "recommendations",
         "user_profile",
-        "dj"
+        "dj",
+        "podcasts"
       ],
       "dependencies": [
         "auth/spotify"
