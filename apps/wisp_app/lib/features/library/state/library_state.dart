@@ -90,6 +90,7 @@ class LibraryState extends ChangeNotifier {
   List<GenericSimpleArtist> _artists = [];
   List<GenericShow> _shows = [];
   List<dynamic>? _allOrganized;
+  final Set<String> _editablePlaylistIds = {};
   final Map<String, LightweightPlaylistTracks> _playlistTrackIndex = {};
   List<GenericPlaylist>? _cachedMergedPlaylists;
   Set<String>? _cachedFollowedArtistIds;
@@ -361,7 +362,15 @@ class LibraryState extends ChangeNotifier {
         }
       }
 
+      final editableFuture = manager
+          .getEditablePlaylistIds()
+          .catchError((_) => const <String>{});
+
       final internalPlaylists = userLibrary.saved_playlists;
+      final editableIds = await editableFuture;
+      _editablePlaylistIds
+        ..clear()
+        ..addAll(editableIds);
       final playlistsWithLiked = [
         likedPlaylist,
         ...internalPlaylists
@@ -422,6 +431,71 @@ class LibraryState extends ChangeNotifier {
     final ids = _cachedSavedShowIds ??=
         _shows.map((show) => show.id).toSet();
     return ids.contains(showId);
+  }
+
+  bool isPlaylistInLibrary(String playlistId) {
+    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
+    return _remotePlaylists.any(
+          (p) => p.id == playlistId || LightweightPlaylistTracks.cleanTrackId(p.id) == clean,
+        ) ||
+        _localPlaylists.any((p) => p.id == playlistId);
+  }
+
+  bool isPlaylistEditable(String playlistId) {
+    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
+    if (_localPlaylists.any((p) => p.id == playlistId)) return true;
+    return _editablePlaylistIds.contains(clean) ||
+        _editablePlaylistIds.contains(playlistId);
+  }
+
+  void markPlaylistEditable(String playlistId) {
+    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
+    if (_editablePlaylistIds.add(clean)) {
+      notifyListeners();
+    }
+  }
+
+  void addPlaylist(GenericPlaylist playlist) {
+    if (_remotePlaylists.any((p) => p.id == playlist.id)) return;
+    _remotePlaylists = [..._remotePlaylists, _indexAndStripSongs(playlist)];
+    _invalidateMergedPlaylists();
+    notifyListeners();
+  }
+
+  void updatePlaylistMetadata(
+    String playlistId, {
+    String? title,
+    String? description,
+    bool? isPublic,
+  }) {
+    bool changed = false;
+    final rIdx = _remotePlaylists.indexWhere((p) => p.id == playlistId);
+    if (rIdx != -1) {
+      _remotePlaylists[rIdx] = _remotePlaylists[rIdx].copyWith(
+        title: title,
+        description: description,
+        isPublic: isPublic,
+      );
+      changed = true;
+    }
+    final all = _allOrganized;
+    if (all != null) {
+      for (var i = 0; i < all.length; i++) {
+        final item = all[i];
+        if (item is GenericPlaylist && item.id == playlistId) {
+          all[i] = item.copyWith(
+            title: title,
+            description: description,
+            isPublic: isPublic,
+          );
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      _invalidateMergedPlaylists();
+      notifyListeners();
+    }
   }
 
   void setLibrary({
@@ -729,14 +803,20 @@ class LibraryState extends ChangeNotifier {
     if (manager == null || !manager.isAuthenticated) return;
     final userDisplayName = manager.userDisplayName?.trim().toLowerCase() ?? '';
     final userId = manager.userId?.trim().toLowerCase() ?? '';
-    if (userDisplayName.isEmpty && userId.isEmpty) return;
 
     final editable = _remotePlaylists.where((p) {
       if (isLikedSongsPlaylistId(p.id)) return false;
-      final authorName = p.author.displayName.trim().toLowerCase();
+      final clean = LightweightPlaylistTracks.cleanTrackId(p.id);
+      if (_editablePlaylistIds.contains(clean) ||
+          _editablePlaylistIds.contains(p.id)) {
+        return true;
+      }
       final authorId = p.author.id.trim().toLowerCase();
-      return (userDisplayName.isNotEmpty && authorName == userDisplayName) ||
-          (userId.isNotEmpty && authorId == userId);
+      if (userId.isNotEmpty && authorId.isNotEmpty) {
+        return authorId == userId;
+      }
+      final authorName = p.author.displayName.trim().toLowerCase();
+      return userDisplayName.isNotEmpty && authorName == userDisplayName;
     }).toList();
 
     for (final pl in editable) {
@@ -836,7 +916,11 @@ class LibraryState extends ChangeNotifier {
     _setPlaylistPinnedLocally(playlist.id, targetPinned);
     notifyListeners();
 
-    if (manager != null && manager.isAuthenticated) {
+    if (manager != null &&
+        manager.canWriteTo(
+          source: playlist.source,
+          requiredCapability: MetadataCapability.libraryWrite,
+        )) {
       try {
         final uri = manager.buildLibraryItemUri(
           type: 'playlist',
@@ -897,7 +981,11 @@ class LibraryState extends ChangeNotifier {
     _setAlbumPinnedLocally(album.id, targetPinned);
     notifyListeners();
 
-    if (manager != null && manager.isAuthenticated) {
+    if (manager != null &&
+        manager.canWriteTo(
+          source: album.source,
+          requiredCapability: MetadataCapability.libraryWrite,
+        )) {
       try {
         final uri = manager.buildLibraryItemUri(
           type: 'album',
@@ -958,7 +1046,11 @@ class LibraryState extends ChangeNotifier {
     _setArtistPinnedLocally(artist.id, targetPinned);
     notifyListeners();
 
-    if (manager != null && manager.isAuthenticated) {
+    if (manager != null &&
+        manager.canWriteTo(
+          source: artist.source,
+          requiredCapability: MetadataCapability.libraryWrite,
+        )) {
       try {
         final uri = manager.buildLibraryItemUri(
           type: 'artist',
@@ -988,6 +1080,7 @@ class LibraryState extends ChangeNotifier {
     _artists = [];
     _shows = [];
     _allOrganized = null;
+    _editablePlaylistIds.clear();
     _playlistTrackIndex.clear();
     _cachedMergedPlaylists = null;
     _cachedFollowedArtistIds = null;

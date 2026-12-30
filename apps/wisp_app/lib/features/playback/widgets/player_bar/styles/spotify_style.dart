@@ -269,14 +269,14 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
   }) {
     if (currentTrack == null) {
       return Text(
-        'No track playing',
+        context.l10n.playerNoTrackPlaying,
         style: TextStyle(color: context.colors.textMuted, fontSize: 14),
       );
     }
 
     final GenericSong track = currentTrack;
 
-    final qualityLabel = _formatTrackQualityLabel(quality);
+    final qualityLabel = _formatTrackQualityLabel(quality, context.l10n);
 
     return ConnectDeviceIndicator(
       detailedBuilder:
@@ -289,7 +289,7 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
           ) {
             final deviceTitle = (deviceName != null && deviceName.isNotEmpty)
                 ? deviceName
-                : 'Connected Device';
+                : context.l10n.playerConnectedDevice;
 
             return Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -731,7 +731,7 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'No track playing',
+                    context.l10n.playerNoTrackPlaying,
                     style: TextStyle(color: colors.textMuted, fontSize: 14),
                   ),
                 ],

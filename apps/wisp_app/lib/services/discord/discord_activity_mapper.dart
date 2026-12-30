@@ -2,6 +2,7 @@
 
 library;
 
+import 'package:wisp/core/l10n/app_locale_service.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/js_metadata_source.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
@@ -88,11 +89,14 @@ class DiscordActivityMapper {
     final startMs = nowMs - positionMs;
     final endMs = durationMs > 0 ? startMs + durationMs : null;
 
+    final l10n = AppLocaleService.instance.l10n;
     final assets = DiscordActivityAssets(
       largeImage: coverUrl,
-      largeText: albumName.isNotEmpty ? 'From $albumName' : track.title,
+      largeText: albumName.isNotEmpty
+          ? l10n.discordFromAlbum(albumName)
+          : track.title,
       smallImage: isPlaying ? _playIconKey : _pauseIconKey,
-      smallText: isPlaying ? 'Playing' : 'Paused',
+      smallText: isPlaying ? l10n.discordPlaying : l10n.discordPaused,
     );
 
     final buttons = await _buildButtons(
@@ -129,9 +133,10 @@ class DiscordActivityMapper {
   }) async {
     final buttons = <DiscordActivityButton>[];
 
+    final l10n = AppLocaleService.instance.l10n;
     final sourceDisplayName = _resolveSourceDisplayName(normalizedSource);
     final listenOnSourceLabel = _truncateButtonLabel(
-      'Listen on $sourceDisplayName',
+      l10n.discordListenOnSourceButton(sourceDisplayName),
     );
     final needsTrackShareUrl =
         !includeWispSchemeButton || contextId == null || contextId.trim().isEmpty;
@@ -147,7 +152,10 @@ class DiscordActivityMapper {
     if (includeWispSchemeButton) {
       final wispTrackUrl = buildWispUrlForElement(mediaType, track.toJson());
       buttons.add(
-        DiscordActivityButton(label: 'Listen on wisp', url: wispTrackUrl),
+        DiscordActivityButton(
+          label: _truncateButtonLabel(l10n.discordListenOnWispButton),
+          url: wispTrackUrl,
+        ),
       );
     } else if (trackShareUrl != null) {
       buttons.add(
@@ -171,9 +179,13 @@ class DiscordActivityMapper {
       final contextType = isEpisode
           ? 'show'
           : (isAlbumContext ? 'album' : 'playlist');
-      final contextLabel = isEpisode
-          ? 'View Show'
-          : (isAlbumContext ? 'View Album' : 'View Playlist');
+      final contextLabel = _truncateButtonLabel(
+        isEpisode
+            ? l10n.discordViewShowButton
+            : (isAlbumContext
+                  ? l10n.discordViewAlbumButton
+                  : l10n.discordViewPlaylistButton),
+      );
       if (includeWispSchemeButton) {
         final contextUrl = isAlbumContext
             ? buildWispUrlForElement('album', track.album!.toJson())
@@ -220,7 +232,9 @@ class DiscordActivityMapper {
       case 'youtube':
         return 'YouTube Music';
       default:
-        if (normalizedSource.isEmpty) return 'Source';
+        if (normalizedSource.isEmpty) {
+          return AppLocaleService.instance.l10n.discordSourceFallback;
+        }
         return normalizedSource[0].toUpperCase() +
             normalizedSource.substring(1);
     }

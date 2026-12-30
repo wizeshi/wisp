@@ -128,6 +128,14 @@ class _FakeMetadataManager extends MetadataManager {
   bool get isAuthenticated => true;
 
   @override
+  bool canWriteTo({
+    String? cartridgeId,
+    String? source,
+    MetadataCapability? requiredCapability,
+  }) =>
+      true;
+
+  @override
   String? get userDisplayName => 'Tester';
 
   @override

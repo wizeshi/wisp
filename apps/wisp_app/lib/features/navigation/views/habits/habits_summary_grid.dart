@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/habits/models/habits_analytics.dart';
 
@@ -11,39 +12,42 @@ class HabitsSummaryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final items = [
       (
         icon: Icons.play_circle_outline_rounded,
-        label: 'Total Plays',
+        label: l10n.habitsTotalPlays,
         value: '${analytics.totalPlays}',
         hint: analytics.ingestedCount > 0
-            ? '${analytics.ingestedCount} imported excluded'
+            ? l10n.habitsImportedExcluded(analytics.ingestedCount)
             : null,
       ),
       (
         icon: Icons.schedule_rounded,
-        label: 'Listening Time',
+        label: l10n.habitsListeningTime,
         value: formatListeningDuration(analytics.totalDurationSecs),
         hint: analytics.range.fullLabel,
       ),
       (
         icon: Icons.music_note_rounded,
-        label: 'Unique Tracks',
+        label: l10n.habitsUniqueTracks,
         value: '${analytics.uniqueTracks}',
-        hint: '${analytics.uniqueArtists} artists',
+        hint: l10n.habitsArtistsCount(analytics.uniqueArtists),
       ),
       (
         icon: Icons.local_fire_department_outlined,
-        label: 'Day Streak',
+        label: l10n.habitsDayStreak,
         value: '${analytics.currentStreakDays}d',
-        hint: 'Best ${analytics.bestStreakDays}d',
+        hint: l10n.habitsBestStreak(analytics.bestStreakDays),
       ),
       (
         icon: Icons.headphones_rounded,
-        label: 'DJ Readiness',
+        label: l10n.habitsDjReadiness,
         value:
             '${analytics.totalRecordsForDj.clamp(0, HabitsAnalytics.djRequiredTracks)}/${HabitsAnalytics.djRequiredTracks}',
-        hint: analytics.isDjReady ? 'Ready' : 'Keep listening',
+        hint: analytics.isDjReady
+            ? l10n.ytEnginesStatusReady
+            : l10n.habitsKeepListening,
       ),
     ];
 

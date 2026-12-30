@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/habits/models/habits_analytics.dart';
@@ -32,14 +33,12 @@ class _HabitsViewState extends State<HabitsView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: colors.surfaceElevated,
-        title: const Text('Clear listening history?'),
-        content: const Text(
-          'This will permanently remove all recorded listening habits and reset your streaks and DJ profile progress.',
-        ),
+        title: Text(dialogContext.l10n.habitsClearTitle),
+        content: Text(dialogContext.l10n.habitsClearBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(dialogContext.l10n.commonCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -47,7 +46,7 @@ class _HabitsViewState extends State<HabitsView> {
               foregroundColor: Theme.of(dialogContext).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Clear history'),
+            child: Text(dialogContext.l10n.habitsClearAction),
           ),
         ],
       ),
@@ -56,7 +55,7 @@ class _HabitsViewState extends State<HabitsView> {
     if (confirmed != true || !mounted) return;
     await context.read<ListeningHabitsService>().clearHistory();
     if (!mounted) return;
-    context.showSuccessAlert('Listening history cleared');
+    context.showSuccessAlert(context.l10n.habitsCleared);
   }
 
   @override
@@ -106,7 +105,7 @@ class _HabitsViewState extends State<HabitsView> {
                                   icon: const Icon(Icons.arrow_back_rounded),
                                   onPressed: () =>
                                       Navigator.of(context).maybePop(),
-                                  tooltip: 'Back',
+                                  tooltip: context.l10n.commonBack,
                                 ),
                                 const SizedBox(width: 4),
                               ],
@@ -114,7 +113,7 @@ class _HabitsViewState extends State<HabitsView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Listening Habits',
+                                    context.l10n.libraryHabitsTooltip,
                                     style: TextStyle(
                                       fontSize: isMobilePlatform ? 24 : 28,
                                       fontWeight: FontWeight.w800,
@@ -123,7 +122,7 @@ class _HabitsViewState extends State<HabitsView> {
                                     ),
                                   ),
                                   Text(
-                                    'Your plays, streaks, and taste profile',
+                                    context.l10n.habitsSubtitle,
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: colors.textSecondary,
@@ -144,7 +143,7 @@ class _HabitsViewState extends State<HabitsView> {
                               ),
                               const SizedBox(width: 10),
                               Tooltip(
-                                message: 'Clear listening history',
+                                message: context.l10n.habitsClearAction,
                                 child: OutlinedButton.icon(
                                   onPressed: hasAnyHistory
                                       ? _confirmClearHistory
@@ -153,7 +152,7 @@ class _HabitsViewState extends State<HabitsView> {
                                     Icons.delete_outline_rounded,
                                     size: 16,
                                   ),
-                                  label: const Text('Clear'),
+                                  label: Text(context.l10n.habitsClearShort),
                                   style: OutlinedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -298,8 +297,10 @@ class _EmptyHabitsBanner extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             hasOtherRanges
-                ? 'No plays recorded for ${range.fullLabel.toLowerCase()}'
-                : 'Start listening to build your habits',
+                ? context.l10n.habitsEmptyRangeTitle(
+                    range.fullLabel.toLowerCase(),
+                  )
+                : context.l10n.habitsEmptyAllTitle,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
@@ -310,8 +311,8 @@ class _EmptyHabitsBanner extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             hasOtherRanges
-                ? 'Try switching to All time to view older listening history.'
-                : 'Finish songs to unlock play stats, streaks, charts, and personalized DJ recommendations.',
+                ? context.l10n.habitsEmptyRangeBody
+                : context.l10n.habitsEmptyAllBody,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: colors.textSecondary),
           ),
@@ -319,7 +320,7 @@ class _EmptyHabitsBanner extends StatelessWidget {
             const SizedBox(height: 16),
             FilledButton.tonal(
               onPressed: onShowAllTime,
-              child: const Text('Show all time'),
+              child: Text(context.l10n.habitsShowAllTime),
             ),
           ],
         ],

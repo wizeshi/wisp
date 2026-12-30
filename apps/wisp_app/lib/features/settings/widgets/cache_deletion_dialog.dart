@@ -3,6 +3,7 @@
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -17,13 +18,14 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 class _CacheCategory {
   final String key;
-  final String title;
-  final String Function(AudioCacheManager cacheManager) subtitleBuilder;
+  final String Function(AppLocalizations l10n) titleBuilder;
+  final String Function(AppLocalizations l10n, AudioCacheManager cacheManager)
+  subtitleBuilder;
   final IconData icon;
 
   const _CacheCategory({
     required this.key,
-    required this.title,
+    required this.titleBuilder,
     required this.subtitleBuilder,
     required this.icon,
   });
@@ -71,40 +73,40 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
   static final List<_CacheCategory> _categories = [
     _CacheCategory(
       key: 'auto_audio',
-      title: 'Streaming Audio Cache',
-      subtitleBuilder: (cm) =>
-          'Cached while streaming · ${cm.autoCacheSizeMB} MB',
+      titleBuilder: (l10n) => l10n.cacheCatAutoAudioTitle,
+      subtitleBuilder: (l10n, cm) =>
+          l10n.cacheCatAutoAudioSub(cm.autoCacheSizeMB),
       icon: Icons.cached_rounded,
     ),
     _CacheCategory(
       key: 'user_audio',
-      title: 'Offline Downloads',
-      subtitleBuilder: (cm) =>
-          'Saved offline tracks · ${cm.userDownloadsSizeMB} MB',
+      titleBuilder: (l10n) => l10n.cacheCatUserAudioTitle,
+      subtitleBuilder: (l10n, cm) =>
+          l10n.cacheCatUserAudioSub(cm.userDownloadsSizeMB),
       icon: Icons.download_done_rounded,
     ),
     _CacheCategory(
       key: 'artwork',
-      title: 'Artwork & Cover Images',
-      subtitleBuilder: (_) => 'Album art and thumbnails',
+      titleBuilder: (l10n) => l10n.cacheCatArtworkTitle,
+      subtitleBuilder: (l10n, _) => l10n.cacheCatArtworkSub,
       icon: Icons.image_outlined,
     ),
     _CacheCategory(
       key: 'lyrics',
-      title: 'Lyrics & Sync Offsets',
-      subtitleBuilder: (_) => 'Saved synced and plain lyrics',
+      titleBuilder: (l10n) => l10n.cacheCatLyricsTitle,
+      subtitleBuilder: (l10n, _) => l10n.cacheCatLyricsSub,
       icon: Icons.lyrics_outlined,
     ),
     _CacheCategory(
       key: 'metadata',
-      title: 'Metadata & Catalog Data',
-      subtitleBuilder: (_) => 'Cached playlists and track info',
+      titleBuilder: (l10n) => l10n.cacheCatMetadataTitle,
+      subtitleBuilder: (l10n, _) => l10n.cacheCatMetadataSub,
       icon: Icons.dataset_outlined,
     ),
     _CacheCategory(
       key: 'yt_link',
-      title: 'YouTube Audio Match Cache',
-      subtitleBuilder: (_) => 'Saved track-to-video matches',
+      titleBuilder: (l10n) => l10n.cacheCatYtLinkTitle,
+      subtitleBuilder: (l10n, _) => l10n.cacheCatYtLinkSub,
       icon: Icons.link_rounded,
     ),
   ];
@@ -188,8 +190,8 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
 
     if (!mounted) return;
     final message = hadFailure
-        ? 'Some selected caches could not be deleted.'
-        : 'Selected caches cleared.';
+        ? context.l10n.cacheDeletePartialFailure
+        : context.l10n.cacheDeleteSuccess;
     if (hadFailure) {
       context.showWarningAlert(message);
     } else {
@@ -228,9 +230,10 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
   Widget _buildContent(BuildContext context) {
     final colors = context.colors;
     final selectedCount = _selectedCount;
+    final l10n = context.l10n;
     final deleteLabel = selectedCount > 0
-        ? 'Delete ($selectedCount)'
-        : 'Delete';
+        ? l10n.cacheDialogDeleteCount(selectedCount)
+        : l10n.commonDelete;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -263,7 +266,7 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Clear cache',
+                      l10n.cacheDialogTitle,
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 18,
@@ -272,7 +275,7 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Choose what to remove',
+                      l10n.cacheDialogSubtitle,
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 13,
@@ -284,7 +287,9 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
               GenericTextButton(
                 onPressed: _isDeleting ? null : _toggleSelectAll,
                 child: Text(
-                  _allSelected ? 'Clear all' : 'Select all',
+                  _allSelected
+                      ? l10n.cacheDialogClearAll
+                      : l10n.cacheDialogSelectAll,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.w600,
@@ -307,8 +312,8 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
                     final isSelected = _cacheDeleteEnabled[cat.key] ?? false;
                     return _CacheCategoryRow(
                       icon: cat.icon,
-                      title: cat.title,
-                      subtitle: cat.subtitleBuilder(cacheManager),
+                      title: cat.titleBuilder(l10n),
+                      subtitle: cat.subtitleBuilder(l10n, cacheManager),
                       isSelected: isSelected,
                       enabled: !_isDeleting,
                       onTap: () {
@@ -337,7 +342,7 @@ class _CacheDeletionDialogState extends State<CacheDeletionDialog> {
                       ? null
                       : () => Navigator.of(context).pop(),
                   child: Text(
-                    'Cancel',
+                    l10n.commonCancel,
                     style: TextStyle(color: colors.textSecondary),
                   ),
                 ),

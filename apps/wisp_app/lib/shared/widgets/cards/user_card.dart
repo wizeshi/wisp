@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -8,29 +9,20 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'generic_card.dart';
 
-String userSubtitle(GenericSimpleUser user) {
+String userSubtitle(GenericSimpleUser user, {AppLocalizations? l10n, String? localeTag}) {
+  final effectiveL10n = l10n ?? AppLocaleService.instance.l10n;
   if (user.isArtist) {
-    return 'Artist';
+    return effectiveL10n.commonArtist;
   }
   if (user.isFollowed == true) {
-    return 'Follows you';
+    return effectiveL10n.commonFollowsYou;
   }
   final count = user.followerCount;
   if (count != null && count > 0) {
-    final formatted = _formatCount(count);
-    return '$formatted ${count == 1 ? 'follower' : 'followers'}';
+    final formatted = formatLocalizedCompactNumber(count, localeTag: localeTag);
+    return effectiveL10n.commonFollowerCount(count, formatted);
   }
-  return 'User';
-}
-
-String _formatCount(int value) {
-  if (value >= 1000000) {
-    return '${(value / 1000000).toStringAsFixed(1)}M';
-  }
-  if (value >= 1000) {
-    return '${(value / 1000).toStringAsFixed(1)}K';
-  }
-  return value.toString();
+  return effectiveL10n.commonUser;
 }
 
 class UserCard extends StatelessWidget {
@@ -122,15 +114,21 @@ class UserCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return GenericCard(
       title: user.displayName,
-      subtitle: subtitle ?? userSubtitle(user),
+      subtitle: subtitle ??
+          userSubtitle(
+            user,
+            l10n: l10n,
+            localeTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+          ),
       artwork: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(user.avatarUrl),
         size: ArtworkSize.large,
         shape: ArtworkShape.circle,
         fallbackIcon: Icons.person,
-        semanticLabel: 'Photo of ${user.displayName}',
+        semanticLabel: l10n.commonPhotoOf(user.displayName),
       ),
       onTap: () => _onTap(context),
       onSecondaryTapDown: (details) =>

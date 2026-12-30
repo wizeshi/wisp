@@ -7,6 +7,7 @@ import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/navigation/shell.dart';
 import 'package:wisp_installer/utils/logger.dart';
 import 'package:wisp_installer/utils/theme.dart';
@@ -87,17 +88,30 @@ class WispInstallerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'wisp Setup',
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: themeMode,
-      debugShowCheckedModeBanner: false,
-      home: AppShell(
-        initialElevatedOptions: initialElevatedOptions,
-        initialPreflight: initialPreflight,
-        preflightLoader: preflightLoader,
-        catalogLoader: catalogLoader,
+    return ValueListenableBuilder<Locale?>(
+      valueListenable: installerLocaleNotifier,
+      builder: (context, localeOverride, _) => MaterialApp(
+        onGenerateTitle: (ctx) => ctx.l10n.appTitle,
+        locale: localeOverride,
+        supportedLocales: const [
+          Locale('en'),
+          Locale('pt', 'PT'),
+          Locale('pt'),
+        ],
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: themeMode,
+        debugShowCheckedModeBanner: false,
+        home: AppShell(
+          initialElevatedOptions: initialElevatedOptions,
+          initialPreflight: initialPreflight,
+          preflightLoader: preflightLoader,
+          catalogLoader: catalogLoader,
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
@@ -23,12 +24,12 @@ class MobileAccountsSettingsPage extends StatelessWidget {
       if (!context.mounted) return;
       if (auth.isAuthenticated) {
         context.showSuccessAlert(
-          'Successfully authenticated with ${auth.displayName}!',
+          context.l10n.settingsAuthSuccess(auth.displayName),
         );
       }
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Login failed: $e');
+      context.showErrorAlert(context.l10n.settingsLoginFailed('$e'));
     }
   }
 
@@ -36,10 +37,10 @@ class MobileAccountsSettingsPage extends StatelessWidget {
     try {
       await auth.logout();
       if (!context.mounted) return;
-      context.showSuccessAlert('Logged out successfully');
+      context.showSuccessAlert(context.l10n.settingsLoggedOut);
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Logout failed: $e');
+      context.showErrorAlert(context.l10n.settingsLogoutFailed('$e'));
     }
   }
 
@@ -89,7 +90,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Choose how to sign in',
+                      sheetContext.l10n.settingsYtLoginChoose,
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 13,
@@ -105,7 +106,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                 ),
                 leading: Icon(Icons.public_rounded, color: colors.textPrimary),
                 title: Text(
-                  'Sign in with Webview',
+                  sheetContext.l10n.settingsYtSignInWebview,
                   style: TextStyle(color: colors.textPrimary),
                 ),
                 onTap: () => Navigator.of(sheetContext).pop('webview'),
@@ -117,7 +118,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                 ),
                 leading: Icon(Icons.cookie_outlined, color: colors.textPrimary),
                 title: Text(
-                  'Import Cookies / Session',
+                  sheetContext.l10n.settingsYtImportCookiesBtn,
                   style: TextStyle(color: colors.textPrimary),
                 ),
                 onTap: () => Navigator.of(sheetContext).pop('cookies'),
@@ -135,11 +136,11 @@ class MobileAccountsSettingsPage extends StatelessWidget {
       try {
         await yt.login(context);
         if (context.mounted && yt.isAuthenticated) {
-          context.showSuccessAlert('Successfully connected to YouTube Music!');
+          context.showSuccessAlert(context.l10n.settingsYtConnected);
         }
       } catch (e) {
         if (context.mounted) {
-          context.showErrorAlert('YouTube login failed: $e');
+          context.showErrorAlert(context.l10n.settingsYtLoginFailed('$e'));
         }
       }
       return;
@@ -155,7 +156,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
             return AlertDialog(
               backgroundColor: colors.surfaceElevated,
               title: Text(
-                'Import YouTube Cookies',
+                ctx.l10n.settingsYtImportCookiesTitle,
                 style: TextStyle(color: colors.textPrimary),
               ),
               content: Column(
@@ -163,7 +164,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Paste your YouTube cookies (e.g. "SAPISID=...; SID=..." or multi-line "SAPISID: ..."):',
+                    ctx.l10n.settingsYtImportCookiesPrompt,
                     style: TextStyle(color: colors.textSecondary, fontSize: 12),
                   ),
                   const SizedBox(height: 8),
@@ -183,13 +184,13 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                 GenericTextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(
-                    'Cancel',
+                    ctx.l10n.commonCancel,
                     style: TextStyle(color: colors.textSecondary),
                   ),
                 ),
                 GenericElevatedButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Save'),
+                  child: Text(ctx.l10n.commonSave),
                 ),
               ],
             );
@@ -202,17 +203,15 @@ class MobileAccountsSettingsPage extends StatelessWidget {
           controller.text,
         );
         if (cookies.isEmpty) {
-          context.showWarningAlert('No valid cookies found in text');
+          context.showWarningAlert(context.l10n.settingsYtNoValidCookies);
           return;
         }
         final success = await yt.setCookies(cookies);
         if (!context.mounted) return;
         if (success) {
-          context.showSuccessAlert('Successfully connected to YouTube Music!');
+          context.showSuccessAlert(context.l10n.settingsYtConnected);
         } else {
-          context.showErrorAlert(
-            'Could not authenticate with provided cookies',
-          );
+          context.showErrorAlert(context.l10n.settingsYtInvalidCookies);
         }
       } finally {
         controller.dispose();
@@ -227,10 +226,10 @@ class MobileAccountsSettingsPage extends StatelessWidget {
     try {
       await yt.logout();
       if (!context.mounted) return;
-      context.showSuccessAlert('Disconnected from YouTube Music');
+      context.showSuccessAlert(context.l10n.settingsYtDisconnected);
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Logout failed: $e');
+      context.showErrorAlert(context.l10n.settingsLogoutFailed('$e'));
     }
   }
 
@@ -242,18 +241,19 @@ class MobileAccountsSettingsPage extends StatelessWidget {
     final colors = context.colors;
 
     return MobileSettingsSubpageScaffold(
-      title: 'Accounts',
+      title: context.l10n.settingsCatAccounts,
       children: [
-        const MobileSettingsSectionHeader('Services'),
+        MobileSettingsSectionHeader(context.l10n.settingsServicesGroup),
         Consumer<YouTubeMetadataCartridge?>(
           builder: (context, yt, _) {
             if (yt == null || !yt.supportsAuth) return const SizedBox.shrink();
             final isConnected = yt.isAuthenticated;
+            final l10n = context.l10n;
             final subtitle = isConnected
                 ? (yt.userDisplayName != null
-                      ? 'Connected · ${yt.userDisplayName}'
-                      : 'Connected')
-                : 'Not connected';
+                      ? '${l10n.settingsConnected} · ${yt.userDisplayName}'
+                      : l10n.settingsConnected)
+                : l10n.settingsNotConnected;
 
             return MobileSettingsActionTile(
               leading: Container(
@@ -278,7 +278,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                   ? GenericTextButton(
                       onPressed: () => _handleYouTubeLogout(context, yt),
                       child: Text(
-                        'Sign out',
+                        context.l10n.settingsSignOut,
                         style: TextStyle(color: colors.textSecondary),
                       ),
                     )
@@ -288,7 +288,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                         horizontal: 14,
                         vertical: 8,
                       ),
-                      child: const Text('Sign in'),
+                      child: Text(context.l10n.settingsSignIn),
                     ),
             );
           },
@@ -321,10 +321,10 @@ class MobileAccountsSettingsPage extends StatelessWidget {
           },
         ),
         const MobileSettingsDivider(),
-        const MobileSettingsSectionHeader('Library'),
+        MobileSettingsSectionHeader(context.l10n.settingsLibraryGroup),
         MobileSettingsToggleTile(
-          title: 'Allow writing',
-          subtitle: 'Modify playlists and library',
+          title: context.l10n.settingsAllowWritingTitle,
+          subtitle: context.l10n.settingsAllowWritingShort,
           value: allowWriting,
           onChanged: (value) {
             context.read<PreferencesProvider>().setAllowWriting(value);
@@ -358,7 +358,9 @@ class MobileAccountsSettingsPage extends StatelessWidget {
             ),
           ),
           title: auth.displayName,
-          subtitle: isConnected ? 'Connected' : 'Not connected',
+          subtitle: isConnected
+              ? context.l10n.settingsConnected
+              : context.l10n.settingsNotConnected,
           subtitleColor: isConnected
               ? (colors.isDark ? Colors.green[300] : Colors.green[700])
               : colors.textSecondary,
@@ -366,7 +368,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
               ? GenericTextButton(
                   onPressed: () => _handleAuthLogout(context, auth),
                   child: Text(
-                    'Sign out',
+                    context.l10n.settingsSignOut,
                     style: TextStyle(color: colors.textSecondary),
                   ),
                 )
@@ -376,7 +378,7 @@ class MobileAccountsSettingsPage extends StatelessWidget {
                     horizontal: 14,
                     vertical: 8,
                   ),
-                  child: const Text('Sign in'),
+                  child: Text(context.l10n.settingsSignIn),
                 ),
         );
       },

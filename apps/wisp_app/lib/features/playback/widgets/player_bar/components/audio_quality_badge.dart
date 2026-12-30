@@ -6,6 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
@@ -42,13 +43,16 @@ class AudioQualityPill extends StatelessWidget {
     this.showContainer = true,
   });
 
-  static String formatLabel(ActiveTrackQualityInfo quality) {
-    if (quality.isHiRes) return 'Hi-Res Lossless';
-    if (quality.isLossless) return 'Lossless';
+  static String formatLabel(
+    ActiveTrackQualityInfo quality, [
+    AppLocalizations? l10n,
+  ]) {
+    if (quality.isHiRes) return l10n?.playerQualityHiResLossless ?? 'Hi-Res Lossless';
+    if (quality.isLossless) return l10n?.playerQualityLossless ?? 'Lossless';
     if (quality.bitrate != null && quality.bitrate! >= 320) {
-      return 'High Quality';
+      return l10n?.playerQualityHigh ?? 'High Quality';
     }
-    return 'Standard';
+    return l10n?.playerQualityStandard ?? 'Standard';
   }
 
   @override
@@ -60,7 +64,7 @@ class AudioQualityPill extends StatelessWidget {
           return const SizedBox.shrink();
         }
 
-        final label = formatLabel(quality);
+        final label = formatLabel(quality, context.l10n);
         final displayLabel =
             (labelPrefix != null && labelPrefix!.isNotEmpty)
                 ? '$labelPrefix • $label'
@@ -288,7 +292,8 @@ class _QualityInfoBubble extends StatelessWidget {
         final sourceBitDepth = quality?.bitDepth;
         final sourceSampleRate = quality?.sampleRate;
         final sourceFormat = quality?.format ?? 'M4A / AAC';
-        final cartridgeName = quality?.cartridgeName ?? 'Audio Source';
+        final cartridgeName =
+            quality?.cartridgeName ?? context.l10n.playerAudioSource;
 
         // Format source kHz string
         String? sourceKHz;
@@ -341,7 +346,7 @@ class _QualityInfoBubble extends StatelessWidget {
                       Icon(Icons.graphic_eq, size: 15, color: primaryColor),
                       const SizedBox(width: 6),
                       Text(
-                        'AUDIO FIDELITY',
+                        context.l10n.playerAudioFidelity,
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 11,
@@ -378,11 +383,11 @@ class _QualityInfoBubble extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              _buildMetricRow(context, label: 'Container / Codec', value: sourceFormat),
+              _buildMetricRow(context, label: context.l10n.playerQualityCodec, value: sourceFormat),
               if (sourceBitDepth != null && sourceBitDepth > 0)
                 _buildMetricRow(
                   context,
-                  label: 'Bit Depth',
+                  label: context.l10n.playerQualityBitDepth,
                   value: '$sourceBitDepth-bit',
                   accent: sourceBitDepth >= 24,
                   accentColor: primaryColor,
@@ -390,7 +395,7 @@ class _QualityInfoBubble extends StatelessWidget {
               if (sourceKHz != null)
                 _buildMetricRow(
                   context,
-                  label: 'Sample Rate',
+                  label: context.l10n.playerQualitySampleRate,
                   value: sourceKHz,
                   accent: (sourceSampleRate ?? 0) > 48000,
                   accentColor: primaryColor,
@@ -398,7 +403,7 @@ class _QualityInfoBubble extends StatelessWidget {
               if (quality?.bitrate != null && quality!.bitrate! > 0)
                 _buildMetricRow(
                   context,
-                  label: 'Nominal Bitrate',
+                  label: context.l10n.playerQualityNominalBitrate,
                   value: '${quality.bitrate} kbps',
                 ),
 
@@ -408,7 +413,7 @@ class _QualityInfoBubble extends StatelessWidget {
 
               // Engine Output Section
               Text(
-                'Playback Engine Output',
+                context.l10n.playerPlaybackEngineOutput,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 12,
@@ -417,13 +422,13 @@ class _QualityInfoBubble extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               if (engineKbps != null)
-                _buildMetricRow(context, label: 'Rendered Bitrate', value: engineKbps),
+                _buildMetricRow(context, label: context.l10n.playerQualityRenderedBitrate, value: engineKbps),
               if (engineKHz != null)
-                _buildMetricRow(context, label: 'Output Rate', value: engineKHz),
+                _buildMetricRow(context, label: context.l10n.playerQualityOutputRate, value: engineKHz),
 
               if (engineKbps == null && engineKHz == null)
                 Text(
-                  'Engine telemetry syncing...',
+                  context.l10n.playerEngineTelemetrySyncing,
                   style: TextStyle(
                     color: colors.textMuted,
                     fontSize: 11,
@@ -551,7 +556,8 @@ class QualityInfoSheet extends StatelessWidget {
         final sourceBitDepth = quality?.bitDepth;
         final sourceSampleRate = quality?.sampleRate;
         final sourceFormat = quality?.format ?? 'M4A / AAC';
-        final cartridgeName = quality?.cartridgeName ?? 'Audio Source';
+        final cartridgeName =
+            quality?.cartridgeName ?? context.l10n.playerAudioSource;
 
         // Format source kHz string
         String? sourceKHz;
@@ -641,11 +647,11 @@ class QualityInfoSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _buildMetricRow(context, label: 'Container / Codec', value: sourceFormat),
+                _buildMetricRow(context, label: context.l10n.playerQualityCodec, value: sourceFormat),
                 if (sourceBitDepth != null && sourceBitDepth > 0)
                   _buildMetricRow(
                     context,
-                    label: 'Bit Depth',
+                    label: context.l10n.playerQualityBitDepth,
                     value: '$sourceBitDepth-bit',
                     accent: sourceBitDepth >= 24,
                     accentColor: primaryColor,
@@ -653,7 +659,7 @@ class QualityInfoSheet extends StatelessWidget {
                 if (sourceKHz != null)
                   _buildMetricRow(
                     context,
-                    label: 'Sample Rate',
+                    label: context.l10n.playerQualitySampleRate,
                     value: sourceKHz,
                     accent: (sourceSampleRate ?? 0) > 48000,
                     accentColor: primaryColor,
@@ -661,7 +667,7 @@ class QualityInfoSheet extends StatelessWidget {
                 if (quality?.bitrate != null && quality!.bitrate! > 0)
                   _buildMetricRow(
                     context,
-                    label: 'Nominal Bitrate',
+                    label: context.l10n.playerQualityNominalBitrate,
                     value: '${quality.bitrate} kbps',
                   ),
 
@@ -680,9 +686,9 @@ class QualityInfoSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 if (engineKbps != null)
-                  _buildMetricRow(context, label: 'Rendered Bitrate', value: engineKbps),
+                  _buildMetricRow(context, label: context.l10n.playerQualityRenderedBitrate, value: engineKbps),
                 if (engineKHz != null)
-                  _buildMetricRow(context, label: 'Output Rate', value: engineKHz),
+                  _buildMetricRow(context, label: context.l10n.playerQualityOutputRate, value: engineKHz),
 
                 if (engineKbps == null && engineKHz == null)
                   Text(

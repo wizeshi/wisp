@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -75,7 +76,7 @@ extension MobileOriginalArtistStyle on ArtistDetailViewState {
                     sizeOverride: 196,
                     shape: ArtworkShape.circle,
                     fallbackIcon: Icons.person_rounded,
-                    semanticLabel: 'Photo of $name',
+                    semanticLabel: context.l10n.artistPhotoLabel(name),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -121,7 +122,7 @@ extension MobileOriginalArtistStyle on ArtistDetailViewState {
         if (currentArtist != null && currentArtist.topSongs.isNotEmpty)
           SliverToBoxAdapter(
             child: buildTopTracksSection(
-              title: 'Popular',
+              title: context.l10n.artistPopular,
               spotifyStyle: false,
             ),
           ),

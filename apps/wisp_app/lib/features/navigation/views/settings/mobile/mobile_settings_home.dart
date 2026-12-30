@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
@@ -78,7 +79,7 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(
-          'Settings',
+          context.l10n.settingsTitle,
           style: TextStyle(
             color: colors.textPrimary,
             fontWeight: FontWeight.w600,
@@ -90,23 +91,23 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
         children: [
           MobileSettingsCategoryTile(
             icon: Icons.person_outline_rounded,
-            title: 'Accounts',
+            title: context.l10n.settingsCatAccounts,
             description: Platform.isIOS
-                ? 'Cartridges, library writes'
-                : 'YouTube Music, cartridges, library writes',
+                ? context.l10n.settingsMobileAccountsSubIos
+                : context.l10n.settingsMobileAccountsSub,
             onTap: () => _openCategory(MobileSettingsCategory.accounts),
           ),
           _buildMarketplaceTile(context),
           MobileSettingsCategoryTile(
             icon: Icons.palette_outlined,
-            title: 'Appearance',
-            description: 'Style, theme, animated canvas',
+            title: context.l10n.settingsCatAppearance,
+            description: context.l10n.settingsMobileAppearanceSub,
             onTap: () => _openCategory(MobileSettingsCategory.appearance),
           ),
           MobileSettingsCategoryTile(
             icon: Icons.graphic_eq_rounded,
-            title: 'Playback',
-            description: 'Audio quality, gapless, crossfade',
+            title: context.l10n.settingsCatPlayback,
+            description: context.l10n.settingsMobilePlaybackSub,
             onTap: () => _openCategory(MobileSettingsCategory.playback),
           ),
           _buildConnectionsTile(context),
@@ -114,14 +115,14 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
           if (debugModeEnabled)
             MobileSettingsCategoryTile(
               icon: Icons.code_rounded,
-              title: 'Developer',
-              description: 'Debug mode, cartridge tools',
+              title: context.l10n.settingsCatDeveloper,
+              description: context.l10n.settingsMobileDeveloperSub,
               onTap: () => _openCategory(MobileSettingsCategory.developer),
             ),
           MobileSettingsCategoryTile(
             icon: Icons.info_outline_rounded,
-            title: 'About',
-            description: 'Version, updates, credits',
+            title: context.l10n.settingsCatAbout,
+            description: context.l10n.settingsMobileAboutSub,
             onTap: () => _openCategory(MobileSettingsCategory.about),
           ),
         ],
@@ -142,8 +143,8 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
               ? Icons.system_update_alt_rounded
               : Icons.storefront_outlined,
           iconColor: hasUpdates ? amberAccent : null,
-          title: 'Marketplace',
-          description: 'Browse and update cartridges',
+          title: context.l10n.marketplaceTitle,
+          description: context.l10n.settingsMobileMarketplaceSub,
           trailingBadge: hasUpdates
               ? Container(
                   padding: const EdgeInsets.symmetric(
@@ -158,7 +159,7 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
                     ),
                   ),
                   child: Text(
-                    '$updateCount ${updateCount == 1 ? 'update' : 'updates'}',
+                    context.l10n.settingsUpdateCountBadge(updateCount),
                     style: TextStyle(
                       color: amberAccent,
                       fontSize: 11,
@@ -182,8 +183,8 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
       builder: (context, showWarningDot, _) {
         return MobileSettingsCategoryTile(
           icon: Icons.devices_rounded,
-          title: 'Connections',
-          description: 'LAN handoff, Discord',
+          title: context.l10n.settingsCatConnections,
+          description: context.l10n.settingsMobileConnectionsSub,
           trailingBadge: showWarningDot
               ? _StatusDot(color: amberAccent)
               : null,
@@ -209,8 +210,8 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
 
         return MobileSettingsCategoryTile(
           icon: Icons.storage_rounded,
-          title: 'Storage & Downloads',
-          description: 'Cache, downloads, trash',
+          title: context.l10n.settingsCatStorage,
+          description: context.l10n.settingsMobileStorageSub,
           trailingBadge: dotColor != null ? _StatusDot(color: dotColor) : null,
           onTap: () => _openCategory(MobileSettingsCategory.storage),
         );

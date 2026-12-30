@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -147,7 +148,7 @@ class _AuthInputDialogState extends State<AuthInputDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        widget.linkText ?? 'Get API Key',
+                        widget.linkText ?? context.l10n.authGetApiKeyLink,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
                           fontSize: 12,
@@ -171,11 +172,14 @@ class _AuthInputDialogState extends State<AuthInputDialog> {
       actions: [
         GenericTextButton(
           onPressed: () => Navigator.of(context).pop(null),
-          child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+          child: Text(
+            context.l10n.commonCancel,
+            style: TextStyle(color: colors.textSecondary),
+          ),
         ),
         GenericElevatedButton(
           onPressed: _submit,
-          child: const Text('Save'),
+          child: Text(context.l10n.commonSave),
         ),
       ],
     );

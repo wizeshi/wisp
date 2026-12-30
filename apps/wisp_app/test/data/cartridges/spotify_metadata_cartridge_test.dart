@@ -136,5 +136,68 @@ void main() {
       expect(content.contains('searchEpisodes'), isTrue);
       expect(content.contains('itemsV2'), isTrue);
     });
+
+    test('Spotify metadata cartridge includes Phase 1-2 capabilities, permissions, and spclient playlist/v2', () {
+      final manifestContent =
+          File('../../cartridges/metadata/spotify/manifest.json').readAsStringSync();
+      for (final cap in [
+        '"library_write"',
+        '"folder_management"',
+        '"user_social"',
+        '"track_credits"',
+        '"taste_profile"',
+        '"radio"',
+      ]) {
+        expect(manifestContent.contains(cap), isTrue, reason: 'Missing capability $cap');
+      }
+
+      final content = File('../../cartridges/metadata/spotify/index.js').readAsStringSync();
+      for (final fn in [
+        'getEntityPermissions',
+        'getEditablePlaylistIds',
+        'savePlaylist',
+        'unsavePlaylist',
+        'setPlaylistPublic',
+        'movePlaylistItems',
+        'createFolder',
+        'renameFolder',
+        'deleteFolder',
+        'moveInRootlist',
+        'followUser',
+        'unfollowUser',
+        'isFollowingUsers',
+        'editUserProfile',
+        'blockUser',
+        'unblockUser',
+        'setUserActivityHidden',
+        'getIgnoredTrackIds',
+        'setTrackExcludedFromTaste',
+        'getTrackCredits',
+        'getRadioPlaylistId',
+        'getFriendsActivity',
+        'getWhatsNewFeed',
+        'markWhatsNewSeen',
+        'getRecentSearches',
+        'saveRecentSearch',
+        'removeRecentSearch',
+        'getSearchSuggestions',
+        'LIST_DESCRIPTION',
+      ]) {
+        expect(content.contains(fn), isTrue, reason: 'Missing $fn in spotify/index.js');
+      }
+      expect(content.contains("'/playlist/v2/playlist'"), isTrue);
+    });
+
+    test('Spotify metadata cartridge matches Rustify locale/home localization', () {
+      final content = File('../../cartridges/metadata/spotify/index.js').readAsStringSync();
+      expect(content.contains('MARKET_TO_LOCALE'), isTrue);
+      expect(
+        content.contains('b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b'),
+        isTrue,
+      );
+      expect(content.contains('desktopVars.locale = locale'), isTrue);
+      expect(content.contains('getSpotifyLocale()'), isTrue);
+      expect(content.contains("getEffectiveMarket() || 'from_token'"), isTrue);
+    });
   });
 }

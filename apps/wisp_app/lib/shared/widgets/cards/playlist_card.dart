@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -9,6 +10,7 @@ import 'package:wisp/features/navigation/views/list/view.dart' show SharedListTy
 import 'package:wisp/shared/widgets/artwork/liked_songs_art.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 
+import 'package:wisp/data/cache/playlist_cover_store.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/playback/playback_selectors.dart';
@@ -31,6 +33,7 @@ class PlaylistCard extends StatelessWidget {
   final String? subtitle;
   final double? width;
   final VoidCallback? onTap;
+  final bool fromSidebar;
 
   const PlaylistCard({
     super.key,
@@ -38,6 +41,7 @@ class PlaylistCard extends StatelessWidget {
     this.subtitle,
     this.width,
     this.onTap,
+    this.fromSidebar = false,
   });
 
   factory PlaylistCard.fromSimplePlaylist({
@@ -46,6 +50,7 @@ class PlaylistCard extends StatelessWidget {
     String? subtitle,
     double? width,
     VoidCallback? onTap,
+    bool fromSidebar = false,
   }) {
     return PlaylistCard(
       key: key,
@@ -53,6 +58,7 @@ class PlaylistCard extends StatelessWidget {
       subtitle: subtitle,
       width: width,
       onTap: onTap,
+      fromSidebar: fromSidebar,
     );
   }
 
@@ -60,49 +66,67 @@ class PlaylistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLiked =
         playlist.title == "Liked Songs" || isLikedSongsPlaylistId(playlist.id);
-    return GenericCard(
-      title: playlist.title,
-      subtitle: subtitle ?? playlistSubtitle(playlist),
-      artwork: isLiked
-          ? ClipRRect(
-              borderRadius: context.tokens.artworkRadius,
-              child: const LikedSongsArt(),
-            )
-          : ArtworkThumbnail(
-              source: ArtworkSource.fromUrl(playlist.thumbnailUrl),
-              size: ArtworkSize.large,
-              fallbackIcon: Icons.playlist_play,
-              semanticLabel: 'Artwork for ${playlist.title}',
-            ),
-      isPlayingSelector: (context) => context.watchIsPlayingPlaylist(
-        playlistId: playlist.id,
-        playlistTitle: playlist.title,
-      ),
-      isPinned: playlist.isPinned,
-      onTap: onTap ??
-          () {
-            AppNavigation.instance.openSharedList(
+    return ListenableBuilder(
+      listenable: PlaylistCoverStore.instance,
+      builder: (context, _) {
+        final customCover =
+            PlaylistCoverStore.instance.getCustomCoverPath(playlist.id);
+        final effectiveUrl = (customCover != null && customCover.isNotEmpty)
+            ? customCover
+            : playlist.thumbnailUrl;
+        final Widget art = (isLiked && customCover == null)
+            ? ClipRRect(
+                borderRadius: context.tokens.artworkRadius,
+                child: const LikedSongsArt(),
+              )
+            : ArtworkThumbnail(
+                source: ArtworkSource.fromUrl(effectiveUrl),
+                size: ArtworkSize.large,
+                fallbackIcon: Icons.playlist_play,
+                semanticLabel: context.l10n.commonArtworkFor(playlist.title),
+              );
+        return GenericCard(
+          title: playlist.title,
+          subtitle: subtitle ?? playlistSubtitle(playlist),
+          artwork: art,
+          isPlayingSelector: (context) => context.watchIsPlayingPlaylist(
+            playlistId: playlist.id,
+            playlistTitle: playlist.title,
+          ),
+          isPinned: playlist.isPinned,
+          onTap: onTap ??
+              () {
+                AppNavigation.instance.openSharedList(
+                  context,
+                  id: playlist.id,
+                  type: SharedListType.playlist,
+                  initialTitle: playlist.title,
+                  initialThumbnailUrl: effectiveUrl,
+                  source: playlist.source,
+                );
+              },
+          onPlay: () =>
+              PlaylistPlaybackHelper.togglePlaylistPlayback(context, playlist),
+          onDoubleTap: () =>
+              PlaylistPlaybackHelper.playPlaylist(context, playlist),
+          onSecondaryTapDown: (details) {
+            EntityContextMenus.showPlaylistMenu(
               context,
-              id: playlist.id,
-              type: SharedListType.playlist,
-              initialTitle: playlist.title,
-              initialThumbnailUrl: playlist.thumbnailUrl,
-              source: playlist.source,
+              playlist: playlist,
+              globalPosition: details.globalPosition,
+              fromSidebar: fromSidebar,
             );
           },
-      onPlay: () => PlaylistPlaybackHelper.togglePlaylistPlayback(context, playlist),
-      onDoubleTap: () => PlaylistPlaybackHelper.playPlaylist(context, playlist),
-      onSecondaryTapDown: (details) {
-        EntityContextMenus.showPlaylistMenu(
-          context,
-          playlist: playlist,
-          globalPosition: details.globalPosition,
+          onLongPress: () {
+            EntityContextMenus.showPlaylistMenu(
+              context,
+              playlist: playlist,
+              fromSidebar: fromSidebar,
+            );
+          },
+          width: width,
         );
       },
-      onLongPress: () {
-        EntityContextMenus.showPlaylistMenu(context, playlist: playlist);
-      },
-      width: width,
     );
   }
 }

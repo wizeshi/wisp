@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -29,7 +30,7 @@ class FolderCard extends StatelessWidget {
           : const ArtworkSource.none(),
       size: ArtworkSize.large,
       fallbackIcon: Icons.folder,
-      semanticLabel: 'Folder ${folder.title}',
+      semanticLabel: context.l10n.commonFolderSemantics(folder.title),
     );
 
     return Selector2<LibraryState, LibraryFolderState, int>(
@@ -44,7 +45,7 @@ class FolderCard extends StatelessWidget {
       builder: (context, count, child) {
         return GenericCard(
           title: folder.title,
-          subtitle: '$count playlist${count == 1 ? '' : 's'}',
+          subtitle: context.l10n.commonPlaylistCount(count),
           artwork: child!,
           isPlaying: false,
           isPinned: folder.isPinned,

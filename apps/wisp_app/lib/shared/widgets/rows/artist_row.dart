@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -110,14 +111,14 @@ class ArtistRow extends StatelessWidget {
       isCollapsed: isCollapsed,
       isPinned: artist.isPinned,
       title: artist.name,
-      subtitle: subtitle ?? 'Artist',
+      subtitle: subtitle ?? context.l10n.commonArtist,
       artwork: ArtworkThumbnail(
         source: ArtworkSource.fromUrl(artist.thumbnailUrl),
         size: ArtworkSize.small,
         sizeOverride: height,
         shape: ArtworkShape.circle,
         fallbackIcon: Icons.person,
-        semanticLabel: 'Photo of ${artist.name}',
+        semanticLabel: context.l10n.commonPhotoOf(artist.name),
       ),
       isPlayingSelector: (context) => context.watchIsPlayingArtist(
         artistId: artist.id,

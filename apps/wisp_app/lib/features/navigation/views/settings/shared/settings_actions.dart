@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/json.dart';
 import 'package:wisp/core/utils/logger.dart';
@@ -152,12 +153,12 @@ Future<void> handleAuthSourceLogin(
     if (!context.mounted) return;
     if (auth.isAuthenticated) {
       context.showSuccessAlert(
-        'Successfully authenticated with ${auth.displayName}!',
+        context.l10n.settingsAuthSuccess(auth.displayName),
       );
     }
   } catch (e) {
     if (!context.mounted) return;
-    context.showErrorAlert('Login failed: $e');
+    context.showErrorAlert(context.l10n.onboardingLoginFailed('$e'));
   }
 }
 
@@ -169,10 +170,10 @@ Future<void> handleAuthSourceLogout(
   try {
     await auth.logout();
     if (!context.mounted) return;
-    context.showSuccessAlert('Logged out successfully');
+    context.showSuccessAlert(context.l10n.settingsLoggedOut);
   } catch (e) {
     if (!context.mounted) return;
-    context.showErrorAlert('Logout failed: $e');
+    context.showErrorAlert(context.l10n.onboardingLogoutFailed('$e'));
   }
 }
 
@@ -188,7 +189,7 @@ Future<void> showDesktopYouTubeLoginDialog(
       return AlertDialog(
         backgroundColor: colors.surfaceElevated,
         title: Text(
-          'YouTube Music Login',
+          ctx.l10n.settingsYtLoginTitle,
           style: TextStyle(color: colors.textPrimary),
         ),
         content: Column(
@@ -196,20 +197,20 @@ Future<void> showDesktopYouTubeLoginDialog(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Choose how you want to sign in to YouTube Music:',
+              ctx.l10n.settingsYtLoginChoose,
               style: TextStyle(color: colors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 16),
             GenericButton.filledIcon(
               onPressed: () => Navigator.pop(ctx, 'webview'),
               icon: const Icon(Icons.public_rounded, size: 18),
-              label: const Text('Sign in with Webview'),
+              label: Text(ctx.l10n.settingsYtSignInWebview),
             ),
             const SizedBox(height: 10),
             GenericButton.outlinedIcon(
               onPressed: () => Navigator.pop(ctx, 'cookies'),
               icon: const Icon(Icons.cookie_outlined, size: 18),
-              label: const Text('Import Cookies / Session'),
+              label: Text(ctx.l10n.settingsYtImportCookiesBtn),
             ),
           ],
         ),
@@ -217,7 +218,7 @@ Future<void> showDesktopYouTubeLoginDialog(
           GenericTextButton(
             onPressed: () => Navigator.pop(ctx, null),
             child: Text(
-              'Cancel',
+              ctx.l10n.commonCancel,
               style: TextStyle(color: colors.textSecondary),
             ),
           ),
@@ -232,11 +233,11 @@ Future<void> showDesktopYouTubeLoginDialog(
     try {
       await yt.login(context);
       if (context.mounted && yt.isAuthenticated) {
-        context.showSuccessAlert('Successfully connected to YouTube Music!');
+        context.showSuccessAlert(context.l10n.settingsYtConnected);
       }
     } catch (e) {
       if (context.mounted) {
-        context.showErrorAlert('YouTube login failed: $e');
+        context.showErrorAlert(context.l10n.settingsYtLoginFailed('$e'));
       }
     }
     return;
@@ -251,7 +252,7 @@ Future<void> showDesktopYouTubeLoginDialog(
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Import YouTube Cookies',
+              ctx.l10n.settingsYtImportCookiesTitle,
               style: TextStyle(color: colors.textPrimary),
             ),
             content: Column(
@@ -259,7 +260,7 @@ Future<void> showDesktopYouTubeLoginDialog(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Paste your YouTube cookies (e.g. "SAPISID=...; SID=..." or multi-line "SAPISID: ..."):',
+                  ctx.l10n.settingsYtImportCookiesPrompt,
                   style: TextStyle(color: colors.textSecondary, fontSize: 12),
                 ),
                 const SizedBox(height: 8),
@@ -279,13 +280,13 @@ Future<void> showDesktopYouTubeLoginDialog(
               GenericTextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: Text(
-                  'Cancel',
+                  ctx.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               GenericElevatedButton(
                 onPressed: () => Navigator.pop(ctx, controller.text),
-                child: const Text('Save'),
+                child: Text(ctx.l10n.commonSave),
               ),
             ],
           );
@@ -297,15 +298,15 @@ Future<void> showDesktopYouTubeLoginDialog(
 
     final cookies = YouTubeMetadataCartridge.parseCookieString(rawCookies);
     if (cookies.isEmpty) {
-      context.showWarningAlert('No valid cookies found in text');
+      context.showWarningAlert(context.l10n.settingsYtNoValidCookies);
       return;
     }
     final success = await yt.setCookies(cookies);
     if (!context.mounted) return;
     if (success) {
-      context.showSuccessAlert('Successfully connected to YouTube Music!');
+      context.showSuccessAlert(context.l10n.settingsYtConnected);
     } else {
-      context.showErrorAlert('Could not authenticate with provided cookies');
+      context.showErrorAlert(context.l10n.settingsYtInvalidCookies);
     }
   }
 }
@@ -318,10 +319,10 @@ Future<void> handleYouTubeLogout(
   try {
     await yt.logout();
     if (!context.mounted) return;
-    context.showSuccessAlert('Disconnected from YouTube Music');
+    context.showSuccessAlert(context.l10n.settingsYtDisconnected);
   } catch (e) {
     if (!context.mounted) return;
-    context.showErrorAlert('Logout failed: $e');
+    context.showErrorAlert(context.l10n.onboardingLogoutFailed('$e'));
   }
 }
 
@@ -337,19 +338,18 @@ Future<void> confirmAndDeleteTrashedPlaylist(
       return AlertDialog(
         backgroundColor: dialogColors.surfaceElevated,
         title: Text(
-          'Delete permanently',
+          ctx.l10n.settingsDeletePermanently,
           style: TextStyle(color: dialogColors.textPrimary),
         ),
         content: Text(
-          'This will permanently delete the playlist and its thumbnail. '
-          'This cannot be undone.',
+          ctx.l10n.settingsDeletePermanentBody,
           style: TextStyle(color: dialogColors.textSecondary),
         ),
         actions: [
           GenericTextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(
-              'Cancel',
+              ctx.l10n.commonCancel,
               style: TextStyle(color: dialogColors.textSecondary),
             ),
           ),
@@ -357,7 +357,7 @@ Future<void> confirmAndDeleteTrashedPlaylist(
             onPressed: () => Navigator.pop(ctx, true),
             backgroundColor: Colors.red[700],
             foregroundColor: Colors.white,
-            child: const Text('Delete'),
+            child: Text(ctx.l10n.commonDelete),
           ),
         ],
       );
@@ -369,7 +369,7 @@ Future<void> confirmAndDeleteTrashedPlaylist(
     playlistId,
   );
   if (!context.mounted) return;
-  context.showSuccessAlert('Playlist deleted');
+  context.showSuccessAlert(context.l10n.menuPlaylistDeleted);
 }
 
 /// Opens a dialog to unhide a hidden cartridge playlist by its ID.
@@ -382,16 +382,16 @@ Future<void> showRecoverCartridgePlaylistDialog(BuildContext context) async {
         return AlertDialog(
           backgroundColor: dialogColors.surfaceElevated,
           title: Text(
-            'Unhide Cartridge Playlist',
+            ctx.l10n.settingsUnhidePlaylistTitle,
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: TextField(
             controller: idController,
             style: TextStyle(color: dialogColors.textPrimary),
             decoration: InputDecoration(
-              labelText: 'Cartridge playlist ID',
+              labelText: ctx.l10n.settingsUnhidePlaylistLabel,
               labelStyle: TextStyle(color: dialogColors.textSecondary),
-              hintText: 'e.g. spotify:playlist:... or playlist ID',
+              hintText: ctx.l10n.settingsUnhidePlaylistHint,
               hintStyle: TextStyle(color: dialogColors.textMuted),
             ),
           ),
@@ -399,13 +399,13 @@ Future<void> showRecoverCartridgePlaylistDialog(BuildContext context) async {
             GenericTextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(
-                'Cancel',
+                ctx.l10n.commonCancel,
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
             ),
             GenericElevatedButton(
               onPressed: () => Navigator.pop(ctx, idController.text),
-              child: const Text('Unhide'),
+              child: Text(ctx.l10n.settingsUnhide),
             ),
           ],
         );
@@ -416,7 +416,7 @@ Future<void> showRecoverCartridgePlaylistDialog(BuildContext context) async {
   if (rawId == null || !context.mounted) return;
   final cartridgeId = rawId.trim();
   if (cartridgeId.isEmpty) {
-    context.showWarningAlert('No ID entered');
+    context.showWarningAlert(context.l10n.settingsNoIdEntered);
     return;
   }
 
@@ -424,9 +424,7 @@ Future<void> showRecoverCartridgePlaylistDialog(BuildContext context) async {
     cartridgeId,
   );
   if (!context.mounted) return;
-  context.showSuccessAlert(
-    'Cartridge ID unhidden - open cartridge playlist to restore',
-  );
+  context.showSuccessAlert(context.l10n.settingsCartridgeIdUnhidden);
 }
 
 /// Opens the desktop dialog for choosing which background widgets pause when unfocused.
@@ -445,7 +443,7 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
           return AlertDialog(
             backgroundColor: dialogColors.surfaceElevated,
             title: Text(
-              'Paused Background Widgets',
+              dialogContext.l10n.settingsPausedWidgetsTitle,
               style: TextStyle(color: dialogColors.textPrimary),
             ),
             content: ConstrainedBox(
@@ -455,9 +453,7 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Selected widgets are paused or throttled when the app is not in focus.\n'
-                      'This saves CPU performance while you\'re doing other things, like gaming or streaming.\n'
-                      'If you want some widgets to stay fully active (for example on a multi-monitor setup), uncheck them below.',
+                      dialogContext.l10n.settingsPausedWidgetsBody,
                       style: TextStyle(color: dialogColors.textSecondary),
                     ),
                     const SizedBox(height: 16),
@@ -466,7 +462,7 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
                         final isSelected = draftWidgets.contains(widgetItem);
                         return CheckboxListTile(
                           title: Text(
-                            widgetItem.displayName,
+                            widgetItem.localizedDisplayName(dialogContext.l10n),
                             style: TextStyle(color: dialogColors.textPrimary),
                           ),
                           value: isSelected,
@@ -494,7 +490,7 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
               GenericTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(
-                  'Cancel',
+                  dialogContext.l10n.commonCancel,
                   style: TextStyle(color: dialogColors.textSecondary),
                 ),
               ),
@@ -505,7 +501,10 @@ Future<void> showPausedBackgroundWidgetsDialog(BuildContext context) async {
                       .setPausedBackgroundWidgetsEnabled(draftWidgets);
                   Navigator.of(dialogContext).pop();
                 },
-                child: Text('Save', style: TextStyle(color: onPrimary)),
+                child: Text(
+                  dialogContext.l10n.commonSave,
+                  style: TextStyle(color: onPrimary),
+                ),
               ),
             ],
           );
@@ -537,7 +536,59 @@ Future<void> openDesktopAudioCacheFolder(BuildContext context) async {
     }
   } catch (e) {
     if (context.mounted) {
-      context.showErrorAlert('Could not open cache folder: $e');
+      context.showErrorAlert(context.l10n.settingsOpenCacheFolderError('$e'));
     }
   }
+}
+
+/// Discrete audio storage cap stops (in MiB), from 100 MB up to 12 GB.
+const List<int> kStorageCapStopsMB = [
+  100,
+  250,
+  500,
+  750,
+  1024,
+  1536,
+  2048,
+  3072,
+  4096,
+  5120,
+  6144,
+  7168,
+  8192,
+  9216,
+  10240,
+  11264,
+  12288,
+];
+
+/// Returns the index in [kStorageCapStopsMB] closest to [mb].
+int storageCapStopIndexForMB(int mb) {
+  var bestIndex = 0;
+  var bestDistance = (kStorageCapStopsMB[0] - mb).abs();
+  for (var i = 1; i < kStorageCapStopsMB.length; i++) {
+    final distance = (kStorageCapStopsMB[i] - mb).abs();
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+}
+
+/// Returns the storage cap (in MiB) corresponding to a discrete [sliderIndex].
+int storageCapMBForStopIndex(double sliderIndex) {
+  final idx = sliderIndex.round().clamp(0, kStorageCapStopsMB.length - 1);
+  return kStorageCapStopsMB[idx];
+}
+
+/// Formats a storage cap value given in MiB as either `X MB`, `X GB`, or `X.Y GB`.
+String formatStorageCapMB(int mb) {
+  if (mb >= 1024) {
+    if (mb % 1024 == 0) {
+      return '${mb ~/ 1024} GB';
+    }
+    return '${(mb / 1024).toStringAsFixed(1)} GB';
+  }
+  return '$mb MB';
 }

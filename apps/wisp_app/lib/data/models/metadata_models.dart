@@ -6,6 +6,7 @@
 library;
 
 export 'package:wisp/data/models/dj_models.dart';
+export 'package:wisp/data/models/entity_permissions.dart';
 export 'package:wisp/data/models/metadata_capability.dart';
 
 String normalizeSource(dynamic source, {String fallback = ''}) {
@@ -993,6 +994,8 @@ class GenericPlaylist {
   final int? total;
   final bool? hasMore;
   final bool isPinned;
+  final bool? isPublic;
+  final List<GenericSimpleUser> collaborators;
 
   GenericPlaylist({
     required this.id,
@@ -1006,6 +1009,8 @@ class GenericPlaylist {
     this.hasMore,
     this.description,
     this.isPinned = false,
+    this.isPublic,
+    this.collaborators = const [],
   });
 
   GenericPlaylist copyWith({
@@ -1020,6 +1025,9 @@ class GenericPlaylist {
     int? total,
     bool? hasMore,
     bool? isPinned,
+    bool? isPublic,
+    bool clearIsPublic = false,
+    List<GenericSimpleUser>? collaborators,
   }) {
     return GenericPlaylist(
       id: id ?? this.id,
@@ -1033,6 +1041,8 @@ class GenericPlaylist {
       total: total ?? this.total,
       hasMore: hasMore ?? this.hasMore,
       isPinned: isPinned ?? this.isPinned,
+      isPublic: clearIsPublic ? null : (isPublic ?? this.isPublic),
+      collaborators: collaborators ?? this.collaborators,
     );
   }
 
@@ -1048,9 +1058,13 @@ class GenericPlaylist {
     'total': total,
     'has_more': hasMore,
     'is_pinned': isPinned,
+    if (isPublic != null) 'is_public': isPublic,
+    if (collaborators.isNotEmpty)
+      'collaborators': collaborators.map((c) => c.toJson()).toList(),
   };
 
   factory GenericPlaylist.fromJson(Map<String, dynamic> json) {
+    final rawCollabs = json['collaborators'];
     return GenericPlaylist(
       id: json['id'] as String,
       source: normalizeSource(json['source']),
@@ -1070,6 +1084,13 @@ class GenericPlaylist {
       hasMore: json['has_more'] as bool?,
       isPinned:
           (json['is_pinned'] as bool?) ?? (json['isPinned'] as bool?) ?? false,
+      isPublic: (json['is_public'] ?? json['isPublic']) as bool?,
+      collaborators: rawCollabs is List
+          ? rawCollabs
+                .whereType<Map>()
+                .map((c) => GenericSimpleUser.fromJson(c.cast<String, dynamic>()))
+                .toList()
+          : const [],
     );
   }
 }
@@ -2148,6 +2169,339 @@ class EpisodeTranscript {
               .where((s) => s.text.isNotEmpty)
               .toList()
           : const [],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Playlist / Rootlist Move Positions
+// ---------------------------------------------------------------------------
+
+enum PlaylistMoveType {
+  top,
+  bottom,
+  beforeUid,
+  afterUid;
+
+  String toWireName() => switch (this) {
+    PlaylistMoveType.top => 'TOP_OF_PLAYLIST',
+    PlaylistMoveType.bottom => 'BOTTOM_OF_PLAYLIST',
+    PlaylistMoveType.beforeUid => 'BEFORE_UID',
+    PlaylistMoveType.afterUid => 'AFTER_UID',
+  };
+}
+
+class PlaylistMovePosition {
+  final PlaylistMoveType moveType;
+  final String? fromUid;
+
+  const PlaylistMovePosition.top()
+    : moveType = PlaylistMoveType.top,
+      fromUid = null;
+
+  const PlaylistMovePosition.bottom()
+    : moveType = PlaylistMoveType.bottom,
+      fromUid = null;
+
+  const PlaylistMovePosition.beforeUid(String uid)
+    : moveType = PlaylistMoveType.beforeUid,
+      fromUid = uid;
+
+  const PlaylistMovePosition.afterUid(String uid)
+    : moveType = PlaylistMoveType.afterUid,
+      fromUid = uid;
+
+  Map<String, dynamic> toJson() => {
+    'moveType': moveType.toWireName(),
+    'fromUid': fromUid,
+  };
+}
+
+enum RootlistMoveType { top, bottom, beforeUri, afterUri }
+
+class RootlistPosition {
+  final RootlistMoveType moveType;
+  final String? targetUri;
+
+  const RootlistPosition.top()
+    : moveType = RootlistMoveType.top,
+      targetUri = null;
+
+  const RootlistPosition.bottom()
+    : moveType = RootlistMoveType.bottom,
+      targetUri = null;
+
+  const RootlistPosition.beforeUri(String uri)
+    : moveType = RootlistMoveType.beforeUri,
+      targetUri = uri;
+
+  const RootlistPosition.afterUri(String uri)
+    : moveType = RootlistMoveType.afterUri,
+      targetUri = uri;
+
+  Map<String, dynamic> toJson() => {
+    'moveType': moveType.name,
+    if (targetUri != null) 'targetUri': targetUri,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Track Credits
+// ---------------------------------------------------------------------------
+
+class TrackCreditPerson {
+  final String name;
+  final String role;
+  final String? artistId;
+  final String? uri;
+
+  const TrackCreditPerson({
+    required this.name,
+    this.role = '',
+    this.artistId,
+    this.uri,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'role': role,
+    if (artistId != null) 'artist_id': artistId,
+    if (uri != null) 'uri': uri,
+  };
+
+  factory TrackCreditPerson.fromJson(Map<String, dynamic> json) {
+    final rawUri = json['uri']?.toString();
+    final rawArtistId = (json['artist_id'] ?? json['artistId'])?.toString();
+    String? artistId = rawArtistId;
+    if ((artistId == null || artistId.isEmpty) &&
+        rawUri != null &&
+        rawUri.contains(':artist:')) {
+      artistId = rawUri.split(':').last;
+    }
+    return TrackCreditPerson(
+      name: json['name']?.toString() ?? '',
+      role: json['role']?.toString() ?? '',
+      artistId: artistId,
+      uri: rawUri,
+    );
+  }
+}
+
+class TrackCreditGroup {
+  final String name;
+  final List<TrackCreditPerson> people;
+
+  const TrackCreditGroup({required this.name, this.people = const []});
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'people': people.map((p) => p.toJson()).toList(),
+  };
+
+  factory TrackCreditGroup.fromJson(Map<String, dynamic> json) {
+    final rawPeople = json['people'];
+    return TrackCreditGroup(
+      name: json['name']?.toString() ?? 'Credits',
+      people: rawPeople is List
+          ? rawPeople
+              .whereType<Map>()
+              .map((p) => TrackCreditPerson.fromJson(p.cast<String, dynamic>()))
+              .where((p) => p.name.isNotEmpty)
+              .toList()
+          : const [],
+    );
+  }
+}
+
+class TrackCredits {
+  final List<TrackCreditGroup> groups;
+  final List<String> sources;
+
+  const TrackCredits({this.groups = const [], this.sources = const []});
+
+  Map<String, dynamic> toJson() => {
+    'groups': groups.map((g) => g.toJson()).toList(),
+    'sources': sources,
+  };
+
+  factory TrackCredits.fromJson(Map<String, dynamic> json) {
+    final rawGroups = json['groups'];
+    final rawSources = json['sources'];
+    return TrackCredits(
+      groups: rawGroups is List
+          ? rawGroups
+              .whereType<Map>()
+              .map((g) => TrackCreditGroup.fromJson(g.cast<String, dynamic>()))
+              .where((g) => g.people.isNotEmpty)
+              .toList()
+          : const [],
+      sources: rawSources is List
+          ? rawSources.map((s) => s.toString()).where((s) => s.isNotEmpty).toList()
+          : const [],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Social & Discovery Models (Friends Activity, What's New, Recent Searches)
+// ---------------------------------------------------------------------------
+
+class FriendActivityItem {
+  final String userId;
+  final String source;
+  final String userName;
+  final String avatarUrl;
+  final int timestampMs;
+  final bool isPlaying;
+  final String trackId;
+  final String trackTitle;
+  final String artistName;
+  final String artistId;
+  final String coverUrl;
+
+  const FriendActivityItem({
+    required this.userId,
+    required this.source,
+    required this.userName,
+    this.avatarUrl = '',
+    required this.timestampMs,
+    this.isPlaying = false,
+    required this.trackId,
+    required this.trackTitle,
+    this.artistName = '',
+    this.artistId = '',
+    this.coverUrl = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+    'user_id': userId,
+    'source': source,
+    'user_name': userName,
+    'avatar_url': avatarUrl,
+    'timestamp_ms': timestampMs,
+    'is_playing': isPlaying,
+    'track_id': trackId,
+    'track_title': trackTitle,
+    'artist_name': artistName,
+    'artist_id': artistId,
+    'cover_url': coverUrl,
+  };
+
+  factory FriendActivityItem.fromJson(Map<String, dynamic> json) {
+    String clean(dynamic v) {
+      final s = v?.toString() ?? '';
+      return s.contains(':') ? s.split(':').last : s;
+    }
+
+    return FriendActivityItem(
+      userId: clean(json['user_id'] ?? json['userId'] ?? json['user_uri']),
+      source: normalizeSource(json['source']),
+      userName: (json['user_name'] ?? json['userName'] ?? '').toString(),
+      avatarUrl: (json['avatar_url'] ?? json['avatarUrl'] ?? '').toString(),
+      timestampMs: ((json['timestamp_ms'] ?? json['timestampMs']) as num?)?.toInt() ?? 0,
+      isPlaying: (json['is_playing'] ?? json['isPlaying']) == true,
+      trackId: clean(json['track_id'] ?? json['trackId'] ?? json['track_uri']),
+      trackTitle: (json['track_title'] ?? json['trackTitle'] ?? json['track_name'] ?? '').toString(),
+      artistName: (json['artist_name'] ?? json['artistName'] ?? '').toString(),
+      artistId: clean(json['artist_id'] ?? json['artistId'] ?? json['artist_uri']),
+      coverUrl: (json['cover_url'] ?? json['coverUrl'] ?? '').toString(),
+    );
+  }
+}
+
+class WhatsNewItem {
+  final String id;
+  final String source;
+  final String type; // 'album' | 'episode' | 'show' | 'track'
+  final String title;
+  final String subtitle;
+  final String thumbnailUrl;
+  final String? releaseDate;
+  final bool isNew;
+
+  const WhatsNewItem({
+    required this.id,
+    required this.source,
+    required this.type,
+    required this.title,
+    this.subtitle = '',
+    this.thumbnailUrl = '',
+    this.releaseDate,
+    this.isNew = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'type': type,
+    'title': title,
+    'subtitle': subtitle,
+    'thumbnail_url': thumbnailUrl,
+    if (releaseDate != null) 'release_date': releaseDate,
+    'is_new': isNew,
+  };
+
+  factory WhatsNewItem.fromJson(Map<String, dynamic> json) {
+    final rawId = (json['id'] ?? json['uri'] ?? '').toString();
+    final cleanId = rawId.contains(':') ? rawId.split(':').last : rawId;
+    return WhatsNewItem(
+      id: cleanId,
+      source: normalizeSource(json['source']),
+      type: (json['type'] ?? 'album').toString().toLowerCase(),
+      title: (json['title'] ?? json['name'] ?? '').toString(),
+      subtitle: (json['subtitle'] ?? '').toString(),
+      thumbnailUrl: (json['thumbnail_url'] ?? json['thumbnailUrl'] ?? '').toString(),
+      releaseDate: (json['release_date'] ?? json['releaseDate'])?.toString(),
+      isNew: (json['is_new'] ?? json['isNew']) == true,
+    );
+  }
+}
+
+class RecentSearchItem {
+  final String id;
+  final String source;
+  final String type; // 'query' | 'track' | 'album' | 'artist' | 'playlist' | 'show' | 'episode' | 'user'
+  final String title;
+  final String subtitle;
+  final String thumbnailUrl;
+  final int timestampMs;
+
+  const RecentSearchItem({
+    required this.id,
+    this.source = '',
+    required this.type,
+    required this.title,
+    this.subtitle = '',
+    this.thumbnailUrl = '',
+    this.timestampMs = 0,
+  });
+
+  bool get isQuery => type == 'query';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'type': type,
+    'title': title,
+    'subtitle': subtitle,
+    'thumbnail_url': thumbnailUrl,
+    'timestamp_ms': timestampMs,
+  };
+
+  factory RecentSearchItem.fromJson(Map<String, dynamic> json) {
+    final rawId = (json['id'] ?? json['uri'] ?? '').toString();
+    final type = (json['type'] ?? 'query').toString().toLowerCase();
+    final cleanId = (type != 'query' && rawId.contains(':'))
+        ? rawId.split(':').last
+        : rawId;
+    return RecentSearchItem(
+      id: cleanId,
+      source: normalizeSource(json['source']),
+      type: type,
+      title: (json['title'] ?? json['name'] ?? rawId).toString(),
+      subtitle: (json['subtitle'] ?? '').toString(),
+      thumbnailUrl: (json['thumbnail_url'] ?? json['thumbnailUrl'] ?? '').toString(),
+      timestampMs: ((json['timestamp_ms'] ?? json['timestampMs']) as num?)?.toInt() ?? 0,
     );
   }
 }

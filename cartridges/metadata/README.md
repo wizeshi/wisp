@@ -45,10 +45,17 @@ wisp recognizes the following capability flags in `manifest.json`:
 | `"canvas"` | `MetadataCapability.canvas` | Provides looped video canvas URLs (`getCanvasUrl(trackId)`). |
 | `"npv"` | `MetadataCapability.npv` | Now-playing view extra metadata (release notes, extended artist credits). |
 | `"library"` | `MetadataCapability.library` | Reads user's saved albums, playlists, and artists (`getUserLibrary()`). |
+| `"library_write"` | `MetadataCapability.libraryWrite` | Mutates library membership (save/unsave albums, playlists, shows, episodes; follow artists; like tracks). Treated as supported when `"library"` is declared for backwards compatibility. |
 | `"playlist_management"` | `MetadataCapability.playlistManagement` | Creates, renames, deletes, and edits tracks in playlists. |
+| `"folder_management"` | `MetadataCapability.folderManagement` | Remote folder CRUD (`createFolder`, `renameFolder`, `deleteFolder`, `moveInRootlist`). |
 | `"recommendations"` | `MetadataCapability.recommendations` | Provides radio and track recommendations (`getRecommended()`, `getSimilarTracks()`). |
+| `"radio"` | `MetadataCapability.radio` | Provides seed-based radio playlists (`getRadioPlaylistId(type, id)`). Treated as supported when `"recommendations"` is declared. |
 | `"user_profile"` | `MetadataCapability.userProfile` | User profile avatar, following, and followers metadata. |
+| `"user_social"` | `MetadataCapability.userSocial` | Follow/unfollow users, block/unblock, hide listening activity, edit own profile name, friends activity feed. |
+| `"track_credits"` | `MetadataCapability.trackCredits` | Grouped track credits (`getTrackCredits(trackId)`). |
+| `"taste_profile"` | `MetadataCapability.tasteProfile` | Read/write recommendation exclusions (`getIgnoredTrackIds()`, `setTrackExcludedFromTaste()`). |
 | `"dj"` | `MetadataCapability.dj` | Overrides wisp's built-in DJ with a cartridge-backed DJ session (`getDJCapabilities()`, `startDJSession()`, `nextDJSegment()`). |
+| `"podcasts"` | `MetadataCapability.podcasts` | Podcast shows, episodes, transcripts, and show/episode saving. |
 
 ### Example Manifest
 ```json
@@ -197,9 +204,56 @@ async function nextDJSegment({ sessionId, cursor, reason, prompt, language, mark
 // Track favorites & library mutations
 async function likeTrack(id) { ... }
 async function unlikeTrack(id) { ... }
+async function savePlaylist(playlistId) { ... }
+async function unsavePlaylist(playlistId) { ... }
+async function setPlaylistPublic(playlistId, isPublic) { ... }
+async function movePlaylistItems(playlistId, uids, position) { ... }
 async function getCuratedStatus(trackIds) {
   // Returns: Array of booleans or Map indicating saved/liked status
 }
+
+// Optional Entity Permissions API
+// Option A: unified dispatcher
+async function getEntityPermissions(type, id, context = {}) {
+  // type: 'playlist' | 'album' | 'artist' | 'user' | 'track' | 'show' | 'episode' | 'folder'
+  // Returns the matching snake_case permission object (e.g. is_owner, can_save_to_library, can_delete).
+}
+
+// Option B: granular overrides (optional)
+async function playlistPermissions(playlistId, context = {}) { ... }
+async function albumPermissions(albumId, context = {}) { ... }
+async function artistPermissions(artistId, context = {}) { ... }
+async function userPermissions(userId, context = {}) { ... }
+async function trackPermissions(trackId, context = {}) { ... }
+async function showPermissions(showId, context = {}) { ... }
+async function episodePermissions(episodeId, context = {}) { ... }
+async function folderPermissions(folderId, context = {}) { ... }
+async function getEditablePlaylistIds() { return []; }
+
+// Optional remote folder management (capability: "folder_management")
+async function createFolder({ name, position }) { ... }
+async function renameFolder(folderId, newName) { ... }
+async function deleteFolder(folderId) { ... }
+async function moveInRootlist(uris, position) { ... }
+
+// Optional social & discovery (capabilities: "user_social", "track_credits", "taste_profile", "radio")
+async function followUser(userId) { ... }
+async function unfollowUser(userId) { ... }
+async function editUserProfile({ displayName }) { ... }
+async function blockUser(userId) { ... }
+async function unblockUser(userId) { ... }
+async function setUserActivityHidden(userId, hidden) { ... }
+async function getIgnoredTrackIds() { return []; }
+async function setTrackExcludedFromTaste(trackId, excluded) { ... }
+async function getTrackCredits(trackId) { ... }
+async function getRadioPlaylistId(type, id) { ... }
+async function getFriendsActivity() { return []; }
+async function getWhatsNewFeed({ limit } = {}) { return []; }
+async function markWhatsNewSeen({ itemIds } = {}) { ... }
+async function getRecentSearches({ limit } = {}) { return []; }
+async function saveRecentSearch(item) { ... }
+async function removeRecentSearch(item) { ... }
+async function getSearchSuggestions(query) { return []; }
 ```
 
 ---

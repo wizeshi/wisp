@@ -13,6 +13,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
+import 'package:wisp/core/l10n/wisp_locale_info.dart';
 import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -246,6 +248,23 @@ class JsCartridgeBridge {
         timer.cancel();
       }
       timers.clear();
+    }
+  }
+
+  /// Pushes an updated [WispLocaleInfo] snapshot into the live JS runtime and
+  /// notifies any `wisp.locale.onChange` listeners registered by cartridges.
+  static void updateLocale(JavascriptRuntime runtime, WispLocaleInfo info) {
+    try {
+      final safeJsonLiteral = toAsciiJsonLiteral(info.toJsJson());
+      final res = runtime.evaluate(
+        'if (typeof globalThis.__wisp_set_locale === "function") { globalThis.__wisp_set_locale($safeJsonLiteral); } undefined;',
+      );
+      if (runtime is QuickJsRuntime2) {
+        JSRef.freeRecursive(res.rawResult);
+      }
+      _drainRuntimeJobs(runtime);
+    } catch (e) {
+      logger.d('[JsCartridgeBridge] Error updating JS locale: $e');
     }
   }
 
@@ -2249,9 +2268,10 @@ class JsCartridgeBridge {
           DateTimeFormat: function() {
             return {
               resolvedOptions: function() {
+                var loc = globalThis.__wisp_locale || {};
                 return {
-                  timeZone: 'UTC',
-                  locale: 'en-US'
+                  timeZone: loc.timezone || 'UTC',
+                  locale: loc.tag || 'en-US'
                 };
               }
             };
@@ -2370,7 +2390,53 @@ class JsCartridgeBridge {
         }
       };
 
+      globalThis.__wisp_locale = ${toAsciiJsonLiteral(AppLocaleService.instance.current.toJsJson())};
+      globalThis.__wisp_locale_listeners = globalThis.__wisp_locale_listeners || [];
+      globalThis.__wisp_set_locale = function(next) {
+        if (!next || typeof next !== 'object') return;
+        globalThis.__wisp_locale = {
+          tag: String(next.tag || 'en-US'),
+          language: String(next.language || 'en'),
+          region: String(next.region || ''),
+          market: String(next.market || ''),
+          timezone: String(next.timezone || 'UTC'),
+          acceptLanguage: String(next.acceptLanguage || 'en-US,en;q=0.9'),
+          systemTag: String(next.systemTag || 'en-US'),
+          isRtl: Boolean(next.isRtl)
+        };
+        var snapshot = Object.assign({}, globalThis.__wisp_locale);
+        var list = globalThis.__wisp_locale_listeners.slice();
+        for (var i = 0; i < list.length; i++) {
+          try { list[i](snapshot); } catch (e) {
+            if (typeof console !== 'undefined' && console.warn) {
+              console.warn('[wisp.locale] onChange listener error: ' + e);
+            }
+          }
+        }
+      };
+
       globalThis.wisp = {
+        locale: {
+          get tag() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.tag) || 'en-US'; },
+          get language() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.language) || 'en'; },
+          get region() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.region) || ''; },
+          get market() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.market) || ''; },
+          get timezone() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.timezone) || 'UTC'; },
+          get acceptLanguage() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.acceptLanguage) || 'en-US,en;q=0.9'; },
+          get systemTag() { return (globalThis.__wisp_locale && globalThis.__wisp_locale.systemTag) || 'en-US'; },
+          get isRtl() { return Boolean(globalThis.__wisp_locale && globalThis.__wisp_locale.isRtl); },
+          get: function() {
+            return Object.assign({}, globalThis.__wisp_locale || {});
+          },
+          onChange: function(listener) {
+            if (typeof listener !== 'function') return function() {};
+            globalThis.__wisp_locale_listeners.push(listener);
+            return function() {
+              var idx = globalThis.__wisp_locale_listeners.indexOf(listener);
+              if (idx >= 0) globalThis.__wisp_locale_listeners.splice(idx, 1);
+            };
+          }
+        },
         fetch: function(url, options) {
           return new Promise(function(resolve) {
             var cbId = ++globalThis.__wisp_callback_counter;

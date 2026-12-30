@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
@@ -41,7 +42,7 @@ class DesktopAppleMusicHome extends StatelessWidget {
           ? entry.value.skip(1).toList(growable: false)
           : entry.value;
       if (sectionItems.isEmpty) continue;
-      final title = i == 0 ? 'Recently Played' : entry.key;
+      final title = i == 0 ? context.l10n.homeRecentlyPlayed : entry.key;
       rails.add(
         CardRail<dynamic>(
           title: title,
@@ -59,7 +60,7 @@ class DesktopAppleMusicHome extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 28),
       children: [
         Text(
-          'Home',
+          context.l10n.homeTitle,
           style: TextStyle(
             fontSize: 34,
             fontWeight: FontWeight.bold,

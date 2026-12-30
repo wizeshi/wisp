@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
@@ -117,11 +118,11 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
   String _sortModeLabel(LibrarySortMode mode) {
     switch (mode) {
       case LibrarySortMode.recent:
-        return 'Recent';
+        return AppLocaleService.instance.l10n.navSortRecent;
       case LibrarySortMode.recentlyAdded:
-        return 'Recently added';
+        return AppLocaleService.instance.l10n.navSortRecentlyAdded;
       case LibrarySortMode.alphabetical:
-        return 'Alphabetical';
+        return AppLocaleService.instance.l10n.navSortAlphabetical;
     }
   }
 
@@ -193,7 +194,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
                               _buildCreateMenuItem(
                                 dialogContext,
                                 icon: Icons.create_new_folder_outlined,
-                                label: 'Create folder',
+                                label: context.l10n.modalCreateFolder,
                                 onTap: () =>
                                     PlaylistFolderModals.showCreateFolderDialog(
                                       context,
@@ -202,7 +203,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
                               _buildCreateMenuItem(
                                 dialogContext,
                                 icon: Icons.playlist_add,
-                                label: 'Create playlist',
+                                label: context.l10n.modalCreatePlaylist,
                                 onTap: () => PlaylistFolderModals
                                     .showCreatePlaylistDialog(context),
                               ),
@@ -280,7 +281,8 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
       _lastSearchQuery = _searchQuery;
     }
 
-    final searchScope = activeFolder?.title ?? 'Your Library';
+    final l10n = context.l10n;
+    final searchScope = activeFolder?.title ?? l10n.navYourLibrary;
 
     return Container(
       color: colors.canvas,
@@ -337,12 +339,13 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
     required LibraryFolderState folderState,
     required PlaylistFolder? activeFolder,
   }) {
+    final l10n = context.l10n;
     final colors = context.colors;
 
     Widget leftTitle;
     if (activeFolder == null) {
       leftTitle = Text(
-        'Your Library',
+        l10n.navYourLibrary,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -356,7 +359,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
         mainAxisSize: MainAxisSize.min,
         children: [
           GenericIconButton(
-            tooltip: 'Back to Your Library',
+            tooltip: l10n.navBackToYourLibrary,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 20),
@@ -409,7 +412,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
       children: [
         Expanded(child: leftTitle),
         GenericIconButton(
-          tooltip: 'Refresh library',
+          tooltip: l10n.navRefreshLibrary,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           icon: Icon(
@@ -432,7 +435,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
           builder: (buttonContext) {
             return GenericFilledButton.icon(
               label: Text(
-                'Create',
+                l10n.commonCreate,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 13,
@@ -448,7 +451,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
         ),
         const SizedBox(width: 6),
         GenericIconButton(
-          tooltip: 'Collapse Your Library',
+          tooltip: l10n.navCollapseYourLibrary,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           icon: Icon(
@@ -472,23 +475,24 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
   }) {
     final colors = context.colors;
 
+    final l10n = context.l10n;
     final Widget leftControls = activeFolder == null
         ? WispSingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _buildFilterPill(context, LibraryView.playlists, 'Playlists'),
+                _buildFilterPill(context, LibraryView.playlists, l10n.commonPlaylists),
                 const SizedBox(width: 8),
-                _buildFilterPill(context, LibraryView.albums, 'Albums'),
+                _buildFilterPill(context, LibraryView.albums, l10n.commonAlbums),
                 const SizedBox(width: 8),
-                _buildFilterPill(context, LibraryView.artists, 'Artists'),
+                _buildFilterPill(context, LibraryView.artists, l10n.commonArtists),
                 const SizedBox(width: 8),
-                _buildFilterPill(context, LibraryView.podcasts, 'Podcasts'),
+                _buildFilterPill(context, LibraryView.podcasts, l10n.commonPodcasts),
               ],
             ),
           )
         : Text(
-            '$itemCount playlist${itemCount == 1 ? '' : 's'}',
+            l10n.commonPlaylistCount(itemCount),
             style: TextStyle(fontSize: 13, color: colors.textSecondary),
           );
 
@@ -501,7 +505,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
           onChanged: (value) => setState(() => _searchQuery = value),
           style: TextStyle(fontSize: 13, color: colors.textPrimary),
           decoration: InputDecoration(
-            hintText: 'Search in $searchScope',
+            hintText: l10n.navSearchInScope(searchScope),
             hintStyle: TextStyle(fontSize: 13, color: colors.textMuted),
             prefixIcon: Icon(Icons.search, size: 16, color: colors.textMuted),
             prefixIconConstraints: const BoxConstraints(
@@ -511,7 +515,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
             suffixIcon: _searchQuery.isEmpty
                 ? null
                 : GenericIconButton(
-                    tooltip: 'Clear search',
+                    tooltip: l10n.navClearSearch,
                     padding: EdgeInsets.zero,
                     iconSize: 16,
                     icon: Icon(Icons.close, size: 16, color: colors.textMuted),
@@ -539,7 +543,7 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
     final sortButton = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: PopupMenuButton<LibrarySortMode>(
-        tooltip: 'Sort library',
+        tooltip: l10n.navSortLibrary,
         color: colors.surfaceElevated,
         onSelected: (mode) => unawaited(libraryState.setSortModeAndReload(mode)),
         itemBuilder: (menuContext) {
@@ -547,15 +551,15 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
           return [
             PopupMenuItem(
               value: LibrarySortMode.recent,
-              child: Text('Recent', style: textStyle),
+              child: Text(menuContext.l10n.navSortRecent, style: textStyle),
             ),
             PopupMenuItem(
               value: LibrarySortMode.recentlyAdded,
-              child: Text('Recently added', style: textStyle),
+              child: Text(menuContext.l10n.navSortRecentlyAdded, style: textStyle),
             ),
             PopupMenuItem(
               value: LibrarySortMode.alphabetical,
-              child: Text('Alphabetical', style: textStyle),
+              child: Text(menuContext.l10n.navSortAlphabetical, style: textStyle),
             ),
           ];
         },
@@ -665,18 +669,19 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
     }
 
     if (entries.isEmpty) {
+      final l10n = context.l10n;
       final String emptyMessage;
       if (_searchQuery.trim().isNotEmpty) {
-        emptyMessage = 'No matching items found';
+        emptyMessage = l10n.navNoMatchingItems;
       } else if (activeFolder != null) {
-        emptyMessage = 'This folder is empty';
+        emptyMessage = l10n.navFolderEmpty;
       } else {
         emptyMessage = switch (widget.selectedView) {
-          LibraryView.all => 'Your library is empty',
-          LibraryView.playlists => 'No playlists in your library',
-          LibraryView.albums => 'No saved albums in your library',
-          LibraryView.artists => 'No followed artists in your library',
-          LibraryView.podcasts => 'No saved podcasts in your library',
+          LibraryView.all => l10n.navLibraryEmpty,
+          LibraryView.playlists => l10n.navNoPlaylists,
+          LibraryView.albums => l10n.navNoAlbums,
+          LibraryView.artists => l10n.navNoArtists,
+          LibraryView.podcasts => l10n.navNoPodcasts,
         };
       }
       return Center(

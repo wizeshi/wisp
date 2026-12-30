@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 
@@ -20,7 +21,7 @@ class InspectDialog extends StatelessWidget {
   const InspectDialog({
     super.key,
     required this.data,
-    this.title = 'Inspect Element',
+    this.title = '',
   });
 
   /// Convenience launcher — displays a modal bottom sheet on mobile (< 600px width)
@@ -28,15 +29,16 @@ class InspectDialog extends StatelessWidget {
   static Future<void> show(
     BuildContext context, {
     required Map<String, dynamic> data,
-    String title = 'Inspect Element',
+    String? title,
   }) {
+    final resolvedTitle = title ?? context.l10n.menuInspectElement;
     final isNarrow = context.isCompactWidth;
     if (isNarrow) {
       return showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (_) => InspectDialog(data: data, title: title),
+        builder: (_) => InspectDialog(data: data, title: resolvedTitle),
       );
     }
 
@@ -48,7 +50,7 @@ class InspectDialog extends StatelessWidget {
       builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: padding,
-        child: InspectDialog(data: data, title: title),
+        child: InspectDialog(data: data, title: resolvedTitle),
       ),
     );
   }
@@ -56,7 +58,9 @@ class InspectDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final l10n = context.l10n;
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final effectiveTitle = title.isNotEmpty ? title : l10n.menuInspectElement;
 
     return Material(
       color: Colors.transparent,
@@ -80,7 +84,7 @@ class InspectDialog extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      title,
+                      effectiveTitle,
                       style: TextStyle(
                         color: primaryColor,
                         fontSize: 13,
@@ -110,7 +114,7 @@ class InspectDialog extends StatelessWidget {
                       padding: const EdgeInsets.all(24),
                       child: Center(
                         child: Text(
-                          '(No data)',
+                          l10n.menuNoData,
                           style: TextStyle(
                             color: colors.textMuted,
                             fontSize: 12,
@@ -131,14 +135,14 @@ class InspectDialog extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               child: GenericTextButton.icon(
                 icon: const Icon(Icons.copy, size: 14),
-                label: const Text('Copy all as JSON'),
+                label: Text(l10n.menuCopyAllJson),
                 foregroundColor: colors.textSecondary,
                 textStyle: const TextStyle(fontSize: 12),
                 onPressed: () async {
                   final json = _formatJson(data);
                   await Clipboard.setData(ClipboardData(text: json));
                   if (!context.mounted) return;
-                  context.showSuccessAlert('Copied all data to clipboard');
+                  context.showSuccessAlert(l10n.menuCopiedAllClipboard);
                 },
               ),
             ),
@@ -440,7 +444,7 @@ class _FieldRow extends StatelessWidget {
       onTap: () async {
         await Clipboard.setData(ClipboardData(text: stringValue));
         if (!context.mounted) return;
-        context.showSuccessAlert('"$keyName" copied to clipboard');
+        context.showSuccessAlert(context.l10n.menuInspectKeyCopied(keyName));
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),

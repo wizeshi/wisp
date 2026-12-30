@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -50,6 +51,9 @@ class HomePageState extends State<HomePage> {
   late final MetadataManager _metadataManager;
   bool _wasAuthenticated = false;
   VoidCallback? _refreshListener;
+  VoidCallback? _localeListener;
+  String _lastContentLocaleSignature =
+      AppLocaleService.instance.current.contentLocaleSignature;
   int _lastRefreshTick = 0;
   bool _restoredScrollOffset = false;
 
@@ -59,6 +63,14 @@ class HomePageState extends State<HomePage> {
     _metadataManager = context.read<MetadataManager>();
     _wasAuthenticated = _metadataManager.isAuthenticated;
     _metadataManager.addListener(_handleAuthChange);
+    _localeListener = () {
+      if (!mounted) return;
+      final nextSig = AppLocaleService.instance.current.contentLocaleSignature;
+      if (nextSig == _lastContentLocaleSignature) return;
+      _lastContentLocaleSignature = nextSig;
+      refresh();
+    };
+    AppLocaleService.instance.listenable.addListener(_localeListener!);
 
     final refreshSignal = widget.refreshSignal;
     if (refreshSignal != null) {
@@ -82,6 +94,9 @@ class HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _metadataManager.removeListener(_handleAuthChange);
+    if (_localeListener != null) {
+      AppLocaleService.instance.listenable.removeListener(_localeListener!);
+    }
     if (_refreshListener != null) {
       widget.refreshSignal?.removeListener(_refreshListener!);
     }
@@ -193,7 +208,7 @@ class HomePageState extends State<HomePage> {
           _isLoading = false;
           _isRefreshing = false;
         });
-        context.showErrorAlert('Failed to load data: $e');
+        context.showErrorAlert(context.l10n.homeFailedToLoad('$e'));
       }
     } finally {
       _isFetchingData = false;
@@ -254,26 +269,28 @@ class HomePageState extends State<HomePage> {
         _unknownHomeTitles.contains(title.trim().toLowerCase());
   }
 
-  String _getRandomGreeting() {
-    final userName = _metadataManager.userDisplayName ?? 'user';
+  String _getRandomGreeting(BuildContext context) {
+    final l10n = context.l10n;
+    final userName =
+        _metadataManager.userDisplayName ?? l10n.homeGreetingUserFallback;
     final hour = DateTime.now().hour;
-    String timeOfDay;
+    final String timeGreeting;
     if (hour >= 5 && hour < 12) {
-      timeOfDay = 'morning';
+      timeGreeting = l10n.homeGreetingMorning(userName);
     } else if (hour >= 12 && hour < 18) {
-      timeOfDay = 'afternoon';
+      timeGreeting = l10n.homeGreetingAfternoon(userName);
     } else if (hour >= 18 && hour < 22) {
-      timeOfDay = 'evening';
+      timeGreeting = l10n.homeGreetingEvening(userName);
     } else {
-      timeOfDay = 'night';
+      timeGreeting = l10n.homeGreetingNight(userName);
     }
 
     final greetings = [
-      'Good $timeOfDay, $userName',
-      'Heya, $userName!',
-      'Great to see you again!',
-      'Welcome back!',
-      'Missed you!',
+      timeGreeting,
+      l10n.homeGreetingHeya(userName),
+      l10n.homeGreetingGreatToSeeYou,
+      l10n.homeGreetingWelcomeBack,
+      l10n.homeGreetingMissedYou,
     ];
 
     final now = DateTime.now();
@@ -288,8 +305,8 @@ class HomePageState extends State<HomePage> {
       (m) => m.hasEnabledCartridges,
     );
     if (!hasEnabledCartridges) {
-      return const CartridgeDisabledState(
-        message: 'No metadata cartridge is enabled.',
+      return CartridgeDisabledState(
+        message: context.l10n.homeNoMetadataCartridge,
       );
     }
 
@@ -328,7 +345,7 @@ class HomePageState extends State<HomePage> {
       savedAlbums: savedAlbums,
       savedPlaylists: savedPlaylists,
       homeSections: _homeSections,
-      greeting: _getRandomGreeting(),
+      greeting: _getRandomGreeting(context),
       scrollController: _scrollController,
     );
 
@@ -399,7 +416,8 @@ class HomePageState extends State<HomePage> {
   Widget _buildUnsupportedHomeView() {
     final activeCartridge =
         context.read<MetadataManager>().activeCatalogCartridge;
-    final cartridgeName = activeCartridge?.displayName ?? 'The active cartridge';
+    final cartridgeName =
+        activeCartridge?.displayName ?? context.l10n.homeActiveCartridgeFallback;
     final theme = Theme.of(context);
     return Center(
       child: Padding(
@@ -414,7 +432,7 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Home feed not supported',
+              context.l10n.homeUnsupportedTitle,
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -422,7 +440,7 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '$cartridgeName does not support a personalized home feed. You can still search for and play tracks, or switch your primary metadata cartridge in Settings.',
+              context.l10n.homeUnsupportedBody(cartridgeName),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
               ),
@@ -437,12 +455,12 @@ class HomePageState extends State<HomePage> {
                 GenericFilledButton.icon(
                   onPressed: () => AppNavigation.instance.goSearch(),
                   icon: const Icon(Symbols.search_rounded),
-                  label: const Text('Go to Search'),
+                  label: Text(context.l10n.homeGoToSearch),
                 ),
                 GenericOutlinedButton.icon(
                   onPressed: () => AppNavigation.instance.openSettings(),
                   icon: const Icon(Symbols.settings_rounded),
-                  label: const Text('Open Settings'),
+                  label: Text(context.l10n.homeOpenSettings),
                 ),
               ],
             ),
@@ -456,7 +474,7 @@ class HomePageState extends State<HomePage> {
     final theme = Theme.of(context);
     final cartridgeName =
         context.read<MetadataManager>().activeCatalogCartridge?.displayName ??
-            'music service';
+            context.l10n.homeMusicServiceFallback;
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -470,7 +488,7 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Not connected to $cartridgeName',
+              context.l10n.homeNotConnectedTitle(cartridgeName),
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
@@ -478,7 +496,7 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Sign in to $cartridgeName in Settings to view your personalized home feed.',
+              context.l10n.homeNotConnectedBody(cartridgeName),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
               ),
@@ -488,7 +506,7 @@ class HomePageState extends State<HomePage> {
             GenericFilledButton.icon(
               onPressed: () => AppNavigation.instance.openSettings(),
               icon: const Icon(Symbols.settings_rounded),
-              label: const Text('Open Settings'),
+              label: Text(context.l10n.homeOpenSettings),
             ),
           ],
         ),

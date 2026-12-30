@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/router/app_router.dart';
 
@@ -29,7 +30,7 @@ class CommandPaletteDialog extends StatefulWidget {
       await showGeneralDialog<void>(
         context: targetContext,
         barrierDismissible: true,
-        barrierLabel: 'Dismiss command palette',
+        barrierLabel: targetContext.l10n.paletteDismiss,
         barrierColor: Colors.black.withValues(alpha: 0.45),
         transitionDuration: const Duration(milliseconds: 140),
         pageBuilder: (dialogContext, _, _) {
@@ -212,8 +213,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                             decoration: InputDecoration(
                               isDense: true,
                               border: InputBorder.none,
-                              hintText:
-                                  'Type a command, song, playlist... (>, @, #)',
+                              hintText: context.l10n.palettePlaceholder,
                               hintStyle: TextStyle(
                                 fontSize: 14,
                                 color: colors.textMuted,
@@ -260,7 +260,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                         ? Padding(
                             padding: const EdgeInsets.symmetric(vertical: 32),
                             child: Text(
-                              'No matching commands or items',
+                              context.l10n.paletteNoMatches,
                               style: TextStyle(
                                 fontSize: 13,
                                 color: colors.textMuted,

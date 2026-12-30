@@ -21,6 +21,11 @@ class JumoClient {
     this.activeRegion = null;
     this.regionsData = null;
     this._regionsPromise = null;
+    if (typeof wisp !== 'undefined' && wisp && wisp.locale && typeof wisp.locale.onChange === 'function') {
+      wisp.locale.onChange(() => {
+        this.activeRegion = null;
+      });
+    }
   }
 
   async _ensureSession() {
@@ -39,9 +44,20 @@ class JumoClient {
         const data = await this.request(REGIONS_PATH);
         if (data) {
           this.regionsData = data;
-          if (data.default) {
+          const preferredCode = (typeof wisp !== 'undefined' && wisp && wisp.locale)
+            ? String(wisp.locale.market || wisp.locale.region || '').trim().toUpperCase()
+            : '';
+          if (preferredCode && Array.isArray(data.regions)) {
+            const matched = data.regions.find(
+              r => r && r.available && String(r.code || '').toUpperCase() === preferredCode
+            );
+            if (matched) {
+              this.activeRegion = matched.code;
+            }
+          }
+          if (!this.activeRegion && data.default) {
             this.activeRegion = data.default;
-          } else if (Array.isArray(data.regions) && data.regions.length > 0) {
+          } else if (!this.activeRegion && Array.isArray(data.regions) && data.regions.length > 0) {
             const available = data.regions.find(r => r.available);
             this.activeRegion = available ? available.code : data.regions[0].code;
           }
@@ -104,7 +120,7 @@ class JumoClient {
       'Accept': 'application/json, text/plain, */*',
       'x-jumo-sequence': String(this.sequence),
       'Referer': JUMO_HOST + '/',
-      'Accept-Language': 'en-US,en;q=0.9',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9',
       ...extraHeaders
     };
 

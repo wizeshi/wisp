@@ -8,12 +8,15 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/local_playlist.dart';
 
+import 'package:wisp/data/cache/playlist_cover_store.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -26,37 +29,12 @@ import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 class PlaylistFolderModals {
   static void _showWriteBlockedSnack(BuildContext context) {
     if (!context.mounted) return;
-    context.showWarningAlert('Cartridge writing is disabled in Preferences.');
+    context.showWarningAlert(context.l10n.modalWriteDisabled);
   }
 
   static void _showSyncErrorSnack(BuildContext context, String message) {
     if (!context.mounted) return;
     context.showErrorAlert(message);
-  }
-
-  static Future<void> _syncRenameToCartridge(
-    BuildContext context,
-    LocalPlaylist localPlaylist,
-    String name,
-  ) async {
-    if (!localPlaylist.isLinked) return;
-    if (!context.read<PreferencesProvider>().allowWriting) {
-      _showWriteBlockedSnack(context);
-      return;
-    }
-    final linkedId = localPlaylist.linkedId;
-    if (linkedId == null || linkedId.isEmpty) return;
-    try {
-      await context.read<MetadataManager>().renamePlaylist(
-        linkedId,
-        name,
-        source: localPlaylist.linkedSource,
-      );
-    } catch (e) {
-      if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to rename on cartridge: $e');
-      }
-    }
   }
 
   static Future<void> _syncDeleteToCartridge(
@@ -77,7 +55,10 @@ class PlaylistFolderModals {
       );
     } catch (e) {
       if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to delete on cartridge: $e');
+        _showSyncErrorSnack(
+          context,
+          context.l10n.modalFailedDeleteCartridge('$e'),
+        );
       }
     }
   }
@@ -92,13 +73,19 @@ class PlaylistFolderModals {
     }
     final metadataManager = context.read<MetadataManager>();
     if (!metadataManager.isAuthenticated) {
-      _showSyncErrorSnack(context, 'Active cartridge is not connected.');
+      _showSyncErrorSnack(
+        context,
+        context.l10n.modalActiveCartridgeDisconnected,
+      );
       return;
     }
     String? linkedId;
     final activeSource = metadataManager.activeCatalogCartridge?.cartridgeId;
     if (activeSource == null || activeSource.isEmpty) {
-      _showSyncErrorSnack(context, 'No active metadata cartridge is enabled.');
+      _showSyncErrorSnack(
+        context,
+        context.l10n.modalNoActiveMetadataCartridge,
+      );
       return;
     }
     try {
@@ -107,13 +94,19 @@ class PlaylistFolderModals {
       );
     } catch (e) {
       if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to create playlist: $e');
+        _showSyncErrorSnack(
+          context,
+          context.l10n.modalFailedCreatePlaylist('$e'),
+        );
       }
       return;
     }
     if (linkedId.isEmpty) {
       if (context.mounted) {
-        _showSyncErrorSnack(context, 'Failed to create remote playlist.');
+        _showSyncErrorSnack(
+          context,
+          context.l10n.modalFailedCreateRemotePlaylist,
+        );
       }
       return;
     }
@@ -195,7 +188,7 @@ class PlaylistFolderModals {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Create folder',
+                        context.l10n.modalCreateFolder,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 18,
@@ -207,7 +200,7 @@ class PlaylistFolderModals {
                         controller: controller,
                         style: TextStyle(color: colors.textPrimary),
                         decoration: InputDecoration(
-                          hintText: 'Folder title',
+                          hintText: context.l10n.modalFolderTitleHint,
                           hintStyle: TextStyle(color: colors.textMuted),
                           filled: true,
                           fillColor: colors.inputFill,
@@ -226,7 +219,7 @@ class PlaylistFolderModals {
                             child: GenericOutlinedButton.icon(
                               onPressed: () => pickThumbnail(setModalState),
                               icon: const Icon(Icons.image_outlined),
-                              label: const Text('Choose thumbnail'),
+                              label: Text(context.l10n.modalChooseThumbnail),
                               foregroundColor: colors.textPrimary,
                               side: BorderSide(color: colors.border),
                             ),
@@ -240,7 +233,7 @@ class PlaylistFolderModals {
                             child: GenericTextButton(
                               onPressed: () => Navigator.pop(context),
                               child: Text(
-                                'Cancel',
+                                context.l10n.commonCancel,
                                 style: TextStyle(color: colors.textSecondary),
                               ),
                             ),
@@ -248,7 +241,7 @@ class PlaylistFolderModals {
                           Expanded(
                             child: GenericElevatedButton(
                               onPressed: () => save(modalContext, controller),
-                              child: const Text('Create'),
+                              child: Text(context.l10n.commonCreate),
                             ),
                           ),
                         ],
@@ -273,7 +266,7 @@ class PlaylistFolderModals {
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Create folder',
+              dialogContext.l10n.modalCreateFolder,
               style: TextStyle(color: colors.textPrimary),
             ),
             content: StatefulBuilder(
@@ -285,7 +278,7 @@ class PlaylistFolderModals {
                       controller: controller,
                       style: TextStyle(color: colors.textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Folder title',
+                        hintText: context.l10n.modalFolderTitleHint,
                         hintStyle: TextStyle(color: colors.textMuted),
                         filled: true,
                         fillColor: colors.inputFill,
@@ -304,7 +297,7 @@ class PlaylistFolderModals {
                           child: GenericOutlinedButton.icon(
                             onPressed: () => pickThumbnail(setModalState),
                             icon: const Icon(Icons.image_outlined),
-                            label: const Text('Choose thumbnail'),
+                            label: Text(context.l10n.modalChooseThumbnail),
                             foregroundColor: colors.textPrimary,
                             side: BorderSide(color: colors.border),
                           ),
@@ -319,13 +312,13 @@ class PlaylistFolderModals {
               GenericTextButton(
                 onPressed: () => Navigator.pop(dialogContext),
                 child: Text(
-                  'Cancel',
+                  dialogContext.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               GenericElevatedButton(
                 onPressed: () => save(dialogContext, controller),
-                child: const Text('Create'),
+                child: Text(dialogContext.l10n.commonCreate),
               ),
             ],
           );
@@ -334,7 +327,10 @@ class PlaylistFolderModals {
     );
   }
 
-  static Future<LocalPlaylist?> showCreatePlaylistDialog(BuildContext context) async {
+  static Future<LocalPlaylist?> showCreatePlaylistDialog(
+    BuildContext context, {
+    List<GenericSong> initialTracks = const [],
+  }) async {
     final isMobile = isMobilePlatform;
     File? selectedFile;
 
@@ -354,12 +350,38 @@ class PlaylistFolderModals {
     ) async {
       final name = controller.text.trim();
       if (name.isEmpty) return;
-      final localPlaylist = await modalContext
-          .read<LocalPlaylistState>()
-          .createPlaylist(title: name, thumbnailFile: selectedFile);
+      final localState = modalContext.read<LocalPlaylistState>();
+      final localPlaylist = await localState.createPlaylist(
+        title: name,
+        thumbnailFile: selectedFile,
+      );
+
+      for (final track in initialTracks) {
+        await localState.addTrackFromSong(localPlaylist.id, track);
+      }
 
       if (modalContext.mounted) {
         await _syncCreateToCartridge(modalContext, localPlaylist);
+      }
+
+      if (modalContext.mounted && initialTracks.isNotEmpty) {
+        final refreshed = localState.getById(localPlaylist.id);
+        final linkedId = refreshed?.linkedId;
+        final linkedSource = refreshed?.linkedSource;
+        if (linkedId != null &&
+            linkedId.isNotEmpty &&
+            modalContext.read<MetadataManager>().canWriteTo(
+              source: linkedSource,
+              requiredCapability: MetadataCapability.playlistManagement,
+            )) {
+          try {
+            await modalContext.read<MetadataManager>().addTracksToPlaylist(
+              linkedId,
+              initialTracks.map((t) => t.id).toList(),
+              source: linkedSource,
+            );
+          } catch (_) {}
+        }
       }
 
       if (modalContext.mounted) {
@@ -393,7 +415,7 @@ class PlaylistFolderModals {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Create playlist',
+                        context.l10n.modalCreatePlaylist,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 18,
@@ -406,7 +428,7 @@ class PlaylistFolderModals {
                         autofocus: true,
                         style: TextStyle(color: colors.textPrimary),
                         decoration: InputDecoration(
-                          hintText: 'Playlist name',
+                          hintText: context.l10n.modalPlaylistNameHint,
                           hintStyle: TextStyle(color: colors.textMuted),
                           filled: true,
                           fillColor: colors.inputFill,
@@ -425,7 +447,7 @@ class PlaylistFolderModals {
                             child: GenericOutlinedButton.icon(
                               onPressed: () => pickThumbnail(setModalState),
                               icon: const Icon(Icons.image_outlined),
-                              label: const Text('Choose thumbnail'),
+                              label: Text(context.l10n.modalChooseThumbnail),
                               foregroundColor: colors.textPrimary,
                               side: BorderSide(color: colors.border),
                             ),
@@ -439,7 +461,7 @@ class PlaylistFolderModals {
                             child: GenericTextButton(
                               onPressed: () => Navigator.pop(context),
                               child: Text(
-                                'Cancel',
+                                context.l10n.commonCancel,
                                 style: TextStyle(color: colors.textSecondary),
                               ),
                             ),
@@ -447,7 +469,7 @@ class PlaylistFolderModals {
                           Expanded(
                             child: GenericElevatedButton(
                               onPressed: () => save(modalContext, controller),
-                              child: const Text('Create'),
+                              child: Text(context.l10n.commonCreate),
                             ),
                           ),
                         ],
@@ -471,7 +493,7 @@ class PlaylistFolderModals {
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Create playlist',
+              dialogContext.l10n.modalCreatePlaylist,
               style: TextStyle(color: colors.textPrimary),
             ),
             content: StatefulBuilder(
@@ -484,7 +506,7 @@ class PlaylistFolderModals {
                       autofocus: true,
                       style: TextStyle(color: colors.textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Playlist name',
+                        hintText: context.l10n.modalPlaylistNameHint,
                         hintStyle: TextStyle(color: colors.textMuted),
                         filled: true,
                         fillColor: colors.inputFill,
@@ -503,7 +525,7 @@ class PlaylistFolderModals {
                           child: GenericOutlinedButton.icon(
                             onPressed: () => pickThumbnail(setModalState),
                             icon: const Icon(Icons.image_outlined),
-                            label: const Text('Choose thumbnail'),
+                            label: Text(context.l10n.modalChooseThumbnail),
                             foregroundColor: colors.textPrimary,
                             side: BorderSide(color: colors.border),
                           ),
@@ -518,14 +540,14 @@ class PlaylistFolderModals {
               GenericTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(
-                  'Cancel',
+                  dialogContext.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               GenericTextButton(
                 onPressed: () => save(dialogContext, controller),
                 child: Text(
-                  'Create',
+                  dialogContext.l10n.commonCreate,
                   style: TextStyle(color: colors.textPrimary),
                 ),
               ),
@@ -539,18 +561,284 @@ class PlaylistFolderModals {
   static Future<void> showRenamePlaylistDialog(
     BuildContext context,
     GenericPlaylist playlist,
+  ) =>
+      showEditPlaylistDetailsDialog(context, playlist);
+
+  /// Unified playlist details editor supporting name, description (clearing when
+  /// empty), public/private visibility (when permitted), and local custom cover
+  /// overrides. Works for both remote-only and local/linked playlists.
+  static Future<void> showEditPlaylistDetailsDialog(
+    BuildContext context,
+    GenericPlaylist playlist, {
+    PlaylistPermissions? permissions,
+  }) async {
+    final localState = context.read<LocalPlaylistState>();
+    final metadata = context.read<MetadataManager>();
+    final isLocal = localState.isLocalPlaylistId(playlist.id);
+    final localEntry = isLocal ? localState.getById(playlist.id) : null;
+    final perms = permissions ??
+        (isLocal && !(localEntry?.isLinked ?? false)
+            ? PlaylistPermissions.fromState(
+                isOwner: true,
+                inLibrary: true,
+                isLocal: true,
+                isRemoteBacked: false,
+              )
+            : await metadata.playlistPermissions(
+                playlist.id,
+                source: playlist.source,
+                context: playlist,
+              ));
+    if (!context.mounted) return;
+
+    final descController = TextEditingController(
+      text: playlist.description ?? '',
+    );
+    bool isPublic = playlist.isPublic ?? true;
+    File? pickedCover;
+    bool clearCover = false;
+    final hadCustomCover = PlaylistCoverStore.instance.hasCustomCover(playlist.id);
+
+    try {
+      await showDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        builder: (dialogContext) => OwnedTextControllerBuilder(
+          initialText: playlist.title,
+          builder: (dialogContext, nameController) {
+            return StatefulBuilder(
+              builder: (dialogContext, setDialogState) {
+                final colors = dialogContext.colors;
+                return AlertDialog(
+                  backgroundColor: colors.surfaceElevated,
+                  title: Text(
+                    'Edit playlist details',
+                    style: TextStyle(color: colors.textPrimary),
+                  ),
+                  content: SingleChildScrollView(
+                    child: SizedBox(
+                      width: 380,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            controller: nameController,
+                            autofocus: true,
+                            style: TextStyle(color: colors.textPrimary),
+                            decoration: InputDecoration(
+                              labelText: 'Name',
+                              hintText: dialogContext.l10n.modalPlaylistNameHint,
+                              hintStyle: TextStyle(color: colors.textMuted),
+                              filled: true,
+                              fillColor: colors.inputFill,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                          if (!isLocal || (localEntry?.isLinked ?? false)) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: descController,
+                              maxLines: 3,
+                              minLines: 2,
+                              style: TextStyle(color: colors.textPrimary),
+                              decoration: InputDecoration(
+                                labelText: 'Description',
+                                hintText: 'Add an optional description',
+                                hintStyle: TextStyle(color: colors.textMuted),
+                                filled: true,
+                                fillColor: colors.inputFill,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (perms.canChangeVisibility) ...[
+                            const SizedBox(height: 12),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                'Public playlist',
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              subtitle: Text(
+                                isPublic
+                                    ? 'Anyone can view this playlist'
+                                    : 'Private to your account',
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              value: isPublic,
+                              onChanged: (v) => setDialogState(() => isPublic = v),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              _ThumbnailPreview(file: pickedCover),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    GenericOutlinedButton.icon(
+                                      onPressed: () async {
+                                        final res = await FilePicker.pickFiles(
+                                          type: FileType.image,
+                                        );
+                                        final path =
+                                            res.isNotEmpty ? res.first.path : null;
+                                        if (path != null) {
+                                          setDialogState(() {
+                                            pickedCover = File(path);
+                                            clearCover = false;
+                                          });
+                                        }
+                                      },
+                                      icon: const Icon(Icons.image_outlined, size: 18),
+                                      label: const Text('Custom cover'),
+                                      foregroundColor: colors.textPrimary,
+                                      side: BorderSide(color: colors.border),
+                                    ),
+                                    if (hadCustomCover && !clearCover)
+                                      GenericTextButton(
+                                        onPressed: () => setDialogState(() {
+                                          pickedCover = null;
+                                          clearCover = true;
+                                        }),
+                                        child: Text(
+                                          'Reset cover',
+                                          style: TextStyle(color: colors.textSecondary),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  actions: [
+                    GenericTextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: Text(
+                        dialogContext.l10n.commonCancel,
+                        style: TextStyle(color: colors.textSecondary),
+                      ),
+                    ),
+                    GenericFilledButton(
+                      onPressed: () async {
+                        final name = nameController.text.trim();
+                        if (name.isEmpty) return;
+                        final desc = descController.text.trim();
+                        final coordinator =
+                            context.read<LibraryWriteCoordinator>();
+                        final result = await coordinator.execute(
+                          EditPlaylistMutation(
+                            playlistId: playlist.id,
+                            source: playlist.source,
+                            name: name,
+                            description: desc,
+                            isPublic: perms.canChangeVisibility ? isPublic : null,
+                            isLocal: isLocal,
+                            isRemoteBacked:
+                                !isLocal || (localEntry?.isLinked ?? false),
+                          ),
+                        );
+                        if (pickedCover != null) {
+                          if (isLocal) {
+                            await localState.updateThumbnail(
+                              playlist.id,
+                              pickedCover!,
+                            );
+                          }
+                          await PlaylistCoverStore.instance.setCustomCover(
+                            playlist.id,
+                            pickedCover!,
+                          );
+                        } else if (clearCover) {
+                          await PlaylistCoverStore.instance.clearCustomCover(
+                            playlist.id,
+                          );
+                        }
+                        if (context.mounted) {
+                          if (result.success) {
+                            context.showSuccessAlert(result.message);
+                          } else if (result.blocked) {
+                            context.showWarningAlert(result.message);
+                          } else {
+                            context.showErrorAlert(result.message);
+                          }
+                        }
+                        if (dialogContext.mounted) {
+                          Navigator.of(dialogContext).pop();
+                        }
+                      },
+                      child: Text(dialogContext.l10n.commonSave),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      );
+    } finally {
+      descController.dispose();
+    }
+  }
+
+  /// Opens a file picker to set a local custom cover image override for any
+  /// playlist (including Liked Songs and non-owned playlists).
+  static Future<void> showCustomPlaylistCoverDialog(
+    BuildContext context,
+    GenericPlaylist playlist,
   ) async {
+    final result = await FilePicker.pickFiles(type: FileType.image);
+    if (result.isEmpty || result.first.path == null || !context.mounted) return;
+    final file = File(result.first.path!);
+    final saved = await PlaylistCoverStore.instance.setCustomCover(
+      playlist.id,
+      file,
+    );
+    if (!context.mounted) return;
+    if (saved != null) {
+      context.showSuccessAlert(context.l10n.menuCustomCoverUpdated);
+    } else {
+      context.showErrorAlert(context.l10n.menuCustomCoverFailed);
+    }
+  }
+
+  /// Dialog to edit the signed-in user's own display name.
+  static Future<void> showEditUserProfileDialog(
+    BuildContext context, {
+    required String currentName,
+    required String source,
+  }) async {
     await showDialog<void>(
       context: context,
       useRootNavigator: true,
       builder: (dialogContext) => OwnedTextControllerBuilder(
-        initialText: playlist.title,
+        initialText: currentName,
         builder: (dialogContext, controller) {
           final colors = dialogContext.colors;
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Rename playlist',
+              dialogContext.l10n.menuEditProfile,
               style: TextStyle(color: colors.textPrimary),
             ),
             content: TextField(
@@ -558,8 +846,7 @@ class PlaylistFolderModals {
               autofocus: true,
               style: TextStyle(color: colors.textPrimary),
               decoration: InputDecoration(
-                hintText: 'Playlist name',
-                hintStyle: TextStyle(color: colors.textMuted),
+                labelText: 'Display name',
                 filled: true,
                 fillColor: colors.inputFill,
                 border: OutlineInputBorder(
@@ -572,25 +859,36 @@ class PlaylistFolderModals {
               GenericTextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: Text(
-                  'Cancel',
+                  dialogContext.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
-              GenericTextButton(
+              GenericFilledButton(
                 onPressed: () async {
-                  final name = controller.text.trim();
-                  if (name.isEmpty) return;
-                  final localState = context.read<LocalPlaylistState>();
-                  final localPlaylist = localState.getById(playlist.id);
-                  await localState.renamePlaylist(playlist.id, name);
-                  if (localPlaylist != null && dialogContext.mounted) {
-                    await _syncRenameToCartridge(context, localPlaylist, name);
+                  final next = controller.text.trim();
+                  if (next.isEmpty) return;
+                  final result = await context
+                      .read<LibraryWriteCoordinator>()
+                      .execute(
+                        EditUserProfileMutation(
+                          displayName: next,
+                          source: source,
+                        ),
+                      );
+                  if (context.mounted) {
+                    if (result.success) {
+                      context.showSuccessAlert(result.message);
+                    } else if (result.blocked) {
+                      context.showWarningAlert(result.message);
+                    } else {
+                      context.showErrorAlert(result.message);
+                    }
                   }
                   if (dialogContext.mounted) {
                     Navigator.of(dialogContext).pop();
                   }
                 },
-                child: Text('Save', style: TextStyle(color: colors.textPrimary)),
+                child: Text(dialogContext.l10n.commonSave),
               ),
             ],
           );
@@ -645,7 +943,7 @@ class PlaylistFolderModals {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Rename folder',
+                    modalContext.l10n.modalRenameFolder,
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 18,
@@ -657,7 +955,7 @@ class PlaylistFolderModals {
                     controller: controller,
                     style: TextStyle(color: colors.textPrimary),
                     decoration: InputDecoration(
-                      hintText: 'Folder title',
+                      hintText: modalContext.l10n.modalFolderTitleHint,
                       hintStyle: TextStyle(color: colors.textMuted),
                       filled: true,
                       fillColor: colors.inputFill,
@@ -674,7 +972,7 @@ class PlaylistFolderModals {
                         child: GenericTextButton(
                           onPressed: () => Navigator.pop(modalContext),
                           child: Text(
-                            'Cancel',
+                            modalContext.l10n.commonCancel,
                             style: TextStyle(color: colors.textSecondary),
                           ),
                         ),
@@ -682,7 +980,7 @@ class PlaylistFolderModals {
                       Expanded(
                         child: GenericElevatedButton(
                           onPressed: () => submit(modalContext, controller),
-                          child: const Text('Save'),
+                          child: Text(modalContext.l10n.commonSave),
                         ),
                       ),
                     ],
@@ -706,14 +1004,14 @@ class PlaylistFolderModals {
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Rename folder',
+              dialogContext.l10n.modalRenameFolder,
               style: TextStyle(color: colors.textPrimary),
             ),
             content: TextField(
               controller: controller,
               style: TextStyle(color: colors.textPrimary),
               decoration: InputDecoration(
-                hintText: 'Folder title',
+                hintText: dialogContext.l10n.modalFolderTitleHint,
                 hintStyle: TextStyle(color: colors.textMuted),
                 filled: true,
                 fillColor: colors.inputFill,
@@ -727,13 +1025,13 @@ class PlaylistFolderModals {
               GenericTextButton(
                 onPressed: () => Navigator.pop(dialogContext),
                 child: Text(
-                  'Cancel',
+                  dialogContext.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               GenericElevatedButton(
                 onPressed: () => submit(dialogContext, controller),
-                child: const Text('Save'),
+                child: Text(dialogContext.l10n.commonSave),
               ),
             ],
           );
@@ -806,7 +1104,7 @@ class PlaylistFolderModals {
                       color: colors.textPrimary,
                     ),
                     title: Text(
-                      'Remove from folder',
+                      modalContext.l10n.modalRemoveFromFolder,
                       style: TextStyle(color: colors.textPrimary),
                     ),
                     onTap: () async {
@@ -847,7 +1145,7 @@ class PlaylistFolderModals {
                     color: colors.textPrimary,
                   ),
                   title: Text(
-                    'Create folder…',
+                    modalContext.l10n.modalCreateFolderEllipsis,
                     style: TextStyle(color: colors.textPrimary),
                   ),
                   onTap: () async {
@@ -907,7 +1205,7 @@ class PlaylistFolderModals {
                                 _buildMenuButton(
                                   dialogContext,
                                   icon: Icons.folder_off_outlined,
-                                  label: 'Remove from folder',
+                                  label: dialogContext.l10n.modalRemoveFromFolder,
                                   onTap: () =>
                                       folderState.movePlaylistIntoFolder(
                                         playlist.id,
@@ -939,7 +1237,7 @@ class PlaylistFolderModals {
                               _buildMenuButton(
                                 dialogContext,
                                 icon: Icons.create_new_folder_outlined,
-                                label: 'Create folder…',
+                                label: dialogContext.l10n.modalCreateFolderEllipsis,
                                 onTap: () => showCreateFolderDialog(context),
                               ),
                             ],

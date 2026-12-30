@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp_assets/wisp_assets.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class InstallerTitleBar extends StatelessWidget {
@@ -54,7 +55,7 @@ class InstallerTitleBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'wisp Setup',
+                      context.l10n.appTitle,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -101,7 +102,7 @@ class InstallerTitleBar extends StatelessWidget {
       children: [
         _WindowControlButton(
           icon: Icons.remove_rounded,
-          tooltip: 'Minimize',
+          tooltip: context.l10n.commonMinimize,
           iconColor: colors.textSecondary,
           hoverBackground: colors.hoverOverlay,
           onPressed: () async {
@@ -112,7 +113,7 @@ class InstallerTitleBar extends StatelessWidget {
         ),
         _WindowControlButton(
           icon: Icons.close_rounded,
-          tooltip: 'Close',
+          tooltip: context.l10n.commonClose,
           iconColor: colors.textSecondary,
           hoverIconColor: Colors.white,
           hoverBackground: colors.danger,

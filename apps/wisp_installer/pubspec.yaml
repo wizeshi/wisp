@@ -1,7 +1,7 @@
 name: wisp_installer
 description: "A simple installer."
 publish_to: 'none'
-version: 26.12.1+62
+version: 26.12.1+68
 
 resolution: workspace
 
@@ -11,6 +11,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
   window_manager: ^0.5.2
   logger: ^2.7.0
@@ -33,4 +36,5 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
+  generate: true
   uses-material-design: true

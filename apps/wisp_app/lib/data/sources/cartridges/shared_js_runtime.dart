@@ -6,6 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_js/flutter_js.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
+import 'package:wisp/core/l10n/wisp_locale_info.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/cartridges/js_cartridge_bridge.dart';
 
@@ -102,6 +104,16 @@ class SharedJsRuntime {
     try {
       while (rt.executePendingJob() > 0) {}
     } catch (_) {}
+  }
+
+  /// Propagates a new [WispLocaleInfo] snapshot to all loaded cartridges.
+  void updateLocale([WispLocaleInfo? info]) {
+    final rt = _runtime;
+    if (rt == null) return;
+    JsCartridgeBridge.updateLocale(
+      rt,
+      info ?? AppLocaleService.instance.current,
+    );
   }
 
   void _maybePruneStaleCallbacks(

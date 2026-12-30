@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
@@ -26,8 +27,8 @@ class DesktopStorageSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.storage.title,
-          subtitle: SettingsCategory.storage.subtitle,
+          title: SettingsCategory.storage.localizedTitle(context.l10n),
+          subtitle: SettingsCategory.storage.localizedSubtitle(context.l10n),
         ),
         ListenableBuilder(
           listenable: AudioCacheManager.instance,
@@ -59,7 +60,7 @@ class DesktopStorageSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DesktopSettingsGroup(
-                  title: 'Overview',
+                  title: context.l10n.settingsOverviewGroup,
                   children: [
                     Padding(
                       padding: kDesktopSettingsRowPadding,
@@ -191,7 +192,7 @@ class DesktopStorageSection extends StatelessWidget {
                               Icons.folder_open_outlined,
                               size: 16,
                             ),
-                            label: const Text('Open folder'),
+                            label: Text(context.l10n.settingsOpenFolder),
                             foregroundColor: colors.textPrimary,
                             side: BorderSide(color: colors.border),
                             padding: kDesktopSettingsButtonPadding,
@@ -213,7 +214,7 @@ class DesktopStorageSection extends StatelessWidget {
                               Icons.delete_outline_rounded,
                               size: 16,
                             ),
-                            label: const Text('Clear cache'),
+                            label: Text(context.l10n.settingsClearCache),
                             foregroundColor: destructiveColor,
                             side: BorderSide(
                               color: destructiveColor.withValues(alpha: 0.5),
@@ -227,17 +228,17 @@ class DesktopStorageSection extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 DesktopSettingsGroup(
-                  title: 'Caching Behavior',
+                  title: context.l10n.settingsCachingBehaviorGroup,
                   children: [
                     DesktopSettingsToggleRow(
-                      title: 'Auto-cache while playing',
-                      subtitle: 'Download tracks automatically as you listen',
+                      title: context.l10n.settingsAutoCacheTitle,
+                      subtitle: context.l10n.settingsAutoCacheSubtitle,
                       value: cacheManager.autoCacheEnabled,
                       onChanged: cacheManager.setAutoCacheEnabled,
                     ),
                     DesktopSettingsToggleRow(
-                      title: 'Network-only mode',
-                      subtitle: 'Only stream tracks without caching locally',
+                      title: context.l10n.settingsNetworkOnlyTitle,
+                      subtitle: context.l10n.settingsNetworkOnlySubtitle,
                       value: cacheManager.networkOnlyMode,
                       onChanged: cacheManager.setNetworkOnlyMode,
                     ),
@@ -245,24 +246,29 @@ class DesktopStorageSection extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 DesktopSettingsGroup(
-                  title: 'Limits',
+                  title: context.l10n.settingsLimitsGroup,
                   children: [
                     DesktopSettingsSliderRow(
-                      title: 'Max cache size',
-                      valueLabel: '${cacheManager.maxCacheSizeMB} MB',
-                      valueLabelBuilder: (v) => '${v.toInt()} MB',
-                      value: cacheManager.maxCacheSizeMB.toDouble(),
-                      min: 100,
-                      max: 4096,
-                      divisions: 19,
+                      title: context.l10n.settingsMaxCacheSizeTitle,
+                      valueLabel: formatStorageCapMB(
+                        cacheManager.maxCacheSizeMB,
+                      ),
+                      valueLabelBuilder: (v) =>
+                          formatStorageCapMB(storageCapMBForStopIndex(v)),
+                      value: storageCapStopIndexForMB(
+                        cacheManager.maxCacheSizeMB,
+                      ).toDouble(),
+                      min: 0,
+                      max: (kStorageCapStopsMB.length - 1).toDouble(),
+                      divisions: kStorageCapStopsMB.length - 1,
                       onChangeEnd: (value) {
                         cacheManager.setMaxCacheSize(
-                          value.toInt() * 1024 * 1024,
+                          storageCapMBForStopIndex(value) * 1024 * 1024,
                         );
                       },
                     ),
                     DesktopSettingsSliderRow(
-                      title: 'Pre-cache next tracks',
+                      title: context.l10n.settingsPreCacheCountTitle,
                       valueLabel: '${cacheManager.preCacheCount} tracks',
                       valueLabelBuilder: (v) => '${v.toInt()} tracks',
                       value: cacheManager.preCacheCount.toDouble(),
@@ -274,7 +280,7 @@ class DesktopStorageSection extends StatelessWidget {
                       },
                     ),
                     DesktopSettingsSliderRow(
-                      title: 'Concurrent downloads',
+                      title: context.l10n.settingsConcurrentDownloadsTitle,
                       valueLabel: '${cacheManager.maxConcurrentDownloads}',
                       valueLabelBuilder: (v) => '${v.toInt()}',
                       value: cacheManager.maxConcurrentDownloads.toDouble(),
@@ -310,7 +316,7 @@ class _DesktopTrashGroup extends StatelessWidget {
 
     if (trashed.isEmpty) {
       return DesktopSettingsGroup(
-        title: 'Trash',
+        title: context.l10n.settingsTrashGroup,
         children: [
           Padding(
             padding: kDesktopSettingsRowPadding,
@@ -323,7 +329,7 @@ class _DesktopTrashGroup extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  'No trashed playlists',
+                  context.l10n.settingsNoTrashedPlaylists,
                   style: TextStyle(color: colors.textMuted, fontSize: 13),
                 ),
               ],
@@ -334,7 +340,7 @@ class _DesktopTrashGroup extends StatelessWidget {
     }
 
     return DesktopSettingsGroup(
-      title: 'Trash',
+      title: context.l10n.settingsTrashGroup,
       children: trashed.map((playlist) {
         return DesktopSettingsActionRow(
           title: playlist.title,
@@ -343,18 +349,18 @@ class _DesktopTrashGroup extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               GenericIconButton(
-                tooltip: 'Restore',
+                tooltip: context.l10n.settingsRestore,
                 icon: Icon(Icons.restore_outlined, color: primary, size: 20),
                 onPressed: () async {
                   await context.read<LocalPlaylistState>().restorePlaylist(
                     playlist.id,
                   );
                   if (!context.mounted) return;
-                  context.showSuccessAlert('Playlist restored');
+                  context.showSuccessAlert(context.l10n.settingsPlaylistRestored);
                 },
               ),
               GenericIconButton(
-                tooltip: 'Delete permanently',
+                tooltip: context.l10n.settingsDeletePermanently,
                 icon: Icon(
                   Icons.delete_outline_rounded,
                   color: Colors.red[400],

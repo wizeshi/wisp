@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -38,7 +39,7 @@ extension MobileOriginalLibraryStyle on LibraryTabViewState {
                     children: [
                       Expanded(
                         child: Text(
-                          'Your Library',
+                          context.l10n.libraryYourLibrary,
                           style: TextStyle(
                             fontSize: 26,
                             fontWeight: FontWeight.bold,

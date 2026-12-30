@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/services/audio/blocked_artists_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'playback_transport.dart';
 
@@ -217,7 +218,7 @@ class PlaybackCoordinator extends ChangeNotifier {
   }
 
   Future<void> setPlaybackSpeed(double speed) async {
-    final clamped = speed.isFinite ? speed.clamp(0.5, 2.0).toDouble() : 1.0;
+    final clamped = speed.isFinite ? speed.clamp(0.5, 3.0).toDouble() : 1.0;
     final audio = _audioHandler;
     if (audio == null) return;
 
@@ -313,11 +314,33 @@ class PlaybackCoordinator extends ChangeNotifier {
     final audio = _audioHandler;
     if (audio == null) return;
 
+    // Filter blocked artists from multi-track queues while honoring explicit single-track play.
+    List<GenericSong> effectiveTracks = tracks;
+    int effectiveStart = startIndex;
+    if (tracks.length > 1 && BlockedArtistsStore.instance.blockedArtists.isNotEmpty) {
+      final selectedTrack =
+          (startIndex >= 0 && startIndex < tracks.length) ? tracks[startIndex] : null;
+      final filtered = <GenericSong>[];
+      for (var i = 0; i < tracks.length; i++) {
+        final t = tracks[i];
+        if (!BlockedArtistsStore.instance.isTrackBlocked(t) || i == startIndex) {
+          filtered.add(t);
+        }
+      }
+      if (filtered.isNotEmpty) {
+        effectiveTracks = filtered;
+        if (selectedTrack != null) {
+          final nextIdx = filtered.indexWhere((t) => t.id == selectedTrack.id);
+          effectiveStart = nextIdx >= 0 ? nextIdx : 0;
+        }
+      }
+    }
+
     final transport = _transport;
     if (transport?.isHost ?? false) {
       await transport!.sendSetQueueCommand(
-        tracks,
-        startIndex: startIndex,
+        effectiveTracks,
+        startIndex: effectiveStart,
         play: play,
         playbackContext: playbackContext,
         shuffleEnabled: shuffleEnabled,
@@ -330,13 +353,54 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
 
     await audio.setQueue(
-      tracks,
-      startIndex: startIndex,
+      effectiveTracks,
+      startIndex: effectiveStart,
       play: play,
       playbackContext: playbackContext,
       shuffleEnabled: shuffleEnabled,
       originalQueue: originalQueue,
       repeatMode: repeatMode,
+    );
+  }
+
+  /// Inserts [tracks] directly after the currently playing track so they play next.
+  Future<void> playNext(List<GenericSong> tracks) async {
+    final audio = _audioHandler;
+    if (audio == null || tracks.isEmpty) return;
+    if (audio.currentTrack == null) {
+      await setQueue(tracks, startIndex: 0, play: true);
+      return;
+    }
+    final currentQueue = List<GenericSong>.from(audio.queueTracks);
+    final insertIndex = (audio.currentIndex + 1).clamp(0, currentQueue.length);
+    final updatedQueue = [
+      ...currentQueue.sublist(0, insertIndex),
+      ...tracks,
+      ...currentQueue.sublist(insertIndex),
+    ];
+    final transport = _transport;
+    if (transport?.isHost ?? false) {
+      await transport!.sendSetQueueCommand(
+        updatedQueue,
+        startIndex: audio.currentIndex,
+        play: audio.isPlaying,
+        playbackContext: audio.playbackContext,
+        shuffleEnabled: audio.shuffleEnabled,
+        originalQueue: audio.originalQueueTracks.isNotEmpty
+            ? [...audio.originalQueueTracks, ...tracks]
+            : null,
+      );
+      return;
+    }
+    await audio.setQueue(
+      updatedQueue,
+      startIndex: audio.currentIndex,
+      play: audio.isPlaying,
+      playbackContext: audio.playbackContext,
+      shuffleEnabled: audio.shuffleEnabled,
+      originalQueue: audio.originalQueueTracks.isNotEmpty
+          ? [...audio.originalQueueTracks, ...tracks]
+          : null,
     );
   }
 

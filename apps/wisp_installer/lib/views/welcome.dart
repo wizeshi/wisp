@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class WelcomeStep extends StatelessWidget {
@@ -75,8 +76,8 @@ class WelcomeStep extends StatelessWidget {
                   children: [
                     Text(
                       existing != null
-                          ? 'Manage your wisp installation'
-                          : 'Welcome to wisp Setup',
+                          ? context.l10n.welcomeManageTitle
+                          : context.l10n.welcomeTitle,
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -87,8 +88,11 @@ class WelcomeStep extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       existing != null
-                          ? 'Detected wisp ${existing.version ?? ''} at ${existing.installDirectory}'
-                          : 'The open, fast & unified music player. Choose how you want to set it up.',
+                          ? context.l10n.welcomeDetectedSub(
+                              existing.version ?? '',
+                              existing.installDirectory,
+                            )
+                          : context.l10n.welcomeTagline,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -99,6 +103,8 @@ class WelcomeStep extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              const _InstallerLanguagePicker(),
             ],
           ),
           if (isRunning) ...[
@@ -122,7 +128,7 @@ class WelcomeStep extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'wisp is currently running. Setup will close it automatically before making changes.',
+                      context.l10n.welcomeRunningBanner,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: colors.textPrimary,
@@ -143,7 +149,7 @@ class WelcomeStep extends StatelessWidget {
                     CircularProgressIndicator(color: primary),
                     const SizedBox(height: 14),
                     Text(
-                      'Checking system environment...',
+                      context.l10n.welcomeCheckingEnv,
                       style: TextStyle(
                         fontSize: 13,
                         color: colors.textSecondary,
@@ -163,46 +169,42 @@ class WelcomeStep extends StatelessWidget {
                     if (existing == null) ...[
                       _ActionCard(
                         icon: Icons.bolt_rounded,
-                        title: 'Express Install',
-                        badge: 'Recommended',
-                        description:
-                            'Installs wisp for your user account with all YouTube streaming engines (JVM, NewPipe, InnerTubeX, YT-DLP) and official cartridges.',
+                        title: context.l10n.welcomeExpressTitle,
+                        badge: context.l10n.commonRecommended,
+                        description: context.l10n.welcomeExpressDesc,
                         highlight: true,
                         onTap: onExpressInstall,
                       ),
                       _ActionCard(
                         icon: Icons.tune_rounded,
-                        title: 'Custom Setup',
-                        description:
-                            Platform.isMacOS
-                                ? 'Choose Applications folder scope, streaming engines, and modular cartridges.'
-                                : 'Choose install location, per-user or system-wide scope, shortcuts, streaming engines, and modular cartridges.',
+                        title: context.l10n.welcomeCustomTitle,
+                        description: Platform.isMacOS
+                            ? context.l10n.welcomeCustomDescMac
+                            : context.l10n.welcomeCustomDescOther,
                         onTap: onCustomInstall,
                       ),
                     ] else ...[
                       _ActionCard(
                         icon: Icons.system_update_alt_rounded,
-                        title: 'Update / Reinstall wisp',
-                        badge: 'Recommended',
+                        title: context.l10n.welcomeUpdateTitle,
+                        badge: context.l10n.commonRecommended,
                         description:
-                            'Updates wisp to ${WispInfo.version} in place while keeping your existing settings, accounts, and data intact.',
+                            context.l10n.welcomeUpdateDesc(WispInfo.version),
                         highlight: true,
                         onTap: onUpdateInstall,
                       ),
                       _ActionCard(
                         icon: Icons.tune_rounded,
-                        title: 'Modify or Repair Components',
-                        description:
-                            'Change install options, add or repair YouTube engines, or choose which modular cartridges to install.',
+                        title: context.l10n.welcomeModifyTitle,
+                        description: context.l10n.welcomeModifyDesc,
                         onTap: onModifyInstall,
                       ),
                       _ActionCard(
                         icon: Icons.delete_outline_rounded,
-                        title: 'Uninstall wisp',
-                        description:
-                            Platform.isMacOS
-                                ? 'Removes wisp from Applications, with an option to either keep or clean up user data and runtimes.'
-                                : 'Removes wisp and OS shortcuts, with an option to either keep or clean up user data and runtimes.',
+                        title: context.l10n.shellUninstallWisp,
+                        description: Platform.isMacOS
+                            ? context.l10n.welcomeUninstallDescMac
+                            : context.l10n.welcomeUninstallDescOther,
                         isDestructive: true,
                         onTap: onUninstall,
                       ),
@@ -215,7 +217,7 @@ class WelcomeStep extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Licensed under GNU GPLv3',
+                context.l10n.welcomeLicensedGpl,
                 style: TextStyle(fontSize: 12, color: colors.textMuted),
               ),
               const SizedBox(width: 6),
@@ -233,15 +235,88 @@ class WelcomeStep extends StatelessWidget {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text(
-                  'View License',
-                  style: TextStyle(fontSize: 12),
+                child: Text(
+                  context.l10n.welcomeViewLicense,
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+class _InstallerLanguagePicker extends StatelessWidget {
+  const _InstallerLanguagePicker();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.installerColors;
+    return ValueListenableBuilder<Locale?>(
+      valueListenable: installerLocaleNotifier,
+      builder: (context, current, _) {
+        final selectedValue = current == null
+            ? 'system'
+            : (current.languageCode == 'pt' ? 'pt-PT' : 'en');
+        final shortLabel = current == null
+            ? context.l10n.commonSystemDefault
+            : (current.languageCode == 'pt' ? 'PT' : 'EN');
+
+        return PopupMenuButton<String>(
+          tooltip: context.l10n.commonLanguage,
+          initialValue: selectedValue,
+          onSelected: (value) {
+            installerLocaleNotifier.value = switch (value) {
+              'en' => const Locale('en'),
+              'pt-PT' => const Locale('pt', 'PT'),
+              _ => null,
+            };
+          },
+          itemBuilder: (ctx) => [
+            PopupMenuItem(
+              value: 'system',
+              child: Text(ctx.l10n.commonSystemDefault),
+            ),
+            const PopupMenuItem(
+              value: 'en',
+              child: Text('English'),
+            ),
+            const PopupMenuItem(
+              value: 'pt-PT',
+              child: Text('Português (Portugal)'),
+            ),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: colors.borderSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.language_rounded,
+                  size: 15,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  shortLabel,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

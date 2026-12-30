@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
 import 'package:wisp/data/sources/auth/js_auth_source.dart';
@@ -64,18 +65,18 @@ class DesktopAccountsSection extends StatelessWidget {
             ];
 
             return DesktopSettingsGroup(
-              title: 'Services',
+              title: context.l10n.settingsServicesGroup,
               children: serviceRows,
             );
           },
         ),
         const SizedBox(height: 24),
         DesktopSettingsGroup(
-          title: 'Library',
+          title: context.l10n.settingsLibraryGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'Allow writing',
-              subtitle: 'Allow modifications to playlists and library',
+              title: context.l10n.settingsAllowWritingTitle,
+              subtitle: context.l10n.settingsAllowWritingSubtitle,
               value: allowWriting,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setAllowWriting(value);
@@ -111,26 +112,26 @@ class DesktopAccountsSection extends StatelessWidget {
       title: 'YouTube Music',
       titleBadge: isConnected
           ? DesktopSettingsStatusBadge(
-              label: 'Connected',
+              label: context.l10n.settingsConnected,
               color: connectedColor,
               showDot: true,
             )
           : null,
       subtitle: isConnected
-          ? (yt.userDisplayName ?? 'Connected to YouTube Music')
-          : 'Sync your YouTube Music library and liked tracks',
+          ? (yt.userDisplayName ?? context.l10n.settingsAccountsYtConnectedFallback)
+          : context.l10n.settingsAccountsYtSyncSubtitle,
       trailing: isConnected
           ? GenericButton.outlined(
               onPressed: () => handleYouTubeLogout(context, yt),
               foregroundColor: colors.textSecondary,
               side: BorderSide(color: colors.border),
               padding: kDesktopSettingsButtonPadding,
-              child: const Text('Sign out'),
+              child: Text(context.l10n.settingsSignOut),
             )
           : GenericButton.tonal(
               onPressed: () => showDesktopYouTubeLoginDialog(context, yt),
               padding: kDesktopSettingsButtonPadding,
-              child: const Text('Sign in'),
+              child: Text(context.l10n.settingsSignIn),
             ),
     );
   }
@@ -163,26 +164,26 @@ class DesktopAccountsSection extends StatelessWidget {
           title: auth.displayName,
           titleBadge: isConnected
               ? DesktopSettingsStatusBadge(
-                  label: 'Connected',
+                  label: context.l10n.settingsConnected,
                   color: connectedColor,
                   showDot: true,
                 )
               : null,
           subtitle: isConnected
-              ? 'Library and lyrics synced'
-              : 'Sign in to sync your library and lyrics',
+              ? context.l10n.settingsAccountsCartridgeSynced
+              : context.l10n.settingsAccountsCartridgeSignInSub,
           trailing: isConnected
               ? GenericButton.outlined(
                   onPressed: () => handleAuthSourceLogout(context, auth),
                   foregroundColor: colors.textSecondary,
                   side: BorderSide(color: colors.border),
                   padding: kDesktopSettingsButtonPadding,
-                  child: const Text('Sign out'),
+                  child: Text(context.l10n.settingsSignOut),
                 )
               : GenericButton.tonal(
                   onPressed: () => handleAuthSourceLogin(context, auth),
                   padding: kDesktopSettingsButtonPadding,
-                  child: const Text('Sign in'),
+                  child: Text(context.l10n.settingsSignIn),
                 ),
         );
       },
@@ -203,8 +204,8 @@ class DesktopAccountsSection extends StatelessWidget {
         ),
         child: Icon(Icons.storefront_outlined, color: primary, size: 19),
       ),
-      title: 'Browse cartridges',
-      subtitle: 'Install Spotify, Deezer, or other music cartridges',
+      title: context.l10n.settingsBrowseCartridgesTitle,
+      subtitle: context.l10n.settingsBrowseCartridgesSubtitle,
       subtitleColor: colors.textSecondary,
       showChevron: true,
       onTap: () {

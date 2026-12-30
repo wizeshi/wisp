@@ -5,6 +5,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
+import 'package:wisp/core/l10n/wisp_locale_info.dart';
+import 'package:wisp/l10n/app_localizations.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
@@ -43,33 +46,48 @@ enum PausedBackgroundWidget {
 }
 
 extension PausedBackgroundWidgetNames on PausedBackgroundWidget {
-  String get displayName {
-    switch (this) {
-      case PausedBackgroundWidget.lyricsView:
-        return 'Lyrics View';
-      case PausedBackgroundWidget.lyricsPreview:
-        return 'Lyrics Preview';
-      case PausedBackgroundWidget.lyricsFullscreen:
-        return 'Lyrics View - Fullscreen';
-      case PausedBackgroundWidget.playerProgressBar:
-        return 'Player Progress Bar';
-      case PausedBackgroundWidget.animatedWaveform:
-        return 'Animated Waveform';
-      case PausedBackgroundWidget.animatedCanvasSidebar:
-        return 'Animated Canvas - Sidebar';
-      case PausedBackgroundWidget.animatedCanvasFullscreen:
-        return 'Animated Canvas - Fullscreen';
-      case PausedBackgroundWidget.rotatingAlbumArtFullScreen:
-        return 'Rotating Album Art - Fullscreen';
-      case PausedBackgroundWidget.marqueeText:
-        return 'Scrolling Marquee Text';
-    }
-  }
+  String localizedDisplayName(AppLocalizations l10n) => switch (this) {
+    PausedBackgroundWidget.lyricsView => l10n.pausedWidgetLyricsView,
+    PausedBackgroundWidget.lyricsPreview => l10n.pausedWidgetLyricsPreview,
+    PausedBackgroundWidget.lyricsFullscreen => l10n.pausedWidgetLyricsFullscreen,
+    PausedBackgroundWidget.playerProgressBar => l10n.pausedWidgetProgressBar,
+    PausedBackgroundWidget.animatedWaveform => l10n.pausedWidgetWaveform,
+    PausedBackgroundWidget.animatedCanvasSidebar =>
+      l10n.pausedWidgetCanvasSidebar,
+    PausedBackgroundWidget.animatedCanvasFullscreen =>
+      l10n.pausedWidgetCanvasFullscreen,
+    PausedBackgroundWidget.rotatingAlbumArtFullScreen =>
+      l10n.pausedWidgetRotatingArt,
+    PausedBackgroundWidget.marqueeText => l10n.pausedWidgetMarquee,
+  };
+
+  String get displayName => localizedDisplayName(AppLocaleService.instance.l10n);
 }
+
+/// Maps an invariant stored equalizer preset ID (`'Flat'`, `'Bass Boost'`, etc.)
+/// to its localized display name without changing persistence keys.
+String localizedEqualizerPresetName(
+  String presetId,
+  AppLocalizations l10n,
+) => switch (presetId) {
+  'Flat' => l10n.eqPresetFlat,
+  'Bass Boost' => l10n.eqPresetBassBoost,
+  'Treble Boost' => l10n.eqPresetTrebleBoost,
+  'Vocal' => l10n.eqPresetVocal,
+  'Rock' => l10n.eqPresetRock,
+  'Pop' => l10n.eqPresetPop,
+  'Electronic' => l10n.eqPresetElectronic,
+  'Acoustic' => l10n.eqPresetAcoustic,
+  'Custom' => l10n.eqPresetCustom,
+  _ => presetId,
+};
 
 class PreferencesProvider extends ChangeNotifier {
   static const _keyStyle = 'preferred_style';
   static const _keyThemeMode = 'preferred_theme_mode';
+  static const _keyAppLocaleTag = AppLocaleService.prefKeyAppLocaleTag;
+  static const _keyContentRegionOverride =
+      AppLocaleService.prefKeyContentRegionOverride;
   static const _keyAnimatedCanvas = 'animated_canvas_enabled';
   static const _keyAllowWriting = 'allow_writing';
   static const _keyAudioYouTubeEnabled = 'audio_youtube_enabled';
@@ -185,6 +203,12 @@ class PreferencesProvider extends ChangeNotifier {
 
   ThemeMode _themeMode = _defaultThemeMode;
   ThemeMode get themeMode => _themeMode;
+
+  String? _appLocaleTag;
+  String? get appLocaleTag => _appLocaleTag;
+
+  String? _contentRegionOverride;
+  String? get contentRegionOverride => _contentRegionOverride;
 
   bool _animatedCanvasEnabled = false;
   bool get animatedCanvasEnabled => _animatedCanvasEnabled;
@@ -348,6 +372,16 @@ class PreferencesProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       _style = AppStyle.fromStorage(prefs.getString(_keyStyle));
       _themeMode = _parseThemeMode(prefs.getString(_keyThemeMode));
+      _appLocaleTag = WispLocaleInfo.normalizeAppLocaleTag(
+        prefs.getString(_keyAppLocaleTag),
+      );
+      _contentRegionOverride = WispLocaleInfo.normalizeRegionOverride(
+        prefs.getString(_keyContentRegionOverride),
+      );
+      AppLocaleService.instance.updateFromPreferences(
+        appLocaleTag: _appLocaleTag,
+        contentRegionOverride: _contentRegionOverride,
+      );
       _animatedCanvasEnabled =
           prefs.getBool(_keyAnimatedCanvas) ?? _animatedCanvasEnabled;
       _allowWriting = prefs.getBool(_keyAllowWriting) ?? _defaultAllowWriting;
@@ -1328,6 +1362,44 @@ class PreferencesProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyAutoSkipDJVoice, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setAppLocaleTag(String? tag) async {
+    final normalized = WispLocaleInfo.normalizeAppLocaleTag(tag);
+    if (normalized == _appLocaleTag) return;
+    _appLocaleTag = normalized;
+    AppLocaleService.instance.updateFromPreferences(
+      appLocaleTag: _appLocaleTag,
+      contentRegionOverride: _contentRegionOverride,
+    );
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (normalized == null) {
+        await prefs.remove(_keyAppLocaleTag);
+      } else {
+        await prefs.setString(_keyAppLocaleTag, normalized);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setContentRegionOverride(String? region) async {
+    final normalized = WispLocaleInfo.normalizeRegionOverride(region);
+    if (normalized == _contentRegionOverride) return;
+    _contentRegionOverride = normalized;
+    AppLocaleService.instance.updateFromPreferences(
+      appLocaleTag: _appLocaleTag,
+      contentRegionOverride: _contentRegionOverride,
+    );
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (normalized == null) {
+        await prefs.remove(_keyContentRegionOverride);
+      } else {
+        await prefs.setString(_keyContentRegionOverride, normalized);
+      }
     } catch (_) {}
   }
 

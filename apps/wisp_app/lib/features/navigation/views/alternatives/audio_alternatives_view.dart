@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
@@ -52,7 +53,7 @@ class AudioAlternativesPageView extends StatelessWidget {
     final fallbackSong = GenericSong(
       id: trackId,
       source: fallbackSource,
-      title: 'Current Track',
+      title: context.l10n.alternativesCurrentTrack,
       durationSecs: 0,
       explicit: false,
       artists: const [],
@@ -130,7 +131,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
       setState(() {
         _isLoading = false;
         _candidates = const [];
-        _error = 'No audio cartridge selected';
+        _error = context.l10n.alternativesNoCartridge;
       });
       return;
     }
@@ -140,7 +141,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
       setState(() {
         _isLoading = false;
         _candidates = const [];
-        _error = 'Cartridge "$cartridgeId" not found';
+        _error = context.l10n.alternativesCartridgeNotFound(cartridgeId);
       });
       return;
     }
@@ -185,12 +186,12 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
       builder: (dialogContext) => OwnedTextControllerBuilder(
         initialText: existing,
         builder: (dialogContext, controller) => AlertDialog(
-          title: Text('Custom $cartridgeId Media ID'),
+          title: Text(dialogContext.l10n.alternativesCustomIdTitle(cartridgeId)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Enter a custom media/track ID for cartridge "$cartridgeId". Leave empty to clear mapping.',
+                dialogContext.l10n.alternativesCustomIdPrompt(cartridgeId),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -205,11 +206,11 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(dialogContext.l10n.commonCancel),
             ),
             GenericElevatedButton(
               onPressed: () => Navigator.pop(dialogContext, controller.text),
-              child: const Text('Save'),
+              child: Text(dialogContext.l10n.commonSave),
             ),
           ],
         ),
@@ -265,7 +266,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Search Audio Alternatives'),
+        title: Text(context.l10n.alternativesPageTitle),
         actions: [
           if (availableSources.length > 1)
             Padding(
@@ -343,7 +344,9 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
         ),
       ),
       child: Text(
-        currentMapping.manualOverride ? 'Manual Override' : 'Mapped',
+        currentMapping.manualOverride
+            ? context.l10n.alternativesManualOverride
+            : context.l10n.alternativesMapped,
         style: TextStyle(
           fontSize: 11,
           color: currentMapping.manualOverride
@@ -369,7 +372,10 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
             children: [
               Text(_error!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              GenericFilledButton(onPressed: _runSearch, child: const Text('Retry')),
+              GenericFilledButton(
+                onPressed: _runSearch,
+                child: Text(context.l10n.commonRetry),
+              ),
             ],
           ),
         ),
@@ -389,8 +395,10 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
         if (index == 0) {
           return ListTile(
             leading: const Icon(Icons.edit),
-            title: const Text('Use manual ID'),
-            subtitle: Text('Enter a custom $cartridgeId media ID manually'),
+            title: Text(context.l10n.alternativesUseManualId),
+            subtitle: Text(
+              context.l10n.alternativesUseManualIdSub(cartridgeId),
+            ),
             onTap: _useManualId,
           );
         }
@@ -409,7 +417,7 @@ class _AudioAlternativesViewState extends State<AudioAlternativesView> {
             source: ArtworkSource.fromUrl(candidate.thumbnailUrl),
             size: ArtworkSize.small,
             fallbackIcon: Icons.music_note,
-            semanticLabel: 'Artwork for ${candidate.title}',
+            semanticLabel: context.l10n.alternativesArtworkLabel(candidate.title),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

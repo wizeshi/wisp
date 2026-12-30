@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:zikzak_inappwebview/zikzak_inappwebview.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
@@ -248,7 +249,7 @@ class _AuthWebviewDialogState extends State<AuthWebviewDialog> {
                 _popWithResult(cookies.isNotEmpty ? {'cookies': cookies} : null);
               },
               child: Text(
-                'Done',
+                context.l10n.commonDone,
                 style: TextStyle(color: context.colors.textPrimary),
               ),
             ),

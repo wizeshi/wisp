@@ -942,7 +942,8 @@ class SpotifyAuthCartridge {
       'X-Retry-Count': '0',
       'Origin': 'https://login5.spotify.com',
       'Pragma': 'no-cache',
-      'Cache-Control': 'no-cache, no-store, max-age=0'
+      'Cache-Control': 'no-cache, no-store, max-age=0',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
     };
     if (clientToken) {
       headers['Client-Token'] = clientToken;
@@ -1424,7 +1425,8 @@ class SpotifyAuthCartridge {
     const authHeaders = {
       'Content-Type': 'application/x-www-form-urlencoded',
       'User-Agent': DESKTOP_USER_AGENT,
-      'X-Client-Id': DESKTOP_CLIENT_ID
+      'X-Client-Id': DESKTOP_CLIENT_ID,
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
     };
     if (clientToken) {
       authHeaders['Client-Token'] = clientToken;

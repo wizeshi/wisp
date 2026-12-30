@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
@@ -39,7 +40,7 @@ Future<void> openLyricsShareDialog(
 }) async {
   final cleaned = removeEmptyLyricsLines(lyrics);
   if (cleaned.lines.isEmpty) {
-    context.showErrorAlert('No lyrics available to share');
+    context.showErrorAlert(context.l10n.lyricsNoneToShare);
     return;
   }
 
@@ -96,7 +97,7 @@ class LyricsShareButton extends StatelessWidget {
     final fg = color ?? Colors.white;
 
     final button = Tooltip(
-      message: 'Share lyrics as image',
+      message: context.l10n.lyricsShareAsImage,
       child: Material(
         color: glassPill
             ? Colors.black.withValues(alpha: 0.34)
@@ -236,7 +237,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
       await action();
     } catch (e) {
       if (mounted) {
-        context.showErrorAlert('Export failed: $e');
+        context.showErrorAlert(context.l10n.lyricsExportFailed('$e'));
       }
     } finally {
       if (mounted) {
@@ -249,7 +250,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
     final bytes = await LyricsShareExporter.capturePng(_cardBoundaryKey);
     await LyricsShareExporter.copyImageToClipboard(bytes);
     if (mounted) {
-      context.showSuccessAlert('Lyrics image copied to clipboard');
+      context.showSuccessAlert(context.l10n.lyricsShareCopied);
     }
   });
 
@@ -260,7 +261,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
       track: widget.track,
     );
     if (saved && mounted) {
-      context.showSuccessAlert('Lyrics image saved');
+      context.showSuccessAlert(context.l10n.lyricsShareSaved);
     }
   });
 
@@ -311,7 +312,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Share Lyrics',
+                          context.l10n.lyricsShareTitle,
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -330,9 +331,15 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
                   ),
                   if (!isWide)
                     SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 0, label: Text('Lines')),
-                        ButtonSegment(value: 1, label: Text('Card')),
+                      segments: [
+                        ButtonSegment(
+                          value: 0,
+                          label: Text(context.l10n.lyricsShareLinesTab),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          label: Text(context.l10n.lyricsShareCardTab),
+                        ),
                       ],
                       selected: {_mobileStep},
                       onSelectionChanged: (s) =>
@@ -445,14 +452,21 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
             children: [
               for (final bg in LyricsShareBackgroundStyle.values)
                 ChoiceChip(
-                  label: Text(bg.label, style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    bg == LyricsShareBackgroundStyle.blurredCover
+                        ? context.l10n.lyricsShareStyleBlurred
+                        : context.l10n.lyricsShareStyleGradient,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                   selected: _bgStyle == bg,
                   onSelected: (_) => setState(() => _bgStyle = bg),
                 ),
               for (final aspect in LyricsShareAspect.values)
                 ChoiceChip(
                   label: Text(
-                    aspect.label,
+                    aspect == LyricsShareAspect.auto
+                        ? context.l10n.settingsLocaleRegionAutoShort
+                        : aspect.label,
                     style: const TextStyle(fontSize: 12),
                   ),
                   selected: _aspect == aspect,
@@ -460,7 +474,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
                 ),
               FilterChip(
                 label: Text(
-                  'Backing vocals',
+                  context.l10n.lyricsShareBackingVocals,
                   style: TextStyle(fontSize: 12, color: colors.textPrimary),
                 ),
                 selected: _includeBgVocals,
@@ -480,7 +494,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
         child: FilledButton.icon(
           onPressed: () => setState(() => _mobileStep = 1),
           icon: const Icon(Icons.preview_rounded, size: 18),
-          label: const Text('Preview Card'),
+          label: Text(context.l10n.lyricsSharePreviewCard),
         ),
       );
     }
@@ -499,18 +513,18 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
         OutlinedButton.icon(
           onPressed: _isExporting ? null : _handleCopyImage,
           icon: const Icon(Icons.copy_rounded, size: 17),
-          label: const Text('Copy Image'),
+          label: Text(context.l10n.lyricsShareCopyImage),
         ),
         OutlinedButton.icon(
           onPressed: _isExporting ? null : _handleSavePng,
           icon: const Icon(Icons.download_rounded, size: 17),
-          label: const Text('Save PNG'),
+          label: Text(context.l10n.lyricsShareSavePng),
         ),
         FilledButton.icon(
           key: _shareButtonKey,
           onPressed: _isExporting ? null : _handleShare,
           icon: const Icon(Icons.ios_share_rounded, size: 17),
-          label: const Text('Share'),
+          label: Text(context.l10n.commonShare),
         ),
       ],
     );

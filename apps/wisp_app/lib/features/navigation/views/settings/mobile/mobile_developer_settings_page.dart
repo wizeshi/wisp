@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -24,16 +25,16 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
           return AlertDialog(
             backgroundColor: dialogColors.surfaceElevated,
             title: Text(
-              'Unhide Cartridge Playlist',
+              ctx.l10n.settingsUnhidePlaylistTitle,
               style: TextStyle(color: dialogColors.textPrimary),
             ),
             content: TextField(
               controller: idController,
               style: TextStyle(color: dialogColors.textPrimary),
               decoration: InputDecoration(
-                labelText: 'Cartridge playlist ID',
+                labelText: ctx.l10n.settingsUnhidePlaylistLabel,
                 labelStyle: TextStyle(color: dialogColors.textSecondary),
-                hintText: 'e.g. spotify:playlist:... or playlist id',
+                hintText: ctx.l10n.settingsUnhidePlaylistHint,
                 hintStyle: TextStyle(color: dialogColors.textMuted),
               ),
             ),
@@ -41,13 +42,13 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
               GenericTextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(
-                  'Cancel',
+                  ctx.l10n.commonCancel,
                   style: TextStyle(color: dialogColors.textSecondary),
                 ),
               ),
               GenericElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Unhide'),
+                child: Text(ctx.l10n.settingsUnhide),
               ),
             ],
           );
@@ -57,7 +58,7 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
       if (ok != true || !context.mounted) return;
       final cartridgeId = idController.text.trim();
       if (cartridgeId.isEmpty) {
-        context.showWarningAlert('No ID entered');
+        context.showWarningAlert(context.l10n.settingsNoIdEntered);
         return;
       }
 
@@ -65,9 +66,7 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
         cartridgeId,
       );
       if (!context.mounted) return;
-      context.showSuccessAlert(
-        'Cartridge ID unhidden - open cartridge playlist to restore',
-      );
+      context.showSuccessAlert(context.l10n.settingsCartridgeIdUnhidden);
     } finally {
       idController.dispose();
     }
@@ -91,12 +90,12 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
         ) = state;
 
         return MobileSettingsSubpageScaffold(
-          title: 'Developer',
+          title: context.l10n.settingsCatDeveloper,
           children: [
-            const MobileSettingsSectionHeader('Debug'),
+            MobileSettingsSectionHeader(context.l10n.settingsDebugGroup),
             MobileSettingsToggleTile(
-              title: 'Debug mode',
-              subtitle: 'Show debug tools and menus',
+              title: context.l10n.settingsDebugModeTitle,
+              subtitle: context.l10n.settingsDebugShort,
               value: debugModeEnabled,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setDebugModeEnabled(value);
@@ -104,8 +103,8 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
             ),
             if (debugModeEnabled) ...[
               MobileSettingsToggleTile(
-                title: 'Auto-register local cartridges',
-                subtitle: 'Register cartridges from local repo automatically',
+                title: context.l10n.settingsAutoRegisterCartridgesTitle,
+                subtitle: context.l10n.settingsAutoRegisterShort,
                 value: autoRegisterLocalCartridges,
                 onChanged: (value) {
                   context
@@ -114,8 +113,8 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
                 },
               ),
               MobileSettingsToggleTile(
-                title: 'Bypass Cartridge minimum version',
-                subtitle: 'Allow cartridges requiring a newer wisp version',
+                title: context.l10n.settingsBypassMinVersionTitle,
+                subtitle: context.l10n.settingsBypassMinVersionShort,
                 value: bypassCartridgeMinVersion,
                 onChanged: (value) {
                   context
@@ -125,15 +124,15 @@ class MobileDeveloperSettingsPage extends StatelessWidget {
               ),
             ],
             const MobileSettingsDivider(),
-            const MobileSettingsSectionHeader('Cartridge tools'),
+            MobileSettingsSectionHeader(context.l10n.settingsCartridgeToolsGroup),
             MobileSettingsActionTile(
               leading: Icon(
                 Icons.restore_page_outlined,
                 color: colors.textSecondary,
                 size: 22,
               ),
-              title: 'Recover playlist by ID',
-              subtitle: 'Unhide a hidden cartridge playlist',
+              title: context.l10n.settingsRecoverPlaylistTitle,
+              subtitle: context.l10n.settingsRecoverPlaylistSubtitle,
               showChevron: true,
               onTap: () => _showRecoverPlaylistDialog(context),
             ),

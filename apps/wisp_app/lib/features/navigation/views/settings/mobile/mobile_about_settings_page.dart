@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -60,7 +61,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
       _logoTapResetTimer?.cancel();
       _logoTapCount = 0;
       prefs.setDebugModeEnabled(true);
-      context.showSuccessAlert('Developer mode enabled');
+      context.showSuccessAlert(context.l10n.settingsDeveloperModeEnabled);
     }
   }
 
@@ -93,7 +94,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
     final isPreRelease = WispInfo.version.startsWith('pre-');
 
     return MobileSettingsSubpageScaffold(
-      title: 'About',
+      title: context.l10n.settingsCatAbout,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
@@ -152,14 +153,16 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
     final isUpdateAvailable = _status == _UpdateCheckStatus.updateAvailable;
 
     Widget? trailing;
-    String subtitle = 'Version $cleanVersion';
+    String subtitle = context.l10n.settingsVersionLabel(cleanVersion);
 
     switch (_status) {
       case _UpdateCheckStatus.loading:
         trailing = const WispSpinner(size: 18, strokeWidth: 2);
       case _UpdateCheckStatus.upToDate:
-        final label = isPreRelease ? 'Pre-Release' : 'Up to date';
-        subtitle = 'Version $cleanVersion · $label';
+        final label = isPreRelease
+            ? context.l10n.settingsPreRelease
+            : context.l10n.settingsUpToDate;
+        subtitle = context.l10n.settingsVersionWithStatus(cleanVersion, label);
         trailing = Icon(
           Icons.check_circle_outline_rounded,
           color: colors.isDark ? Colors.greenAccent : Colors.green.shade700,
@@ -167,7 +170,10 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
         );
       case _UpdateCheckStatus.updateAvailable:
         final orange = colors.isDark ? Colors.orange[300]! : Colors.orange[800]!;
-        subtitle = 'Version $cleanVersion · Update available';
+        subtitle = context.l10n.settingsVersionWithStatus(
+          cleanVersion,
+          context.l10n.settingsUpdateAvailable,
+        );
         trailing = Icon(Icons.update_rounded, color: orange, size: 22);
       case _UpdateCheckStatus.failed:
         trailing = null;
@@ -179,7 +185,7 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
         color: colors.textSecondary,
         size: 22,
       ),
-      title: 'Version & updates',
+      title: context.l10n.settingsVersionUpdatesTitle,
       subtitle: subtitle,
       subtitleColor: isUpdateAvailable
           ? (colors.isDark ? Colors.orange[300] : Colors.orange[800])

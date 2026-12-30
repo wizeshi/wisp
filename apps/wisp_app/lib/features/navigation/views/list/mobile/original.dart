@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/core/utils/text_parser.dart';
@@ -42,6 +43,7 @@ class MobileOriginalListView extends StatefulWidget {
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
+  final bool? showLikeButton;
   final bool isLoading;
   final PlaybackContext viewContext;
   final PlaybackContext? recommendationsViewContext;
@@ -94,6 +96,7 @@ class MobileOriginalListView extends StatefulWidget {
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
+    this.showLikeButton,
     required this.isLoading,
     required this.viewContext,
     this.recommendationsViewContext,
@@ -476,14 +479,14 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
             if (widget.totalTracks > 0) ...[
               Text(' • ', style: TextStyle(color: colors.textMuted)),
               Text(
-                formatListTrackCount(widget.totalTracks),
+                formatListTrackCount(widget.totalTracks, context.l10n),
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
             ],
             if (widget.totalDurationSecs > 0) ...[
               Text(', ', style: TextStyle(color: colors.textMuted)),
               Text(
-                formatListTotalDuration(widget.totalDurationSecs),
+                formatListTotalDuration(widget.totalDurationSecs, context.l10n),
                 style: TextStyle(color: colors.textMuted, fontSize: 13),
               ),
             ],
@@ -520,7 +523,7 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
           },
         ),
         const SizedBox(width: 8),
-        if (widget.type == SharedListType.album) ...[
+        if (widget.showLikeButton ?? (widget.type == SharedListType.album)) ...[
           GenericIconButton(
             onPressed: widget.onToggleLike,
             icon: Icon(
@@ -590,7 +593,7 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Recommended',
+                    context.l10n.listRecommended,
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -599,7 +602,7 @@ class _MobileOriginalListViewState extends State<MobileOriginalListView> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    "Based on what's in this playlist",
+                    context.l10n.listRecommendedSubtitle,
                     style: TextStyle(
                       color: context.colors.textMuted,
                       fontSize: 12,

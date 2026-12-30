@@ -2,9 +2,11 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
+import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -27,19 +29,18 @@ class MobileStorageSettingsPage extends StatelessWidget {
         return AlertDialog(
           backgroundColor: dialogColors.surfaceElevated,
           title: Text(
-            'Delete permanently',
+            ctx.l10n.settingsDeletePermanently,
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: Text(
-            'This will permanently delete the playlist and its thumbnail. '
-            'This cannot be undone.',
+            ctx.l10n.settingsDeletePermanentBody,
             style: TextStyle(color: dialogColors.textSecondary),
           ),
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(
-                'Cancel',
+                ctx.l10n.commonCancel,
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
             ),
@@ -47,7 +48,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
               onPressed: () => Navigator.pop(ctx, true),
               backgroundColor: Colors.red[700],
               foregroundColor: Colors.white,
-              child: const Text('Delete'),
+              child: Text(ctx.l10n.commonDelete),
             ),
           ],
         );
@@ -59,7 +60,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
       playlistId,
     );
     if (!context.mounted) return;
-    context.showSuccessAlert('Playlist deleted');
+    context.showSuccessAlert(context.l10n.menuPlaylistDeleted);
   }
 
   @override
@@ -71,7 +72,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
         : Colors.purple[400]!;
 
     return MobileSettingsSubpageScaffold(
-      title: 'Storage & Downloads',
+      title: context.l10n.settingsCatStorage,
       children: [
         ListenableBuilder(
           listenable: AudioCacheManager.instance,
@@ -94,7 +95,10 @@ class MobileStorageSettingsPage extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            '${cacheManager.currentCacheSizeMB} MB of $maxMB MB used',
+                            context.l10n.settingsStorageUsedOf(
+                              cacheManager.currentCacheSizeMB,
+                              maxMB,
+                            ),
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontSize: 15,
@@ -102,7 +106,9 @@ class MobileStorageSettingsPage extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '${cacheManager.cachedTrackCount} tracks',
+                            context.l10n.settingsTracksCount(
+                              cacheManager.cachedTrackCount,
+                            ),
                             style: TextStyle(
                               color: colors.textSecondary,
                               fontSize: 13,
@@ -143,15 +149,15 @@ class MobileStorageSettingsPage extends StatelessWidget {
                         children: [
                           _LegendItem(
                             color: primary,
-                            label: 'Downloaded ($userMB MB)',
+                            label: context.l10n.settingsLegendDownloaded(userMB),
                           ),
                           _LegendItem(
                             color: autoCacheColor,
-                            label: 'Cached ($autoMB MB)',
+                            label: context.l10n.settingsLegendCached(autoMB),
                           ),
                           _LegendItem(
                             color: colors.textMuted,
-                            label: 'Free ($freeMB MB)',
+                            label: context.l10n.settingsLegendFree(freeMB),
                           ),
                         ],
                       ),
@@ -162,8 +168,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
                           textColor: colors.isDark
                               ? Colors.red[200]!
                               : Colors.red[900]!,
-                          message:
-                              'Cache limit reached. Auto-caching is paused to protect downloads.',
+                          message: context.l10n.settingsStorageFullBanner,
                         )
                       else if (cacheManager.storageStatus ==
                           StorageStatus.warning)
@@ -175,8 +180,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
                           textColor: colors.isDark
                               ? Colors.amber[200]!
                               : Colors.amber[900]!,
-                          message:
-                              'Storage is nearly full. Oldest cached tracks will be pruned.',
+                          message: context.l10n.settingsStorageWarningBanner,
                         ),
                     ],
                   ),
@@ -187,8 +191,10 @@ class MobileStorageSettingsPage extends StatelessWidget {
                     color: colors.textSecondary,
                     size: 22,
                   ),
-                  title: 'Downloads',
-                  subtitle: '${cacheManager.userDownloadCount} downloaded tracks',
+                  title: context.l10n.downloadsTitle,
+                  subtitle: context.l10n.settingsDownloadedTracksCount(
+                    cacheManager.userDownloadCount,
+                  ),
                   showChevron: true,
                   onTap: () => AppNavigation.instance.openDownloads(),
                 ),
@@ -198,42 +204,50 @@ class MobileStorageSettingsPage extends StatelessWidget {
                     color: colors.isDark ? Colors.red[300] : Colors.red[700],
                     size: 22,
                   ),
-                  title: 'Clear cache',
-                  subtitle: 'Free up cached audio',
+                  title: context.l10n.settingsClearCache,
+                  subtitle: context.l10n.settingsClearCacheShort,
                   isDestructive: true,
                   showChevron: false,
                   onTap: () => CacheDeletionDialog.show(context),
                 ),
                 const MobileSettingsDivider(),
                 MobileSettingsToggleTile(
-                  title: 'Auto-cache while playing',
-                  subtitle: 'Save tracks as you listen',
+                  title: context.l10n.settingsAutoCacheTitle,
+                  subtitle: context.l10n.settingsAutoCacheShort,
                   value: cacheManager.autoCacheEnabled,
                   onChanged: cacheManager.setAutoCacheEnabled,
                 ),
                 MobileSettingsToggleTile(
-                  title: 'Network-only mode',
-                  subtitle: 'Stream only, disable caching',
+                  title: context.l10n.settingsNetworkOnlyTitle,
+                  subtitle: context.l10n.settingsNetworkOnlyShort,
                   value: cacheManager.networkOnlyMode,
                   onChanged: cacheManager.setNetworkOnlyMode,
                 ),
                 const MobileSettingsDivider(),
                 MobileSettingsSliderTile(
-                  title: 'Max cache size',
-                  valueLabel: '${cacheManager.maxCacheSizeMB} MB',
-                  valueLabelBuilder: (v) => '${v.toInt()} MB',
-                  value: cacheManager.maxCacheSizeMB.toDouble(),
-                  min: 100,
-                  max: 4096,
-                  divisions: 19,
+                  title: context.l10n.settingsMaxCacheSizeTitle,
+                  valueLabel: formatStorageCapMB(cacheManager.maxCacheSizeMB),
+                  valueLabelBuilder: (v) =>
+                      formatStorageCapMB(storageCapMBForStopIndex(v)),
+                  value: storageCapStopIndexForMB(
+                    cacheManager.maxCacheSizeMB,
+                  ).toDouble(),
+                  min: 0,
+                  max: (kStorageCapStopsMB.length - 1).toDouble(),
+                  divisions: kStorageCapStopsMB.length - 1,
                   onChangeEnd: (value) {
-                    cacheManager.setMaxCacheSize(value.toInt() * 1024 * 1024);
+                    cacheManager.setMaxCacheSize(
+                      storageCapMBForStopIndex(value) * 1024 * 1024,
+                    );
                   },
                 ),
                 MobileSettingsSliderTile(
-                  title: 'Pre-cache next tracks',
-                  valueLabel: '${cacheManager.preCacheCount} tracks',
-                  valueLabelBuilder: (v) => '${v.toInt()} tracks',
+                  title: context.l10n.settingsPreCacheNextTitle,
+                  valueLabel: context.l10n.settingsTracksCount(
+                    cacheManager.preCacheCount,
+                  ),
+                  valueLabelBuilder: (v) =>
+                      context.l10n.settingsTracksCount(v.toInt()),
                   value: cacheManager.preCacheCount.toDouble(),
                   min: 0,
                   max: 5,
@@ -243,7 +257,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
                   },
                 ),
                 MobileSettingsSliderTile(
-                  title: 'Concurrent downloads',
+                  title: context.l10n.settingsConcurrentDownloadsTitle,
                   valueLabel: '${cacheManager.maxConcurrentDownloads}',
                   valueLabelBuilder: (v) => '${v.toInt()}',
                   value: cacheManager.maxConcurrentDownloads.toDouble(),
@@ -259,7 +273,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
           },
         ),
         const MobileSettingsDivider(),
-        const MobileSettingsSectionHeader('Trash'),
+        MobileSettingsSectionHeader(context.l10n.settingsTrashSection),
         Consumer<LocalPlaylistState>(
           builder: (context, trashState, _) {
             final trashed = trashState.trashedPlaylists;
@@ -278,7 +292,7 @@ class MobileStorageSettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      'No trashed playlists',
+                      context.l10n.settingsNoTrashedPlaylists,
                       style: TextStyle(
                         color: colors.textMuted,
                         fontSize: 14,
@@ -326,18 +340,20 @@ class MobileStorageSettingsPage extends StatelessWidget {
                         ),
                       ),
                       GenericIconButton(
-                        tooltip: 'Restore',
+                        tooltip: context.l10n.settingsRestore,
                         icon: Icon(Icons.restore_outlined, color: primary),
                         onPressed: () async {
                           await context
                               .read<LocalPlaylistState>()
                               .restorePlaylist(playlist.id);
                           if (!context.mounted) return;
-                          context.showSuccessAlert('Playlist restored');
+                          context.showSuccessAlert(
+                            context.l10n.settingsPlaylistRestored,
+                          );
                         },
                       ),
                       GenericIconButton(
-                        tooltip: 'Delete permanently',
+                        tooltip: context.l10n.settingsDeletePermanently,
                         icon: Icon(
                           Icons.delete_outline,
                           color: Colors.red[400],

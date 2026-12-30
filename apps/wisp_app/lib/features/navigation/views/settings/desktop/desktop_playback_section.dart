@@ -1,7 +1,9 @@
 // Copyright © 2026 wizeshi
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -9,9 +11,12 @@ import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/services/youtube_engines_service.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/settings/state/shortcut_registry.dart';
 import 'package:wisp/features/settings/widgets/equalizer_graph.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
+import 'package:wisp/shared/widgets/style/generic_button.dart';
 
 import 'desktop_settings_components.dart';
 
@@ -57,16 +62,15 @@ class DesktopPlaybackSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.playback.title,
-          subtitle: SettingsCategory.playback.subtitle,
+          title: SettingsCategory.playback.localizedTitle(context.l10n),
+          subtitle: SettingsCategory.playback.localizedSubtitle(context.l10n),
         ),
         DesktopSettingsGroup(
-          title: 'Audio',
+          title: context.l10n.settingsAudioGroup,
           children: [
             DesktopSettingsActionRow(
-              title: 'Streaming quality',
-              subtitle:
-                  'Preferred stream quality (falls back if unsupported)',
+              title: context.l10n.settingsStreamingQualityTitle,
+              subtitle: context.l10n.settingsStreamingQualityDesktopSub,
               trailing: DesktopDropdownButton<AudioQuality>(
                 value: state.quality,
                 options: AudioQuality.values
@@ -90,8 +94,8 @@ class DesktopPlaybackSection extends StatelessWidget {
               ),
             ),
             DesktopSettingsToggleRow(
-              title: 'Keep position on restart',
-              subtitle: 'Resume playback from where you left off',
+              title: context.l10n.settingsKeepPositionTitle,
+              subtitle: context.l10n.settingsKeepPositionSubtitle,
               value: state.keepPos,
               onChanged: (value) async {
                 await context
@@ -105,8 +109,8 @@ class DesktopPlaybackSection extends StatelessWidget {
               },
             ),
             DesktopSettingsToggleRow(
-              title: 'Gapless playback',
-              subtitle: 'Remove silence between consecutive tracks',
+              title: context.l10n.settingsGaplessTitle,
+              subtitle: context.l10n.settingsGaplessSubtitle,
               value: state.gapless,
               onChanged: (value) async {
                 await context
@@ -123,8 +127,8 @@ class DesktopPlaybackSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DesktopSettingsToggleRow(
-                  title: 'Crossfade',
-                  subtitle: 'Smoothly fade between tracks',
+                  title: context.l10n.settingsCrossfadeTitle,
+                  subtitle: context.l10n.settingsCrossfadeSubtitle,
                   value: state.crossfade,
                   onChanged: (value) async {
                     await context
@@ -153,8 +157,8 @@ class DesktopPlaybackSection extends StatelessWidget {
                               color: colors.borderSubtle,
                             ),
                             DesktopSettingsSliderRow(
-                              title: 'Crossfade duration',
-                              subtitle: 'Length of the overlap between tracks',
+                              title: context.l10n.settingsCrossfadeDurationTitle,
+                              subtitle: context.l10n.settingsCrossfadeDurationSubtitle,
                               valueLabel: '${state.crossfadeSecs.toInt()}s',
                               valueLabelBuilder: (v) => '${v.toInt()}s',
                               value: state.crossfadeSecs
@@ -182,8 +186,8 @@ class DesktopPlaybackSection extends StatelessWidget {
               ],
             ),
             DesktopSettingsToggleRow(
-              title: 'Loudness normalization',
-              subtitle: 'Keep perceived volume consistent across tracks',
+              title: context.l10n.settingsLoudnessNormTitle,
+              subtitle: context.l10n.settingsLoudnessNormSubtitle,
               value: state.loudnessNorm,
               onChanged: (value) async {
                 await context
@@ -200,8 +204,8 @@ class DesktopPlaybackSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DesktopSettingsToggleRow(
-                  title: 'Equalizer',
-                  subtitle: '5-band graphic equalizer curve',
+                  title: context.l10n.settingsEqualizerTitle,
+                  subtitle: context.l10n.settingsEqualizerSubtitle,
                   value: state.eqEnabled,
                   onChanged: (value) async {
                     await context
@@ -289,11 +293,10 @@ class DesktopPlaybackSection extends StatelessWidget {
                       size: 19,
                     ),
                   ),
-                  title: 'YouTube engines',
+                  title: context.l10n.settingsYoutubeEnginesTitle,
                   titleBadge: updates > 0
                       ? DesktopSettingsStatusBadge(
-                          label:
-                              '$updates ${updates == 1 ? 'update' : 'updates'}',
+                          label: context.l10n.settingsUpdateCountBadge(updates),
                           color: amber,
                           icon: Icons.arrow_upward_rounded,
                         )
@@ -306,6 +309,8 @@ class DesktopPlaybackSection extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 24),
+        const _DesktopKeyboardShortcutsGroup(),
       ],
     );
   }
@@ -317,16 +322,17 @@ class DesktopPlaybackSection extends StatelessWidget {
   ) {
     final metadata = maybeReadProvider<MetadataManager>(context);
     final djCartridges = metadata?.djCapableCartridges ?? const [];
+    final l10n = context.l10n;
     final options = <DesktopDropdownOption<String>>[
-      const DesktopDropdownOption(value: 'auto', label: 'Auto (best available)'),
+      DesktopDropdownOption(value: 'auto', label: l10n.settingsDjAutoBest),
       for (final c in djCartridges)
         DesktopDropdownOption(
           value: c.cartridgeId.toLowerCase(),
           label: '${c.displayName} DJ',
         ),
-      const DesktopDropdownOption(
+      DesktopDropdownOption(
         value: 'builtin',
-        label: 'wisp DJ (Built-in)',
+        label: l10n.settingsDjBuiltin,
       ),
     ];
     final selectedValue = options.any((o) => o.value == preferredProvider)
@@ -337,8 +343,8 @@ class DesktopPlaybackSection extends StatelessWidget {
       title: 'DJ',
       children: [
         DesktopSettingsActionRow(
-          title: 'DJ provider',
-          subtitle: 'Choose a cartridge DJ override or wisp\'s built-in DJ',
+          title: l10n.settingsDjProviderTitle,
+          subtitle: l10n.settingsDjProviderSubtitle,
           trailing: DesktopDropdownButton<String>(
             value: selectedValue,
             options: options,
@@ -350,9 +356,8 @@ class DesktopPlaybackSection extends StatelessWidget {
           ),
         ),
         DesktopSettingsToggleRow(
-          title: 'Auto-skip DJ voice',
-          subtitle:
-              'Skip spoken DJ commentary while keeping transcripts in DJ chat',
+          title: l10n.settingsAutoSkipDjVoiceTitle,
+          subtitle: l10n.settingsAutoSkipDjDesktopSub,
           value: autoSkipVoice,
           onChanged: (value) async {
             await context
@@ -366,6 +371,165 @@ class DesktopPlaybackSection extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+class _DesktopKeyboardShortcutsGroup extends StatefulWidget {
+  const _DesktopKeyboardShortcutsGroup();
+
+  @override
+  State<_DesktopKeyboardShortcutsGroup> createState() =>
+      _DesktopKeyboardShortcutsGroupState();
+}
+
+class _DesktopKeyboardShortcutsGroupState
+    extends State<_DesktopKeyboardShortcutsGroup> {
+  WispShortcutAction? _capturingAction;
+
+  Future<void> _startCapture(WispShortcutAction action) async {
+    setState(() => _capturingAction = action);
+    final focusNode = FocusNode();
+    KeyShortcutBinding? captured;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        final colors = dialogCtx.colors;
+        return KeyboardListener(
+          focusNode: focusNode,
+          autofocus: true,
+          onKeyEvent: (event) {
+            if (event is! KeyDownEvent) return;
+            final key = event.logicalKey;
+            if (key == LogicalKeyboardKey.escape) {
+              Navigator.of(dialogCtx).pop();
+              return;
+            }
+            if (key == LogicalKeyboardKey.controlLeft ||
+                key == LogicalKeyboardKey.controlRight ||
+                key == LogicalKeyboardKey.shiftLeft ||
+                key == LogicalKeyboardKey.shiftRight ||
+                key == LogicalKeyboardKey.altLeft ||
+                key == LogicalKeyboardKey.altRight ||
+                key == LogicalKeyboardKey.metaLeft ||
+                key == LogicalKeyboardKey.metaRight) {
+              return;
+            }
+            final keyboard = HardwareKeyboard.instance;
+            captured = KeyShortcutBinding(
+              key: key,
+              ctrl: keyboard.isControlPressed || keyboard.isMetaPressed,
+              alt: keyboard.isAltPressed,
+              shift: keyboard.isShiftPressed,
+            );
+            Navigator.of(dialogCtx).pop();
+          },
+          child: AlertDialog(
+            backgroundColor: colors.surfaceElevated,
+            title: Text(
+              dialogCtx.l10n.settingsPressShortcutFor(
+                action.localizedLabel(dialogCtx.l10n),
+              ),
+              style: TextStyle(color: colors.textPrimary, fontSize: 16),
+            ),
+            content: Text(
+              dialogCtx.l10n.settingsPressShortcutHint,
+              style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            ),
+            actions: [
+              GenericTextButton(
+                onPressed: () {
+                  captured = KeyShortcutBinding.parse(action.defaultBinding);
+                  Navigator.of(dialogCtx).pop();
+                },
+                child: Text(dialogCtx.l10n.settingsReset),
+              ),
+              GenericTextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: Text(dialogCtx.l10n.commonCancel),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    focusNode.dispose();
+
+    if (!mounted) return;
+    setState(() => _capturingAction = null);
+    final nextBinding = captured;
+    if (nextBinding == null) return;
+    final displaced = await WispShortcutRegistry.instance.setBinding(
+      action,
+      nextBinding,
+    );
+    if (!mounted) return;
+    final l10n = context.l10n;
+    if (displaced != null) {
+      context.showWarningAlert(
+        l10n.settingsShortcutConflict(
+          action.localizedLabel(l10n),
+          displaced.localizedLabel(l10n),
+        ),
+      );
+    } else {
+      context.showSuccessAlert(
+        l10n.settingsShortcutUpdated(
+          action.localizedLabel(l10n),
+          nextBinding.displayLabel(),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l10n = context.l10n;
+    return ListenableBuilder(
+      listenable: WispShortcutRegistry.instance,
+      builder: (context, _) {
+        final registry = WispShortcutRegistry.instance;
+        return DesktopSettingsGroup(
+          title: l10n.settingsKeyboardShortcutsGroup,
+          children: [
+            if (registry.hasAnyOverrides)
+              DesktopSettingsActionRow(
+                title: l10n.settingsCustomShortcutsActive,
+                subtitle: l10n.settingsCustomShortcutsSubtitle,
+                trailing: GenericOutlinedButton(
+                  onPressed: () async {
+                    await registry.resetAll();
+                    if (context.mounted) {
+                      context.showSuccessAlert(l10n.settingsShortcutsReset);
+                    }
+                  },
+                  child: Text(l10n.settingsResetAll),
+                ),
+              ),
+            for (final action in WispShortcutAction.values)
+              DesktopSettingsActionRow(
+                title: action.localizedLabel(l10n),
+                trailing: GenericOutlinedButton(
+                  onPressed: () => _startCapture(action),
+                  child: Text(
+                    _capturingAction == action
+                        ? l10n.settingsPressKeys
+                        : registry.labelFor(action),
+                    style: TextStyle(
+                      color: registry.hasCustomOverride(action)
+                          ? Theme.of(context).colorScheme.primary
+                          : colors.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

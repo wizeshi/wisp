@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class CartridgeSelectStep extends StatefulWidget {
@@ -62,7 +63,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Modular Cartridges',
+            context.l10n.cartridgesTitle,
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,
@@ -72,7 +73,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Select official cartridges for metadata, audio streaming, synchronized lyrics, and accounts. Dependencies are selected automatically.',
+            context.l10n.cartridgesSubtitle,
             style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
           ),
           const SizedBox(height: 10),
@@ -95,7 +96,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Cartridges execute JavaScript code inside wisp. Only install cartridges from trusted authors.',
+                    context.l10n.cartridgesTrustBanner,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: colors.textSecondary,
@@ -115,7 +116,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                     CircularProgressIndicator(color: primary),
                     const SizedBox(height: 14),
                     Text(
-                      'Fetching cartridge catalog...',
+                      context.l10n.cartridgesFetching,
                       style: TextStyle(
                         fontSize: 13,
                         color: colors.textSecondary,
@@ -145,7 +146,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Could not load cartridges',
+                        context.l10n.cartridgesLoadFailed,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -155,7 +156,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                       const SizedBox(height: 6),
                       Text(
                         widget.errorMessage ??
-                            'No cartridges were found. You can retry or continue and install cartridges later in the Marketplace.',
+                            context.l10n.cartridgesEmptyFallback,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12.5,
@@ -166,7 +167,7 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                       OutlinedButton.icon(
                         onPressed: widget.onRetry,
                         icon: const Icon(Icons.refresh_rounded, size: 17),
-                        label: const Text('Retry'),
+                        label: Text(context.l10n.commonRetry),
                       ),
                     ],
                   ),
@@ -182,9 +183,23 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                     child: Row(
                       spacing: 6,
                       children: [
-                        for (final (key, label) in _filters)
+                        for (final (key, _) in _filters)
                           ChoiceChip(
-                            label: Text(label),
+                            label: Text(
+                              switch (key) {
+                                'all' => context.l10n.cartridgesFilterAll,
+                                'metadata' =>
+                                  context.l10n.cartridgesFilterMetadata,
+                                'audio' => context.l10n.cartridgesFilterAudio,
+                                'lyrics' => context.l10n.cartridgesFilterLyrics,
+                                'auth' => context.l10n.cartridgesFilterAuth,
+                                'scrobbling' =>
+                                  context.l10n.cartridgesFilterScrobbling,
+                                'handoff' =>
+                                  context.l10n.cartridgesFilterHandoff,
+                                _ => key,
+                              },
+                            ),
                             selected: _selectedFilter == key,
                             onSelected: (_) =>
                                 setState(() => _selectedFilter = key),
@@ -213,7 +228,10 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '$selectedCount/${widget.cartridges.length} selected',
+                  context.l10n.cartridgesSelectedCount(
+                    selectedCount,
+                    widget.cartridges.length,
+                  ),
                   style: TextStyle(
                     fontSize: 11.5,
                     color: colors.textMuted,
@@ -235,8 +253,8 @@ class _CartridgeSelectStepState extends State<CartridgeSelectStep> {
                   ),
                   child: Text(
                     selectedCount == widget.cartridges.length
-                        ? 'Deselect All'
-                        : 'Select All',
+                        ? context.l10n.commonDeselectAll
+                        : context.l10n.commonSelectAll,
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -382,7 +400,7 @@ class _CartridgeCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
-                            'Installed',
+                            context.l10n.commonInstalled,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,

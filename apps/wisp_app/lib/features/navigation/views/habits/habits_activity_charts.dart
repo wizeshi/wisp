@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/habits/models/habits_analytics.dart';
 
@@ -16,16 +17,25 @@ class HabitsActivityCharts extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 760;
+        final l10n = context.l10n;
         final weekdayCard = _BarChartCard(
-          title: 'By Day of Week',
-          subtitle: 'Completed plays across weekdays',
+          title: l10n.habitsByWeekdayTitle,
+          subtitle: l10n.habitsByWeekdaySub,
           values: analytics.playsByWeekday,
-          labels: const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          labels: [
+            l10n.habitsWeekdayMon,
+            l10n.habitsWeekdayTue,
+            l10n.habitsWeekdayWed,
+            l10n.habitsWeekdayThu,
+            l10n.habitsWeekdayFri,
+            l10n.habitsWeekdaySat,
+            l10n.habitsWeekdaySun,
+          ],
           showAllLabels: true,
         );
         final hourCard = _BarChartCard(
-          title: 'By Time of Day',
-          subtitle: 'Local hour distribution',
+          title: l10n.habitsByHourTitle,
+          subtitle: l10n.habitsByHourSub,
           values: analytics.playsByHour,
           labels: List.generate(24, (h) => h.toString().padLeft(2, '0')),
           showAllLabels: false,

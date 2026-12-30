@@ -7,12 +7,17 @@ import 'dart:io' show Platform;
 import 'package:window_manager/window_manager.dart';
 import 'package:provider/provider.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/navigation/router/app_routes.dart';
+import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
+import 'package:wisp/features/social/widgets/whats_new_sheet.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -152,6 +157,9 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     final debugModeEnabled = context.select<PreferencesProvider, bool>(
       (prefs) => prefs.debugModeEnabled,
     );
+    final supportsSocial = context.select<MetadataManager, bool>(
+      (m) => m.hasCapability(MetadataCapability.userSocial),
+    );
 
     return Container(
       height: 32,
@@ -165,18 +173,19 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
         builder: (context, constraints) {
           final isMac = Platform.isMacOS;
           final leadingReserved = isMac ? 84.0 : 204.0;
+          final socialExtra = supportsSocial ? 64.0 : 0.0;
           final trailingReserved = isMac
-              ? (debugModeEnabled ? 268.0 : 236.0)
-              : (debugModeEnabled ? 288.0 : 256.0);
+              ? (debugModeEnabled ? 204.0 : 172.0) + socialExtra
+              : (debugModeEnabled ? 224.0 : 192.0) + socialExtra;
+          const sideClusterWidth = 64.0; // [DJ (24) + gap (8)] + [gap (8) + Habits (24)]
+          const maxCenterWidth = 400.0 + sideClusterWidth;
           final barWidth = constraints.maxWidth;
           final canCenterGlobally =
-              (barWidth - 400.0) / 2.0 >=
+              (barWidth - maxCenterWidth) / 2.0 >=
               math.max(leadingReserved, trailingReserved) + 12.0;
           final responsivePillWidth =
-              (barWidth - leadingReserved - trailingReserved - 16.0).clamp(
-                120.0,
-                400.0,
-              );
+              (barWidth - leadingReserved - trailingReserved - sideClusterWidth - 16.0)
+                  .clamp(120.0, 400.0);
           final searchWidget = _TitleBarSearchHistory(
             controller: searchController,
             focusNode: searchFocusNode,
@@ -187,6 +196,16 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
             selectedSource: selectedSource,
             onSourceChanged: onSourceChanged,
             pillWidth: canCenterGlobally ? 400.0 : responsivePillWidth,
+          );
+          final centerCluster = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildDJButton(context),
+              const SizedBox(width: 8),
+              searchWidget,
+              const SizedBox(width: 8),
+              _buildHabitsButton(context),
+            ],
           );
           final navButtons = ValueListenableBuilder<Route<dynamic>?>(
             valueListenable: NavigationHistory.instance.currentRoute,
@@ -214,14 +233,14 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
 
               if (canCenterGlobally)
-                Center(child: searchWidget)
+                Center(child: centerCluster)
               else
                 Positioned(
                   left: leadingReserved + 8.0,
                   right: trailingReserved + 8.0,
                   top: 0,
                   bottom: 0,
-                  child: Center(child: searchWidget),
+                  child: Center(child: centerCluster),
                 ),
 
               Positioned(
@@ -231,15 +250,21 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (supportsSocial) ...[
+                      Tooltip(
+                        message: context.l10n.socialWhatsNew,
+                        child: _buildActionButton(
+                          context,
+                          Icons.notifications_none_rounded,
+                          () => WhatsNewSheet.show(context),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFriendsActivityButton(context),
+                      const SizedBox(width: 8),
+                    ],
+
                     _buildNotificationButton(context),
-
-                    const SizedBox(width: 8),
-
-                    _buildHabitsButton(context),
-
-                    const SizedBox(width: 8),
-
-                    _buildDJButton(context),
 
                     if (debugModeEnabled) ...[
                       const SizedBox(width: 8),
@@ -292,9 +317,34 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
+  Widget _buildFriendsActivityButton(BuildContext context) {
+    final isActive = context.select<NavigationState, bool>(
+      (s) =>
+          s.rightSidebarVisible &&
+          s.rightSidebarContent == RightSidebarContent.friendsActivity,
+    );
+    return Tooltip(
+      message: context.l10n.socialFriendsActivity,
+      child: GenericIconButton(
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+        icon: Icon(
+          Icons.group_outlined,
+          color: isActive
+              ? Theme.of(context).colorScheme.primary
+              : context.colors.textSecondary,
+          size: 16,
+        ),
+        onPressed: () {
+          context.read<NavigationState>().toggleFriendsActivitySidebar();
+        },
+      ),
+    );
+  }
+
   Widget _buildHabitsButton(BuildContext context) {
     return Tooltip(
-      message: 'Listening Habits',
+      message: context.l10n.titleBarListeningHabits,
       child: _buildActionButton(context, Icons.insights_rounded, () {
         AppNavigation.instance.openHabits(context);
       }),
@@ -311,7 +361,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
         final isOnDJRoute = route?.settings.name == AppRoutes.dj;
         final isActive = isOnDJRoute || isDJMode;
         return Tooltip(
-          message: 'DJ',
+          message: context.l10n.titleBarDj,
           child: GenericIconButton(
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 24, height: 24),
@@ -528,13 +578,15 @@ class _TitleBarWindowControlsState extends State<_TitleBarWindowControls>
       children: [
         _TitleBarWindowButton(
           icon: Icons.minimize,
-          tooltip: 'Minimize',
+          tooltip: context.l10n.titleBarMinimize,
           onPressed: () => unawaited(windowManager.minimize()),
         ),
         _TitleBarWindowButton(
           icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
           iconSize: _isMaximized ? 14 : 16,
-          tooltip: _isMaximized ? 'Restore' : 'Maximize',
+          tooltip: _isMaximized
+              ? context.l10n.titleBarRestore
+              : context.l10n.titleBarMaximize,
           onPressed: () async {
             final isMaximized = await windowManager.isMaximized();
             if (isMaximized) {
@@ -546,7 +598,7 @@ class _TitleBarWindowControlsState extends State<_TitleBarWindowControls>
         ),
         _TitleBarWindowButton(
           icon: Icons.close,
-          tooltip: 'Close',
+          tooltip: context.l10n.commonClose,
           isClose: true,
           onPressed: () => unawaited(windowManager.close()),
         ),
@@ -789,7 +841,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Search songs, albums, artists...',
+              context.l10n.titleBarSearchPlaceholder,
               style: TextStyle(
                 color: colors.textMuted,
                 fontSize: 12,
@@ -832,7 +884,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
               decoration: InputDecoration(
                 isCollapsed: true,
                 contentPadding: const EdgeInsets.only(bottom: 2),
-                hintText: 'Search songs, albums, artists...',
+                hintText: context.l10n.titleBarSearchPlaceholder,
                 hintStyle: TextStyle(
                   color: colors.textMuted,
                   fontSize: 12,
@@ -976,7 +1028,7 @@ class _TitleBarHistoryDropdown extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Recent searches',
+                          context.l10n.titleBarRecentSearches,
                           style: TextStyle(
                             color: colors.textMuted,
                             fontSize: 11,
@@ -994,7 +1046,7 @@ class _TitleBarHistoryDropdown extends StatelessWidget {
                           horizontal: 6,
                           vertical: 2,
                         ),
-                        child: const Text('Clear all'),
+                        child: Text(context.l10n.commonClearAll),
                       ),
                     ],
                   ),
@@ -1106,7 +1158,7 @@ class _NotificationDropdown extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Notifications',
+                        context.l10n.titleBarNotifications,
                         style: (textTheme.titleSmall ?? const TextStyle())
                             .copyWith(
                               color: colors.textPrimary,
@@ -1120,7 +1172,7 @@ class _NotificationDropdown extends StatelessWidget {
                       foregroundColor: colors.textSecondary,
                       textStyle: (textTheme.labelSmall ?? const TextStyle())
                           .copyWith(fontSize: 11),
-                      child: const Text('Clear'),
+                      child: Text(context.l10n.commonClear),
                     ),
                   ],
                 ),
@@ -1132,7 +1184,7 @@ class _NotificationDropdown extends StatelessWidget {
                     ? Padding(
                         padding: const EdgeInsets.all(16),
                         child: Text(
-                          'No notifications',
+                          context.l10n.titleBarNoNotifications,
                           style: (textTheme.bodySmall ?? const TextStyle())
                               .copyWith(color: colors.textMuted),
                         ),
@@ -1210,7 +1262,7 @@ class _NotificationDropdown extends StatelessWidget {
                                       if (item.isComplete) ...[
                                         const SizedBox(height: 6),
                                         Text(
-                                          'Completed',
+                                          context.l10n.titleBarCompleted,
                                           style:
                                               (textTheme.labelSmall ??
                                                       const TextStyle())

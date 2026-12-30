@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:ui';
+import 'package:wisp/core/l10n/l10n.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -54,7 +55,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
     if (currentTrack == null) {
       return Center(
         child: Text(
-          'No track playing',
+          context.l10n.playerNoTrackPlaying,
           style: TextStyle(color: Colors.grey[400], fontSize: 16),
         ),
       );
@@ -74,7 +75,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                'Open the episode view to read its transcript.',
+                context.l10n.lyricsOpenEpisodeTranscript,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.8),
@@ -106,7 +107,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
               Text(
                 hasTranscript
                     ? transcript
-                    : 'Lyrics are unavailable during DJ commentary',
+                    : context.l10n.lyricsUnavailableDj,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: hasTranscript ? Colors.grey[300] : Colors.grey[400],
@@ -117,7 +118,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
               const SizedBox(height: 20),
               GenericFilledButton.icon(
                 icon: const Icon(Symbols.skip_next, size: 18),
-                label: const Text('Skip speech'),
+                label: Text(context.l10n.playerSkipSpeech),
                 onPressed: () => unawaited(player.skipDJSpeech()),
               ),
             ],
@@ -210,7 +211,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
         child: Text(
           noCartridges
               ? 'No lyrics cartridges available.\nAdd some in the settings!'
-              : 'No lyrics found',
+              : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
         ),
@@ -224,7 +225,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
         child: Text(
           noCartridges
               ? 'No lyrics cartridges available.\nAdd some in the settings!'
-              : 'No lyrics found',
+              : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
         ),

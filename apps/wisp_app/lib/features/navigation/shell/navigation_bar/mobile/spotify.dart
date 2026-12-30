@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 class WispMobileSpotifyNavBar extends StatelessWidget {
@@ -17,21 +18,22 @@ class WispMobileSpotifyNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = context.tokens;
+    final l10n = context.l10n;
     final destinations = [
       NavigationDestination(
         icon: const Icon(Icons.home_outlined),
         selectedIcon: Icon(tokens.homeIcon, color: colorScheme.primary),
-        label: 'Home',
+        label: l10n.navHome,
       ),
       NavigationDestination(
         icon: const Icon(Icons.search_outlined),
         selectedIcon: Icon(tokens.searchIcon, color: colorScheme.primary),
-        label: 'Search',
+        label: l10n.navSearch,
       ),
       NavigationDestination(
         icon: const Icon(Icons.library_music_outlined),
         selectedIcon: Icon(tokens.libraryIcon, color: colorScheme.primary),
-        label: 'Library',
+        label: l10n.navLibrary,
       ),
     ];
     final safeIndex = selectedIndex.clamp(0, destinations.length - 1);

@@ -1181,6 +1181,523 @@ class JsMetadataSource extends MetadataCartridge {
   }
 
   @override
+  Future<void> movePlaylistItems(
+    String playlistId,
+    List<String> uids,
+    PlaylistMovePosition position,
+  ) async {
+    await _invoke('movePlaylistItems', [
+      _cleanId(playlistId),
+      uids,
+      position.toJson(),
+    ]);
+  }
+
+  @override
+  Future<void> savePlaylist(String playlistId) async {
+    await _invoke('savePlaylist', [_cleanId(playlistId)]);
+  }
+
+  @override
+  Future<void> unsavePlaylist(String playlistId) async {
+    await _invoke('unsavePlaylist', [_cleanId(playlistId)]);
+  }
+
+  @override
+  Future<void> setPlaylistPublic(String playlistId, bool isPublic) async {
+    try {
+      await _invoke('setPlaylistPublic', [_cleanId(playlistId), isPublic]);
+    } catch (_) {
+      await updatePlaylistDetails(playlistId, isPublic: isPublic);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entity Permissions API
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>?> _invokeEntityPermissions(
+    String type,
+    String methodName,
+    String id,
+    Map<String, dynamic> context,
+  ) async {
+    final cleanId = _cleanId(id);
+    try {
+      final res = await _invoke('getEntityPermissions', [
+        type,
+        cleanId,
+        context,
+      ]);
+      if (res is Map) {
+        return res.cast<String, dynamic>();
+      }
+    } catch (_) {}
+    try {
+      final res = await _invoke(methodName, [cleanId, context]);
+      if (res is Map) {
+        return res.cast<String, dynamic>();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<PlaylistPermissions> playlistPermissions(
+    String playlistId, {
+    GenericPlaylist? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'playlist',
+      'playlistPermissions',
+      playlistId,
+      {
+        'in_library': inLibrary,
+        'is_pinned': context?.isPinned ?? isPinned,
+        if (context != null) ...{
+          'owner_id': context.author.id,
+          'owner_name': context.author.displayName,
+          if (context.isPublic != null) 'is_public': context.isPublic,
+        },
+      },
+    );
+    if (map != null) {
+      return PlaylistPermissions.fromJson(map);
+    }
+    return super.playlistPermissions(
+      playlistId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+  }
+
+  @override
+  Future<AlbumPermissions> albumPermissions(
+    String albumId, {
+    GenericAlbum? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'album',
+      'albumPermissions',
+      albumId,
+      {
+        'in_library': inLibrary,
+        'is_pinned': context?.isPinned ?? isPinned,
+      },
+    );
+    if (map != null) {
+      return AlbumPermissions.fromJson(map);
+    }
+    return super.albumPermissions(
+      albumId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+  }
+
+  @override
+  Future<ArtistPermissions> artistPermissions(
+    String artistId, {
+    GenericSimpleArtist? context,
+    bool isFollowing = false,
+    bool isPinned = false,
+    bool isBlocked = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'artist',
+      'artistPermissions',
+      artistId,
+      {
+        'is_following': isFollowing,
+        'is_pinned': context?.isPinned ?? isPinned,
+        'is_blocked': isBlocked,
+      },
+    );
+    if (map != null) {
+      return ArtistPermissions.fromJson(map);
+    }
+    return super.artistPermissions(
+      artistId,
+      context: context,
+      isFollowing: isFollowing,
+      isPinned: isPinned,
+      isBlocked: isBlocked,
+    );
+  }
+
+  @override
+  Future<UserPermissions> userPermissions(
+    String userId, {
+    GenericUser? context,
+    bool isFollowing = false,
+    bool isBlocked = false,
+    bool? isActivityHidden,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'user',
+      'userPermissions',
+      userId,
+      {
+        'is_following': isFollowing,
+        'is_blocked': isBlocked,
+        'is_activity_hidden': ?isActivityHidden,
+        if (context != null) 'display_name': context.displayName,
+      },
+    );
+    if (map != null) {
+      return UserPermissions.fromJson(map);
+    }
+    return super.userPermissions(
+      userId,
+      context: context,
+      isFollowing: isFollowing,
+      isBlocked: isBlocked,
+      isActivityHidden: isActivityHidden,
+    );
+  }
+
+  @override
+  Future<TrackPermissions> trackPermissions(
+    String trackId, {
+    GenericSong? context,
+    String? playlistId,
+    bool? isExcludedFromTaste,
+    bool canRemoveFromPlaylist = false,
+    bool canReorderInPlaylist = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'track',
+      'trackPermissions',
+      trackId,
+      {
+        'is_liked': isTrackLiked(trackId),
+        if (playlistId != null) 'playlist_id': _cleanId(playlistId),
+        'is_excluded_from_taste': ?isExcludedFromTaste,
+        'can_remove_from_playlist': canRemoveFromPlaylist,
+        'can_reorder_in_playlist': canReorderInPlaylist,
+        'is_narration': context?.isNarration ?? false,
+      },
+    );
+    if (map != null) {
+      return TrackPermissions.fromJson(map);
+    }
+    return super.trackPermissions(
+      trackId,
+      context: context,
+      playlistId: playlistId,
+      isExcludedFromTaste: isExcludedFromTaste,
+      canRemoveFromPlaylist: canRemoveFromPlaylist,
+      canReorderInPlaylist: canReorderInPlaylist,
+    );
+  }
+
+  @override
+  Future<ShowPermissions> showPermissions(
+    String showId, {
+    GenericShow? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'show',
+      'showPermissions',
+      showId,
+      {
+        'in_library': inLibrary,
+        'is_pinned': context?.isPinned ?? isPinned,
+      },
+    );
+    if (map != null) {
+      return ShowPermissions.fromJson(map);
+    }
+    return super.showPermissions(
+      showId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+  }
+
+  @override
+  Future<EpisodePermissions> episodePermissions(
+    String episodeId, {
+    GenericEpisode? context,
+    bool inLibrary = false,
+    bool isFinished = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'episode',
+      'episodePermissions',
+      episodeId,
+      {
+        'in_library': inLibrary,
+        'is_finished': context?.finished ?? isFinished,
+        'is_video_only': context?.isVideoOnly ?? false,
+      },
+    );
+    if (map != null) {
+      return EpisodePermissions.fromJson(map);
+    }
+    return super.episodePermissions(
+      episodeId,
+      context: context,
+      inLibrary: inLibrary,
+      isFinished: isFinished,
+    );
+  }
+
+  @override
+  Future<FolderPermissions> folderPermissions(
+    String folderId, {
+    bool isRemote = false,
+    bool isPinned = false,
+  }) async {
+    final map = await _invokeEntityPermissions(
+      'folder',
+      'folderPermissions',
+      folderId,
+      {
+        'is_remote': isRemote,
+        'is_pinned': isPinned,
+      },
+    );
+    if (map != null) {
+      return FolderPermissions.fromJson(map);
+    }
+    return super.folderPermissions(
+      folderId,
+      isRemote: isRemote,
+      isPinned: isPinned,
+    );
+  }
+
+  @override
+  Future<Set<String>> getEditablePlaylistIds() async {
+    try {
+      final res = await _invoke('getEditablePlaylistIds');
+      if (res is List) {
+        return res
+            .map((e) => _cleanId(e.toString()))
+            .where((id) => id.isNotEmpty)
+            .toSet();
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Remote Folders, Social, Credits, Taste, Radio & Discovery
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<void> followUser(String userId) async {
+    await _invoke('followUser', [_cleanId(userId)]);
+  }
+
+  @override
+  Future<void> unfollowUser(String userId) async {
+    await _invoke('unfollowUser', [_cleanId(userId)]);
+  }
+
+  @override
+  Future<void> editUserProfile({String? displayName}) async {
+    await _invoke('editUserProfile', [
+      {'displayName': ?displayName},
+    ]);
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      _cachedUserDisplayName = displayName.trim();
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> blockUser(String userId) async {
+    await _invoke('blockUser', [_cleanId(userId)]);
+  }
+
+  @override
+  Future<void> unblockUser(String userId) async {
+    await _invoke('unblockUser', [_cleanId(userId)]);
+  }
+
+  @override
+  Future<void> setUserActivityHidden(String userId, bool hidden) async {
+    await _invoke('setUserActivityHidden', [_cleanId(userId), hidden]);
+  }
+
+  @override
+  Future<String> createFolder({
+    required String name,
+    RootlistPosition position = const RootlistPosition.top(),
+  }) async {
+    final res = await _invoke('createFolder', [
+      {'name': name, 'position': position.toJson()},
+    ]);
+    return res?.toString() ?? '';
+  }
+
+  @override
+  Future<void> renameFolder(String folderId, String newName) async {
+    await _invoke('renameFolder', [folderId, newName]);
+  }
+
+  @override
+  Future<void> deleteFolder(String folderId) async {
+    await _invoke('deleteFolder', [folderId]);
+  }
+
+  @override
+  Future<void> moveInRootlist(
+    List<String> uris,
+    RootlistPosition position,
+  ) async {
+    await _invoke('moveInRootlist', [uris, position.toJson()]);
+  }
+
+  @override
+  Future<Set<String>> getIgnoredTrackIds() async {
+    try {
+      final res = await _invoke('getIgnoredTrackIds');
+      if (res is List) {
+        return res
+            .map((e) => _cleanId(e.toString()))
+            .where((id) => id.isNotEmpty)
+            .toSet();
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  @override
+  Future<void> setTrackExcludedFromTaste(String trackId, bool excluded) async {
+    await _invoke('setTrackExcludedFromTaste', [_cleanId(trackId), excluded]);
+  }
+
+  @override
+  Future<TrackCredits?> getTrackCredits(String trackId) async {
+    try {
+      final res = await _invoke('getTrackCredits', [_cleanId(trackId)]);
+      if (res is Map) {
+        return TrackCredits.fromJson(res.cast<String, dynamic>());
+      }
+    } catch (e) {
+      logger.w('[JsMetadataSource/$cartridgeId] getTrackCredits failed: $e');
+    }
+    return null;
+  }
+
+  @override
+  Future<String?> getRadioPlaylistId({
+    required String type,
+    required String id,
+  }) async {
+    try {
+      final res = await _invoke('getRadioPlaylistId', [type, _cleanId(id)]);
+      if (res is String && res.trim().isNotEmpty) {
+        return _cleanId(res.trim());
+      }
+    } catch (e) {
+      logger.w('[JsMetadataSource/$cartridgeId] getRadioPlaylistId failed: $e');
+    }
+    return null;
+  }
+
+  @override
+  Future<List<FriendActivityItem>> getFriendsActivity() async {
+    try {
+      final res = await _invoke('getFriendsActivity');
+      if (res is List) {
+        return res
+            .whereType<Map>()
+            .map((m) => FriendActivityItem.fromJson(m.cast<String, dynamic>()))
+            .toList();
+      }
+    } catch (e) {
+      logger.w('[JsMetadataSource/$cartridgeId] getFriendsActivity failed: $e');
+    }
+    return const [];
+  }
+
+  @override
+  Future<List<WhatsNewItem>> getWhatsNewFeed({int limit = 20}) async {
+    try {
+      final res = await _invoke('getWhatsNewFeed', [
+        {'limit': limit},
+      ]);
+      if (res is List) {
+        return res
+            .whereType<Map>()
+            .map((m) => WhatsNewItem.fromJson(m.cast<String, dynamic>()))
+            .toList();
+      }
+    } catch (e) {
+      logger.w('[JsMetadataSource/$cartridgeId] getWhatsNewFeed failed: $e');
+    }
+    return const [];
+  }
+
+  @override
+  Future<void> markWhatsNewSeen({List<String>? itemIds}) async {
+    try {
+      await _invoke('markWhatsNewSeen', [
+        {'itemIds': ?itemIds},
+      ]);
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<RecentSearchItem>> getRecentSearches({int limit = 20}) async {
+    try {
+      final res = await _invoke('getRecentSearches', [
+        {'limit': limit},
+      ]);
+      if (res is List) {
+        return res
+            .whereType<Map>()
+            .map((m) => RecentSearchItem.fromJson(m.cast<String, dynamic>()))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  @override
+  Future<void> saveRecentSearch(RecentSearchItem item) async {
+    try {
+      await _invoke('saveRecentSearch', [item.toJson()]);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> removeRecentSearch(RecentSearchItem item) async {
+    try {
+      await _invoke('removeRecentSearch', [item.toJson()]);
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<RecentSearchItem>> getSearchSuggestions(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    try {
+      final res = await _invoke('getSearchSuggestions', [trimmed]);
+      if (res is List) {
+        return res
+            .whereType<Map>()
+            .map((m) => RecentSearchItem.fromJson(m.cast<String, dynamic>()))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  @override
   Future<List<PlaylistItem>?> getSimilarTracks(String trackId) async {
     try {
       final res = await _invoke('getSimilarTracks', [trackId]);

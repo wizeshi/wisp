@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
@@ -261,7 +262,7 @@ class _SpecialCardState extends State<SpecialCard> {
 
     switch (item) {
       case final GenericAlbum album:
-        kindLabel = 'ALBUM';
+        kindLabel = context.l10n.commonAlbum.toUpperCase();
         title = album.title;
         subtitle = album.artists.map((artist) => artist.name).join(', ');
         artwork = ArtworkThumbnail(
@@ -269,10 +270,10 @@ class _SpecialCardState extends State<SpecialCard> {
           size: ArtworkSize.large,
           borderRadius: tokens.artworkRadius,
           fallbackIcon: Icons.album,
-          semanticLabel: 'Artwork for ${album.title}',
+          semanticLabel: context.l10n.commonArtworkFor(album.title),
         );
       case final GenericPlaylist playlist:
-        kindLabel = 'PLAYLIST';
+        kindLabel = context.l10n.commonPlaylist.toUpperCase();
         title = playlist.title;
         subtitle = playlistSubtitle(playlist);
         final isLiked =
@@ -288,18 +289,18 @@ class _SpecialCardState extends State<SpecialCard> {
                 size: ArtworkSize.large,
                 borderRadius: tokens.artworkRadius,
                 fallbackIcon: Icons.playlist_play,
-                semanticLabel: 'Artwork for ${playlist.title}',
+                semanticLabel: context.l10n.commonArtworkFor(playlist.title),
               );
       case final GenericSimpleArtist artist:
-        kindLabel = 'ARTIST';
+        kindLabel = context.l10n.commonArtist.toUpperCase();
         title = artist.name;
-        subtitle = 'Artist';
+        subtitle = context.l10n.commonArtist;
         artwork = ArtworkThumbnail(
           source: ArtworkSource.fromUrl(artist.thumbnailUrl),
           size: ArtworkSize.large,
           shape: ArtworkShape.circle,
           fallbackIcon: Icons.person,
-          semanticLabel: 'Photo of ${artist.name}',
+          semanticLabel: context.l10n.commonPhotoOf(artist.name),
         );
       default:
         return const SizedBox.shrink();
@@ -419,7 +420,11 @@ class _SpecialCardState extends State<SpecialCard> {
                                       : tokens.playIcon,
                                   size: widget.compact ? 16 : 18,
                                 ),
-                                label: Text(isPlaying ? 'Pause' : 'Play'),
+                                label: Text(
+                                  isPlaying
+                                      ? context.l10n.commonPause
+                                      : context.l10n.commonPlay,
+                                ),
                                 padding: EdgeInsets.symmetric(
                                   horizontal: widget.compact ? 12 : 16,
                                   vertical: widget.compact ? 6 : 8,

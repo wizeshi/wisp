@@ -3,6 +3,7 @@
 import 'dart:async' show Timer, unawaited;
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 
 class InlineDelayEditor extends StatefulWidget {
@@ -10,6 +11,7 @@ class InlineDelayEditor extends StatefulWidget {
   final String trackId;
   final bool visible;
   final bool liquidGlass;
+  final bool showLabel;
 
   const InlineDelayEditor({
     super.key,
@@ -17,6 +19,7 @@ class InlineDelayEditor extends StatefulWidget {
     required this.trackId,
     required this.visible,
     this.liquidGlass = false,
+    this.showLabel = true,
   });
 
   @override
@@ -117,81 +120,98 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final editor = Container(
-      decoration: widget.liquidGlass ? null : BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white12),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Delay:',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
+    final inputField = IntrinsicWidth(
+      child: ConstrainedBox(
+        constraints: widget.showLabel
+            ? const BoxConstraints(minWidth: 44, maxWidth: 120)
+            : const BoxConstraints(minWidth: 48, maxWidth: 88),
+        child: TextField(
+          controller: _controller,
+          focusNode: _focusNode,
+          textAlign: widget.showLabel ? TextAlign.right : TextAlign.center,
+          onChanged: (_) {
+            _isDirty = true;
+            _debounceTimer?.cancel();
+            _debounceTimer = Timer(
+              const Duration(milliseconds: 350),
+              () => unawaited(_commit()),
+            );
+          },
+          onSubmitted: (_) {
+            if (_isDirty) {
+              unawaited(_commit(formatText: true));
+            } else {
+              _syncControllerFromCache();
+            }
+          },
+          onEditingComplete: () {
+            if (_isDirty) {
+              unawaited(_commit(formatText: true));
+            } else {
+              _syncControllerFromCache();
+            }
+          },
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          keyboardType: const TextInputType.numberWithOptions(
+            decimal: true,
+            signed: true,
           ),
-          const SizedBox(width: 6),
-          IntrinsicWidth(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44, maxWidth: 120),
-              child: SizedBox(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  textAlign: TextAlign.right,
-                  onChanged: (_) {
-                    _isDirty = true;
-                    _debounceTimer?.cancel();
-                    _debounceTimer = Timer(
-                      const Duration(milliseconds: 350),
-                      () => unawaited(_commit()),
-                    );
-                  },
-                  onSubmitted: (_) {
-                    if (_isDirty) {
-                      unawaited(_commit(formatText: true));
-                    } else {
-                      _syncControllerFromCache();
-                    }
-                  },
-                  onEditingComplete: () {
-                    if (_isDirty) {
-                      unawaited(_commit(formatText: true));
-                    } else {
-                      _syncControllerFromCache();
-                    }
-                  },
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                      borderSide: BorderSide.none,
-                    ),
-                    filled: true,
-                    fillColor: Colors.white10,
-                  ),
-                ),
-              ),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 6,
             ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(widget.showLabel ? 6 : 10),
+              borderSide: BorderSide.none,
+            ),
+            filled: widget.showLabel,
+            fillColor: widget.showLabel ? Colors.white10 : null,
           ),
-        ],
+        ),
       ),
     );
+
+    final delayTooltip = context.l10n.lyricsDelayPrefix.replaceFirst(
+      RegExp(r':\s*$'),
+      '',
+    );
+
+    final editor = Container(
+      decoration: widget.liquidGlass
+          ? null
+          : BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(widget.showLabel ? 8 : 10),
+              border: Border.all(color: Colors.white12),
+            ),
+      padding: widget.showLabel
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+          : EdgeInsets.zero,
+      child: widget.showLabel
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  context.l10n.lyricsDelayPrefix,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(width: 6),
+                inputField,
+              ],
+            )
+          : Tooltip(
+              message: delayTooltip,
+              child: inputField,
+            ),
+    );
+    final cornerRadius = widget.showLabel ? 8.0 : 10.0;
     final surface = widget.liquidGlass
         ? LiquidGlassLens(
             style: LiquidGlassStyle(
               shape: LiquidGlassShape.continuousRoundedRectangle(
-                cornerRadius: 8,
+                cornerRadius: cornerRadius,
               ),
               blur: 16,
             ),
@@ -200,7 +220,7 @@ class _InlineDelayEditorState extends State<InlineDelayEditor> {
         : DecoratedBox(
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(cornerRadius),
             ),
             child: editor,
           );

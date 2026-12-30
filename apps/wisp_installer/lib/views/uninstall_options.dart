@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class UninstallOptionsStep extends StatelessWidget {
@@ -24,11 +25,11 @@ class UninstallOptionsStep extends StatelessWidget {
     final colors = context.installerColors;
     final scopeLabel = Platform.isMacOS
         ? (existing.scope == WindowsInstallScope.allUsers
-            ? 'All Users (/Applications)'
-            : 'Current User (~/Applications)')
+            ? context.l10n.componentsScopeAllUsersMac
+            : '${context.l10n.componentsScopeCurrentUser} (~/Applications)')
         : (existing.scope == WindowsInstallScope.allUsers
-            ? 'All Users (requires admin)'
-            : 'Current User');
+            ? context.l10n.uninstallScopeAllUsersAdmin
+            : context.l10n.componentsScopeCurrentUser);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(26, 20, 26, 8),
@@ -36,7 +37,7 @@ class UninstallOptionsStep extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Uninstall wisp',
+            context.l10n.shellUninstallWisp,
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,
@@ -46,7 +47,7 @@ class UninstallOptionsStep extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Review what will be removed from your system before uninstalling.',
+            context.l10n.uninstallSubtitle,
             style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
           ),
           const SizedBox(height: 18),
@@ -61,10 +62,19 @@ class UninstallOptionsStep extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
-                _InfoRow(label: 'Location', value: existing.installDirectory),
+                _InfoRow(
+                  label: context.l10n.uninstallLocationLabel,
+                  value: existing.installDirectory,
+                ),
                 if (existing.version != null)
-                  _InfoRow(label: 'Version', value: existing.version!),
-                _InfoRow(label: 'Install scope', value: scopeLabel),
+                  _InfoRow(
+                    label: context.l10n.uninstallVersionLabel,
+                    value: existing.version!,
+                  ),
+                _InfoRow(
+                  label: context.l10n.componentsScopeLabel,
+                  value: scopeLabel,
+                ),
               ],
             ),
           ),
@@ -89,7 +99,7 @@ class UninstallOptionsStep extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'wisp is currently running and will be closed before uninstalling.',
+                      context.l10n.uninstallRunningWarning,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: colors.textPrimary,
@@ -132,7 +142,7 @@ class UninstallOptionsStep extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Also remove user data, runtimes, and cartridges',
+                          context.l10n.uninstallRemoveDataTitle,
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
@@ -141,7 +151,7 @@ class UninstallOptionsStep extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Deletes cached songs, preferences, installed cartridges, Java 21 runtime, NewPipe, InnerTubeX, and YT-DLP. Leave unchecked if you plan to reinstall later.',
+                          context.l10n.uninstallRemoveDataDesc,
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.textSecondary,

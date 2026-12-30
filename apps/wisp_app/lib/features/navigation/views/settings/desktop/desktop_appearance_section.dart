@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
@@ -20,17 +21,18 @@ class DesktopAppearanceSection extends StatelessWidget {
   const DesktopAppearanceSection({super.key});
 
   String _backgroundWidgetsSummary({
+    required AppLocalizations l10n,
     required int count,
     required int total,
     required BackgroundWidgetBehavior behavior,
     required int fps,
   }) {
-    if (count == 0) return 'No widgets affected when unfocused';
+    if (count == 0) return l10n.settingsBgWidgetsNone;
     final action = behavior == BackgroundWidgetBehavior.throttle
-        ? 'throttled to $fps FPS'
-        : 'paused';
-    if (count == total) return 'All $total widgets $action when unfocused';
-    return '$count of $total $action when unfocused';
+        ? l10n.settingsBgActionThrottled(fps)
+        : l10n.settingsBgActionPaused;
+    if (count == total) return l10n.settingsBgWidgetsAll(total, action);
+    return l10n.settingsBgWidgetsSome(count, total, action);
   }
 
   @override
@@ -41,6 +43,8 @@ class DesktopAppearanceSection extends StatelessWidget {
       ({
         AppStyle style,
         ThemeMode themeMode,
+        String? appLocaleTag,
+        String? contentRegionOverride,
         int uiScalePercent,
         bool animatedCanvas,
         int pausedCount,
@@ -52,6 +56,8 @@ class DesktopAppearanceSection extends StatelessWidget {
       (prefs) => (
         style: prefs.style,
         themeMode: prefs.themeMode,
+        appLocaleTag: prefs.appLocaleTag,
+        contentRegionOverride: prefs.contentRegionOverride,
         uiScalePercent: prefs.uiScalePercent,
         animatedCanvas: prefs.animatedCanvasEnabled,
         pausedCount: prefs.pausedBackgroundWidgetsEnabled.length,
@@ -60,6 +66,7 @@ class DesktopAppearanceSection extends StatelessWidget {
         throttledFps: prefs.throttledAnimationFps,
       ),
     );
+    final l10n = context.l10n;
     final showFpsSlider =
         state.backgroundBehavior == BackgroundWidgetBehavior.throttle ||
         state.throttleFocused;
@@ -71,15 +78,101 @@ class DesktopAppearanceSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.appearance.title,
-          subtitle: SettingsCategory.appearance.subtitle,
+          title: SettingsCategory.appearance.localizedTitle(l10n),
+          subtitle: l10n.settingsAppearanceSubtitle,
         ),
+        ValueListenableBuilder<WispLocaleInfo>(
+          valueListenable: AppLocaleService.instance.listenable,
+          builder: (context, localeInfo, _) {
+            final detectedSystemLang = AppLocaleService.instance
+                .detectedSystemLanguageEndonym();
+            final regionShort = localeInfo.region.isNotEmpty
+                ? localeInfo.region
+                : l10n.settingsLocaleRegionAutoShort;
+
+            return DesktopSettingsGroup(
+              title: l10n.settingsLanguageRegionGroupTitle,
+              children: [
+                _ResponsiveControlRow(
+                  title: l10n.settingsLanguageTitle,
+                  subtitle: l10n.settingsLanguageSubtitle,
+                  control: _SettingsDropdown<String>(
+                    value: state.appLocaleTag ?? 'system',
+                    items: [
+                      DropdownMenuItem(
+                        value: 'system',
+                        child: Text(
+                          l10n.commonSystemDefaultWithValue(detectedSystemLang),
+                        ),
+                      ),
+                      for (final opt in WispLocaleInfo.supportedLanguageOptions)
+                        DropdownMenuItem(
+                          value: opt.tag,
+                          child: Text(opt.endonym),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      context.read<PreferencesProvider>().setAppLocaleTag(
+                        value == 'system' ? null : value,
+                      );
+                    },
+                  ),
+                ),
+                _ResponsiveControlRow(
+                  title: l10n.settingsContentRegionTitle,
+                  subtitle: l10n.settingsContentRegionSubtitle,
+                  control: _SettingsDropdown<String>(
+                    value: state.contentRegionOverride ?? 'auto',
+                    items: [
+                      DropdownMenuItem(
+                        value: 'auto',
+                        child: Text(l10n.commonAutomaticAccountSystem),
+                      ),
+                      for (final opt in WispLocaleInfo.contentRegionOptions)
+                        DropdownMenuItem(
+                          value: opt.code,
+                          child: Text('${opt.name} (${opt.code})'),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      context
+                          .read<PreferencesProvider>()
+                          .setContentRegionOverride(
+                            value == 'auto' ? null : value,
+                          );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    l10n.settingsLocaleActiveStatus(
+                      localeInfo.tag,
+                      regionShort,
+                      localeInfo.timezone,
+                    ),
+                    style: TextStyle(
+                      color: colors.textMuted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 24),
         DesktopSettingsGroup(
-          title: 'Theme & Style',
+          title: l10n.settingsThemeStyleGroup,
           children: [
             _ResponsiveControlRow(
-              title: 'Style',
-              subtitle: 'Switch layout and visual language',
+              title: l10n.settingsStyleTitle,
+              subtitle: l10n.settingsStyleSubtitle,
               control: DesktopSegmentedControl<AppStyle>(
                 options: [
                   DesktopSegmentOption(
@@ -105,23 +198,23 @@ class DesktopAppearanceSection extends StatelessWidget {
               ),
             ),
             _ResponsiveControlRow(
-              title: 'Theme',
-              subtitle: 'Match your system or pick Light / Dark',
+              title: l10n.settingsThemeTitle,
+              subtitle: l10n.settingsThemeSubtitle,
               control: DesktopSegmentedControl<ThemeMode>(
-                options: const [
+                options: [
                   DesktopSegmentOption(
                     value: ThemeMode.system,
-                    label: 'System',
+                    label: l10n.settingsThemeSystem,
                     icon: Icons.brightness_auto_rounded,
                   ),
                   DesktopSegmentOption(
                     value: ThemeMode.light,
-                    label: 'Light',
+                    label: l10n.settingsThemeLight,
                     icon: Icons.light_mode_outlined,
                   ),
                   DesktopSegmentOption(
                     value: ThemeMode.dark,
-                    label: 'Dark',
+                    label: l10n.settingsThemeDark,
                     icon: Icons.dark_mode_outlined,
                   ),
                 ],
@@ -137,7 +230,7 @@ class DesktopAppearanceSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'UI scale',
+                    l10n.settingsUiScaleTitle,
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 14,
@@ -146,7 +239,7 @@ class DesktopAppearanceSection extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Adjust interface size ($shortcutPrefix +/- to zoom, $shortcutPrefix 0 to reset)',
+                    l10n.settingsUiScaleSubtitle(shortcutPrefix),
                     style: TextStyle(
                       color: colors.textSecondary,
                       fontSize: 12,
@@ -176,12 +269,11 @@ class DesktopAppearanceSection extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         DesktopSettingsGroup(
-          title: 'Visual Effects & Performance',
+          title: l10n.settingsVisualEffectsGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'Animated canvas',
-              subtitle:
-                  'Animated backgrounds during playback (uses more CPU)',
+              title: l10n.settingsAnimatedCanvasTitle,
+              subtitle: l10n.settingsAnimatedCanvasSubtitleDesktop,
               value: state.animatedCanvas,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setAnimatedCanvasEnabled(
@@ -190,8 +282,9 @@ class DesktopAppearanceSection extends StatelessWidget {
               },
             ),
             _ResponsiveControlRow(
-              title: 'Background widgets',
+              title: l10n.settingsBackgroundWidgetsTitle,
               subtitle: _backgroundWidgetsSummary(
+                l10n: l10n,
                 count: state.pausedCount,
                 total: PausedBackgroundWidget.values.length,
                 behavior: state.backgroundBehavior,
@@ -201,14 +294,14 @@ class DesktopAppearanceSection extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DesktopSegmentedControl<BackgroundWidgetBehavior>(
-                    options: const [
+                    options: [
                       DesktopSegmentOption(
                         value: BackgroundWidgetBehavior.pause,
-                        label: 'Pause',
+                        label: l10n.settingsBackgroundPause,
                       ),
                       DesktopSegmentOption(
                         value: BackgroundWidgetBehavior.throttle,
-                        label: 'Throttle',
+                        label: l10n.settingsBackgroundThrottle,
                       ),
                     ],
                     selectedValue: state.backgroundBehavior,
@@ -224,15 +317,14 @@ class DesktopAppearanceSection extends StatelessWidget {
                     foregroundColor: colors.textPrimary,
                     side: BorderSide(color: colors.border),
                     padding: kDesktopSettingsButtonPadding,
-                    child: const Text('Manage'),
+                    child: Text(l10n.settingsManage),
                   ),
                 ],
               ),
             ),
             DesktopSettingsToggleRow(
-              title: 'Throttle playback animations when focused',
-              subtitle:
-                  'Limit waveform, word-fill lyrics, marquee, progress bar, and rotating cover FPS while focused',
+              title: l10n.settingsThrottleFocusedTitle,
+              subtitle: l10n.settingsThrottleFocusedSubtitle,
               value: state.throttleFocused,
               onChanged: (value) {
                 context
@@ -250,7 +342,7 @@ class DesktopAppearanceSection extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Animation frame rate',
+                          l10n.settingsAnimationFrameRate,
                           style: TextStyle(
                             color: colors.textPrimary,
                             fontSize: 14,
@@ -351,6 +443,52 @@ class _ResponsiveControlRow extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _SettingsDropdown<T> extends StatelessWidget {
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+
+  const _SettingsDropdown({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 280),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: colors.surfaceElevated,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          isDense: true,
+          dropdownColor: colors.surfaceElevated,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+          icon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: colors.textSecondary,
+            size: 18,
+          ),
+          items: items,
+          onChanged: onChanged,
+        ),
       ),
     );
   }

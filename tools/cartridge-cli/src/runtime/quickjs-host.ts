@@ -12,6 +12,17 @@ export interface MockFetchRule {
   body: unknown;
 }
 
+export interface MockLocaleInfo {
+  tag?: string;
+  language?: string;
+  region?: string;
+  market?: string;
+  timezone?: string;
+  acceptLanguage?: string;
+  systemTag?: string;
+  isRtl?: boolean;
+}
+
 export interface MockFixtureFile {
   mockFetch?: MockFetchRule[];
   sessions?: Record<string, Record<string, unknown>>;
@@ -20,6 +31,7 @@ export interface MockFixtureFile {
   promptInputs?: Record<string, Record<string, string>>;
   loginResult?: Record<string, unknown>;
   endpoints?: Record<string, unknown[]>;
+  locale?: MockLocaleInfo;
 }
 
 export interface CapturedFetchCall {
@@ -61,6 +73,7 @@ export interface LoadedCartridgeSandbox {
   exportedKeys: string[];
   invoke(endpoint: string, args?: unknown[]): Promise<unknown>;
   emitWsEvent(wsId: number, event: Record<string, unknown>): void;
+  setLocale(next: MockLocaleInfo): void;
   dispose(): void;
 }
 
@@ -794,6 +807,53 @@ export async function loadCartridgeInQuickJS(
       wisp.service.withRefreshLock = async function(_serviceId, fn) {
         return await fn();
       };
+      globalThis.__wisp_locale = ${JSON.stringify({
+        tag: options.mockFixtures?.locale?.tag ?? 'en-US',
+        language: options.mockFixtures?.locale?.language ?? 'en',
+        region: options.mockFixtures?.locale?.region ?? 'US',
+        market: options.mockFixtures?.locale?.market ?? '',
+        timezone: options.mockFixtures?.locale?.timezone ?? 'UTC',
+        acceptLanguage: options.mockFixtures?.locale?.acceptLanguage ?? 'en-US,en;q=0.9',
+        systemTag: options.mockFixtures?.locale?.systemTag ?? 'en-US',
+        isRtl: Boolean(options.mockFixtures?.locale?.isRtl),
+      })};
+      globalThis.__wisp_locale_listeners = [];
+      globalThis.__wisp_set_locale = function(next) {
+        if (!next || typeof next !== 'object') return;
+        globalThis.__wisp_locale = {
+          tag: String(next.tag ?? globalThis.__wisp_locale.tag ?? 'en-US'),
+          language: String(next.language ?? globalThis.__wisp_locale.language ?? 'en'),
+          region: String(next.region ?? globalThis.__wisp_locale.region ?? ''),
+          market: String(next.market ?? globalThis.__wisp_locale.market ?? ''),
+          timezone: String(next.timezone ?? globalThis.__wisp_locale.timezone ?? 'UTC'),
+          acceptLanguage: String(next.acceptLanguage ?? globalThis.__wisp_locale.acceptLanguage ?? 'en-US,en;q=0.9'),
+          systemTag: String(next.systemTag ?? globalThis.__wisp_locale.systemTag ?? 'en-US'),
+          isRtl: Boolean(next.isRtl ?? globalThis.__wisp_locale.isRtl),
+        };
+        const snapshot = Object.assign({}, globalThis.__wisp_locale);
+        for (const fn of globalThis.__wisp_locale_listeners.slice()) {
+          try { fn(snapshot); } catch (e) { console.error('locale listener error: ' + e); }
+        }
+      };
+      wisp.locale = {
+        get tag() { return globalThis.__wisp_locale.tag; },
+        get language() { return globalThis.__wisp_locale.language; },
+        get region() { return globalThis.__wisp_locale.region; },
+        get market() { return globalThis.__wisp_locale.market; },
+        get timezone() { return globalThis.__wisp_locale.timezone; },
+        get acceptLanguage() { return globalThis.__wisp_locale.acceptLanguage; },
+        get systemTag() { return globalThis.__wisp_locale.systemTag; },
+        get isRtl() { return Boolean(globalThis.__wisp_locale.isRtl); },
+        get: function() { return Object.assign({}, globalThis.__wisp_locale); },
+        onChange: function(listener) {
+          if (typeof listener !== 'function') return function() {};
+          globalThis.__wisp_locale_listeners.push(listener);
+          return function() {
+            const idx = globalThis.__wisp_locale_listeners.indexOf(listener);
+            if (idx >= 0) globalThis.__wisp_locale_listeners.splice(idx, 1);
+          };
+        }
+      };
     })();
     `,
     'wisp-bridge-wrapper.js',
@@ -912,10 +972,20 @@ export async function loadCartridgeInQuickJS(
     ).dispose();
   }
 
+  function setLocale(next: MockLocaleInfo) {
+    if (disposed) return;
+    const json = JSON.stringify(next);
+    unwrapEval(
+      `globalThis.__wisp_set_locale(${json});`,
+      'set-locale.js',
+    ).dispose();
+  }
+
   return {
     exportedKeys,
     invoke,
     emitWsEvent,
+    setLocale,
     dispose() {
       if (disposed) return;
       disposed = true;

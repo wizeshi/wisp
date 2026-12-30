@@ -126,6 +126,7 @@ class ListeningHabitsService extends ChangeNotifier {
   MetadataManager? _metadataManager;
   final List<TrackListeningRecord> _history = [];
   final Set<String> _backfillAttemptedIds = <String>{};
+  final Set<String> _excludedTrackIds = <String>{};
   final List<_TasteIngestionBatch> _ingestionQueue = [];
   bool _isProcessingQueue = false;
   bool _isBackfilling = false;
@@ -133,6 +134,7 @@ class ListeningHabitsService extends ChangeNotifier {
   bool _initialized = false;
   File? _storeFile;
   File? _backfillAttemptedFile;
+  File? _excludedTracksFile;
   Future<void>? _activeSave;
   bool _pendingSave = false;
   Timer? _saveDebounceTimer;
@@ -580,6 +582,27 @@ class ListeningHabitsService extends ChangeNotifier {
       _backfillAttemptedFile = File(
         '${dir.path}/listening_habits_backfill_attempted.json',
       );
+      _excludedTracksFile = File(
+        '${dir.path}/listening_habits_excluded_tracks.json',
+      );
+
+      if (await _excludedTracksFile!.exists()) {
+        try {
+          final excludedContent = await _excludedTracksFile!.readAsString();
+          if (excludedContent.trim().isNotEmpty) {
+            final excludedData = await JsonUtils.decode(excludedContent);
+            if (excludedData is List) {
+              _excludedTrackIds
+                ..clear()
+                ..addAll(
+                  excludedData
+                      .map((e) => _cleanTrackId(e.toString()))
+                      .where((e) => e.isNotEmpty),
+                );
+            }
+          }
+        } catch (_) {}
+      }
 
       if (await _backfillAttemptedFile!.exists()) {
         try {
@@ -635,6 +658,51 @@ class ListeningHabitsService extends ChangeNotifier {
     }
   }
 
+  Set<String> get excludedTrackIds => Set.unmodifiable(_excludedTrackIds);
+
+  bool isTrackExcluded(String trackId) {
+    final clean = _cleanTrackId(trackId);
+    return clean.isNotEmpty && _excludedTrackIds.contains(clean);
+  }
+
+  Future<void> setTrackExcluded(String trackId, bool excluded) async {
+    await initialize();
+    final clean = _cleanTrackId(trackId);
+    if (clean.isEmpty) return;
+    final changed = excluded
+        ? _excludedTrackIds.add(clean)
+        : _excludedTrackIds.remove(clean);
+    if (!changed) return;
+    await _saveExcludedTracks();
+    notifyListeners();
+  }
+
+  Future<void> syncExcludedTrackIds(Iterable<String> ids) async {
+    await initialize();
+    final cleaned = ids
+        .map(_cleanTrackId)
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    _excludedTrackIds
+      ..clear()
+      ..addAll(cleaned);
+    await _saveExcludedTracks();
+    notifyListeners();
+  }
+
+  Future<void> _saveExcludedTracks() async {
+    final file = _excludedTracksFile;
+    if (file == null) return;
+    try {
+      await file.writeAsString(
+        jsonEncode(_excludedTrackIds.toList(growable: false)),
+        flush: true,
+      );
+    } catch (e) {
+      logger.w('[ListeningHabits] Failed to save excluded tracks: $e');
+    }
+  }
+
   /// Records a completed track playback, fetching genres, languages, and release info.
   Future<void> recordTrackFinished(GenericSong track) async {
     if (track.isNarration || _isNarrationTrackId(track.id)) return;
@@ -642,6 +710,7 @@ class ListeningHabitsService extends ChangeNotifier {
       await initialize();
 
       final trackId = _cleanTrackId(track.id);
+      if (_excludedTrackIds.contains(trackId)) return;
       final trackSource = track.source.isNotEmpty ? track.source : null;
 
       List<String> genres = const [];
@@ -801,6 +870,7 @@ class ListeningHabitsService extends ChangeNotifier {
     for (final t in tracks) {
       if (t.isNarration || _isNarrationTrackId(t.id)) continue;
       final clean = _cleanTrackId(t.id);
+      if (_excludedTrackIds.contains(clean)) continue;
       if (clean.isNotEmpty && seen.add(clean)) {
         uniqueTracks.add(t);
       }

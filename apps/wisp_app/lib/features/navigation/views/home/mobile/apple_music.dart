@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
@@ -17,7 +18,7 @@ class MobileAppleMusicHome extends StatelessWidget {
     required this.actions,
   });
 
-  List<Widget> _buildDynamicSections({int? skipIndex}) {
+  List<Widget> _buildDynamicSections(BuildContext context, {int? skipIndex}) {
     if (data.homeSections.isEmpty) return const [];
     final widgets = <Widget>[];
 
@@ -30,7 +31,7 @@ class MobileAppleMusicHome extends StatelessWidget {
           : entry.value;
       if (items.isEmpty) continue;
       if (i == 0) {
-        entry = MapEntry('Recents', items);
+        entry = MapEntry(context.l10n.homeRecents, items);
       } else {
         entry = MapEntry(entry.key, items);
       }
@@ -62,6 +63,7 @@ class MobileAppleMusicHome extends StatelessWidget {
               )
             : null;
     final dynamicSections = _buildDynamicSections(
+      context,
       skipIndex: featuredCard != null ? newMusicIndex : null,
     );
 
@@ -82,7 +84,7 @@ class MobileAppleMusicHome extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Home',
+                          context.l10n.homeTitle,
                           style: TextStyle(
                             fontSize: 34,
                             fontWeight: FontWeight.bold,

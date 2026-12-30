@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -60,7 +61,7 @@ extension MobileAppleMusicArtistStyle on ArtistDetailViewState {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Information',
+                      context.l10n.artistInformation,
                       style: TextStyle(
                         color: context.colors.textPrimary,
                         fontSize: 24,

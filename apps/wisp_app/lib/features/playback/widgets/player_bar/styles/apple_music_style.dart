@@ -215,7 +215,7 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                 _controlButton(
                   context,
                   icon: tokens.shuffleIcon,
-                  tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+                  tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listShuffle,
                   size: 20,
                   active: shuffleActive,
                   onPressed: data.isDJMode ? null : coordinator.toggleShuffle,
@@ -283,7 +283,7 @@ class _AppleMusicDesktopPlaybackControls extends StatelessWidget {
                 _controlButton(
                   context,
                   icon: repeatIcon,
-                  tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+                  tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listRepeat,
                   size: 20,
                   active: repeatActive,
                   onPressed: data.isDJMode ? null : coordinator.toggleRepeat,
@@ -381,8 +381,10 @@ class _AppleMusicDesktopPlayPauseButton extends StatelessWidget {
           ),
           onPressed: onPressed,
           tooltip: isOfflineBlocked
-              ? 'Offline: track not cached'
-              : (data.isPlaying ? 'Pause' : 'Play'),
+              ? context.l10n.playerOfflineNotCached
+              : (data.isPlaying
+                  ? context.l10n.commonPause
+                  : context.l10n.commonPlay),
         );
       },
     );
@@ -472,8 +474,10 @@ class _AppleMusicCircularPlayButton extends StatelessWidget {
                   ),
                   onPressed: onPressed,
                   tooltip: isOfflineBlocked
-                      ? 'Offline: track not cached'
-                      : (data.isPlaying ? 'Pause' : 'Play'),
+                      ? context.l10n.playerOfflineNotCached
+                      : (data.isPlaying
+                          ? context.l10n.commonPause
+                          : context.l10n.commonPlay),
                 ),
               ),
             ],
@@ -665,13 +669,13 @@ class _AppleMusicMobilePlayerBarState
     final colors = context.colors;
     if (currentTrack == null) {
       return Text(
-        'No track playing',
+        context.l10n.playerNoTrackPlaying,
         style: TextStyle(color: colors.textMuted, fontSize: 14),
       );
     }
 
     final GenericSong track = currentTrack;
-    final qualityLabel = _formatTrackQualityLabel(quality);
+    final qualityLabel = _formatTrackQualityLabel(quality, context.l10n);
 
     return ConnectDeviceIndicator(
       builder: (context, showConnectStatus, connectStatusWidget) {

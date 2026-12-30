@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -73,7 +74,7 @@ class _MobileArtistInfoCardState extends State<MobileArtistInfoCard> {
                         left: 16,
                         top: 16,
                         child: Text(
-                          'Artist Profile',
+                          context.l10n.playerArtistProfile,
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 16,
@@ -115,8 +116,10 @@ class _MobileArtistInfoCardState extends State<MobileArtistInfoCard> {
                       const SizedBox(height: 2),
                       Text(
                         data == null
-                            ? 'Loading artist info…'
-                            : '${_formatNumber(data.followers)} monthly listeners',
+                            ? context.l10n.sidebarLoadingArtist
+                            : context.l10n.commonMonthlyListeners(
+                                _formatNumber(data.followers),
+                              ),
                         style: TextStyle(color: Colors.grey[400], fontSize: 12),
                       ),
                       if (data != null) ...[
@@ -133,7 +136,7 @@ class _MobileArtistInfoCardState extends State<MobileArtistInfoCard> {
                                 overflow: TextOverflow.ellipsis,
                               )
                             : Text(
-                                'No description available for this artist.',
+                                context.l10n.playerNoArtistDescription,
                                 style: TextStyle(
                                   color: Colors.grey[200],
                                   fontSize: 13,

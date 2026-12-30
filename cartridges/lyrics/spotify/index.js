@@ -83,7 +83,8 @@ async function searchTrackId(title, artist, tokens) {
       const res = await wisp.fetch(url, {
         headers: {
           'Authorization': 'Bearer ' + tokens.accessToken,
-          'Accept': 'application/json'
+          'Accept': 'application/json',
+          'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en'
         }
       });
       if (res.status === 200) {
@@ -117,7 +118,8 @@ async function fetchLyricsForTrackId(trackId, auth) {
     'Authorization': 'Bearer ' + tokens.accessToken,
     'Client-Token': tokens.clientToken || '',
     'User-Agent': 'Spotify/1.3.14.3042',
-    'Spotify-App-Version': '1.3.14.3042'
+    'Spotify-App-Version': '1.3.14.3042',
+    'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en'
   };
 
   console.log('[Spotify] Fetching Color Lyrics for track ' + trackId + '...');

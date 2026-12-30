@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
@@ -208,7 +209,7 @@ class _DJNowPlayingBannerState extends State<DJNowPlayingBanner>
               FilledButton.tonalIcon(
                 onPressed: widget.onSkipSpeech,
                 icon: const Icon(Symbols.skip_next, size: 18),
-                label: const Text('Skip speech'),
+                label: Text(context.l10n.playerSkipSpeech),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -218,8 +219,8 @@ class LibraryTabViewState extends State<LibraryTabView> {
       (m) => m.hasEnabledCartridges,
     );
     if (!hasEnabledCartridges) {
-      return const CartridgeDisabledState(
-        message: 'No metadata cartridge is enabled.',
+      return CartridgeDisabledState(
+        message: context.l10n.homeNoMetadataCartridge,
       );
     }
 
@@ -345,7 +346,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Your Library',
+                          context.l10n.libraryYourLibrary,
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.bold,
@@ -363,7 +364,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Your Library',
+                          context.l10n.libraryYourLibrary,
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
@@ -462,7 +463,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
       _buildCreateMenuButton(isMobile: isMobile);
   Widget buildHabitsButton(BuildContext context, {required bool isMobile}) =>
       GenericIconButton(
-        tooltip: 'Listening Habits',
+        tooltip: context.l10n.libraryHabitsTooltip,
         icon: Icon(
           Icons.insights_rounded,
           color: context.colors.textSecondary,
@@ -493,13 +494,13 @@ class LibraryTabViewState extends State<LibraryTabView> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          _buildTabChip(LibraryView.playlists, 'Playlists'),
+          _buildTabChip(LibraryView.playlists, context.l10n.libraryPlaylists),
           const SizedBox(width: 8),
-          _buildTabChip(LibraryView.albums, 'Albums'),
+          _buildTabChip(LibraryView.albums, context.l10n.libraryAlbums),
           const SizedBox(width: 8),
-          _buildTabChip(LibraryView.artists, 'Artists'),
+          _buildTabChip(LibraryView.artists, context.l10n.libraryArtists),
           const SizedBox(width: 8),
-          _buildTabChip(LibraryView.podcasts, 'Podcasts'),
+          _buildTabChip(LibraryView.podcasts, context.l10n.libraryPodcasts),
         ],
       ),
     );
@@ -508,7 +509,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
   Widget _buildRefreshButton(LibraryState library) {
     final colors = context.colors;
     return GenericIconButton(
-      tooltip: 'Refresh library',
+      tooltip: context.l10n.libraryRefreshTooltip,
       icon: Icon(
         Icons.refresh,
         color: library.isRefreshing ? colors.textMuted : colors.textSecondary,
@@ -531,7 +532,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: PopupMenuButton<LibrarySortMode>(
-        tooltip: 'Sort',
+        tooltip: context.l10n.librarySortTooltip,
         icon: Icon(
           Icons.sort,
           color: colors.textSecondary,
@@ -571,9 +572,18 @@ class LibraryTabViewState extends State<LibraryTabView> {
           }
 
           return [
-            buildSortItem(LibrarySortMode.recent, 'Recent'),
-            buildSortItem(LibrarySortMode.recentlyAdded, 'Recently added'),
-            buildSortItem(LibrarySortMode.alphabetical, 'Alphabetical'),
+            buildSortItem(
+              LibrarySortMode.recent,
+              menuContext.l10n.librarySortRecent,
+            ),
+            buildSortItem(
+              LibrarySortMode.recentlyAdded,
+              menuContext.l10n.librarySortRecentlyAdded,
+            ),
+            buildSortItem(
+              LibrarySortMode.alphabetical,
+              menuContext.l10n.librarySortAlphabetical,
+            ),
           ];
         },
       ),
@@ -583,7 +593,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
   Widget _buildCreateMenuButton({required bool isMobile}) {
     return Builder(
       builder: (buttonContext) => GenericIconButton(
-        tooltip: 'Create',
+        tooltip: context.l10n.libraryCreateTooltip,
         icon: Icon(
           Icons.add,
           color: context.colors.textSecondary,
@@ -627,7 +637,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  'Create folder',
+                  context.l10n.modalCreateFolder,
                   style: TextStyle(color: colors.textPrimary),
                 ),
               ],
@@ -640,7 +650,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                 Icon(Icons.playlist_add, size: 18, color: colors.textPrimary),
                 const SizedBox(width: 10),
                 Text(
-                  'Create playlist',
+                  context.l10n.modalCreatePlaylist,
                   style: TextStyle(color: colors.textPrimary),
                 ),
               ],
@@ -676,7 +686,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                   color: colors.textPrimary,
                 ),
                 title: Text(
-                  'Create folder',
+                  sheetContext.l10n.modalCreateFolder,
                   style: TextStyle(color: colors.textPrimary),
                 ),
                 onTap: () async {
@@ -687,7 +697,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
               ListTile(
                 leading: Icon(Icons.playlist_add, color: colors.textPrimary),
                 title: Text(
-                  'Create playlist',
+                  sheetContext.l10n.modalCreatePlaylist,
                   style: TextStyle(color: colors.textPrimary),
                 ),
                 onTap: () async {
@@ -790,12 +800,13 @@ class LibraryTabViewState extends State<LibraryTabView> {
   }
 
   String _emptyMessageFor(LibraryView view) {
+    final l10n = context.l10n;
     return switch (view) {
-      LibraryView.all => 'Your library is empty',
-      LibraryView.playlists => 'No playlists in your library',
-      LibraryView.albums => 'No saved albums in your library',
-      LibraryView.artists => 'No followed artists in your library',
-      LibraryView.podcasts => 'No saved podcasts in your library',
+      LibraryView.all => l10n.libraryEmptyAll,
+      LibraryView.playlists => l10n.libraryEmptyPlaylists,
+      LibraryView.albums => l10n.libraryEmptyAlbums,
+      LibraryView.artists => l10n.libraryEmptyArtists,
+      LibraryView.podcasts => l10n.libraryEmptyPodcasts,
     };
   }
 
@@ -922,7 +933,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
             Icon(Icons.error_outline, size: 48, color: colors.textMuted),
             const SizedBox(height: 16),
             Text(
-              'Failed to load',
+              context.l10n.libraryFailedToLoad,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -939,7 +950,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
             GenericFilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: Text(context.l10n.commonRetry),
             ),
           ],
         ),

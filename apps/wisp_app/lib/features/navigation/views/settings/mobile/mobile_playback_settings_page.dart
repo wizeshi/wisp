@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/audio/audio_source.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
@@ -45,8 +46,8 @@ class _MobilePlaybackSettingsPageState
   ) async {
     final selected = await showMobileSettingsPickerSheet<AudioQuality>(
       context: context,
-      title: 'Streaming quality',
-      subtitle: 'Falls back to highest available if unsupported.',
+      title: context.l10n.settingsStreamingQualityTitle,
+      subtitle: context.l10n.settingsQualityFallbackNote,
       selectedValue: currentQuality,
       options: AudioQuality.values
           .map(
@@ -75,8 +76,8 @@ class _MobilePlaybackSettingsPageState
   ) async {
     final selected = await showMobileSettingsPickerSheet<String>(
       context: context,
-      title: 'DJ provider',
-      subtitle: 'Auto-selects the highest-priority available DJ cartridge.',
+      title: context.l10n.settingsDjProviderTitle,
+      subtitle: context.l10n.settingsDjAutoSelectNote,
       selectedValue: currentProvider,
       options: options,
     );
@@ -120,19 +121,20 @@ class _MobilePlaybackSettingsPageState
     );
     final metadata = context.watch<MetadataManager?>();
     final djCartridges = metadata?.djCapableCartridges ?? const [];
+    final l10n = context.l10n;
     final djOptions = <MobileSettingsPickerOption<String>>[
-      const MobileSettingsPickerOption(
+      MobileSettingsPickerOption(
         value: 'auto',
-        label: 'Auto (best available)',
+        label: l10n.settingsDjAutoBest,
       ),
       for (final c in djCartridges)
         MobileSettingsPickerOption(
           value: c.cartridgeId.toLowerCase(),
           label: '${c.displayName} DJ',
         ),
-      const MobileSettingsPickerOption(
+      MobileSettingsPickerOption(
         value: 'builtin',
-        label: 'wisp DJ (Built-in)',
+        label: l10n.settingsDjBuiltin,
       ),
     ];
     final selectedDJProvider =
@@ -147,17 +149,17 @@ class _MobilePlaybackSettingsPageState
     final crossfadeDurationSeconds = state.crossfadeSecs;
 
     return MobileSettingsSubpageScaffold(
-      title: 'Playback',
+      title: l10n.settingsCatPlayback,
       children: [
         MobileSettingsActionTile(
-          title: 'Streaming quality',
+          title: l10n.settingsStreamingQualityTitle,
           subtitle: selectedQuality.label,
           showChevron: true,
           onTap: () => _pickQuality(context, selectedQuality),
         ),
         MobileSettingsToggleTile(
-          title: 'Keep position on restart',
-          subtitle: 'Resume where you left off',
+          title: l10n.settingsKeepPositionTitle,
+          subtitle: l10n.settingsKeepPositionShort,
           value: state.keepPos,
           onChanged: (value) async {
             await context
@@ -171,8 +173,8 @@ class _MobilePlaybackSettingsPageState
           },
         ),
         MobileSettingsToggleTile(
-          title: 'Gapless playback',
-          subtitle: 'Remove silence between tracks',
+          title: l10n.settingsGaplessTitle,
+          subtitle: l10n.settingsGaplessShort,
           value: state.gapless,
           onChanged: (value) async {
             await context
@@ -186,8 +188,8 @@ class _MobilePlaybackSettingsPageState
           },
         ),
         MobileSettingsToggleTile(
-          title: 'Crossfade',
-          subtitle: 'Fade between tracks',
+          title: l10n.settingsCrossfadeTitle,
+          subtitle: l10n.settingsCrossfadeShort,
           value: crossfadeEnabled,
           onChanged: (value) async {
             await context
@@ -202,7 +204,7 @@ class _MobilePlaybackSettingsPageState
         ),
         if (crossfadeEnabled)
           MobileSettingsSliderTile(
-            title: 'Crossfade duration',
+            title: l10n.settingsCrossfadeDurationTitle,
             valueLabel: '${crossfadeDurationSeconds.toInt()}s',
             valueLabelBuilder: (v) => '${v.toInt()}s',
             value: crossfadeDurationSeconds.clamp(1.0, 6.0).toInt().toDouble(),
@@ -221,8 +223,8 @@ class _MobilePlaybackSettingsPageState
             },
           ),
         MobileSettingsToggleTile(
-          title: 'Loudness normalization',
-          subtitle: 'Keep perceived volume consistent',
+          title: l10n.settingsLoudnessTitle,
+          subtitle: l10n.settingsLoudnessShort,
           value: state.loudnessNorm,
           onChanged: (value) async {
             await context
@@ -236,8 +238,8 @@ class _MobilePlaybackSettingsPageState
           },
         ),
         MobileSettingsToggleTile(
-          title: 'Equalizer',
-          subtitle: '5-band graphic equalizer curve',
+          title: l10n.settingsEqualizerTitle,
+          subtitle: l10n.settingsEqualizerShort,
           value: state.eqEnabled,
           onChanged: (value) async {
             await context
@@ -276,15 +278,15 @@ class _MobilePlaybackSettingsPageState
               : const SizedBox.shrink(),
         ),
         MobileSettingsActionTile(
-          title: 'DJ provider',
+          title: l10n.settingsDjProviderTitle,
           subtitle: selectedDJLabel,
           showChevron: true,
           onTap: () =>
               _pickDJProvider(context, selectedDJProvider, djOptions),
         ),
         MobileSettingsToggleTile(
-          title: 'Auto-skip DJ voice',
-          subtitle: 'Skip spoken intros while keeping chat transcripts',
+          title: l10n.settingsAutoSkipDjVoiceTitle,
+          subtitle: l10n.settingsAutoSkipDjShort,
           value: state.autoSkipDJVoice,
           onChanged: (value) async {
             await context
@@ -304,7 +306,7 @@ class _MobilePlaybackSettingsPageState
             final summary =
                 YouTubeEnginesService.instance.buildSummaryLabel(prefs);
             return MobileSettingsActionTile(
-              title: 'YouTube engines',
+              title: l10n.ytEnginesTitle,
               subtitle: summary,
               showChevron: true,
               onTap: () => AppNavigation.instance.openYouTubeEngines(),
@@ -325,10 +327,10 @@ class _MobilePlaybackSettingsPageState
         final amberColor = colors.isDark ? Colors.amber : Colors.amber[800]!;
 
         return MobileSettingsActionTile(
-          title: 'Background playback',
+          title: context.l10n.settingsBackgroundPlaybackTitle,
           subtitle: isIgnoring
-              ? 'Unrestricted battery enabled'
-              : 'Allow unrestricted battery usage',
+              ? context.l10n.settingsBatteryUnrestricted
+              : context.l10n.settingsBatteryAllow,
           subtitleColor: isIgnoring ? colors.textSecondary : amberColor,
           onTap: isIgnoring
               ? null
@@ -365,7 +367,7 @@ class _MobilePlaybackSettingsPageState
                     horizontal: 14,
                     vertical: 8,
                   ),
-                  child: const Text('Allow'),
+                  child: Text(context.l10n.settingsAllow),
                 ),
         );
       },

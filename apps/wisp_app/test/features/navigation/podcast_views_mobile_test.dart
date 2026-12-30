@@ -83,6 +83,9 @@ class _StubAudioHandler extends ChangeNotifier implements WispAudioHandler {
   bool get isPlaying => false;
 
   @override
+  double get playbackSpeed => 1.0;
+
+  @override
   ValueListenable<Duration> get positionListenable =>
       ValueNotifier<Duration>(Duration.zero);
 

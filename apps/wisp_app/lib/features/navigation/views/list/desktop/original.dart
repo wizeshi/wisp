@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
@@ -43,6 +44,7 @@ class DesktopOriginalListView extends StatefulWidget {
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
+  final bool? showLikeButton;
   final bool isLoading;
   final PlaybackContext viewContext;
   final PlaybackContext? recommendationsViewContext;
@@ -61,6 +63,9 @@ class DesktopOriginalListView extends StatefulWidget {
   final bool isLoadingRecommendations;
   final Set<String> addingRecommendationTrackIDs;
   final Set<String> addedRecommendationTrackIDs;
+  final Set<int> selectedTrackIndices;
+  final ValueChanged<int>? onTrackTap;
+  final void Function(BuildContext context, GenericSong song, int sortedIndex, Offset? position)? onTrackRowContextMenu;
 
   final VoidCallback onPlayAll;
   final VoidCallback onShuffle;
@@ -100,6 +105,7 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
+    this.showLikeButton,
     required this.isLoading,
     required this.viewContext,
     this.recommendationsViewContext,
@@ -124,6 +130,9 @@ class DesktopOriginalListView extends StatefulWidget {
     required this.onPlayTrack,
     required this.onTrackToggleLike,
     required this.onTrackContextMenu,
+    this.selectedTrackIndices = const {},
+    this.onTrackTap,
+    this.onTrackRowContextMenu,
     required this.onSort,
     required this.onSearchQueryChanged,
     required this.onAddRecommendedTrack,
@@ -393,7 +402,9 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         Text(
-          widget.type == SharedListType.playlist ? 'PLAYLIST' : 'ALBUM',
+          widget.type == SharedListType.playlist
+              ? context.l10n.commonPlaylist.toUpperCase()
+              : context.l10n.commonAlbum.toUpperCase(),
           style: TextStyle(
             color: colors.textMuted,
             fontSize: 12,
@@ -485,14 +496,14 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             if (widget.totalTracks > 0) ...[
               Text(' • ', style: TextStyle(color: colors.textMuted)),
               Text(
-                formatListTrackCount(widget.totalTracks),
+                formatListTrackCount(widget.totalTracks, context.l10n),
                 style: TextStyle(color: colors.textMuted),
               ),
             ],
             if (widget.totalDurationSecs > 0) ...[
               Text(', ', style: TextStyle(color: colors.textMuted)),
               Text(
-                formatListTotalDuration(widget.totalDurationSecs),
+                formatListTotalDuration(widget.totalDurationSecs, context.l10n),
                 style: TextStyle(color: colors.textMuted),
               ),
             ],
@@ -578,7 +589,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                               fontSize: 13,
                             ),
                             decoration: InputDecoration(
-                              hintText: 'Search in list...',
+                              hintText: context.l10n.listSearchInList,
                               hintStyle: TextStyle(
                                 color: colors.textMuted,
                                 fontSize: 13,
@@ -615,18 +626,18 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             ),
             const SizedBox(width: 8),
             PopupMenuButton<ListSortMethod>(
-              tooltip: 'Sort by',
+              tooltip: context.l10n.listSortBy,
               color: colors.surfaceElevated,
               onSelected: widget.onSort,
               itemBuilder: (context) => [
-                _buildSortMenuItem('Index', ListSortMethod.position),
-                _buildSortMenuItem('Title', ListSortMethod.title),
-                _buildSortMenuItem('Artist', ListSortMethod.author),
+                _buildSortMenuItem(context.l10n.listSortIndex, ListSortMethod.position),
+                _buildSortMenuItem(context.l10n.listSortTitle, ListSortMethod.title),
+                _buildSortMenuItem(context.l10n.listSortArtist, ListSortMethod.author),
                 if (widget.type == SharedListType.playlist)
-                  _buildSortMenuItem('Album', ListSortMethod.album),
+                  _buildSortMenuItem(context.l10n.listSortAlbum, ListSortMethod.album),
                 if (widget.type == SharedListType.playlist)
-                  _buildSortMenuItem('Date added', ListSortMethod.addedAt),
-                _buildSortMenuItem('Duration', ListSortMethod.duration),
+                  _buildSortMenuItem(context.l10n.listSortDateAdded, ListSortMethod.addedAt),
+                _buildSortMenuItem(context.l10n.listSortDuration, ListSortMethod.duration),
               ],
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -653,7 +664,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: 0,
           children: [
-            if (widget.type == SharedListType.album)
+            if (widget.showLikeButton ?? (widget.type == SharedListType.album))
               GenericIconButton(
                 onPressed: widget.onToggleLike,
                 icon: Icon(
@@ -775,21 +786,22 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
   }
 
   String _sortMethodLabel(ListSortMethod method) {
+    final l10n = context.l10n;
     switch (method) {
       case ListSortMethod.position:
-        return 'Index';
+        return l10n.listSortIndex;
       case ListSortMethod.title:
-        return 'Title';
+        return l10n.listSortTitle;
       case ListSortMethod.author:
-        return 'Artist';
+        return l10n.listSortArtist;
       case ListSortMethod.album:
-        return 'Album';
+        return l10n.listSortAlbum;
       case ListSortMethod.addedAt:
-        return 'Date added';
+        return l10n.listSortDateAdded;
       case ListSortMethod.duration:
-        return 'Duration';
+        return l10n.listSortDuration;
       case ListSortMethod.source:
-        return 'Source';
+        return l10n.listSortSource;
     }
   }
 
@@ -847,14 +859,18 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
           const SizedBox(width: 60),
           Expanded(
             flex: 3,
-            child: _buildSortableColumn(context, 'Title', ListSortMethod.title),
+            child: _buildSortableColumn(
+              context,
+              context.l10n.listSortTitle,
+              ListSortMethod.title,
+            ),
           ),
           if (isPlaylist && metrics.showAlbumColumn)
             Expanded(
               flex: 2,
               child: _buildSortableColumn(
                 context,
-                'Album',
+                context.l10n.listSortAlbum,
                 ListSortMethod.album,
               ),
             ),
@@ -863,7 +879,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
               width: 120,
               child: _buildSortableColumn(
                 context,
-                'Date added',
+                context.l10n.listSortDateAdded,
                 ListSortMethod.addedAt,
               ),
             ),
@@ -965,6 +981,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
             style: AppStyle.Original,
             viewContext: widget.viewContext,
             index: rowIndex,
+            isSelected: widget.selectedTrackIndices.contains(originalIndex),
             showAlbumName: isPlaylist && metrics.showAlbumColumn,
             showDateAdded: showDate,
             dateAdded: dateAdded,
@@ -976,17 +993,33 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 child: LikeButton(track: song, hoverOnlyWhenUnliked: true),
               ),
             ),
-            onTap: () => widget.onPlayTrack(rowIndex),
+            onTap: () => (widget.onTrackTap ?? widget.onPlayTrack)(rowIndex),
             onPlayPause: () => widget.onPlayTrack(rowIndex),
             onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
             onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-            onMoreTap: (buttonContext) =>
-                widget.onTrackContextMenu(buttonContext, song, null),
-            onSecondaryTapDown: (details) => widget.onTrackContextMenu(
-              context,
-              song,
-              details.globalPosition,
-            ),
+            onMoreTap: (buttonContext) {
+              if (widget.onTrackRowContextMenu != null) {
+                widget.onTrackRowContextMenu!(buttonContext, song, rowIndex, null);
+              } else {
+                widget.onTrackContextMenu(buttonContext, song, null);
+              }
+            },
+            onSecondaryTapDown: (details) {
+              if (widget.onTrackRowContextMenu != null) {
+                widget.onTrackRowContextMenu!(
+                  context,
+                  song,
+                  rowIndex,
+                  details.globalPosition,
+                );
+              } else {
+                widget.onTrackContextMenu(
+                  context,
+                  song,
+                  details.globalPosition,
+                );
+              }
+            },
           ),
         );
       }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
@@ -1012,7 +1045,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Recommended',
+                      context.l10n.listRecommended,
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -1020,7 +1053,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                       ),
                     ),
                     Text(
-                      "based on what's in this playlist",
+                      context.l10n.listRecommendedSubtitle,
                       style: TextStyle(
                         fontSize: 13,
                         color: context.colors.textSecondary,
@@ -1037,7 +1070,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                 icon: widget.isLoadingRecommendations
                     ? const WispSpinner(size: 14, strokeWidth: 2)
                     : const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
+                label: Text(context.l10n.listRefresh),
               ),
             ],
           ),
@@ -1070,7 +1103,7 @@ class _DesktopOriginalListViewState extends State<DesktopOriginalListView> {
                         : () => widget.onAddRecommendedTrack(song),
                     child: isAdding
                         ? const WispSpinner(size: 14, strokeWidth: 2)
-                        : Text(isAdded ? 'Added' : 'Add'),
+                        : Text(isAdded ? context.l10n.listAdded : context.l10n.listAdd),
                   ),
                   onTap: widget.onPlayRecommendedTrack != null
                       ? () => widget.onPlayRecommendedTrack!(song)

@@ -2,6 +2,7 @@
 
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 class WispMobileOriginalNavBar extends StatelessWidget {
@@ -18,21 +19,22 @@ class WispMobileOriginalNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = context.tokens;
+    final l10n = context.l10n;
     final destinations = [
       M3ENavigationBarDestination(
         icon: const Icon(Icons.home_outlined),
         selectedIcon: Icon(tokens.homeIcon, color: colorScheme.primary),
-        label: 'Home',
+        label: l10n.navHome,
       ),
       M3ENavigationBarDestination(
         icon: Icon(tokens.searchIcon),
         selectedIcon: Icon(tokens.searchIcon, color: colorScheme.primary),
-        label: 'Search',
+        label: l10n.navSearch,
       ),
       M3ENavigationBarDestination(
         icon: const Icon(Icons.library_music_outlined),
         selectedIcon: Icon(tokens.libraryIcon, color: colorScheme.primary),
-        label: 'Library',
+        label: l10n.navLibrary,
       ),
     ];
     final safeIndex = selectedIndex.clamp(0, destinations.length - 1);

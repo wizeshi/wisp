@@ -6,6 +6,7 @@ library;
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/models/metadata_cartridge.dart';
@@ -95,8 +96,9 @@ class YouTubeMetadataCartridge extends MetadataCartridge {
 
   @override
   Future<void> login(BuildContext context) async {
-    final nextUrl = Uri.encodeComponent('https://music.youtube.com/login?cbrd=1&feature=__FEATURE__&hl=en-GB');
-    final continueComponent = Uri.encodeComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=en-GB&next=$nextUrl');
+    final hl = Uri.encodeQueryComponent(AppLocaleService.instance.current.tag);
+    final nextUrl = Uri.encodeComponent('https://music.youtube.com/login?cbrd=1&feature=__FEATURE__&hl=$hl');
+    final continueComponent = Uri.encodeComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=$hl&next=$nextUrl');
     final loginUrl = 'https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&uilel=3&passive=true&continue=$continueComponent';
 
     try {

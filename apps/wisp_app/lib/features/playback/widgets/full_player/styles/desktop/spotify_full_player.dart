@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -266,10 +267,10 @@ class _SpotifyDesktopFullScreenPlayerState
         if (currentTrack == null) {
           return Scaffold(
             backgroundColor: Colors.black,
-            body: const Center(
+            body: Center(
               child: Text(
-                'No track playing',
-                style: TextStyle(color: Colors.grey, fontSize: 16),
+                context.l10n.playerNoTrackPlaying,
+                style: const TextStyle(color: Colors.grey, fontSize: 16),
               ),
             ),
           );
@@ -601,7 +602,8 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
       _SpotifyDisplayMode.artwork ||
       _SpotifyDisplayMode.canvas => 'Listening to',
     };
-    final contextName = player.playbackContext?.name ?? 'Now Playing';
+    final contextName =
+        player.playbackContext?.name ?? context.l10n.sidebarNowPlaying;
 
     return AnimatedSlide(
       offset: visible ? Offset.zero : const Offset(0, -1),
@@ -707,7 +709,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                         icon: const Icon(Icons.more_vert),
                         color: Colors.white70,
                         onPressed: () => _openTrackMenu(buttonContext),
-                        tooltip: 'More options',
+                        tooltip: context.l10n.playerMoreOptions,
                       );
                     },
                   ),
@@ -717,7 +719,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     color: Colors.white70,
                     onPressed: () =>
                         unawaited(AppNavigation.instance.closeFullPlayer()),
-                    tooltip: 'Exit fullscreen',
+                    tooltip: context.l10n.playerExitFullscreen,
                   ),
                 ],
               ),
@@ -741,7 +743,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
 
     return GenericIconButton(
       tooltip: !enabled && mode == _SpotifyDisplayMode.canvas
-          ? 'Not available for this track'
+          ? context.l10n.playerNotAvailableForTrack
           : label,
       icon: Icon(icon),
       color: enabled ? color : Colors.grey[700],
@@ -976,7 +978,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
             child: Column(
               children: [
                 _buildDesktopSpotifyCard(
-                  title: 'Lyrics Preview',
+                  title: context.l10n.playerLyricsPreview,
                   trailing: Icons.lyrics_outlined,
                   onTrailingPressed: () =>
                       desktopState.setPreferredMode(_SpotifyDisplayMode.lyrics),
@@ -995,7 +997,7 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 _buildDesktopSpotifyCard(
-                  title: 'Next in queue',
+                  title: context.l10n.playerNextInQueue,
                   trailing: Icons.queue_music,
                   onTrailingPressed: () =>
                       desktopState.setPreferredMode(_SpotifyDisplayMode.queue),
@@ -1015,11 +1017,14 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                     builder: (context, nextData, _) {
                       final nt = nextData.nextTrack;
                       if (nt == null) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Text(
-                            'Queue is empty',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
+                            context.l10n.sidebarQueueEmpty,
+                            style: const TextStyle(
+                              color: Colors.grey,
+                              fontSize: 13,
+                            ),
                           ),
                         );
                       }
@@ -1066,11 +1071,11 @@ class _SpotifyDesktopFullScreenBody extends StatelessWidget {
                   MobileArtistInfoCard(artist: artist, trackId: song?.id)
                 else
                   _buildDesktopSpotifyCard(
-                    title: 'About the artist',
+                    title: context.l10n.playerAboutArtist,
                     trailing: Icons.person_outline,
-                    child: const Text(
-                      'No artist info available.',
-                      style: TextStyle(color: Colors.white70),
+                    child: Text(
+                      context.l10n.playerNoArtistInfo,
+                      style: const TextStyle(color: Colors.white70),
                     ),
                   ),
               ],

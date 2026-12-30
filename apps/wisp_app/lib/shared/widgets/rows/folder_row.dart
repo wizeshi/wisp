@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -19,6 +20,7 @@ class FolderRow extends StatelessWidget {
   final bool isCollapsed;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final bool fromSidebar;
 
   const FolderRow({
     super.key,
@@ -30,6 +32,7 @@ class FolderRow extends StatelessWidget {
     this.isCollapsed = false,
     this.trailing,
     this.onTap,
+    this.fromSidebar = false,
   });
 
   Future<void> _toggleFolderState(BuildContext context) async {
@@ -79,7 +82,7 @@ class FolderRow extends StatelessWidget {
                 color: context.colors.textMuted,
               ),
           title: folder.title,
-          subtitle: '$count playlist${count == 1 ? '' : 's'}',
+          subtitle: context.l10n.commonPlaylistCount(count),
           artwork: child ??
               ArtworkThumbnail(
                 source: const ArtworkSource.none(),
@@ -95,10 +98,15 @@ class FolderRow extends StatelessWidget {
               context,
               folder: folder,
               globalPosition: details.globalPosition,
+              fromSidebar: fromSidebar,
             );
           },
           onLongPress: () {
-            EntityContextMenus.showFolderMenu(context, folder: folder);
+            EntityContextMenus.showFolderMenu(
+              context,
+              folder: folder,
+              fromSidebar: fromSidebar,
+            );
           },
         );
       },

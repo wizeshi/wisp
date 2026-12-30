@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
 import 'package:wisp/shared/widgets/rows/show_row.dart';
@@ -19,6 +20,7 @@ import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_item_builder.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
+import 'package:wisp/features/library/state/sidebar_hidden_store.dart';
 import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -154,17 +156,29 @@ class _WispNavigationState extends State<WispNavigation> {
           setState(() => _layoutCollapsed = _isCollapsed);
         }
       },
-      child: Builder(
-        builder: (context) {
+      child: ListenableBuilder(
+        listenable: SidebarHiddenStore.instance,
+        builder: (context, _) {
           final libraryState = context.watch<LibraryState>();
           final folderState = context.watch<LibraryFolderState>();
           final localPlaylistState = _maybeWatchLocalPlaylists(context);
-          final libraryItems = _getMemoizedLibraryItems(
+          final hiddenStore = SidebarHiddenStore.instance;
+          final rawLibraryItems = _getMemoizedLibraryItems(
             libraryState,
             folderState,
             localPlaylistState,
             LibraryView.all,
           );
+          final libraryItems = rawLibraryItems.where((entry) {
+            final item = entry.item;
+            if (item is PlaylistFolder) {
+              return !hiddenStore.isHidden(type: 'folder', id: item.id);
+            }
+            if (item is GenericPlaylist) {
+              return !hiddenStore.isHidden(type: 'playlist', id: item.id);
+            }
+            return true;
+          }).toList(growable: false);
           return Column(
             crossAxisAlignment: _layoutCollapsed
                 ? CrossAxisAlignment.center
@@ -248,7 +262,7 @@ class _WispNavigationState extends State<WispNavigation> {
                               _buildCreateMenuItem(
                                 dialogContext,
                                 icon: Icons.create_new_folder_outlined,
-                                label: 'Create folder',
+                                label: dialogContext.l10n.modalCreateFolder,
                                 onTap: () =>
                                     PlaylistFolderModals.showCreateFolderDialog(
                                       context,
@@ -257,7 +271,7 @@ class _WispNavigationState extends State<WispNavigation> {
                               _buildCreateMenuItem(
                                 dialogContext,
                                 icon: Icons.playlist_add,
-                                label: 'Create playlist',
+                                label: dialogContext.l10n.modalCreatePlaylist,
                                 onTap: () {
                                   PlaylistFolderModals.showCreatePlaylistDialog(
                                     context,
@@ -341,7 +355,7 @@ class _WispNavigationState extends State<WispNavigation> {
                                   maxHeight: 24,
                                   maxWidth: 24,
                                 ),
-                                tooltip: 'Collapse Sidebar',
+                                tooltip: context.l10n.navCollapseSidebar,
                                 icon: Icon(
                                   Symbols.left_panel_close,
                                   color: colors.textPrimary,
@@ -358,7 +372,7 @@ class _WispNavigationState extends State<WispNavigation> {
                     ),
                     Expanded(
                       child: Text(
-                        'Your Library',
+                        context.l10n.navYourLibrary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -372,6 +386,71 @@ class _WispNavigationState extends State<WispNavigation> {
                 ),
               ),
             ),
+            if (SidebarHiddenStore.instance.hasHiddenItems) ...[
+              const SizedBox(width: 4),
+              SizedBox(
+                height: 24,
+                width: 24,
+                child: PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  tooltip: context.l10n.menuShowHiddenItems,
+                  color: colors.surfaceElevated,
+                  onSelected: (key) {
+                    if (key == '__unhide_all__') {
+                      unawaited(SidebarHiddenStore.instance.unhideAll());
+                    } else {
+                      unawaited(SidebarHiddenStore.instance.unhide(key));
+                    }
+                  },
+                  itemBuilder: (_) {
+                    final entries =
+                        SidebarHiddenStore.instance.hiddenItems.entries.toList();
+                    return [
+                      for (final e in entries)
+                        PopupMenuItem<String>(
+                          value: e.key,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.visibility_outlined,
+                                size: 16,
+                                color: colors.textSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  e.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: colors.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (entries.length > 1) ...[
+                        const PopupMenuDivider(),
+                        PopupMenuItem<String>(
+                          value: '__unhide_all__',
+                          child: Text(
+                            context.l10n.menuShowAllHidden(entries.length),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ];
+                  },
+                  icon: Icon(
+                    Icons.visibility_off_outlined,
+                    color: colors.textMuted,
+                    size: 16,
+                  ),
+                ),
+              ),
+            ],
             MouseRegion(
               cursor: SystemMouseCursors.click,
               child: SizedBox(
@@ -379,7 +458,7 @@ class _WispNavigationState extends State<WispNavigation> {
                 width: 24,
                 child: PopupMenuButton<LibrarySortMode>(
                   padding: EdgeInsets.zero,
-                  tooltip: 'Sort',
+                  tooltip: context.l10n.navSort,
                   color: colors.surfaceElevated,
                   onSelected: (mode) {
                     unawaited(libraryState.setSortModeAndReload(mode));
@@ -391,21 +470,21 @@ class _WispNavigationState extends State<WispNavigation> {
                     PopupMenuItem(
                       value: LibrarySortMode.recent,
                       child: Text(
-                        'Recent',
+                        context.l10n.navSortRecent,
                         style: TextStyle(color: context.colors.textPrimary),
                       ),
                     ),
                     PopupMenuItem(
                       value: LibrarySortMode.recentlyAdded,
                       child: Text(
-                        'Recently added',
+                        context.l10n.navSortRecentlyAdded,
                         style: TextStyle(color: context.colors.textPrimary),
                       ),
                     ),
                     PopupMenuItem(
                       value: LibrarySortMode.alphabetical,
                       child: Text(
-                        'Alphabetical',
+                        context.l10n.navSortAlphabetical,
                         style: TextStyle(color: context.colors.textPrimary),
                       ),
                     ),
@@ -419,7 +498,7 @@ class _WispNavigationState extends State<WispNavigation> {
               builder: (buttonContext) {
                 return GenericFilledButton.icon(
                   label: Text(
-                    "Create",
+                    context.l10n.commonCreate,
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 12,
@@ -449,7 +528,7 @@ class _WispNavigationState extends State<WispNavigation> {
                     maxHeight: 24,
                     maxWidth: 24,
                   ),
-                  tooltip: 'Expand Your Library',
+                  tooltip: context.l10n.navExpandYourLibrary,
                   icon: Icon(
                     Icons.open_in_full,
                     color: colors.textMuted,
@@ -484,7 +563,7 @@ class _WispNavigationState extends State<WispNavigation> {
                       maxHeight: 32,
                       maxWidth: 32,
                     ),
-                    tooltip: 'Expand Sidebar',
+                    tooltip: context.l10n.navExpandSidebar,
                     icon: Icon(
                       Symbols.left_panel_open,
                     color: colors.textPrimary,
@@ -536,6 +615,7 @@ class _WispNavigationState extends State<WispNavigation> {
         padding: rowPadding,
         playPosition: playButtonPosition,
         isCollapsed: isCollapsed,
+        fromSidebar: true,
       );
     } else if (resolvedItem is GenericPlaylist) {
       tile = PlaylistRow(
@@ -543,6 +623,7 @@ class _WispNavigationState extends State<WispNavigation> {
         padding: rowPadding,
         playPosition: playButtonPosition,
         isCollapsed: isCollapsed,
+        fromSidebar: true,
       );
     } else if (resolvedItem is GenericAlbum ||
         resolvedItem is GenericSimpleAlbum) {

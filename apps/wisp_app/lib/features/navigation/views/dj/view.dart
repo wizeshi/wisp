@@ -5,6 +5,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -97,7 +98,7 @@ class _DJViewState extends State<DJView> {
     );
 
     final providerLabel = selectedOption.id == DJSessionController.autoProviderId
-        ? 'Auto (${activeCaps.displayName})'
+        ? context.l10n.djAutoProviderLabel(activeCaps.displayName)
         : selectedOption.displayName;
 
     return Wrap(
@@ -106,7 +107,7 @@ class _DJViewState extends State<DJView> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         PopupMenuButton<String>(
-          tooltip: 'Select DJ provider',
+          tooltip: context.l10n.djSelectProviderTooltip,
           initialValue: selectedOption.id,
           onSelected: (value) async {
             await controller.setPreferredProvider(value);
@@ -138,7 +139,8 @@ class _DJViewState extends State<DJView> {
                           Text(opt.displayName),
                           if (opt.available == false)
                             Text(
-                              opt.unavailableReason ?? 'Unavailable',
+                              opt.unavailableReason ??
+                                  context.l10n.ytEnginesStatusUnavailable,
                               style: TextStyle(
                                 fontSize: 11,
                                 color: colors.textMuted,
@@ -193,9 +195,9 @@ class _DJViewState extends State<DJView> {
         ),
         if (activeCaps.supportsCommentary)
           FilterChip(
-            label: const Text(
-              'Auto-skip voice',
-              style: TextStyle(fontSize: 12),
+            label: Text(
+              context.l10n.djAutoSkipVoice,
+              style: const TextStyle(fontSize: 12),
             ),
             avatar: Icon(
               controller.autoSkipVoice
@@ -252,7 +254,7 @@ class _DJViewState extends State<DJView> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('DJ Feature Info'),
+          title: Text(context.l10n.djInfoDialogTitle),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420.0),
             child: const WispSingleChildScrollView(
@@ -272,7 +274,7 @@ class _DJViewState extends State<DJView> {
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
+              child: Text(context.l10n.commonClose),
             ),
           ],
         );
@@ -339,7 +341,7 @@ class _DJViewState extends State<DJView> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'DJ needs more vibes',
+                  context.l10n.djNeedsMoreVibes,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -404,8 +406,8 @@ class _DJViewState extends State<DJView> {
         : controller.builtinSuggestions.values.toList(growable: false);
     final primaryActionLabel = isDJModeActive &&
             activeCaps.supportsVibeSwitch
-        ? 'Switch vibe'
-        : 'Let DJ pick';
+        ? context.l10n.playerSwitchVibe
+        : context.l10n.djLetDjPick;
 
     return SafeArea(
       bottom: false,
@@ -445,7 +447,7 @@ class _DJViewState extends State<DJView> {
                   track: currentTrack,
                   isPlaying: isPlaying,
                   badgeLabel: currentTrack?.isNarration == true
-                      ? 'DJ is speaking'
+                      ? context.l10n.djIsSpeaking
                       : activeCaps.displayName,
                   onSkipSpeech: currentTrack?.isNarration == true
                       ? () => context.read<PlaybackCoordinator>().skipDJSpeech()
@@ -587,9 +589,9 @@ class _DJViewState extends State<DJView> {
                                 ),
                                 counterText: '',
                                 hintText: isBusy
-                                    ? 'DJ is thinking...'
+                                    ? context.l10n.djIsThinking
                                     : (!activeCaps.supportsPrompts
-                                          ? 'Prompts unavailable for this DJ'
+                                          ? context.l10n.djPromptsUnavailable
                                           : _randomHint),
                                 isDense: true,
                                 contentPadding: const EdgeInsets.symmetric(

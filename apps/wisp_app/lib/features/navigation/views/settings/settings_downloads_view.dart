@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -19,13 +20,13 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 class DownloadsSettingsPage extends StatelessWidget {
   const DownloadsSettingsPage({super.key});
 
-  GenericSong _songFromCacheEntry(CacheEntry entry) {
+  GenericSong _songFromCacheEntry(BuildContext context, CacheEntry entry) {
     final title = (entry.trackTitle?.trim().isNotEmpty ?? false)
         ? entry.trackTitle!
         : entry.trackId;
     final artist = (entry.artistName?.trim().isNotEmpty ?? false)
         ? entry.artistName!
-        : 'Unknown artist';
+        : context.l10n.commonUnknownArtist;
     return GenericSong(
       id: entry.trackId,
       source: entry.qualityInfo?.cartridgeId ?? 'local',
@@ -52,7 +53,7 @@ class DownloadsSettingsPage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: colors.canvas,
         foregroundColor: colors.textPrimary,
-        title: const Text('Downloads'),
+        title: Text(context.l10n.downloadsTitle),
       ),
       body: ListenableBuilder(
         listenable: AudioCacheManager.instance,
@@ -64,7 +65,7 @@ class DownloadsSettingsPage extends StatelessWidget {
           if (activeDownloads.isEmpty && downloadedTracks.isEmpty) {
             return Center(
               child: Text(
-                'No downloads yet',
+                context.l10n.downloadsEmpty,
                 style: TextStyle(color: colors.textMuted),
               ),
             );
@@ -79,7 +80,10 @@ class DownloadsSettingsPage extends StatelessWidget {
                   sliver: SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _buildSectionHeader(context, 'DOWNLOADING'),
+                      child: _buildSectionHeader(
+                        context,
+                        context.l10n.downloadsDownloadingHeader,
+                      ),
                     ),
                   ),
                 ),
@@ -103,7 +107,10 @@ class DownloadsSettingsPage extends StatelessWidget {
                   sliver: SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _buildSectionHeader(context, 'DOWNLOADED'),
+                      child: _buildSectionHeader(
+                        context,
+                        context.l10n.downloadsDownloadedHeader,
+                      ),
                     ),
                   ),
                 ),
@@ -181,7 +188,9 @@ class DownloadsSettingsPage extends StatelessWidget {
                 final active =
                     progressState.status == TrackDownloadStatus.downloading ||
                     isDownloading;
-                final statusLabel = active ? 'Downloading' : 'Queued';
+                final statusLabel = active
+                    ? context.l10n.downloadsStatusDownloading
+                    : context.l10n.downloadsStatusQueued;
                 final pct = (progressState.progress * 100)
                     .clamp(0, 100)
                     .toInt();
@@ -193,7 +202,7 @@ class DownloadsSettingsPage extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             GenericIconButton(
-              tooltip: 'Cancel download',
+              tooltip: context.l10n.downloadsCancelTooltip,
               icon: const Icon(Icons.close, size: 18),
               color: colors.textSecondary,
               onPressed: () {
@@ -219,7 +228,7 @@ class DownloadsSettingsPage extends StatelessWidget {
         : entry.trackId;
     final artist = (entry.artistName?.trim().isNotEmpty ?? false)
         ? entry.artistName!
-        : 'Unknown artist';
+        : context.l10n.commonUnknownArtist;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -244,7 +253,7 @@ class DownloadsSettingsPage extends StatelessWidget {
           ),
         ),
         trailing: GenericIconButton(
-          tooltip: 'Remove download',
+          tooltip: context.l10n.downloadsRemoveTooltip,
           icon: const Icon(Icons.delete_outline, size: 18),
           color: colors.textSecondary,
           onPressed: () {
@@ -253,7 +262,7 @@ class DownloadsSettingsPage extends StatelessWidget {
         ),
         onTap: () {
           final queueSongs = allEntries
-              .map(_songFromCacheEntry)
+              .map((entry) => _songFromCacheEntry(context, entry))
               .toList(growable: false);
           unawaited(
             context.read<PlaybackCoordinator>().setQueue(
@@ -262,7 +271,7 @@ class DownloadsSettingsPage extends StatelessWidget {
               playbackContext: PlaybackContext(
                 type: PlaybackContextType.unknown,
                 id: 'downloads',
-                name: 'Downloads',
+                name: context.l10n.downloadsTitle,
                 source: queueSongs[index].source,
               ),
             ),

@@ -3,6 +3,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -20,6 +21,221 @@ abstract class MetadataCartridge extends ChangeNotifier {
 
   /// Check whether this metadata cartridge supports a given capability.
   bool supports(MetadataCapability capability) => capabilities.contains(capability);
+
+  /// Backwards-compatible check for library write mutations.
+  bool get supportsLibraryWrite =>
+      supports(MetadataCapability.libraryWrite) ||
+      supports(MetadataCapability.library);
+
+  /// Backwards-compatible check for seed-based radio generation.
+  bool get supportsRadio =>
+      supports(MetadataCapability.radio) ||
+      supports(MetadataCapability.recommendations);
+
+  // ---------------------------------------------------------------------------
+  // Entity Permissions API (safe capability-driven defaults)
+  // ---------------------------------------------------------------------------
+
+  bool _matchesCurrentUser(String? candidateId, String? candidateDisplayName) {
+    final myId = userId?.trim().toLowerCase() ?? '';
+    final otherId = candidateId?.trim().toLowerCase() ?? '';
+    if (myId.isNotEmpty && otherId.isNotEmpty) {
+      return myId == otherId;
+    }
+    final myName = userDisplayName?.trim().toLowerCase() ?? '';
+    final otherName = candidateDisplayName?.trim().toLowerCase() ?? '';
+    if (myName.isNotEmpty && otherName.isNotEmpty) {
+      return myName == otherName;
+    }
+    return false;
+  }
+
+  Future<PlaylistPermissions> playlistPermissions(
+    String playlistId, {
+    GenericPlaylist? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final isSystem = isLikedSongsPlaylistId(playlistId);
+    final isOwner = !isSystem &&
+        context != null &&
+        _matchesCurrentUser(context.author.id, context.author.displayName);
+    final isCollab = !isSystem &&
+        !isOwner &&
+        context != null &&
+        context.collaborators.any(
+          (c) => _matchesCurrentUser(c.id, c.displayName),
+        );
+    return PlaylistPermissions.fromState(
+      isOwner: isOwner,
+      isCollaborator: isCollab,
+      inLibrary: inLibrary || isOwner,
+      isPinned: context?.isPinned ?? isPinned,
+      isPublic: context?.isPublic,
+      isSystem: isSystem,
+      isLocal: false,
+      isRemoteBacked: true,
+      canManagePlaylists: supports(MetadataCapability.playlistManagement),
+      canWriteLibrary: supportsLibraryWrite,
+      isAuthenticated: isAuthenticated,
+      canShare: true,
+    );
+  }
+
+  Future<AlbumPermissions> albumPermissions(
+    String albumId, {
+    GenericAlbum? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final canWrite = isAuthenticated && supportsLibraryWrite;
+    return AlbumPermissions(
+      inLibrary: inLibrary,
+      isPinned: context?.isPinned ?? isPinned,
+      canSaveToLibrary: canWrite && !inLibrary,
+      canRemoveFromLibrary: canWrite && inLibrary,
+      canPin: canWrite && inLibrary,
+      canAddToPlaylist: true,
+      canShare: true,
+    );
+  }
+
+  Future<ArtistPermissions> artistPermissions(
+    String artistId, {
+    GenericSimpleArtist? context,
+    bool isFollowing = false,
+    bool isPinned = false,
+    bool isBlocked = false,
+  }) async {
+    final canWrite = isAuthenticated && supportsLibraryWrite;
+    return ArtistPermissions(
+      isFollowing: isFollowing,
+      isPinned: context?.isPinned ?? isPinned,
+      isBlocked: isBlocked,
+      canFollow: canWrite && !isFollowing,
+      canUnfollow: canWrite && isFollowing,
+      canPin: canWrite && isFollowing,
+      canBlock: true,
+      canRadio: supportsRadio,
+      canShare: true,
+    );
+  }
+
+  Future<UserPermissions> userPermissions(
+    String userId, {
+    GenericUser? context,
+    bool isFollowing = false,
+    bool isBlocked = false,
+    bool? isActivityHidden,
+  }) async {
+    final isSelf = _matchesCurrentUser(userId, context?.displayName);
+    final canSocial = isAuthenticated && supports(MetadataCapability.userSocial);
+    return UserPermissions(
+      isSelf: isSelf,
+      isFollowing: isFollowing,
+      isBlocked: isBlocked,
+      isActivityHidden: isActivityHidden,
+      canEditProfile: canSocial && isSelf,
+      canFollow: canSocial && !isSelf && !isFollowing,
+      canUnfollow: canSocial && !isSelf && isFollowing,
+      canBlock: canSocial && !isSelf,
+      canHideActivity: canSocial && !isSelf,
+      canShare: true,
+    );
+  }
+
+  Future<TrackPermissions> trackPermissions(
+    String trackId, {
+    GenericSong? context,
+    String? playlistId,
+    bool? isExcludedFromTaste,
+    bool canRemoveFromPlaylist = false,
+    bool canReorderInPlaylist = false,
+  }) async {
+    final isNarration = context?.isNarration ?? false;
+    final isLocal = context?.source.toLowerCase() == 'local';
+    final liked = !isNarration && isTrackLiked(trackId);
+    final canWrite = isAuthenticated && supportsLibraryWrite && !isNarration && !isLocal;
+    return TrackPermissions(
+      isLiked: liked,
+      isExcludedFromTaste: isExcludedFromTaste ?? false,
+      isLocal: isLocal,
+      isNarration: isNarration,
+      canLike: canWrite && !liked,
+      canUnlike: canWrite && liked,
+      canAddToPlaylist: !isNarration,
+      canRemoveFromPlaylist: canRemoveFromPlaylist,
+      canReorderInPlaylist: canReorderInPlaylist,
+      canExcludeFromTaste:
+          isAuthenticated && supports(MetadataCapability.tasteProfile) && !isNarration && !isLocal,
+      canViewCredits:
+          supports(MetadataCapability.trackCredits) && !isNarration && !isLocal,
+      canRadio: supportsRadio && !isNarration && !isLocal,
+      canShare: !isNarration && !isLocal,
+    );
+  }
+
+  Future<ShowPermissions> showPermissions(
+    String showId, {
+    GenericShow? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+  }) async {
+    final canWrite =
+        isAuthenticated && supports(MetadataCapability.podcasts) && supportsLibraryWrite;
+    return ShowPermissions(
+      inLibrary: inLibrary,
+      isPinned: context?.isPinned ?? isPinned,
+      canSaveToLibrary: canWrite && !inLibrary,
+      canRemoveFromLibrary: canWrite && inLibrary,
+      canPin: canWrite && inLibrary,
+      canShare: true,
+    );
+  }
+
+  Future<EpisodePermissions> episodePermissions(
+    String episodeId, {
+    GenericEpisode? context,
+    bool inLibrary = false,
+    bool isFinished = false,
+  }) async {
+    final videoOnly = context?.isVideoOnly ?? false;
+    final canWrite =
+        isAuthenticated && supports(MetadataCapability.podcasts) && supportsLibraryWrite;
+    return EpisodePermissions(
+      inLibrary: inLibrary,
+      isFinished: context?.finished ?? isFinished,
+      isVideoOnly: videoOnly,
+      canSaveToLibrary: canWrite && !inLibrary,
+      canRemoveFromLibrary: canWrite && inLibrary,
+      canPlay: !videoOnly,
+      canMarkPlayed: true,
+      canAddToPlaylist: !videoOnly,
+      canShare: true,
+    );
+  }
+
+  Future<FolderPermissions> folderPermissions(
+    String folderId, {
+    bool isRemote = false,
+    bool isPinned = false,
+  }) async {
+    final canRemote = isRemote
+        ? (isAuthenticated && supports(MetadataCapability.folderManagement))
+        : true;
+    return FolderPermissions(
+      isRemote: isRemote,
+      isPinned: isPinned,
+      canRename: canRemote,
+      canDelete: canRemote,
+      canPin: isRemote ? (isAuthenticated && supportsLibraryWrite) : true,
+      canChangeThumbnail: true,
+      canMoveItems: canRemote,
+    );
+  }
+
+  /// Batch list of playlist IDs the viewer can add/remove tracks in.
+  Future<Set<String>> getEditablePlaylistIds() async => const {};
 
   // State
   final _isAuthenticated = false;
@@ -215,6 +431,30 @@ abstract class MetadataCartridge extends ChangeNotifier {
   Future<void> removeTracksFromPlaylist(String playlistId, List<String> trackIds) async {}
 
   Future<void> reorderPlaylistTracks(String playlistId, int oldIndex, int newIndex) async {}
+
+  /// Moves playlist item(s) identified by row UID to [position].
+  Future<void> movePlaylistItems(
+    String playlistId,
+    List<String> uids,
+    PlaylistMovePosition position,
+  ) async {
+    throw UnsupportedError('movePlaylistItems not supported by $displayName');
+  }
+
+  /// Saves (follows/adds) a playlist owned by another user to the viewer's library.
+  Future<void> savePlaylist(String playlistId) async {
+    throw UnsupportedError('savePlaylist not supported by $displayName');
+  }
+
+  /// Removes (unfollows) a non-owned playlist from the viewer's library.
+  Future<void> unsavePlaylist(String playlistId) async {
+    throw UnsupportedError('unsavePlaylist not supported by $displayName');
+  }
+
+  /// Updates playlist public/private visibility.
+  Future<void> setPlaylistPublic(String playlistId, bool isPublic) async {
+    await updatePlaylistDetails(playlistId, isPublic: isPublic);
+  }
 
   /// Get user's saved albums
   Future<List<GenericAlbum>> getUserAlbums({
@@ -438,7 +678,7 @@ abstract class MetadataCartridge extends ChangeNotifier {
   Future<Map<String, bool>> checkEntitiesSaved(List<String> uris) async =>
       const {};
 
-  bool get supportsUserFollow => false;
+  bool get supportsUserFollow => supports(MetadataCapability.userSocial);
 
   Future<void> followUser(String userId) {
     throw UnsupportedError('User following is not supported by $displayName');
@@ -447,6 +687,71 @@ abstract class MetadataCartridge extends ChangeNotifier {
   Future<void> unfollowUser(String userId) {
     throw UnsupportedError('User following is not supported by $displayName');
   }
+
+  Future<void> editUserProfile({String? displayName}) {
+    throw UnsupportedError('editUserProfile not supported by ${this.displayName}');
+  }
+
+  Future<void> blockUser(String userId) {
+    throw UnsupportedError('blockUser not supported by $displayName');
+  }
+
+  Future<void> unblockUser(String userId) {
+    throw UnsupportedError('unblockUser not supported by $displayName');
+  }
+
+  Future<void> setUserActivityHidden(String userId, bool hidden) {
+    throw UnsupportedError('setUserActivityHidden not supported by $displayName');
+  }
+
+  Future<String> createFolder({
+    required String name,
+    RootlistPosition position = const RootlistPosition.top(),
+  }) {
+    throw UnsupportedError('createFolder not supported by $displayName');
+  }
+
+  Future<void> renameFolder(String folderId, String newName) {
+    throw UnsupportedError('renameFolder not supported by $displayName');
+  }
+
+  Future<void> deleteFolder(String folderId) {
+    throw UnsupportedError('deleteFolder not supported by $displayName');
+  }
+
+  Future<void> moveInRootlist(
+    List<String> uris,
+    RootlistPosition position,
+  ) {
+    throw UnsupportedError('moveInRootlist not supported by $displayName');
+  }
+
+  Future<Set<String>> getIgnoredTrackIds() async => const {};
+
+  Future<void> setTrackExcludedFromTaste(String trackId, bool excluded) {
+    throw UnsupportedError('setTrackExcludedFromTaste not supported by $displayName');
+  }
+
+  Future<TrackCredits?> getTrackCredits(String trackId) async => null;
+
+  Future<String?> getRadioPlaylistId({
+    required String type,
+    required String id,
+  }) async => null;
+
+  Future<List<FriendActivityItem>> getFriendsActivity() async => const [];
+
+  Future<List<WhatsNewItem>> getWhatsNewFeed({int limit = 20}) async => const [];
+
+  Future<void> markWhatsNewSeen({List<String>? itemIds}) async {}
+
+  Future<List<RecentSearchItem>> getRecentSearches({int limit = 20}) async => const [];
+
+  Future<void> saveRecentSearch(RecentSearchItem item) async {}
+
+  Future<void> removeRecentSearch(RecentSearchItem item) async {}
+
+  Future<List<RecentSearchItem>> getSearchSuggestions(String query) async => const [];
 
   Future<void> addPlaylistToFolder({
     required String playlistId,

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
@@ -28,13 +29,16 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
   final nav = context.read<NavigationState>();
   final library = context.read<LibraryState>();
   final habits = context.read<ListeningHabitsService>();
+  final l10n = context.l10n;
   final mod = isApplePlatform ? '⌘' : 'Ctrl';
 
   final items = <CommandPaletteItem>[
     // Playback
     CommandPaletteItem(
       id: 'playback.toggle',
-      title: coordinator.effectiveIsPlaying ? 'Pause Playback' : 'Play',
+      title: coordinator.effectiveIsPlaying
+          ? l10n.palettePausePlayback
+          : l10n.commonPlay,
       subtitle: audio.currentTrack?.title,
       category: CommandPaletteCategory.playback,
       icon: coordinator.effectiveIsPlaying
@@ -48,7 +52,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.next',
-      title: 'Next Track',
+      title: l10n.paletteNextTrack,
       category: CommandPaletteCategory.playback,
       icon: Icons.skip_next_rounded,
       keywords: const ['skip', 'forward', 'next', 'song'],
@@ -56,7 +60,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.prev',
-      title: 'Previous Track',
+      title: l10n.palettePreviousTrack,
       category: CommandPaletteCategory.playback,
       icon: Icons.skip_previous_rounded,
       keywords: const ['back', 'previous', 'prev', 'song'],
@@ -64,7 +68,9 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.shuffle',
-      title: audio.shuffleEnabled ? 'Disable Shuffle' : 'Enable Shuffle',
+      title: audio.shuffleEnabled
+          ? l10n.paletteDisableShuffle
+          : l10n.paletteEnableShuffle,
       category: CommandPaletteCategory.playback,
       icon: Icons.shuffle_rounded,
       keywords: const ['shuffle', 'random'],
@@ -72,8 +78,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.repeat',
-      title: 'Cycle Repeat Mode',
-      subtitle: 'Current: ${audio.repeatMode.name}',
+      title: l10n.paletteCycleRepeat,
+      subtitle: l10n.paletteCurrentValue(audio.repeatMode.name),
       category: CommandPaletteCategory.playback,
       icon: Icons.repeat_rounded,
       keywords: const ['repeat', 'loop', 'one', 'all'],
@@ -81,7 +87,9 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.mute',
-      title: audio.userVolume <= 0.001 ? 'Unmute Audio' : 'Mute Audio',
+      title: audio.userVolume <= 0.001
+          ? l10n.paletteUnmuteAudio
+          : l10n.paletteMuteAudio,
       category: CommandPaletteCategory.playback,
       icon: audio.userVolume <= 0.001
           ? Icons.volume_up_rounded
@@ -92,10 +100,12 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     for (final speed in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
       CommandPaletteItem(
         id: 'playback.speed.$speed',
-        title: 'Playback Speed: ${speed == speed.roundToDouble() ? speed.toInt() : speed}x',
+        title: l10n.palettePlaybackSpeed(
+          '${speed == speed.roundToDouble() ? speed.toInt() : speed}',
+        ),
         subtitle: (coordinator.effectivePlaybackSpeed - speed).abs() < 0.02
-            ? 'Active'
-            : 'Syncs with Handoff',
+            ? l10n.paletteActive
+            : l10n.paletteSyncsWithHandoff,
         category: CommandPaletteCategory.playback,
         icon: Icons.speed_rounded,
         keywords: ['speed', 'rate', 'tempo', '${speed}x'],
@@ -108,8 +118,10 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       ),
     CommandPaletteItem(
       id: 'playback.eq',
-      title: prefs.equalizerEnabled ? 'Disable Equalizer' : 'Enable Equalizer',
-      subtitle: 'Preset: ${prefs.equalizerPreset}',
+      title: prefs.equalizerEnabled
+          ? l10n.paletteDisableEqualizer
+          : l10n.paletteEnableEqualizer,
+      subtitle: l10n.palettePresetValue(prefs.equalizerPreset),
       category: CommandPaletteCategory.playback,
       icon: Icons.equalizer_rounded,
       keywords: const ['eq', 'equalizer', 'bass', 'treble', 'audio'],
@@ -122,8 +134,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     CommandPaletteItem(
       id: 'playback.loudness',
       title: prefs.loudnessNormalizationEnabled
-          ? 'Disable Loudness Normalization'
-          : 'Enable Loudness Normalization',
+          ? l10n.paletteDisableLoudness
+          : l10n.paletteEnableLoudness,
       category: CommandPaletteCategory.playback,
       icon: Icons.graphic_eq_rounded,
       keywords: const ['loudness', 'normalize', 'normalization', 'volume'],
@@ -135,7 +147,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'playback.clear_queue',
-      title: 'Clear Queue',
+      title: l10n.paletteClearQueue,
       category: CommandPaletteCategory.playback,
       icon: Icons.clear_all_rounded,
       keywords: const ['queue', 'clear', 'empty'],
@@ -145,7 +157,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     // Navigation
     CommandPaletteItem(
       id: 'nav.home',
-      title: 'Go to Home',
+      title: l10n.paletteGoHome,
       category: CommandPaletteCategory.navigation,
       icon: Icons.home_rounded,
       keywords: const ['home', 'feed'],
@@ -153,7 +165,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.search',
-      title: 'Go to Search',
+      title: l10n.paletteGoSearch,
       category: CommandPaletteCategory.navigation,
       icon: Icons.search_rounded,
       keywords: const ['search', 'find'],
@@ -161,7 +173,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.library',
-      title: 'Go to Library',
+      title: l10n.paletteGoLibrary,
       category: CommandPaletteCategory.navigation,
       icon: Icons.library_music_rounded,
       keywords: const ['library', 'playlists', 'albums'],
@@ -169,7 +181,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.habits',
-      title: 'Open Listening Habits',
+      title: l10n.paletteOpenHabits,
       category: CommandPaletteCategory.navigation,
       icon: Icons.insights_rounded,
       keywords: const ['habits', 'stats', 'history', 'streaks', 'analytics'],
@@ -177,7 +189,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.dj',
-      title: 'Open DJ Mode',
+      title: l10n.paletteOpenDj,
       category: CommandPaletteCategory.navigation,
       icon: Icons.headphones_rounded,
       keywords: const ['dj', 'radio', 'mix', 'auto'],
@@ -185,7 +197,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.lyrics',
-      title: 'Open Lyrics',
+      title: l10n.paletteOpenLyrics,
       category: CommandPaletteCategory.navigation,
       icon: Icons.lyrics_rounded,
       keywords: const ['lyrics', 'sing', 'words'],
@@ -193,7 +205,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.queue',
-      title: 'Open Queue',
+      title: l10n.paletteOpenQueue,
       category: CommandPaletteCategory.navigation,
       icon: Icons.queue_music_rounded,
       keywords: const ['queue', 'up next'],
@@ -201,7 +213,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.settings',
-      title: 'Open Settings',
+      title: l10n.paletteOpenSettings,
       category: CommandPaletteCategory.navigation,
       icon: Icons.settings_rounded,
       keywords: const ['settings', 'preferences', 'options'],
@@ -217,7 +229,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ])
       CommandPaletteItem(
         id: 'nav.settings.${section.$1}',
-        title: 'Settings: ${section.$2}',
+        title: l10n.paletteSettingsSection(section.$2),
         category: CommandPaletteCategory.navigation,
         icon: Icons.tune_rounded,
         keywords: ['settings', section.$1, section.$2.toLowerCase()],
@@ -225,7 +237,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       ),
     CommandPaletteItem(
       id: 'nav.marketplace',
-      title: 'Open Marketplace',
+      title: l10n.paletteOpenMarketplace,
       category: CommandPaletteCategory.navigation,
       icon: Icons.storefront_rounded,
       keywords: const ['marketplace', 'cartridges', 'plugins'],
@@ -233,7 +245,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'nav.downloads',
-      title: 'Open Downloads',
+      title: l10n.paletteOpenDownloads,
       category: CommandPaletteCategory.navigation,
       icon: Icons.download_rounded,
       keywords: const ['downloads', 'offline', 'cache'],
@@ -242,7 +254,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     if (prefs.debugModeEnabled)
       CommandPaletteItem(
         id: 'nav.debug',
-        title: 'Open Debug Screen',
+        title: l10n.paletteOpenDebug,
         category: CommandPaletteCategory.navigation,
         icon: Icons.bug_report_outlined,
         keywords: const ['debug', 'diagnostics', 'inspector'],
@@ -253,8 +265,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     CommandPaletteItem(
       id: 'ui.left_sidebar',
       title: nav.leftSidebarExpanded
-          ? 'Collapse Left Library'
-          : 'Expand Left Library',
+          ? l10n.paletteCollapseLeftLibrary
+          : l10n.paletteExpandLeftLibrary,
       category: CommandPaletteCategory.window,
       icon: Icons.view_sidebar_outlined,
       keywords: const ['sidebar', 'library', 'expand', 'collapse'],
@@ -263,8 +275,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     CommandPaletteItem(
       id: 'ui.right_sidebar',
       title: nav.rightSidebarVisible
-          ? 'Hide Right Sidebar'
-          : 'Show Right Sidebar',
+          ? l10n.paletteHideRightSidebar
+          : l10n.paletteShowRightSidebar,
       category: CommandPaletteCategory.window,
       icon: Icons.space_dashboard_outlined,
       keywords: const ['sidebar', 'panel', 'right'],
@@ -272,7 +284,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'ui.connect',
-      title: 'Show Connect / Handoff',
+      title: l10n.paletteShowConnect,
       category: CommandPaletteCategory.window,
       icon: Icons.cast_connected_rounded,
       keywords: const ['connect', 'handoff', 'devices', 'cast'],
@@ -280,7 +292,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'ui.full_player',
-      title: 'Open Fullscreen Player',
+      title: l10n.paletteOpenFullPlayer,
       category: CommandPaletteCategory.window,
       icon: Icons.fullscreen_rounded,
       keywords: const ['fullscreen', 'player', 'immersive'],
@@ -289,8 +301,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     for (final style in AppStyle.values)
       CommandPaletteItem(
         id: 'ui.style.${style.name}',
-        title: 'Switch Style to $style',
-        subtitle: prefs.style == style ? 'Active' : null,
+        title: l10n.paletteSwitchStyle('$style'),
+        subtitle: prefs.style == style ? l10n.paletteActive : null,
         category: CommandPaletteCategory.window,
         icon: Icons.palette_outlined,
         keywords: ['theme', 'style', style.toString().toLowerCase()],
@@ -298,7 +310,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       ),
     CommandPaletteItem(
       id: 'ui.zoom.in',
-      title: 'Zoom In',
+      title: l10n.paletteZoomIn,
       category: CommandPaletteCategory.window,
       icon: Icons.zoom_in_rounded,
       shortcutLabel: '$mod++',
@@ -307,7 +319,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'ui.zoom.out',
-      title: 'Zoom Out',
+      title: l10n.paletteZoomOut,
       category: CommandPaletteCategory.window,
       icon: Icons.zoom_out_rounded,
       shortcutLabel: '$mod+-',
@@ -316,7 +328,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
     CommandPaletteItem(
       id: 'ui.zoom.reset',
-      title: 'Reset Zoom',
+      title: l10n.paletteResetZoom,
       category: CommandPaletteCategory.window,
       icon: Icons.restart_alt_rounded,
       shortcutLabel: '$mod+0',
@@ -331,7 +343,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       CommandPaletteItem(
         id: 'lib.playlist.${playlist.id}',
         title: playlist.title,
-        subtitle: 'Playlist',
+        subtitle: l10n.commonPlaylist,
         category: CommandPaletteCategory.library,
         icon: Icons.queue_music_rounded,
         keywords: [playlist.author.displayName, playlist.source],
@@ -345,7 +357,9 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       CommandPaletteItem(
         id: 'lib.album.${album.id}',
         title: album.title,
-        subtitle: 'Album · ${album.artists.map((a) => a.name).join(', ')}',
+        subtitle: l10n.paletteAlbumSubtitle(
+          album.artists.map((a) => a.name).join(', '),
+        ),
         category: CommandPaletteCategory.library,
         icon: Icons.album_rounded,
         keywords: [album.artists.map((a) => a.name).join(' '), album.source],
@@ -358,7 +372,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       CommandPaletteItem(
         id: 'lib.artist.${artist.id}',
         title: artist.name,
-        subtitle: 'Artist',
+        subtitle: l10n.commonArtist,
         category: CommandPaletteCategory.library,
         icon: Icons.person_rounded,
         keywords: [artist.source],
@@ -381,7 +395,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
         title: rec.title,
         subtitle: rec.artistNames.isNotEmpty
             ? rec.artistNames.join(', ')
-            : 'Recent Track',
+            : l10n.paletteRecentTrack,
         category: CommandPaletteCategory.recentTracks,
         icon: Icons.history_rounded,
         keywords: [...rec.artistNames, rec.albumName ?? ''],
@@ -399,10 +413,11 @@ CommandPaletteItem buildSearchFallbackItem(
   BuildContext context,
   String query,
 ) {
+  final l10n = context.l10n;
   return CommandPaletteItem(
     id: 'search.fallback',
-    title: 'Search for "$query"',
-    subtitle: 'Run full catalog search',
+    title: l10n.paletteSearchFor(query),
+    subtitle: l10n.paletteRunCatalogSearch,
     category: CommandPaletteCategory.search,
     icon: Icons.search_rounded,
     onExecute: () {

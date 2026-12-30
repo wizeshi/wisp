@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -122,7 +123,7 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
                           sizeOverride: 180,
                           shape: ArtworkShape.circle,
                           fallbackIcon: CupertinoIcons.person_fill,
-                          semanticLabel: 'Photo of $name',
+                          semanticLabel: context.l10n.artistPhotoLabel(name),
                         ),
                         const SizedBox(width: 28),
                         Expanded(
@@ -175,7 +176,7 @@ extension DesktopSpotifyArtistStyle on ArtistDetailViewState {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     buildTopTracksSection(
-                      title: 'Popular',
+                      title: context.l10n.artistPopular,
                       spotifyStyle: true,
                     ),
                     const SizedBox(height: 28),

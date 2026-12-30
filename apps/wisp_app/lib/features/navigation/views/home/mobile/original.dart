@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
@@ -116,7 +117,7 @@ class MobileOriginalHome extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Pick up where you left off',
+                            context.l10n.homePickUpWhereLeftOff,
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.textSecondary,

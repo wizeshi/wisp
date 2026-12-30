@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
@@ -16,7 +17,7 @@ Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user)
   if (user.publicPlaylists.isNotEmpty) {
     children.add(
       CardRail<GenericSimplePlaylist>(
-        title: 'Public Playlists',
+        title: view.context.l10n.userPublicPlaylists,
         items: user.publicPlaylists,
         itemWidth: 180,
         itemBuilder: (context, playlist) => PlaylistCard(
@@ -30,7 +31,7 @@ Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user)
   if (user.recentArtists.isNotEmpty) {
     children.add(
       CardRail<GenericSimpleArtist>(
-        title: 'Recently Played Artists',
+        title: view.context.l10n.userRecentArtists,
         items: user.recentArtists,
         itemWidth: 180,
         itemBuilder: (context, artist) => ArtistCard(
@@ -43,7 +44,7 @@ Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user)
   if (user.followers.isNotEmpty) {
     children.add(
       CardRail<GenericSimpleUser>(
-        title: 'Followers',
+        title: view.context.l10n.userFollowers,
         items: user.followers,
         itemWidth: 180,
         itemBuilder: (context, follower) => UserCard(
@@ -57,7 +58,7 @@ Widget buildMobileSpotifyUserContent(UserDetailViewState view, GenericUser user)
   if (user.following.isNotEmpty) {
     children.add(
       CardRail<GenericSimpleUser>(
-        title: 'Following',
+        title: view.context.l10n.userFollowing,
         items: user.following,
         itemWidth: 180,
         itemBuilder: (context, following) => UserCard(

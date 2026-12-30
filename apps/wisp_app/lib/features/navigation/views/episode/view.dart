@@ -5,11 +5,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -19,6 +21,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -45,6 +48,7 @@ class _EpisodeViewState extends State<EpisodeView> {
   bool _isLoading = true;
   bool _isLoadingTranscript = false;
   bool _isSaved = false;
+  EpisodePermissions? _permissions;
   String? _error;
 
   @override
@@ -119,13 +123,19 @@ class _EpisodeViewState extends State<EpisodeView> {
   Future<void> _refreshSavedState(GenericEpisode ep) async {
     try {
       final metadata = context.read<MetadataManager>();
-      final savedMap = await metadata.checkEntitiesSaved(
-        ['spotify:episode:${ep.id}'],
+      final entry = EpisodeProgressStore.instance.getEntry(ep.id);
+      final perms = await metadata.episodePermissions(
+        ep.id,
         source: ep.source,
+        context: ep,
+        isFinished: entry?.done ?? ep.finished,
+        forceRefresh: true,
       );
-      final remote = savedMap['spotify:episode:${ep.id}'];
-      if (mounted && remote != null) {
-        setState(() => _isSaved = remote);
+      if (mounted) {
+        setState(() {
+          _permissions = perms;
+          _isSaved = perms.inLibrary;
+        });
       }
     } catch (_) {}
   }
@@ -153,20 +163,25 @@ class _EpisodeViewState extends State<EpisodeView> {
     final ep = _episode;
     if (ep == null) return;
     final nextSaved = !_isSaved;
-    setState(() => _isSaved = nextSaved);
-    try {
-      final metadata = context.read<MetadataManager>();
-      if (nextSaved) {
-        await metadata.saveEpisode(ep.id, source: ep.source);
-      } else {
-        await metadata.unsaveEpisode(ep.id, source: ep.source);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isSaved = !nextSaved);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update saved state: $e')),
-      );
+    final coordinator = context.read<LibraryWriteCoordinator>();
+    final result = await coordinator.execute(
+      SaveEpisodeMutation(episode: ep, saved: nextSaved),
+    );
+    if (!mounted) return;
+    if (result.success) {
+      setState(() {
+        _isSaved = nextSaved;
+        _permissions = _permissions?.copyWith(
+          inLibrary: nextSaved,
+          canSaveToLibrary: !nextSaved,
+          canRemoveFromLibrary: nextSaved,
+        );
+      });
+      context.showSuccessAlert(result.message);
+    } else if (result.blocked) {
+      context.showWarningAlert(result.message);
+    } else {
+      context.showErrorAlert(result.message);
     }
   }
 
@@ -175,8 +190,8 @@ class _EpisodeViewState extends State<EpisodeView> {
     if (ep == null) return;
     if (ep.isVideoOnly) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Video-only episodes are not supported for audio playback.'),
+        SnackBar(
+          content: Text(context.l10n.episodeVideoOnlyUnsupported),
         ),
       );
       return;
@@ -249,7 +264,7 @@ class _EpisodeViewState extends State<EpisodeView> {
     if (url != null && url.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: url));
       if (mounted) {
-        context.showSuccessAlert('Episode link copied to clipboard');
+        context.showSuccessAlert(context.l10n.episodeLinkCopied);
       }
     }
   }
@@ -287,7 +302,7 @@ class _EpisodeViewState extends State<EpisodeView> {
               Icon(Icons.podcasts_rounded, size: 42, color: colors.textMuted),
               const SizedBox(height: 12),
               Text(
-                'Failed to load episode',
+                context.l10n.episodeFailedToLoad,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 16,
@@ -303,7 +318,7 @@ class _EpisodeViewState extends State<EpisodeView> {
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: _loadEpisode,
-                child: const Text('Retry'),
+                child: Text(context.l10n.commonRetry),
               ),
             ],
           ),
@@ -377,7 +392,7 @@ class _EpisodeViewState extends State<EpisodeView> {
               border: Border.all(color: colors.borderSubtle),
             ),
             child: Text(
-              'Video only',
+              context.l10n.episodeVideoOnly,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -584,13 +599,13 @@ class _EpisodeViewState extends State<EpisodeView> {
                       ),
                       label: Text(
                         ep.isVideoOnly
-                            ? 'Video only'
+                            ? context.l10n.episodeVideoOnly
                             : (isPlaying
-                                ? 'Pause'
+                                ? context.l10n.episodePause
                                 : (playedMs >= EpisodeProgressStore.kEpisodeBegunMs &&
                                         !done
-                                    ? 'Resume'
-                                    : 'Play')),
+                                    ? context.l10n.episodeResume
+                                    : context.l10n.episodePlay)),
                       ),
                     ),
                     OutlinedButton.icon(
@@ -605,24 +620,105 @@ class _EpisodeViewState extends State<EpisodeView> {
                             : Icons.check_circle_outline_rounded,
                         size: 18,
                       ),
-                      label: Text(done ? 'Played' : 'Mark played'),
+                      label: Text(
+                        done
+                            ? context.l10n.episodePlayed
+                            : context.l10n.episodeMarkPlayed,
+                      ),
                     ),
-                    IconButton(
-                      tooltip: _isSaved ? 'Remove from library' : 'Save episode',
-                      onPressed: _toggleSaved,
-                      icon: Icon(
-                        _isSaved
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
-                        color: _isSaved ? accent : colors.textSecondary,
+                    if (_permissions == null ||
+                        (_isSaved
+                            ? _permissions!.canRemoveFromLibrary
+                            : _permissions!.canSaveToLibrary))
+                      IconButton(
+                        tooltip: _isSaved
+                            ? context.l10n.episodeRemoveFromLibrary
+                            : context.l10n.episodeSave,
+                        onPressed: _toggleSaved,
+                        icon: Icon(
+                          _isSaved
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                          color: _isSaved ? accent : colors.textSecondary,
+                        ),
+                      ),
+                    Selector<WispAudioHandler, double>(
+                      selector: (_, h) => h.playbackSpeed,
+                      builder: (speedCtx, speed, _) => PopupMenuButton<double>(
+                        tooltip: context.l10n.modalPlaybackSpeed,
+                        color: colors.surfaceElevated,
+                        initialValue: speed,
+                        onSelected: (value) => unawaited(
+                          speedCtx
+                              .read<PlaybackCoordinator>()
+                              .setPlaybackSpeed(value),
+                        ),
+                        itemBuilder: (_) => [
+                          for (final s in const [
+                            0.5,
+                            0.75,
+                            1.0,
+                            1.25,
+                            1.5,
+                            1.75,
+                            2.0,
+                            2.5,
+                            3.0,
+                          ])
+                            PopupMenuItem<double>(
+                              value: s,
+                              child: Text(
+                                '${s == s.roundToDouble() ? s.toInt() : s}x',
+                                style: TextStyle(
+                                  color: (speed - s).abs() < 0.01
+                                      ? accent
+                                      : colors.textPrimary,
+                                  fontWeight: (speed - s).abs() < 0.01
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: colors.borderSubtle),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${speed == speed.roundToDouble() ? speed.toInt() : speed}x',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Share episode',
+                      tooltip: context.l10n.episodeShareTooltip,
                       onPressed: _shareEpisode,
                       icon: Icon(
                         Icons.share_outlined,
                         color: colors.textSecondary,
+                      ),
+                    ),
+                    Builder(
+                      builder: (btnCtx) => IconButton(
+                        tooltip: context.l10n.menuMoreOptions,
+                        onPressed: () => EntityContextMenus.showEpisodeMenu(
+                          btnCtx,
+                          episode: ep,
+                        ),
+                        icon: Icon(
+                          Icons.more_horiz,
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ),
                   ],
@@ -645,7 +741,9 @@ class _EpisodeViewState extends State<EpisodeView> {
                       if (remainingSecs > 0) ...[
                         const SizedBox(width: 10),
                         Text(
-                          '${formatEpisodeDuration(remainingSecs)} left',
+                          context.l10n.episodeTimeLeft(
+                            formatEpisodeDuration(remainingSecs),
+                          ),
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.textMuted,
@@ -662,7 +760,7 @@ class _EpisodeViewState extends State<EpisodeView> {
         if (decodedDescription.isNotEmpty) ...[
           const SizedBox(height: 24),
           Text(
-            'Episode Description',
+            context.l10n.episodeDescriptionHeading,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -691,7 +789,7 @@ class _EpisodeViewState extends State<EpisodeView> {
           Row(
             children: [
               Text(
-                'Transcript',
+                context.l10n.episodeTranscriptHeading,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -711,7 +809,7 @@ class _EpisodeViewState extends State<EpisodeView> {
                     border: Border.all(color: colors.borderSubtle),
                   ),
                   child: Text(
-                    'Creator provided',
+                    context.l10n.episodeCreatorProvided,
                     style: TextStyle(fontSize: 11, color: colors.textMuted),
                   ),
                 ),

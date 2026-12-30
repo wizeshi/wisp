@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum LibraryView { all, playlists, albums, artists, podcasts }
 
-enum RightSidebarContent { library, connect }
+enum RightSidebarContent { library, connect, friendsActivity }
 
 class NavigationState extends ChangeNotifier {
   int _selectedNavIndex = 0;
@@ -99,6 +99,23 @@ class NavigationState extends ChangeNotifier {
   void showConnectSidebar() {
     _rightSidebarContent = RightSidebarContent.connect;
     _rightSidebarVisible = true;
+    notifyListeners();
+  }
+
+  void showFriendsActivitySidebar() {
+    _rightSidebarContent = RightSidebarContent.friendsActivity;
+    _rightSidebarVisible = true;
+    notifyListeners();
+  }
+
+  void toggleFriendsActivitySidebar() {
+    if (_rightSidebarVisible &&
+        _rightSidebarContent == RightSidebarContent.friendsActivity) {
+      _rightSidebarContent = RightSidebarContent.library;
+    } else {
+      _rightSidebarContent = RightSidebarContent.friendsActivity;
+      _rightSidebarVisible = true;
+    }
     notifyListeners();
   }
 

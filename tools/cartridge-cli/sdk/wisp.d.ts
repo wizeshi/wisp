@@ -19,6 +19,7 @@ export interface CartridgeManifest {
   type: CartridgeType;
   version: string;
   description?: string;
+  localizedDescriptions?: Record<string, string>;
   author?: string;
   entry?: string;
   service?: string;
@@ -309,7 +310,24 @@ export interface WispPromptField {
   defaultValue?: string;
 }
 
+export interface WispLocaleInfo {
+  tag: string;
+  language: string;
+  region: string;
+  market: string;
+  timezone: string;
+  acceptLanguage: string;
+  systemTag: string;
+  isRtl: boolean;
+}
+
+export interface WispLocaleApi extends Readonly<WispLocaleInfo> {
+  get(): WispLocaleInfo;
+  onChange(listener: (locale: WispLocaleInfo) => void): () => void;
+}
+
 export interface WispBridge {
+  locale: WispLocaleApi;
   fetch<T = unknown>(url: string, options?: WispFetchOptions): Promise<WispHttpResponse<T>>;
   storage: {
     get<T = unknown>(key: string): Promise<T | null>;

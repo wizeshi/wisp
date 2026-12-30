@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/models/local_playlist.dart';
 import 'package:wisp/data/sources/cartridges/cartridge_manifest_models.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
@@ -18,6 +19,7 @@ import 'package:wisp/features/navigation/views/settings/mobile/mobile_developer_
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_settings_home.dart';
 import 'package:wisp/features/navigation/views/settings/mobile/mobile_storage_settings_page.dart';
+import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/features/settings/widgets/cache_deletion_dialog.dart';
 import 'package:wisp/services/discord/discord_service.dart';
@@ -377,6 +379,8 @@ void main() {
       expect(find.text('Share listening activity'), findsOneWidget);
       expect(find.text('Disconnect Discord'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Share listening activity'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Share listening activity'));
       await tester.pumpAndSettle();
       expect(prefs.discordPresenceEnabled, isFalse);
@@ -430,6 +434,54 @@ void main() {
   });
 
   group('MobileStorageSettingsPage & CacheDeletionDialog', () {
+    test('storage cap stops span 100 MB to 12 GB with clean formatting', () {
+      expect(kStorageCapStopsMB.first, 100);
+      expect(kStorageCapStopsMB.last, 12288);
+
+      expect(storageCapStopIndexForMB(750), kStorageCapStopsMB.indexOf(750));
+      expect(storageCapStopIndexForMB(12288), kStorageCapStopsMB.length - 1);
+      // Legacy intermediate value maps cleanly to the nearest stop (1024 MB).
+      expect(
+        kStorageCapStopsMB[storageCapStopIndexForMB(1151)],
+        1024,
+      );
+
+      expect(storageCapMBForStopIndex(0), 100);
+      expect(
+        storageCapMBForStopIndex((kStorageCapStopsMB.length - 1).toDouble()),
+        12288,
+      );
+      expect(storageCapMBForStopIndex(-5), 100);
+      expect(storageCapMBForStopIndex(999), 12288);
+
+      expect(formatStorageCapMB(750), '750 MB');
+      expect(formatStorageCapMB(1024), '1 GB');
+      expect(formatStorageCapMB(1536), '1.5 GB');
+      expect(formatStorageCapMB(4096), '4 GB');
+      expect(formatStorageCapMB(12288), '12 GB');
+    });
+
+    testWidgets('persists and displays 12 GB max cache size', (tester) async {
+      addTearDown(AudioStorageService.instance.resetForTesting);
+      final prefs = await _createLoadedPreferences();
+      final localPlaylists = _FakeLocalPlaylistState();
+
+      await AudioCacheManager.instance.setMaxCacheSize(12288 * 1024 * 1024);
+      expect(AudioCacheManager.instance.maxCacheSizeMB, 12288);
+
+      await tester.pumpWidget(
+        _wrapTestApp(
+          prefs: prefs,
+          localPlaylists: localPlaylists,
+          child: const MobileStorageSettingsPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('12 GB'), 200);
+      expect(find.text('12 GB'), findsOneWidget);
+    });
+
     testWidgets('shows only TRASH section header on storage page', (
       tester,
     ) async {
@@ -512,7 +564,7 @@ void main() {
 
         expect(find.text('Debug mode'), findsOneWidget);
         expect(find.text('Auto-register local cartridges'), findsNothing);
-        expect(find.text('Bypass Cartridge minimum version'), findsNothing);
+        expect(find.text('Bypass cartridge minimum version'), findsNothing);
 
         final prefsOn = await _createLoadedPreferences({
           'debug_mode_enabled': true,
@@ -527,9 +579,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Auto-register local cartridges'), findsOneWidget);
-        expect(find.text('Bypass Cartridge minimum version'), findsOneWidget);
+        expect(find.text('Bypass cartridge minimum version'), findsOneWidget);
 
-        await tester.tap(find.text('Bypass Cartridge minimum version'));
+        await tester.tap(find.text('Bypass cartridge minimum version'));
         await tester.pumpAndSettle();
         expect(prefsOn.bypassCartridgeMinVersion, isTrue);
         expect(AppVersionUtils.bypassMinAppVersion, isTrue);

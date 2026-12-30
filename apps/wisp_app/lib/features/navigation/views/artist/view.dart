@@ -13,11 +13,14 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
+import 'package:wisp/services/audio/blocked_artists_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart'
     as global_audio_player;
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -333,7 +336,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
       },
       onError: (e) {
         if (mounted && _artist == null) {
-          context.showErrorAlert('Failed to load artist: $e');
+          context.showErrorAlert(context.l10n.artistFailedLoad('$e'));
         }
       },
     );
@@ -401,8 +404,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
       (m) => m.hasEnabledCartridges,
     );
     if (!hasEnabledCartridges) {
-      return const CartridgeDisabledState(
-        message: 'No metadata cartridge is enabled.',
+      return CartridgeDisabledState(
+        message: context.l10n.homeNoMetadataCartridge,
       );
     }
     final appStyle = context.select<PreferencesProvider, AppStyle>(
@@ -414,7 +417,8 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final isDesktop = isDesktopPlatform;
     final imageUrl =
         _artist?.thumbnailUrl ?? widget.initialArtist?.thumbnailUrl ?? '';
-    final name = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
+    final name =
+        _artist?.name ?? widget.initialArtist?.name ?? context.l10n.commonArtist;
     final followers = _artist?.followers ?? 0;
     final description = _artist?.description?.trim() ?? '';
 
@@ -893,7 +897,9 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                   horizontal: 16,
                   vertical: 10,
                 ),
-                child: Text(isFollowed ? 'Following' : 'Follow'),
+                child: Text(
+                isFollowed ? context.l10n.showFollowing : context.l10n.showFollow,
+              ),
               );
             },
           ),
@@ -973,7 +979,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final colors = context.colors;
     final description = _artist?.description?.trim() ?? '';
     final displayDescription = description.isEmpty
-        ? 'No description available for this artist yet.'
+        ? context.l10n.artistNoDescriptionYet
         : removeUselessSingleNewlines(description);
     final listeners = _artist?.monthlyListeners;
     final followers = _artist?.followers ?? 0;
@@ -1034,7 +1040,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Text(
-            'Top Songs',
+            context.l10n.artistTopSongs,
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
@@ -1212,7 +1218,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                       : () => context
                             .read<PlaybackCoordinator>()
                             .toggleShuffle(),
-                  tooltip: isDJMode ? 'Unavailable in DJ mode' : null,
+                  tooltip: isDJMode ? context.l10n.artistUnavailableInDj : null,
                   icon: Icon(
                     useAppleIcons ? CupertinoIcons.shuffle : Icons.shuffle,
                     color: isDJMode
@@ -1240,7 +1246,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                       : () => context
                             .read<PlaybackCoordinator>()
                             .toggleRepeat(),
-                  tooltip: isDJMode ? 'Unavailable in DJ mode' : null,
+                  tooltip: isDJMode ? context.l10n.artistUnavailableInDj : null,
                   icon: Icon(
                     repeatMode == global_audio_player.RepeatMode.one
                         ? (useAppleIcons
@@ -1276,7 +1282,9 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                     horizontal: 16,
                     vertical: 10,
                   ),
-                  child: Text(isFollowed ? 'Following' : 'Follow'),
+                  child: Text(
+                isFollowed ? context.l10n.showFollowing : context.l10n.showFollow,
+              ),
                 );
               },
             ),
@@ -1325,23 +1333,71 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
       actions: [
         ContextMenuAction(
           id: 'follow-toggle',
-          label: isFollowed ? 'Unfollow' : 'Follow',
+          label: isFollowed
+              ? context.l10n.artistUnfollow
+              : context.l10n.showFollow,
           icon: isFollowed ? Icons.person_remove : Icons.person_add,
           onSelected: (_) => _toggleFollowArtist(isFollowed),
         ),
+        if (context.read<MetadataManager>().hasCapability(
+          MetadataCapability.radio,
+          source: _effectiveSource,
+        ))
+          ContextMenuAction(
+            id: 'go-radio',
+            label: context.l10n.menuGoToArtistRadio,
+            icon: Icons.radio_rounded,
+            dividerBefore: true,
+            onSelected: (_) => EntityContextMenus.openEntityRadio(
+              context,
+              type: 'artist',
+              id: widget.artistId,
+              source: _effectiveSource,
+            ),
+          ),
+        ContextMenuAction(
+          id: 'block-artist-toggle',
+          label: BlockedArtistsStore.instance.isArtistBlocked(widget.artistId)
+              ? context.l10n.menuAllowArtist
+              : context.l10n.menuDontPlayArtist,
+          icon: BlockedArtistsStore.instance.isArtistBlocked(widget.artistId)
+              ? Icons.check_circle_outline
+              : Icons.do_not_disturb_on_outlined,
+          dividerBefore: !context.read<MetadataManager>().hasCapability(
+            MetadataCapability.radio,
+            source: _effectiveSource,
+          ),
+          onSelected: (_) async {
+            final wasBlocked =
+                BlockedArtistsStore.instance.isArtistBlocked(widget.artistId);
+            final name =
+                _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
+            await BlockedArtistsStore.instance.toggleArtistBlocked(
+              widget.artistId,
+              name: name,
+            );
+            if (!mounted) return;
+            context.showInfoAlert(
+              wasBlocked
+                  ? context.l10n.menuArtistAllowedAgain(name)
+                  : context.l10n.menuWontPlayArtist(name),
+            );
+          },
+        ),
         ContextMenuAction(
           id: 'download-metadata',
-          label: 'Download Metadata',
+          label: context.l10n.artistDownloadMetadata,
           icon: Icons.download_outlined,
+          dividerBefore: true,
           onSelected: (_) async {
             await _loadArtist();
             if (!mounted) return;
-            context.showSuccessAlert('Artist metadata refreshed');
+            context.showSuccessAlert(context.l10n.menuArtistMetadataRefreshed);
           },
         ),
         ContextMenuAction(
           id: 'share',
-          label: 'Share',
+          label: context.l10n.artistShare,
           icon: Icons.share,
           onSelected: (_) async {
             final source = _effectiveSource;
@@ -1356,7 +1412,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
         if (context.read<PreferencesProvider>().debugModeEnabled)
           ContextMenuAction(
             id: 'inspect-element',
-            label: 'Inspect Element',
+            label: context.l10n.artistInspectElement,
             icon: Icons.code,
             onSelected: (_) {
               final artistData =
@@ -1366,7 +1422,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
               InspectDialog.show(
                 context,
                 data: artistData,
-                title: 'Inspect Artist',
+                title: context.l10n.artistInspectTitle,
               );
             },
           ),
@@ -1375,14 +1431,6 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }
 
   Future<void> _toggleFollowArtist(bool isFollowed) async {
-    final metadataManager = context.read<MetadataManager>();
-    if (!metadataManager.isAuthenticated) {
-      if (mounted) {
-        context.showWarningAlert('Cartridge is not connected.');
-      }
-      return;
-    }
-
     final artistId = widget.artistId;
     final artist = _artist;
     final fallback = widget.initialArtist;
@@ -1401,36 +1449,35 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
             name: fallback.name,
             thumbnailUrl: fallback.thumbnailUrl,
           )
-        : null;
+        : GenericSimpleArtist(
+            id: artistId,
+            source: source,
+            name: '',
+            thumbnailUrl: '',
+          );
 
-    try {
-      if (isFollowed) {
-        await metadataManager.unfollowArtist(artistId, source: source);
-        if (!mounted) return;
-        context.read<LibraryState>().removeArtist(artistId);
-      } else {
-        await metadataManager.followArtist(artistId, source: source);
-        if (!mounted) return;
-        if (simpleArtist != null) {
-          context.read<LibraryState>().addArtist(simpleArtist);
-        }
-      }
-      if (mounted) {
-        context.showSuccessAlert(
-          isFollowed ? 'Artist unfollowed' : 'Artist followed',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        context.showErrorAlert('Failed to update follow: $e');
-      }
+    final result = await context.read<LibraryWriteCoordinator>().execute(
+      FollowArtistMutation(artist: simpleArtist, following: !isFollowed),
+    );
+    if (!mounted) return;
+    if (result.success) {
+      context.showSuccessAlert(
+        isFollowed
+            ? context.l10n.menuArtistUnfollowed
+            : context.l10n.menuArtistFollowed,
+      );
+    } else if (result.blocked) {
+      context.showWarningAlert(result.message);
+    } else {
+      context.showErrorAlert(result.message);
     }
   }
 
   Widget _buildTopTracksSection({
-    String title = 'Top Songs',
+    String? title,
     bool spotifyStyle = false,
   }) {
+    title ??= context.l10n.artistTopSongs;
     final tracks = _artist?.topSongs ?? [];
     final isDesktop = isDesktopPlatform;
 
@@ -1548,15 +1595,16 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }
 
   String _formatAlbumTypeLabel(String? albumType) {
+    final l10n = context.l10n;
     switch (albumType?.trim().toLowerCase()) {
       case 'ep':
         return 'EP';
       case 'single':
-        return 'Single';
+        return l10n.commonSingle;
       case 'compilation':
-        return 'Compilation';
+        return l10n.commonCompilation;
       case 'album':
-        return 'Album';
+        return l10n.commonAlbum;
       default:
         return '';
     }
@@ -1572,15 +1620,16 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
   }
 
   String _discographyFilterLabel(ArtistDiscographyFilter filter) {
+    final l10n = context.l10n;
     switch (filter) {
       case ArtistDiscographyFilter.all:
-        return 'All';
+        return l10n.libraryAll;
       case ArtistDiscographyFilter.albums:
-        return 'Albums';
+        return l10n.commonAlbums;
       case ArtistDiscographyFilter.singlesAndEps:
-        return 'Singles & EPs';
+        return l10n.artistSinglesEps;
       case ArtistDiscographyFilter.compilations:
-        return 'Compilations';
+        return l10n.artistCompilations;
     }
   }
 
@@ -1650,12 +1699,12 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final colors = context.colors;
     final hPad = (isDesktop || useGrid) ? 0.0 : 20.0;
     final titleText = populatedCategories == 1 && albums.isNotEmpty
-        ? 'Albums'
+        ? context.l10n.commonAlbums
         : populatedCategories == 1 && singles.isNotEmpty
-        ? 'Singles & EPs'
+        ? context.l10n.artistSinglesEps
         : populatedCategories == 1 && compilations.isNotEmpty
-        ? 'Compilations'
-        : 'Discography';
+        ? context.l10n.artistCompilations
+        : context.l10n.artistDiscography;
 
     final header = Padding(
       padding: EdgeInsets.symmetric(horizontal: hPad),
@@ -1695,7 +1744,9 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        _discographyNewestFirst ? 'Newest' : 'Oldest',
+                        _discographyNewestFirst
+                            ? context.l10n.artistSortNewest
+                            : context.l10n.artistSortOldest,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -1824,11 +1875,12 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     if (featuring.isEmpty) {
       return const SizedBox.shrink();
     }
-    final artistName = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
+    final artistName =
+        _artist?.name ?? widget.initialArtist?.name ?? context.l10n.commonArtist;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 20),
       child: CardRail<GenericSimplePlaylist>(
-        title: 'Featuring $artistName',
+        title: context.l10n.artistFeaturing(artistName),
         items: featuring,
         itemWidth: isDesktop ? 180 : 150,
         itemSpacing: isDesktop ? 16 : 12,
@@ -1847,7 +1899,7 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 20),
       child: CardRail<GenericSimpleAlbum>(
-        title: 'Appears on',
+        title: context.l10n.artistAppearsOn,
         items: appearsOn,
         itemWidth: isDesktop ? 180 : 150,
         itemSpacing: isDesktop ? 16 : 12,
@@ -1880,10 +1932,11 @@ class ArtistDetailViewState extends State<ArtistDetailView> {
     final description = _artist?.description?.trim() ?? '';
 
     final displayDescription = description.isEmpty
-        ? 'No description available for this artist yet.'
+        ? context.l10n.artistNoDescriptionYet
         : removeUselessSingleNewlines(description);
 
-    final artistName = _artist?.name ?? widget.initialArtist?.name ?? 'Artist';
+    final artistName =
+        _artist?.name ?? widget.initialArtist?.name ?? context.l10n.commonArtist;
     final listeners = _artist?.monthlyListeners;
     final followers = _artist?.followers ?? 0;
 
@@ -2287,7 +2340,7 @@ class _ArtistGalleryCarouselState extends State<ArtistGalleryCarousel> {
                         ignoring: !showControls,
                         child: _CarouselArrowButton(
                           icon: Icons.chevron_left_rounded,
-                          tooltip: 'Previous image',
+                          tooltip: context.l10n.artistPrevImage,
                           onPressed: () => _goToPage(_currentPage - 1),
                         ),
                       ),
@@ -2306,7 +2359,7 @@ class _ArtistGalleryCarouselState extends State<ArtistGalleryCarousel> {
                         ignoring: !showControls,
                         child: _CarouselArrowButton(
                           icon: Icons.chevron_right_rounded,
-                          tooltip: 'Next image',
+                          tooltip: context.l10n.artistNextImage,
                           onPressed: () => _goToPage(_currentPage + 1),
                         ),
                       ),

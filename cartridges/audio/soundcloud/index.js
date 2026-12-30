@@ -128,7 +128,11 @@ async function getClientId(forceRefresh = false) {
   }
 
   const pageRes = await wisp.fetch(SOUNDCLOUD_WEB, {
-    headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html' }
+    headers: {
+      'User-Agent': USER_AGENT,
+      'Accept': 'text/html',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
+    }
   });
   if (pageRes.status !== 200) {
     throw new Error('Failed to load SoundCloud home page: HTTP ' + pageRes.status);
@@ -179,14 +183,22 @@ async function invalidateClientId() {
 async function apiFetch(buildUrl) {
   let clientId = await getClientId(false);
   let res = await wisp.fetch(buildUrl(clientId), {
-    headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' }
+    headers: {
+      'User-Agent': USER_AGENT,
+      'Accept': 'application/json',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
+    }
   });
 
   if (res.status === 401 || res.status === 403) {
     await invalidateClientId();
     clientId = await getClientId(true);
     res = await wisp.fetch(buildUrl(clientId), {
-      headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' }
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'application/json',
+        'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
+      }
     });
   }
 

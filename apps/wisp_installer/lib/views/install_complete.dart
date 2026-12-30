@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class InstallationCompleteStep extends StatefulWidget {
@@ -43,17 +44,17 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
     super.dispose();
   }
 
-  String _platformReadyText() {
+  String _platformReadyText(BuildContext context) {
     if (widget.isUninstall) {
-      return 'wisp has been removed from your system.';
+      return context.l10n.completeUninstallBody;
     }
     if (Platform.isWindows) {
-      return 'wisp is ready to use. Launch it now or anytime from the Start Menu or Desktop.';
+      return context.l10n.completeReadyWin;
     }
     if (Platform.isMacOS) {
-      return 'wisp is ready to use. Launch it now or anytime from your Applications folder.';
+      return context.l10n.completeReadyMac;
     }
-    return 'wisp is ready to use. Launch it now or anytime from your application launcher.';
+    return context.l10n.completeReadyLinux;
   }
 
   @override
@@ -101,8 +102,8 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                           const SizedBox(height: 16),
                           Text(
                             widget.isUninstall
-                                ? 'Uninstallation complete'
-                                : 'Installation complete',
+                                ? context.l10n.completeUninstallTitle
+                                : context.l10n.completeInstallTitle,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 22,
@@ -115,7 +116,7 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 460),
                             child: Text(
-                              _platformReadyText(),
+                              _platformReadyText(context),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
@@ -128,7 +129,7 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                               widget.installedComponents.isNotEmpty) ...[
                             const SizedBox(height: 22),
                             Text(
-                              'INSTALLED COMPONENTS',
+                              context.l10n.completeInstalledComponents,
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -191,7 +192,9 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      'Skipped optional steps: ${widget.skippedComponents.join(', ')}. You can install them later in wisp Settings.',
+                                      context.l10n.completeSkippedBanner(
+                                        widget.skippedComponents.join(', '),
+                                      ),
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: colors.textPrimary,
@@ -212,7 +215,7 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                     children: [
                       OutlinedButton(
                         onPressed: widget.onFinish,
-                        child: const Text('Close'),
+                        child: Text(context.l10n.commonClose),
                       ),
                       if (!widget.isUninstall) ...[
                         const SizedBox(width: 10),
@@ -222,7 +225,7 @@ class _InstallationCompleteStepState extends State<InstallationCompleteStep>
                             Icons.open_in_new_rounded,
                             size: 17,
                           ),
-                          label: const Text('Launch wisp'),
+                          label: Text(context.l10n.shellStepLaunchWisp),
                         ),
                       ],
                     ],

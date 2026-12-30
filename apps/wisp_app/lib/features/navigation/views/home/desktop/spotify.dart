@@ -2,6 +2,7 @@
 
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import '../home_view_data.dart';
@@ -70,7 +71,8 @@ class DesktopSpotifyHome extends StatelessWidget {
     );
   }
 
-  List<Widget> _buildDynamicSections({
+  List<Widget> _buildDynamicSections(
+    BuildContext context, {
     bool skipFirst = false,
     Set<int> skipEntryIndexes = const <int>{},
     bool allowSpecialCardStyle = true,
@@ -88,7 +90,7 @@ class DesktopSpotifyHome extends StatelessWidget {
       var entry = entries[i];
       if (entry.value.isEmpty) continue;
       if (!skipFirst && i == 0) {
-        entry = MapEntry('Recents', entry.value);
+        entry = MapEntry(context.l10n.homeRecents, entry.value);
       }
       final useSpecialCardStyle = allowSpecialCardStyle &&
           i == 0 &&
@@ -162,6 +164,7 @@ class DesktopSpotifyHome extends StatelessWidget {
     }
 
     final dynamicSections = _buildDynamicSections(
+      context,
       skipFirst: hasHomeFirstSection,
       skipEntryIndexes: skipDynamicIndexes,
       allowSpecialCardStyle: canShowSpecialCard,

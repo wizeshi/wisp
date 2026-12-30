@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
@@ -237,7 +238,7 @@ class _SearchViewState extends State<SearchView> {
         _albums = [];
         _playlists = [];
         _bestMatch = null;
-        _error = 'All metadata cartridges are disabled in Preferences.';
+        _error = context.l10n.searchDisabledError;
       });
       return;
     }
@@ -418,7 +419,7 @@ class _SearchViewState extends State<SearchView> {
         _shows.isNotEmpty ||
         _episodes.isNotEmpty;
     if (!hasAny) {
-      return _buildEmptyState('No results found');
+      return _buildEmptyState(context.l10n.searchNoResults);
     }
 
     if (!isDesktop) {
@@ -446,7 +447,7 @@ class _SearchViewState extends State<SearchView> {
       controller: _searchController,
       style: TextStyle(color: colors.textPrimary),
       decoration: InputDecoration(
-        hintText: 'What do you want to listen to?',
+        hintText: context.l10n.searchInputHint,
         hintStyle: TextStyle(color: colors.textMuted),
         prefixIcon: Icon(tokens.searchIcon, color: colors.textSecondary),
         suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -515,7 +516,7 @@ class _SearchViewState extends State<SearchView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Best Match',
+                  context.l10n.searchBestMatch,
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 14,
@@ -539,7 +540,9 @@ class _SearchViewState extends State<SearchView> {
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: Center(
                       child: Text(
-                        'No ${_labelForTab(activeTab).toLowerCase()} found',
+                        context.l10n.searchNoTabResults(
+                          _labelForTab(context, activeTab).toLowerCase(),
+                        ),
                         style: TextStyle(color: colors.textSecondary),
                       ),
                     ),
@@ -602,7 +605,7 @@ class _SearchViewState extends State<SearchView> {
   Widget _buildMobileBestMatchCard() {
     final best = _resolveBestMatch();
     if (best == null) {
-      return _buildEmptyCard('No best match');
+      return _buildEmptyCard(context.l10n.searchNoBestMatch);
     }
 
     VoidCallback? onPlay;
@@ -693,7 +696,7 @@ class _SearchViewState extends State<SearchView> {
             padding: const EdgeInsets.only(right: 8),
             child: FilterChip(
               label: Text(
-                _labelForTab(tab),
+                _labelForTab(context, tab),
                 style: TextStyle(
                   color: isSelected
                       ? (isOriginal
@@ -806,20 +809,21 @@ class _SearchViewState extends State<SearchView> {
     );
   }
 
-  String _labelForTab(SearchTab tab) {
+  String _labelForTab(BuildContext context, SearchTab tab) {
+    final l10n = context.l10n;
     switch (tab) {
       case SearchTab.tracks:
-        return 'Tracks';
+        return l10n.searchTabTracks;
       case SearchTab.artists:
-        return 'Artists';
+        return l10n.libraryArtists;
       case SearchTab.albums:
-        return 'Albums';
+        return l10n.libraryAlbums;
       case SearchTab.playlists:
-        return 'Playlists';
+        return l10n.libraryPlaylists;
       case SearchTab.podcasts:
-        return 'Podcasts';
+        return l10n.libraryPodcasts;
       case SearchTab.episodes:
-        return 'Episodes';
+        return l10n.searchTabEpisodes;
     }
   }
 
@@ -838,7 +842,7 @@ class _SearchViewState extends State<SearchView> {
             const SizedBox(height: 24),
             if (_artists.isNotEmpty) ...[
               CardRail(
-                title: 'Artists',
+                title: context.l10n.libraryArtists,
                 items: _artists,
                 itemBuilder: (context, artist) {
                   return ArtistCard(artist: artist);
@@ -847,7 +851,7 @@ class _SearchViewState extends State<SearchView> {
             ],
             if (_albums.isNotEmpty) ...[
               CardRail(
-                title: 'Albums',
+                title: context.l10n.libraryAlbums,
                 items: _albums,
                 itemBuilder: (context, album) {
                   return AlbumCard(album: album);
@@ -856,7 +860,7 @@ class _SearchViewState extends State<SearchView> {
             ],
             if (_playlists.isNotEmpty) ...[
               CardRail(
-                title: 'Playlists',
+                title: context.l10n.libraryPlaylists,
                 items: _playlists,
                 itemBuilder: (context, playlist) {
                   return PlaylistCard(playlist: playlist);
@@ -865,7 +869,7 @@ class _SearchViewState extends State<SearchView> {
             ],
             if (_shows.isNotEmpty) ...[
               CardRail(
-                title: 'Podcasts & Shows',
+                title: context.l10n.searchPodcastsAndShows,
                 items: _shows,
                 itemBuilder: (context, show) {
                   return ShowCard(show: show);
@@ -876,7 +880,7 @@ class _SearchViewState extends State<SearchView> {
               Padding(
                 padding: const EdgeInsets.only(top: 16, bottom: 8),
                 child: Text(
-                  'Episodes',
+                  context.l10n.searchTabEpisodes,
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
@@ -914,7 +918,7 @@ class _SearchViewState extends State<SearchView> {
           height: headerHeight,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: _buildSectionTitle('Best Match'),
+            child: _buildSectionTitle(context.l10n.searchBestMatch),
           ),
         );
 
@@ -924,7 +928,7 @@ class _SearchViewState extends State<SearchView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _buildSectionTitle('Songs'),
+              _buildSectionTitle(context.l10n.searchSongs),
               if (hasMoreSongs)
                 GenericTextButton(
                   onPressed: () {
@@ -938,7 +942,11 @@ class _SearchViewState extends State<SearchView> {
                   ),
                   minimumSize: const Size(0, 32),
                   visualDensity: VisualDensity.compact,
-                  child: Text(_showAllDesktopSongs ? 'Show less' : 'See all'),
+                  child: Text(
+                    _showAllDesktopSongs
+                        ? context.l10n.searchShowLess
+                        : context.l10n.searchSeeAll,
+                  ),
                 ),
             ],
           ),
@@ -1030,7 +1038,7 @@ class _SearchViewState extends State<SearchView> {
   Widget _buildTopResultCard() {
     final best = _resolveBestMatch();
     if (best == null) {
-      return _buildEmptyCard('No top result');
+      return _buildEmptyCard(context.l10n.searchNoTopResult);
     }
 
     VoidCallback? onPlay;
@@ -1076,7 +1084,7 @@ class _SearchViewState extends State<SearchView> {
 
   Widget _buildSongsPanel(List<GenericSong> songs, {int maxItems = 4}) {
     if (songs.isEmpty) {
-      return _buildEmptyCard('No songs found');
+      return _buildEmptyCard(context.l10n.searchNoSongsFound);
     }
 
     final visibleSongs = songs.take(maxItems).toList();
@@ -1254,7 +1262,7 @@ class _SearchViewState extends State<SearchView> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Recent searches',
+                        context.l10n.searchRecentSearches,
                         style: TextStyle(
                           color: context.colors.textSecondary,
                           fontSize: 14,
@@ -1271,7 +1279,7 @@ class _SearchViewState extends State<SearchView> {
                         horizontal: 8,
                         vertical: 4,
                       ),
-                      child: const Text('Clear all'),
+                      child: Text(context.l10n.cacheDialogClearAll),
                     ),
                   ],
                 ),
@@ -1389,7 +1397,7 @@ class _SearchViewState extends State<SearchView> {
           Icon(tokens.searchIcon, size: 64, color: colors.textMuted),
           const SizedBox(height: 14),
           Text(
-            'Search for songs, artists, albums, or playlists',
+            context.l10n.searchPrompt,
             style: TextStyle(color: colors.textMuted, fontSize: 16),
           ),
         ],
@@ -1418,7 +1426,7 @@ class _SearchViewState extends State<SearchView> {
           Icon(errorIcon, size: 64, color: colors.textMuted),
           const SizedBox(height: 16),
           Text(
-            'Something went wrong',
+            context.l10n.searchSomethingWentWrong,
             style: TextStyle(color: colors.textSecondary, fontSize: 18),
           ),
           const SizedBox(height: 8),
@@ -1431,7 +1439,7 @@ class _SearchViewState extends State<SearchView> {
           GenericFilledButton.icon(
             onPressed: () => _performSearch(_lastQuery),
             icon: Icon(retryIcon),
-            label: const Text('Retry'),
+            label: Text(context.l10n.commonRetry),
           ),
         ],
       ),

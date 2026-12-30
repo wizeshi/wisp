@@ -105,7 +105,11 @@ async function searchAudio(query) {
     if (query.isrc && String(query.isrc).trim().length > 0) {
       const isrc = encodeURIComponent(String(query.isrc).trim());
       const isrcRes = await wisp.fetch(DEEZER_API + '/track/isrc:' + isrc, {
-        headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' }
+        headers: {
+          'User-Agent': USER_AGENT,
+          'Accept': 'application/json',
+          'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
+        }
       });
       if (isrcRes.status === 200) {
         const track = await isrcRes.json();
@@ -122,7 +126,11 @@ async function searchAudio(query) {
     const searchTerm = (artistPart ? artistPart + ' ' : '') + (query.title || '');
     const searchUrl = DEEZER_API + '/search/track?q=' + encodeURIComponent(searchTerm.trim()) + '&limit=10';
     const searchRes = await wisp.fetch(searchUrl, {
-      headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' }
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'application/json',
+        'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
+      }
     });
     if (searchRes.status !== 200) {
       return [];
@@ -163,7 +171,8 @@ async function fetchSongData(mediaId, tokens) {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
       'Origin': 'https://www.deezer.com',
-      'Referer': 'https://www.deezer.com/'
+      'Referer': 'https://www.deezer.com/',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
     },
     body: JSON.stringify({ sng_id: String(mediaId) })
   });
@@ -255,7 +264,8 @@ async function getStreamUrl(mediaIdOrCandidate, options = {}) {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
       'Origin': 'https://www.deezer.com',
-      'Referer': 'https://www.deezer.com/'
+      'Referer': 'https://www.deezer.com/',
+      'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
     },
     body: JSON.stringify({
       license_token: tokens.licenseToken,

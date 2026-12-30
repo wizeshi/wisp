@@ -122,7 +122,11 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 50));
 
-        await tester.tap(find.byTooltip('Manage Repositories'));
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == 'Manage Repositories',
+          ),
+        );
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text('Cartridge Repositories'), findsOneWidget);
 

@@ -505,35 +505,44 @@ Future<T?> showMobileSettingsPickerSheet<T>({
                 ],
               ),
             ),
-            ...options.map((option) {
-              final isSelected = option.value == selectedValue;
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 2,
-                ),
-                title: Text(
-                  option.label,
-                  style: TextStyle(
-                    color: sheetColors.textPrimary,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                subtitle: option.subtitle != null
-                    ? Text(
-                        option.subtitle!,
-                        style: TextStyle(
-                          color: sheetColors.textSecondary,
-                          fontSize: 12,
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ...options.map((option) {
+                      final isSelected = option.value == selectedValue;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 2,
                         ),
-                      )
-                    : null,
-                trailing: isSelected
-                    ? Icon(Icons.check_rounded, color: primary)
-                    : null,
-                onTap: () => Navigator.of(sheetContext).pop(option.value),
-              );
-            }),
+                        title: Text(
+                          option.label,
+                          style: TextStyle(
+                            color: sheetColors.textPrimary,
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                        ),
+                        subtitle: option.subtitle != null
+                            ? Text(
+                                option.subtitle!,
+                                style: TextStyle(
+                                  color: sheetColors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              )
+                            : null,
+                        trailing: isSelected
+                            ? Icon(Icons.check_rounded, color: primary)
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop(option.value),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 8),
           ],
         ),

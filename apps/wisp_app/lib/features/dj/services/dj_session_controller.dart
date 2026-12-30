@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -545,10 +546,13 @@ class DJSessionController extends ChangeNotifier {
         _appendMessage('Switch vibe', isUser: true);
         final cartridge = _metadataManager?.getDJCartridge(providerId);
         if (cartridge != null) {
+          final locale = AppLocaleService.instance.current;
           final page = await cartridge.nextDJSegment(
             sessionId: _sessionId!,
             cursor: _nextCursor!,
             reason: DJSegmentReason.switchVibe,
+            language: locale.tag,
+            market: locale.market.isNotEmpty ? locale.market : null,
           );
           await _applyCartridgePage(providerId, page, append: false);
           return;
@@ -573,7 +577,12 @@ class DJSessionController extends ChangeNotifier {
     if (cartridge == null) return false;
 
     try {
-      final page = await cartridge.startDJSession(prompt: prompt);
+      final locale = AppLocaleService.instance.current;
+      final page = await cartridge.startDJSession(
+        prompt: prompt,
+        language: locale.tag,
+        market: locale.market.isNotEmpty ? locale.market : null,
+      );
       return await _applyCartridgePage(providerId, page, append: false);
     } catch (e) {
       final msg = e.toString();
@@ -791,16 +800,23 @@ class DJSessionController extends ChangeNotifier {
       try {
         final cursor = _nextCursor;
         final sessionId = _sessionId;
+        final locale = AppLocaleService.instance.current;
+        final market = locale.market.isNotEmpty ? locale.market : null;
         final DJSessionPage page;
         if (cursor != null && sessionId != null) {
           page = await cartridge.nextDJSegment(
             sessionId: sessionId,
             cursor: cursor,
             reason: DJSegmentReason.continueSession,
+            language: locale.tag,
+            market: market,
           );
         } else {
           // Fresh continuation page (e.g. after inbound Spotify Connect DJ transfer).
-          page = await cartridge.startDJSession();
+          page = await cartridge.startDJSession(
+            language: locale.tag,
+            market: market,
+          );
         }
         return await _applyCartridgePage(targetProvider, page, append: true);
       } catch (e) {

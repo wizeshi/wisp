@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_installer/installation/models/install_config.dart';
 import 'package:wisp_installer/installation/models/preflight_state.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class ComponentSelectStep extends StatelessWidget {
@@ -43,7 +44,7 @@ class ComponentSelectStep extends StatelessWidget {
 
   Future<void> _pickDirectory(BuildContext context) async {
     final result = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Select wisp installation folder',
+      dialogTitle: context.l10n.componentsPickFolderTitle,
       initialDirectory: installDirectory.isNotEmpty ? installDirectory : null,
     );
     if (result != null && result.trim().isNotEmpty) {
@@ -67,7 +68,7 @@ class ComponentSelectStep extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Components & Install Options',
+            context.l10n.componentsTitle,
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,
@@ -77,7 +78,7 @@ class ComponentSelectStep extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Configure where wisp is installed and choose which YouTube audio engines to include.',
+            context.l10n.componentsSubtitle,
             style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
           ),
           const SizedBox(height: 14),
@@ -88,7 +89,7 @@ class ComponentSelectStep extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 10,
                 children: [
-                  _SectionHeader(title: 'INSTALLATION OPTIONS'),
+                  _SectionHeader(title: context.l10n.componentsSectionOptions),
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -102,7 +103,7 @@ class ComponentSelectStep extends StatelessWidget {
                       children: [
                         if (isWindows || isMacOS) ...[
                           Text(
-                            'Install scope',
+                            context.l10n.componentsScopeLabel,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -113,10 +114,10 @@ class ComponentSelectStep extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: _ScopeOptionTile(
-                                  title: 'Current User',
+                                  title: context.l10n.componentsScopeCurrentUser,
                                   subtitle: isMacOS
-                                      ? '~/Applications (no password)'
-                                      : 'No admin prompt required',
+                                      ? context.l10n.componentsScopeCurrentUserSubMac
+                                      : context.l10n.componentsScopeCurrentUserSubWin,
                                   selected:
                                       windowsScope ==
                                       WindowsInstallScope.currentUser,
@@ -129,11 +130,11 @@ class ComponentSelectStep extends StatelessWidget {
                               Expanded(
                                 child: _ScopeOptionTile(
                                   title: isMacOS
-                                      ? 'All Users (/Applications)'
-                                      : 'All Users (Program Files)',
+                                      ? context.l10n.componentsScopeAllUsersMac
+                                      : context.l10n.componentsScopeAllUsersWin,
                                   subtitle: isMacOS
-                                      ? 'May prompt for admin password'
-                                      : 'Prompts for UAC on install',
+                                      ? context.l10n.componentsScopeAllUsersSubMac
+                                      : context.l10n.componentsScopeAllUsersSubWin,
                                   selected:
                                       windowsScope ==
                                       WindowsInstallScope.allUsers,
@@ -150,7 +151,7 @@ class ComponentSelectStep extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Install location',
+                                context.l10n.componentsLocationLabel,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
@@ -186,7 +187,7 @@ class ComponentSelectStep extends StatelessWidget {
                                   const SizedBox(width: 8),
                                   OutlinedButton(
                                     onPressed: () => _pickDirectory(context),
-                                    child: const Text('Browse...'),
+                                    child: Text(context.l10n.componentsBrowse),
                                   ),
                                 ],
                               ),
@@ -194,7 +195,14 @@ class ComponentSelectStep extends StatelessWidget {
                           ),
                         ] else ...[
                           Text(
-                            'Install location: ${installDirectory.isNotEmpty ? installDirectory : (windowsScope == WindowsInstallScope.allUsers ? '/Applications' : '~/Applications')}/wisp.app',
+                            context.l10n.componentsMacLocationLine(
+                              installDirectory.isNotEmpty
+                                  ? installDirectory
+                                  : (windowsScope ==
+                                            WindowsInstallScope.allUsers
+                                        ? '/Applications'
+                                        : '~/Applications'),
+                            ),
                             style: TextStyle(
                               fontSize: 12.5,
                               color: colors.textSecondary,
@@ -207,13 +215,14 @@ class ComponentSelectStep extends StatelessWidget {
                             runSpacing: 6,
                             children: [
                               _InlineCheckbox(
-                                label: 'Create Desktop shortcut',
+                                label: context.l10n.componentsDesktopShortcut,
                                 value: createDesktopShortcut,
                                 onChanged: onDesktopShortcutChanged,
                               ),
                               if (isWindows)
                                 _InlineCheckbox(
-                                  label: 'Add Start Menu entry',
+                                  label:
+                                      context.l10n.componentsStartMenuShortcut,
                                   value: createStartMenuShortcut,
                                   onChanged: onStartMenuShortcutChanged,
                                 ),
@@ -224,53 +233,55 @@ class ComponentSelectStep extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   _SectionHeader(
-                    title: 'CORE & YOUTUBE AUDIO ENGINES',
-                    subtitle:
-                        'Install at least one engine to stream YouTube audio smoothly. You can also manage these later in Settings.',
+                    title: context.l10n.componentsSectionEngines,
+                    subtitle: context.l10n.componentsSectionEnginesSub,
                   ),
                   _ComponentCard(
-                    title: 'Core ($detectedPlatform)',
-                    description:
-                        'The wisp desktop application and embedded runtime assets.',
+                    title: context.l10n.componentsCoreTitle(detectedPlatform),
+                    description: context.l10n.componentsCoreDesc,
                     isSelected: true,
                     isLocked: true,
-                    badges: const [
-                      _ComponentBadge('Required', isPrimary: true),
+                    badges: [
+                      _ComponentBadge(
+                        context.l10n.commonRequired,
+                        isPrimary: true,
+                      ),
                     ],
                     onChanged: (_) {},
                   ),
                   if (isWindows)
                     _ComponentCard(
                       title: 'Microsoft Edge WebView2',
-                      description:
-                          'Required on Windows for embedded authentication & web flows. Skipped if already present.',
+                      description: context.l10n.componentsWebViewDesc,
                       isSelected: true,
                       isLocked: true,
                       badges: [
-                        const _ComponentBadge('Required', isPrimary: true),
+                        _ComponentBadge(
+                          context.l10n.commonRequired,
+                          isPrimary: true,
+                        ),
                         if (_isInstalled(InstallationComponent.EdgeWebView2))
-                          const _ComponentBadge(
-                            'Already installed',
+                          _ComponentBadge(
+                            context.l10n.commonAlreadyInstalled,
                             isSuccess: true,
                           ),
                       ],
                       onChanged: (_) {},
                     ),
                   _ComponentCard(
-                    title: 'Java 21 Runtime (JVM)',
-                    description:
-                        'Eclipse Adoptium OpenJDK 21 JRE (~45 MB). Automatically selected when any JVM engine is enabled.',
+                    title: context.l10n.componentsJvmTitle,
+                    description: context.l10n.componentsJvmDesc,
                     isSelected: _isSelected(InstallationComponent.JavaRuntime),
                     isLocked: needsJvm,
                     badges: [
                       if (needsJvm)
-                        const _ComponentBadge(
-                          'Required by engine',
+                        _ComponentBadge(
+                          context.l10n.componentsRequiredByEngine,
                           isPrimary: true,
                         ),
                       if (_isInstalled(InstallationComponent.JavaRuntime))
-                        const _ComponentBadge(
-                          'Already installed',
+                        _ComponentBadge(
+                          context.l10n.commonAlreadyInstalled,
                           isSuccess: true,
                         ),
                     ],
@@ -281,15 +292,17 @@ class ComponentSelectStep extends StatelessWidget {
                   ),
                   _ComponentCard(
                     title: 'InnerTubeX',
-                    description:
-                        'Fast SABR/UMP streaming engine with rich metadata and YouTube auth support (~8 MB).',
+                    description: context.l10n.componentsInnerTubeXDesc,
                     isSelected: _isSelected(InstallationComponent.InnerTubeX),
                     badges: [
-                      const _ComponentBadge('Recommended', isPrimary: true),
-                      const _ComponentBadge('Needs JVM'),
+                      _ComponentBadge(
+                        context.l10n.commonRecommended,
+                        isPrimary: true,
+                      ),
+                      _ComponentBadge(context.l10n.componentsNeedsJvm),
                       if (_isInstalled(InstallationComponent.InnerTubeX))
-                        const _ComponentBadge(
-                          'Already installed',
+                        _ComponentBadge(
+                          context.l10n.commonAlreadyInstalled,
                           isSuccess: true,
                         ),
                     ],
@@ -300,16 +313,15 @@ class ComponentSelectStep extends StatelessWidget {
                   ),
                   _ComponentCard(
                     title: 'NewPipeExtractor',
-                    description:
-                        'Lightweight background YouTube stream extractor daemon (~12 MB).',
+                    description: context.l10n.componentsNewPipeDesc,
                     isSelected: _isSelected(
                       InstallationComponent.NewPipeExtractor,
                     ),
                     badges: [
-                      const _ComponentBadge('Needs JVM'),
+                      _ComponentBadge(context.l10n.componentsNeedsJvm),
                       if (_isInstalled(InstallationComponent.NewPipeExtractor))
-                        const _ComponentBadge(
-                          'Already installed',
+                        _ComponentBadge(
+                          context.l10n.commonAlreadyInstalled,
                           isSuccess: true,
                         ),
                     ],
@@ -320,14 +332,13 @@ class ComponentSelectStep extends StatelessWidget {
                   ),
                   _ComponentCard(
                     title: 'YT-DLP + Node.js',
-                    description:
-                        'Self-updating CLI fallback extractor with bundled Node.js runtime (~35 MB).',
+                    description: context.l10n.componentsYtDlpDesc,
                     isSelected: _isSelected(InstallationComponent.YT_DLP),
                     badges: [
-                      const _ComponentBadge('Self-updating'),
+                      _ComponentBadge(context.l10n.componentsSelfUpdating),
                       if (_isInstalled(InstallationComponent.YT_DLP))
-                        const _ComponentBadge(
-                          'Already installed',
+                        _ComponentBadge(
+                          context.l10n.commonAlreadyInstalled,
                           isSuccess: true,
                         ),
                     ],

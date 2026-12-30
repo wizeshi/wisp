@@ -545,6 +545,28 @@ class LocalPlaylistState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reorderTrack(String id, int oldIndex, int newIndex) async {
+    final index = _playlists.indexWhere((p) => p.id == id);
+    if (index < 0) return;
+    final playlist = _playlists[index];
+    final tracks = List<PlaylistItem>.from(playlist.tracks);
+    if (oldIndex < 0 ||
+        oldIndex >= tracks.length ||
+        newIndex < 0 ||
+        newIndex >= tracks.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final moved = tracks.removeAt(oldIndex);
+    tracks.insert(newIndex, moved);
+    _playlists[index] = playlist.copyWith(
+      tracks: tracks,
+      updatedAt: DateTime.now(),
+    );
+    await _savePrefs(savePlaylists: true, saveTrash: false, saveHidden: false);
+    notifyListeners();
+  }
+
   Future<void> syncFromCartridge({
     required String id,
     required List<PlaylistItem> cartridgeTracks,

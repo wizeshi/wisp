@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/license.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
@@ -28,9 +29,9 @@ class LicenseDialog extends StatelessWidget {
             color: Theme.of(context).colorScheme.primary,
           ),
           const SizedBox(width: 10),
-          const Text(
-            'GNU General Public License v3',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          Text(
+            context.l10n.licenseDialogTitle,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -41,7 +42,7 @@ class LicenseDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'wisp is Free Software licensed under the GNU GPLv3. Acceptance is not required to install or run the program.',
+              context.l10n.licenseDialogLead,
               style: TextStyle(fontSize: 12.5, color: colors.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -71,7 +72,7 @@ class LicenseDialog extends StatelessWidget {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(context.l10n.commonClose),
         ),
       ],
     );

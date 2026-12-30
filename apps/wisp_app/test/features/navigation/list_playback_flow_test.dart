@@ -191,6 +191,20 @@ class _FakeMetadataManager extends ChangeNotifier implements MetadataManager {
   bool get hasEnabledCartridges => true;
 
   @override
+  bool get allowWriting => true;
+
+  @override
+  String? get userId => 'test_user';
+
+  @override
+  PlaylistPermissions? getCachedPlaylistPermissions(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+  }) =>
+      null;
+
+  @override
   bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) =>
       false;
 
@@ -233,6 +247,12 @@ class _FakeLibraryState extends ChangeNotifier implements LibraryState {
 
   @override
   bool isAlbumSaved(String albumId) => false;
+
+  @override
+  bool isPlaylistInLibrary(String playlistId) => false;
+
+  @override
+  bool isPlaylistEditable(String playlistId) => false;
 
   @override
   void pruneUnusedPlaylists({Set<String> activeIds = const {}}) {}

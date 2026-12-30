@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/core/utils/text_parser.dart';
@@ -43,6 +44,7 @@ class MobileAppleMusicListView extends StatefulWidget {
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
+  final bool? showLikeButton;
   final bool isLoading;
   final PlaybackContext viewContext;
   final PlaybackContext? recommendationsViewContext;
@@ -99,6 +101,7 @@ class MobileAppleMusicListView extends StatefulWidget {
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
+    this.showLikeButton,
     required this.isLoading,
     required this.viewContext,
     this.recommendationsViewContext,
@@ -392,14 +395,14 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
             if (widget.totalTracks > 0) ...[
               Text(' • ', style: TextStyle(color: colors.textSecondary)),
               Text(
-                formatListTrackCount(widget.totalTracks),
+                formatListTrackCount(widget.totalTracks, context.l10n),
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
             ],
             if (widget.totalDurationSecs > 0) ...[
               Text(', ', style: TextStyle(color: colors.textSecondary)),
               Text(
-                formatListTotalDuration(widget.totalDurationSecs),
+                formatListTotalDuration(widget.totalDurationSecs, context.l10n),
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
             ],
@@ -456,7 +459,9 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                         : CupertinoIcons.play_fill,
                     size: 18,
                   ),
-                  label: Text(isPlayingList ? 'Pause' : 'Play'),
+                  label: Text(
+  isPlayingList ? context.l10n.episodePause : context.l10n.episodePlay,
+),
                   backgroundColor: primaryColor,
                   foregroundColor: colorScheme.onPrimary,
                   padding: const EdgeInsets.symmetric(
@@ -468,7 +473,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
               },
             ),
             const SizedBox(width: 6),
-            if (widget.type == SharedListType.album) ...[
+            if (widget.showLikeButton ?? (widget.type == SharedListType.album)) ...[
               GenericIconButton.filled(
                 onPressed: widget.onToggleLike,
                 icon: Icon(
@@ -520,7 +525,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Recommended',
+                    context.l10n.listRecommended,
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontSize: 18,
@@ -529,7 +534,7 @@ class _MobileAppleMusicListViewState extends State<MobileAppleMusicListView> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    "Based on what's in this playlist",
+                    context.l10n.listRecommendedSubtitle,
                     style: TextStyle(color: colors.textMuted, fontSize: 12),
                   ),
                 ],

@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
@@ -169,7 +170,7 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
                     Padding(
                       padding: const EdgeInsets.only(left: 12, bottom: 14),
                       child: Text(
-                        'Settings',
+                        context.l10n.settingsTitle,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 20,
@@ -189,7 +190,7 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
                                 padding: const EdgeInsets.only(bottom: 2),
                                 child: _DesktopSettingsRailItem(
                                   icon: category.icon,
-                                  label: category.title,
+                                  label: category.localizedTitle(context.l10n),
                                   isSelected: category == selectedCategory,
                                   statusDot: _buildCategoryDot(
                                     context,
@@ -251,7 +252,7 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
           child: Text(
-            'Settings',
+            context.l10n.settingsTitle,
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 20,
@@ -270,7 +271,7 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
                   padding: const EdgeInsets.only(right: 6),
                   child: _NarrowCategoryPill(
                     icon: category.icon,
-                    label: category.title,
+                    label: category.localizedTitle(context.l10n),
                     isSelected: category == selectedCategory,
                     statusDot: _buildCategoryDot(context, category),
                     onTap: () => _selectCategory(category),
@@ -352,7 +353,7 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
               ? Icons.system_update_alt_rounded
               : Icons.storefront_outlined,
           iconColor: hasUpdates ? amber : null,
-          label: 'Marketplace',
+          label: context.l10n.marketplaceTitle,
           isSelected: false,
           trailing: hasUpdates
               ? DesktopSettingsStatusBadge(
@@ -384,7 +385,9 @@ class _DesktopSettingsShellState extends State<DesktopSettingsShell> {
               ? Icons.system_update_alt_rounded
               : Icons.storefront_outlined,
           iconColor: hasUpdates ? amber : null,
-          label: hasUpdates ? 'Marketplace ($updateCount)' : 'Marketplace',
+          label: hasUpdates
+              ? context.l10n.marketplaceWithUpdates(updateCount)
+              : context.l10n.marketplaceTitle,
           isSelected: false,
           trailingIcon: Icons.arrow_outward_rounded,
           onTap: _openMarketplace,

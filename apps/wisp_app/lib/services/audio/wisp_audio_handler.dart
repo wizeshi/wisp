@@ -19,6 +19,7 @@ import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/system/listening_habits_service.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
@@ -2811,7 +2812,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         androidIcon: enabled
             ? 'drawable/ic_shuffle_on'
             : 'drawable/ic_shuffle_off',
-        label: 'Shuffle',
+        label: AppLocaleService.instance.l10n.mediaShuffleLabel,
         name: 'toggleShuffle',
       );
 
@@ -2825,7 +2826,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         : 'drawable/ic_repeat';
     return audio_service.MediaControl.custom(
       androidIcon: icon,
-      label: 'Repeat',
+      label: AppLocaleService.instance.l10n.mediaRepeatLabel,
       name: 'toggleRepeat',
     );
   }

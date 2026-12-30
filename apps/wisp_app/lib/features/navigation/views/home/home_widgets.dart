@@ -7,6 +7,9 @@ import 'package:provider/provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/features/social/widgets/friends_activity_panel.dart';
+import 'package:wisp/features/social/widgets/whats_new_sheet.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
@@ -201,6 +204,37 @@ List<Widget> buildHomeMobileHeaderActions(
   bool useAppleIcon = false,
 }) {
   return [
+    Selector<MetadataManager, bool>(
+      selector: (_, m) => m.hasCapability(MetadataCapability.userSocial),
+      builder: (context, supportsSocial, _) {
+        if (!supportsSocial) return const SizedBox.shrink();
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GenericIconButton(
+              icon: Icon(
+                Icons.notifications_none_rounded,
+                color: context.colors.textPrimary,
+                size: 24,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              onPressed: () => WhatsNewSheet.show(context),
+            ),
+            GenericIconButton(
+              icon: Icon(
+                Icons.group_outlined,
+                color: context.colors.textPrimary,
+                size: 24,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              onPressed: () => FriendsActivityPanel.showSheet(context),
+            ),
+          ],
+        );
+      },
+    ),
     GenericIconButton(
       icon: Icon(
         Symbols.headphones,

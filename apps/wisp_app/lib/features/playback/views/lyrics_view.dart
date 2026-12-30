@@ -13,6 +13,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -919,7 +920,7 @@ class _LyricsViewState extends State<LyricsView>
       final files = await FilePicker.pickFiles(
         type: useMobilePicker ? FileType.any : FileType.custom,
         allowedExtensions: useMobilePicker ? null : ['ttml', 'xml'],
-        dialogTitle: 'Select TTML Lyrics File',
+        dialogTitle: context.l10n.lyricsSelectTtmlTitle,
       );
       if (files.isEmpty) return;
 
@@ -942,7 +943,7 @@ class _LyricsViewState extends State<LyricsView>
 
       if (content == null || content.trim().isEmpty) {
         if (!mounted) return;
-        context.showWarningAlert('Selected file is empty or could not be read.');
+        context.showWarningAlert(context.l10n.lyricsFileEmpty);
         return;
       }
 
@@ -955,7 +956,7 @@ class _LyricsViewState extends State<LyricsView>
             !lowerName.endsWith('.xml') &&
             !looksLikeXml) {
           if (!mounted) return;
-          context.showWarningAlert('Please select a valid .ttml or .xml file.');
+          context.showWarningAlert(context.l10n.lyricsInvalidFile);
           return;
         }
       }
@@ -964,10 +965,10 @@ class _LyricsViewState extends State<LyricsView>
       if (!mounted) return;
 
       final syncLabel = imported.isWordSynced
-          ? 'Word-synced'
+          ? context.l10n.lyricsWordSyncedShort
           : imported.isLineSynced
-              ? 'Line-synced'
-              : 'Unsynced';
+              ? context.l10n.lyricsLineSyncedShort
+              : context.l10n.lyricsSyncUnsynced;
 
       // Automatically switch view sync mode to best match imported lyrics
       _onSyncModeChanged(imported.syncMode);
@@ -978,7 +979,7 @@ class _LyricsViewState extends State<LyricsView>
     } catch (e) {
       logger.e('[LyricsView] Error importing TTML file', error: e);
       if (!mounted) return;
-      context.showErrorAlert('Failed to import TTML: $e');
+      context.showErrorAlert(context.l10n.lyricsImportFailed('$e'));
     }
   }
 
@@ -989,11 +990,11 @@ class _LyricsViewState extends State<LyricsView>
     try {
       await lyricsCartridge.removeCustomLyrics(track);
       if (!mounted) return;
-      context.showSuccessAlert('Reverted to online lyrics for "${track.title}"');
+      context.showSuccessAlert(context.l10n.lyricsRevertedOnline(track.title));
     } catch (e) {
       logger.e('[LyricsView] Error removing custom lyrics', error: e);
       if (!mounted) return;
-      context.showErrorAlert('Failed to revert lyrics: $e');
+      context.showErrorAlert(context.l10n.lyricsRevertFailed('$e'));
     }
   }
 
@@ -1042,7 +1043,7 @@ class _LyricsViewState extends State<LyricsView>
           _stopPositionTimer();
           return Center(
             child: Text(
-              'No track playing',
+              context.l10n.playerNoTrackPlaying,
               style: TextStyle(color: ink.withValues(alpha: 0.6)),
             ),
           );
@@ -1084,7 +1085,7 @@ class _LyricsViewState extends State<LyricsView>
                         foregroundColor: appBarInk,
                         iconTheme: IconThemeData(color: appBarInk),
                         title: Text(
-                          'Lyrics',
+                          context.l10n.playerLyrics,
                           style: TextStyle(
                             color: appBarInk,
                             fontSize: 18,
@@ -1174,7 +1175,7 @@ class _LyricsViewState extends State<LyricsView>
               ),
               const SizedBox(height: 12),
               Text(
-                'Transcripts are available in the episode view.',
+                context.l10n.lyricsTranscriptInEpisode,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: ink.withValues(alpha: 0.8),
@@ -1207,7 +1208,7 @@ class _LyricsViewState extends State<LyricsView>
               Text(
                 hasTranscript
                     ? transcript
-                    : 'Lyrics are unavailable during DJ commentary',
+                    : context.l10n.lyricsUnavailableDj,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: ink.withValues(alpha: hasTranscript ? 0.9 : 0.65),
@@ -1218,7 +1219,7 @@ class _LyricsViewState extends State<LyricsView>
               const SizedBox(height: 20),
               GenericFilledButton.icon(
                 icon: const Icon(Symbols.skip_next, size: 18),
-                label: const Text('Skip speech'),
+                label: Text(context.l10n.playerSkipSpeech),
                 onPressed: () => unawaited(player.skipDJSpeech()),
               ),
             ],
@@ -1292,7 +1293,7 @@ class _LyricsViewState extends State<LyricsView>
         child: Text(
           noCartridges
               ? 'No lyrics cartridges available.\nAdd some in the settings!'
-              : 'No lyrics found',
+              : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
         ),
@@ -1307,7 +1308,7 @@ class _LyricsViewState extends State<LyricsView>
         child: Text(
           noCartridges
               ? 'No lyrics cartridges available.\nAdd some in the settings!'
-              : 'No lyrics found',
+              : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
         ),
@@ -1383,7 +1384,7 @@ class _LyricsViewState extends State<LyricsView>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Lyrics',
+                  context.l10n.playerLyrics,
                   style: TextStyle(
                     color: ink,
                     fontSize: 18,
@@ -1684,7 +1685,7 @@ class _LyricsViewState extends State<LyricsView>
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Sync',
+                                  context.l10n.lyricsSyncLabel,
                                   style: TextStyle(
                                     color: ink,
                                     fontSize: 12,
@@ -1839,7 +1840,7 @@ class _LyricsViewState extends State<LyricsView>
           GenericIconButton(
             icon: Icon(Icons.refresh, size: iconSize),
             color: ink.withValues(alpha: 0.85),
-            tooltip: 'Reset Delay',
+            tooltip: context.l10n.lyricsResetDelay,
             splashRadius: isCompact ? 18 : 16,
             mouseCursor: SystemMouseCursors.click,
             padding: EdgeInsets.zero,
@@ -1862,7 +1863,7 @@ class _LyricsViewState extends State<LyricsView>
               GenericIconButton(
                 icon: Icon(Icons.delete_outline, size: iconSize),
                 color: ink.withValues(alpha: 0.85),
-                tooltip: 'Revert to online lyrics',
+                tooltip: context.l10n.lyricsRevertOnline,
                 splashRadius: isCompact ? 18 : 16,
                 mouseCursor: SystemMouseCursors.click,
                 padding: EdgeInsets.zero,
@@ -1884,8 +1885,8 @@ class _LyricsViewState extends State<LyricsView>
                   ? Theme.of(context).colorScheme.primary
                   : ink.withValues(alpha: 0.85),
               tooltip: hasCustom
-                  ? 'Replace TTML lyrics'
-                  : 'Import TTML lyrics (.ttml)',
+                  ? context.l10n.lyricsReplaceTtml
+                  : '${context.l10n.lyricsImportTtml} (.ttml)',
               splashRadius: isCompact ? 18 : 16,
               mouseCursor: SystemMouseCursors.click,
               padding: EdgeInsets.zero,
@@ -1908,7 +1909,7 @@ class _LyricsViewState extends State<LyricsView>
                 minWidth: btnMinSize,
                 minHeight: btnMinSize,
               ),
-              tooltip: 'Lyrics actions',
+              tooltip: context.l10n.lyricsActionsTooltip,
               onSelected: (value) {
                 if (value == 'import') {
                   unawaited(_handleImportTtmlLyrics(lyricsCartridge, track));
@@ -1930,20 +1931,20 @@ class _LyricsViewState extends State<LyricsView>
                       const SizedBox(width: 8),
                       Text(
                         hasCustom
-                            ? 'Replace TTML lyrics'
-                            : 'Import TTML lyrics',
+                            ? context.l10n.lyricsReplaceTtml
+                            : context.l10n.lyricsImportTtml,
                       ),
                     ],
                   ),
                 ),
                 if (hasCustom)
-                  const PopupMenuItem<String>(
+                  PopupMenuItem<String>(
                     value: 'revert',
                     child: Row(
                       children: [
-                        Icon(Icons.delete_outline, size: 18),
-                        SizedBox(width: 8),
-                        Text('Revert to online lyrics'),
+                        const Icon(Icons.delete_outline, size: 18),
+                        const SizedBox(width: 8),
+                        Text(context.l10n.lyricsRevertOnline),
                       ],
                     ),
                   ),
@@ -1974,7 +1975,7 @@ class _LyricsViewState extends State<LyricsView>
             icon: Icons.mic,
             mode: LyricsSyncMode.word,
             enabled: wordAvailable,
-            tooltip: 'Word/Syllable synced',
+            tooltip: context.l10n.lyricsSyncWord,
             isCompact: isCompact,
             ink: ink,
           ),
@@ -1983,7 +1984,7 @@ class _LyricsViewState extends State<LyricsView>
             icon: Icons.sync,
             mode: LyricsSyncMode.line,
             enabled: lineAvailable,
-            tooltip: 'Line synced',
+            tooltip: context.l10n.lyricsSyncLine,
             isCompact: isCompact,
             ink: ink,
           ),
@@ -1992,7 +1993,7 @@ class _LyricsViewState extends State<LyricsView>
             icon: Icons.sync_disabled,
             mode: LyricsSyncMode.unsynced,
             enabled: true,
-            tooltip: 'Unsynced',
+            tooltip: context.l10n.lyricsSyncUnsynced,
             isCompact: isCompact,
             ink: ink,
           ),

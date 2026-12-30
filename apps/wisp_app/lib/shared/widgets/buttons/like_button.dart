@@ -6,6 +6,7 @@ library;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -134,7 +135,9 @@ class _LikeButtonState extends State<LikeButton> {
               fontWeight: FontWeight.bold,
             ),
             tooltip: widget.showTooltip
-                ? (isLiked ? 'Remove from Likes' : 'Add to Likes')
+                ? (isLiked
+                      ? context.l10n.menuRemoveFromLikes
+                      : context.l10n.menuAddToLikes)
                 : null,
             onPressed: () async {
               await context.read<MetadataManager>().toggleTrackLike(track);

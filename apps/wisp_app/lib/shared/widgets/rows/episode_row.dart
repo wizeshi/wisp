@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -12,41 +13,23 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/services/audio/episode_progress_store.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 
-String formatEpisodeDuration(int totalSeconds) {
-  if (totalSeconds <= 0) return '';
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return minutes > 0 ? '$hours hr $minutes min' : '$hours hr';
-  }
-  if (minutes > 0) {
-    return '$minutes min';
-  }
-  return '$seconds sec';
+String formatEpisodeDuration(
+  int totalSeconds, {
+  AppLocalizations? l10n,
+}) {
+  return formatLocalizedHumanDuration(
+    totalSeconds,
+    l10n ?? AppLocaleService.instance.l10n,
+  );
 }
 
-String formatEpisodeReleaseDate(String? iso) {
-  if (iso == null || iso.trim().isEmpty) return '';
-  final parsed = DateTime.tryParse(iso.trim());
-  if (parsed == null) return iso.trim();
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final month = months[parsed.month - 1];
-  return '$month ${parsed.day}, ${parsed.year}';
+String formatEpisodeReleaseDate(
+  String? iso, {
+  String? localeTag,
+}) {
+  return formatLocalizedShortDate(iso, localeTag: localeTag);
 }
 
 class EpisodeRow extends StatelessWidget {
@@ -68,9 +51,9 @@ class EpisodeRow extends StatelessWidget {
   Future<void> _onPlayPressed(BuildContext context) async {
     if (episode.isVideoOnly) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Video-only episodes are not supported for audio playback.'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: Text(context.l10n.episodeVideoOnlyUnsupported),
+          duration: const Duration(seconds: 2),
         ),
       );
       return;
@@ -105,10 +88,17 @@ class EpisodeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = context.colors;
     final accent = Theme.of(context).colorScheme.primary;
-    final dateText = formatEpisodeReleaseDate(episode.releaseDate);
-    final durationText = formatEpisodeDuration(episode.durationSecs);
+    final dateText = formatEpisodeReleaseDate(
+      episode.releaseDate,
+      localeTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+    );
+    final durationText = formatEpisodeDuration(
+      episode.durationSecs,
+      l10n: l10n,
+    );
 
     return ListenableBuilder(
       listenable: EpisodeProgressStore.instance,
@@ -132,9 +122,9 @@ class EpisodeRow extends StatelessWidget {
           if (showShowName && episode.showName.isNotEmpty) episode.showName,
           if (dateText.isNotEmpty) dateText,
           if (done)
-            'Played'
+            l10n.episodePlayed
           else if (remainingSecs > 0)
-            '${formatEpisodeDuration(remainingSecs)} left'
+            formatLocalizedRemainingDuration(remainingSecs, l10n)
           else if (durationText.isNotEmpty)
             durationText,
         ];
@@ -154,6 +144,15 @@ class EpisodeRow extends StatelessWidget {
               context,
               episodeId: episode.id,
               source: episode.source,
+            ),
+            onLongPress: () => EntityContextMenus.showEpisodeMenu(
+              context,
+              episode: episode,
+            ),
+            onSecondaryTapDown: (details) => EntityContextMenus.showEpisodeMenu(
+              context,
+              episode: episode,
+              globalPosition: details.globalPosition,
             ),
             child: Padding(
               padding: padding,
@@ -262,7 +261,7 @@ class EpisodeRow extends StatelessWidget {
                                   border: Border.all(color: colors.borderSubtle),
                                 ),
                                 child: Text(
-                                  'Video only',
+                                  l10n.episodeVideoOnly,
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w600,
@@ -302,8 +301,12 @@ class EpisodeRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   Tooltip(
                     message: episode.isVideoOnly
-                        ? 'Video-only episode'
-                        : (isPlaying ? 'Pause' : (playedMs > 0 && !done ? 'Resume' : 'Play')),
+                        ? l10n.episodeVideoOnlyTooltip
+                        : (isPlaying
+                              ? l10n.commonPause
+                              : (playedMs > 0 && !done
+                                    ? l10n.commonResume
+                                    : l10n.commonPlay)),
                     child: IconButton(
                       onPressed: episode.isVideoOnly ? null : () => _onPlayPressed(context),
                       icon: Icon(

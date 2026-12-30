@@ -10,6 +10,7 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
@@ -514,7 +515,7 @@ class _OriginalDesktopFullScreenPlayerState
               size: 24,
             ),
             onPressed: () => AppNavigation.instance.closeFullPlayer(),
-            tooltip: 'Collapse',
+            tooltip: context.l10n.playerCollapse,
           ),
         ],
       ),
@@ -557,7 +558,7 @@ class _OriginalDesktopFullScreenPlayerState
   ) {
     // Width takes ~58% of width with responsive clamping (leaving ~42% for the mode area)
     final nowPlayingWidth = (constraints.maxWidth * 0.25);
-    final title = track?.title ?? 'No track playing';
+    final title = track?.title ?? context.l10n.playerNoTrackPlaying;
     final artists = track?.artists ?? const <GenericSimpleArtist>[];
     final album = track?.album;
     final albumName = album?.title ?? '';
@@ -739,7 +740,7 @@ class _OriginalDesktopFullScreenPlayerState
                               );
                             }
                           : null,
-                      tooltip: 'More options',
+                      tooltip: context.l10n.playerMoreOptions,
                     ),
                   ),
                 ],
@@ -833,23 +834,23 @@ class _OriginalDesktopFullScreenPlayerState
         children: [
           _buildModeTabItem(
             mode: OriginalDesktopMode.disc,
-            label: 'Disc',
+            label: context.l10n.playerDisc,
             icon: Symbols.album,
             primaryColor: primaryColor,
           ),
           _buildModeTabItem(
             mode: OriginalDesktopMode.queue,
-            label: 'Queue',
+            label: context.l10n.playerQueue,
             icon: Symbols.queue_music,
             primaryColor: primaryColor,
           ),
           _buildModeTabItem(
             mode: OriginalDesktopMode.lyrics,
-            label: 'Lyrics',
+            label: context.l10n.playerLyrics,
             icon: Symbols.lyrics,
             primaryColor: primaryColor,
             enabled: !isNarration,
-            tooltip: isNarration ? 'Unavailable during DJ speech' : null,
+            tooltip: isNarration ? context.l10n.playerUnavailableDuringDjSpeech : null,
           ),
         ],
       ),

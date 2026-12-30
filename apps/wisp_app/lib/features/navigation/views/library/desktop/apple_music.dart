@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -60,7 +61,7 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
                   children: [
                     Expanded(
                       child: Text(
-                        'Library',
+                        context.l10n.libraryTitle,
                         style: TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
@@ -79,15 +80,27 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      buildSegment(LibraryView.all, 'All'),
+                      buildSegment(LibraryView.all, context.l10n.libraryAll),
                       const SizedBox(width: 8),
-                      buildSegment(LibraryView.playlists, 'Playlists'),
+                      buildSegment(
+                        LibraryView.playlists,
+                        context.l10n.libraryPlaylists,
+                      ),
                       const SizedBox(width: 8),
-                      buildSegment(LibraryView.albums, 'Albums'),
+                      buildSegment(
+                        LibraryView.albums,
+                        context.l10n.libraryAlbums,
+                      ),
                       const SizedBox(width: 8),
-                      buildSegment(LibraryView.artists, 'Artists'),
+                      buildSegment(
+                        LibraryView.artists,
+                        context.l10n.libraryArtists,
+                      ),
                       const SizedBox(width: 8),
-                      buildSegment(LibraryView.podcasts, 'Podcasts'),
+                      buildSegment(
+                        LibraryView.podcasts,
+                        context.l10n.libraryPodcasts,
+                      ),
                     ],
                   ),
                 ),

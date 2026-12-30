@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
@@ -32,24 +33,23 @@ class DesktopDeveloperSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.developer.title,
-          subtitle: SettingsCategory.developer.subtitle,
+          title: SettingsCategory.developer.localizedTitle(context.l10n),
+          subtitle: SettingsCategory.developer.localizedSubtitle(context.l10n),
         ),
         DesktopSettingsGroup(
-          title: 'Debug',
+          title: context.l10n.settingsDebugGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'Debug mode',
-              subtitle: 'Show debug tools and titlebar menu',
+              title: context.l10n.settingsDebugModeTitle,
+              subtitle: context.l10n.settingsDebugModeSubtitle,
               value: state.debugMode,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setDebugModeEnabled(value);
               },
             ),
             DesktopSettingsToggleRow(
-              title: 'Auto-register local cartridges',
-              subtitle:
-                  'Automatically register cartridges found in the local repository',
+              title: context.l10n.settingsAutoRegisterCartridgesTitle,
+              subtitle: context.l10n.settingsAutoRegisterDesktopSub,
               value: state.autoRegister,
               onChanged: (value) {
                 context
@@ -58,9 +58,8 @@ class DesktopDeveloperSection extends StatelessWidget {
               },
             ),
             DesktopSettingsToggleRow(
-              title: 'Bypass cartridge minimum version',
-              subtitle:
-                  'Allow installing cartridges that require a newer wisp version',
+              title: context.l10n.settingsBypassMinVersionTitle,
+              subtitle: context.l10n.settingsBypassMinVersionDesktopSub,
               value: state.bypassMinVersion,
               onChanged: (value) {
                 context
@@ -72,7 +71,7 @@ class DesktopDeveloperSection extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         DesktopSettingsGroup(
-          title: 'Cartridge Tools',
+          title: context.l10n.settingsCartridgeToolsGroup,
           children: [
             DesktopSettingsActionRow(
               leading: Container(
@@ -90,14 +89,14 @@ class DesktopDeveloperSection extends StatelessWidget {
                   size: 19,
                 ),
               ),
-              title: 'Recover playlist by ID',
-              subtitle: 'Unhide a hidden cartridge playlist using its ID',
+              title: context.l10n.settingsRecoverPlaylistTitle,
+              subtitle: context.l10n.settingsRecoverPlaylistSubtitle,
               trailing: GenericButton.outlined(
                 onPressed: () => showRecoverCartridgePlaylistDialog(context),
                 foregroundColor: colors.textPrimary,
                 side: BorderSide(color: colors.border),
                 padding: kDesktopSettingsButtonPadding,
-                child: const Text('Unhide'),
+                child: Text(context.l10n.settingsUnhide),
               ),
             ),
           ],

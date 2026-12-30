@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:wisp/core/l10n/app_locale_service.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
+import 'package:wisp/l10n/app_localizations.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -353,7 +355,9 @@ class YouTubeEnginesService extends ChangeNotifier {
       YouTubeEngine.YouTubeKit => YouTubeEngineSnapshot(
           engine: engine,
           displayName: 'YouTubeKit',
-          subtitle: 'Native Swift package bundled on Apple platforms',
+          subtitle: lookupAppLocalizations(
+            AppLocaleService.instance.current.uiLocale,
+          ).ytEngineSwiftSubtitle,
           isSupportedOnPlatform: supported,
           unsupportedReason:
               supported ? null : 'Available on macOS and iOS only.',
@@ -366,7 +370,9 @@ class YouTubeEnginesService extends ChangeNotifier {
       YouTubeEngine.YoutubeExplode => YouTubeEngineSnapshot(
           engine: engine,
           displayName: 'YoutubeExplode',
-          subtitle: 'Built-in Dart fallback engine (all platforms)',
+          subtitle: lookupAppLocalizations(
+            AppLocaleService.instance.current.uiLocale,
+          ).ytEngineDartSubtitle,
           isSupportedOnPlatform: true,
           status: YouTubeEngineHealthStatus.ready,
           installedVersion: youtubeExplodeVersion,

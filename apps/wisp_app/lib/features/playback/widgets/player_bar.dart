@@ -15,6 +15,7 @@ import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/wisp_spinner.dart';
 import 'package:wisp/data/sources/audio/models/audio_quality_info.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/connect/connect_device_indicator.dart';
 import 'package:wisp/shared/widgets/display/marquee_text.dart';
@@ -94,14 +95,17 @@ class WispPlayerBar extends StatelessWidget {
 
 const double desktopPlayerBarHeight = 90.0;
 
-String _formatTrackQualityLabel(ActiveTrackQualityInfo? quality) {
-  if (quality == null) return 'Standard';
-  if (quality.isHiRes) return 'Hi-Res Lossless';
-  if (quality.isLossless) return 'Lossless';
+String _formatTrackQualityLabel(
+  ActiveTrackQualityInfo? quality, [
+  AppLocalizations? l10n,
+]) {
+  if (quality == null) return l10n?.playerQualityStandard ?? 'Standard';
+  if (quality.isHiRes) return l10n?.playerQualityHiResLossless ?? 'Hi-Res Lossless';
+  if (quality.isLossless) return l10n?.playerQualityLossless ?? 'Lossless';
   if (quality.bitrate != null && quality.bitrate! >= 320) {
-    return 'High Quality';
+    return l10n?.playerQualityHigh ?? 'High Quality';
   }
-  return 'Standard';
+  return l10n?.playerQualityStandard ?? 'Standard';
 }
 
 bool _isPlayPauseOfflineBlocked(
@@ -487,7 +491,7 @@ class _DesktopSwitchVibeButton extends StatelessWidget {
         if (hasLeadingSibling) const SizedBox(width: 6),
         GenericIconButton(
           style: appStyle,
-          tooltip: 'Switch vibe',
+          tooltip: context.l10n.playerSwitchVibe,
           padding: const EdgeInsets.all(2),
           constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
           icon: activeDj.isBusy
@@ -659,7 +663,7 @@ class _DesktopTrackInfo extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'No track playing',
+                    context.l10n.playerNoTrackPlaying,
                     style: TextStyle(color: colors.textMuted, fontSize: 14),
                   ),
                 ],
@@ -765,7 +769,7 @@ class _DesktopPlaybackControls extends StatelessWidget {
               style: appStyle,
               padding: const EdgeInsets.all(4),
               constraints: const BoxConstraints(),
-              tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+              tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listShuffle,
               icon: Icon(
                 tokens.shuffleIcon,
                 color: data.isDJMode
@@ -842,7 +846,7 @@ class _DesktopPlaybackControls extends StatelessWidget {
               style: appStyle,
               padding: const EdgeInsets.all(4),
               constraints: const BoxConstraints(),
-              tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+              tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listRepeat,
               icon: Icon(
                 data.repeatMode == global_audio_player.RepeatMode.one
                     ? tokens.repeatOneIcon
@@ -1030,7 +1034,7 @@ class _DesktopRightControls extends StatelessWidget {
                 if (!isFullScreenOpen && !isDJMode) ...[
                   GenericIconButton(
                     style: appStyle,
-                    tooltip: 'DJ',
+                    tooltip: context.l10n.playerDjLabel,
                     icon: Icon(
                       Symbols.headphones,
                       color: inactiveColor,
@@ -1064,7 +1068,7 @@ class _DesktopRightControls extends StatelessWidget {
                         if (currentTrack?.isNarration == true) ...[
                           GenericIconButton(
                             style: appStyle,
-                            tooltip: 'Skip speech',
+                            tooltip: context.l10n.playerSkipSpeech,
                             icon: Icon(
                               Symbols.skip_next,
                               color: activeColor,
@@ -1079,7 +1083,7 @@ class _DesktopRightControls extends StatelessWidget {
                           GenericIconButton(
                             style: appStyle,
                             tooltip: currentTrack?.isNarration == true
-                                ? 'Unavailable during DJ speech'
+                                ? context.l10n.playerUnavailableDuringDjSpeech
                                 : null,
                             icon: Icon(
                               tokens.lyricsIcon,
@@ -1132,7 +1136,7 @@ class _DesktopRightControls extends StatelessWidget {
                           if (isDJMode)
                             GenericIconButton(
                               style: appStyle,
-                              tooltip: 'DJ',
+                              tooltip: context.l10n.playerDjLabel,
                               icon: Icon(
                                 Symbols.headphones,
                                 color: activeColor,
@@ -1223,7 +1227,7 @@ class _DesktopRightControls extends StatelessWidget {
                         GenericIconButton(
                           style: appStyle,
                           mouseCursor: SystemMouseCursors.click,
-                          tooltip: volume == 0 ? 'Unmute' : 'Mute',
+                          tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
                           onPressed: player.toggleMute,
                           icon: Icon(
                             volume == 0
@@ -1399,7 +1403,7 @@ class _ConnectMenuButton extends StatelessWidget {
               : (inactiveColor ?? context.colors.textSecondary),
           size: iconSize,
         ),
-        tooltip: 'Handoff',
+        tooltip: context.l10n.playerHandoff,
         onPressed: () => _openConnectMenuWithAccent(context),
       );
     }
@@ -1443,7 +1447,7 @@ class _VolumePopupButton extends StatelessWidget {
       builder: (context, volume, child) {
         return GenericIconButton(
           mouseCursor: SystemMouseCursors.click,
-          tooltip: 'Volume',
+          tooltip: context.l10n.playerVolume,
           onPressed: () => _openVolumeMenu(context, accentColor: accentColor),
           icon: Icon(
             volume == 0
@@ -1474,7 +1478,7 @@ Future<void> _openVolumeMenu(BuildContext context, {Color? accentColor}) async {
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Dismiss',
+    barrierLabel: context.l10n.commonDismiss,
     barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 120),
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
@@ -1574,7 +1578,7 @@ class _VolumeQuickPanel extends StatelessWidget {
                           ),
                         ),
                         GenericIconButton(
-                          tooltip: volume == 0 ? 'Unmute' : 'Mute',
+                          tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
                           onPressed: player.toggleMute,
                           icon: Icon(
                             volume == 0

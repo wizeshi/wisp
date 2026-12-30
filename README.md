@@ -10,11 +10,12 @@ wisp is a Flutter-based music player, with modular support for multiple music se
 * Modular source support. Currently, you can build cartridges using JS for Authentication, and Lyrics and Metadata extraction. These here are official and have direct developer support:
     * Deezer - Audio
     * BetterLyrics - Lyrics
+    * Listenbrainz - Scrobbling
     * LRCLib - Lyrics
     * Qobuz - Audio
     * SoundCloud - Audio
     * SpicyLyrics - Auth, Lyrics
-    * Spotify - Auth, Audio, Lyrics, Metadata
+    * Spotify - Auth, Audio, Lyrics, Handoff, Metadata & Scrobbling
 * Cache support for everything, guaranteeing full offline support.
 
 If you want support for any other sources, you can add them yourself, or ask nicely!
@@ -25,8 +26,10 @@ The app is currently distributed and maintained for Windows (x64), macOS (Apple 
 Other architectures are either not tested yet, or fully unsupported.
 
 To install the app, just grab a corresponding file from the "Releases" tab to the side!
-If you are confused about what "x64" or "ARM" mean, don't worry. 
+If you are confused about what "x64" or "ARM" mean, don't worry.
 If you're on mobile or on a Mac (2021+), you're most likely on ARM64. Everyone else is probably on x64.
+
+For iOS users, you need to sideload the app using a tool like SideStore, AltStore or Sideloadly. You can also use Xcode to build the app yourself, but this is a bit more complicated.
 
 ## Roadmap
 
@@ -34,19 +37,11 @@ Currently, wisp is missing a lot of features that I'm working on.
 If you want to know what's coming or want to help out, check the list [here](https://github.com/wizeshi/wisp/blob/main/docs/en/ROADMAP.md)
 
 ## FAQ
-#### What the hell does "wisp" mean?
-It originally stood for "wizeshi's interfaceable song provider", since everything I develop must, for some reason, adhere to this naming scheme: 
-
-1. Start with my username (narcissistic tendencies I guess); 
-2. Be an acronym for something. 
-
-So, that was the best I could do, but these days nothing on the app itself reflects the original name (since it has been reworked so many times). I'm actually thinking about better name ideas, but I can't seem to come up with anything else. 
-
 #### Why does this exist? Aren't there already services like Spotube?
 I mean yes, but not really. Most of these services are limited due to a variety of reasons. Some have been hit with DMCA takedowns, which limits their functionality, some have been stuck in development hell, some just support a single service, and others don't have the features I like. So, to avoid these issues, I decided to make my own music player, which avoids all of this by being modular.
 
 #### Is this ready?
-Kind of. You can already use it fully in terms of reading, but writing support is iffy at best. There's still some kinks to iron out. Check the [Roadmap](https://github.com/wizeshi/wisp/blob/main/docs/en/ROADMAP.md)
+It's not fully ready yet, but a lot of it is already there. You can already use it, but expect some bugs and missing features. If you want to help out, check the [Roadmap](https://github.com/wizeshi/wisp/blob/main/docs/en/ROADMAP.md)
 
 ## Acknowledgements
 There's a lot of free software out there which I was inspired by or used as reference when developing wisp. Here's a couple of them:

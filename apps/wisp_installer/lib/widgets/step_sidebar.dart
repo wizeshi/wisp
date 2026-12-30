@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wisp_assets/wisp_assets.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 
 class SidebarStepInfo {
@@ -120,7 +121,7 @@ class StepSidebar extends StatelessWidget {
               ),
               if (isElevated)
                 _MetaChip(
-                  label: 'Admin',
+                  label: context.l10n.sidebarAdmin,
                   icon: Icons.shield_outlined,
                   accentColor: colors.warning,
                 ),
@@ -128,7 +129,7 @@ class StepSidebar extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text(
-            'SETUP STEPS',
+            context.l10n.sidebarSetupSteps,
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
@@ -173,7 +174,7 @@ class StepSidebar extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'GPLv3 License',
+                      context.l10n.sidebarGplLicense,
                       style: TextStyle(
                         fontSize: 12,
                         color: colors.textSecondary,

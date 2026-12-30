@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/playback/widgets/full_player/components/cover_gradient_container.dart';
@@ -87,7 +88,7 @@ class LyricsShareCard extends StatelessWidget {
     final hasArtwork = track.thumbnailUrl.trim().isNotEmpty;
     final artistsLabel = track.artists.isNotEmpty
         ? track.artists.map((a) => a.name).join(', ')
-        : 'Unknown Artist';
+        : context.l10n.commonUnknownArtist;
 
     final fontSize = selectedLines.length <= 2
         ? 23.0

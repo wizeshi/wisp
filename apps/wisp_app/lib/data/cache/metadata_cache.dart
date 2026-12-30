@@ -720,6 +720,57 @@ class MetadataCacheStore {
     _scheduleIndexSave();
   }
 
+  /// Entry types whose cached content contains localized labels, bios, or
+  /// language/market-sensitive recommendations and should be purged when the
+  /// user changes app language or content region.
+  static const Set<String> localizedCacheTypes = {
+    'home',
+    'user_home',
+    'search_all',
+    'artist',
+    'album',
+    'full_album',
+    'show',
+    'episode',
+    'playlist',
+    'full_playlist',
+  };
+
+  /// Invalidates locale-sensitive metadata cache entries from both L1 memory
+  /// and L2 disk storage while preserving non-localized caches and user data.
+  Future<int> invalidateLocalizedEntries() async {
+    _l1MemoryCache.removeWhere(
+      (_, entry) => localizedCacheTypes.contains(entry.type),
+    );
+    await _ensureInitialized();
+    final baseDir = _baseDir;
+    if (baseDir == null || !await baseDir.exists()) return 0;
+
+    final toRemove = _index.values
+        .where((entry) => localizedCacheTypes.contains(entry.type))
+        .toList(growable: false);
+    if (toRemove.isEmpty) return 0;
+
+    var removedCount = 0;
+    for (final entry in toRemove) {
+      _index.remove(entry.key);
+      removedCount++;
+      try {
+        final file = File(
+          '${baseDir.path}/${entry.cartridge}/${entry.type}/${entry.hash}.json',
+        );
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+    }
+    _scheduleIndexSave();
+    logger.i(
+      '[Services/MetadataCache] Invalidated $removedCount localized cache entries',
+    );
+    return removedCount;
+  }
+
   Future<void> clearAll() async {
     _indexSaveTimer?.cancel();
     _indexSaveTimer = null;

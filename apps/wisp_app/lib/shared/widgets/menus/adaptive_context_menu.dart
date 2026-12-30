@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -30,6 +31,7 @@ class ContextMenuAction {
   final bool enabled;
   final bool destructive;
   final bool keepOpenOnSelect;
+  final bool dividerBefore;
   final double? submenuMaxHeightFactor;
   final List<ContextMenuAction> children;
   final ContextMenuActionCallback? onSelected;
@@ -45,6 +47,7 @@ class ContextMenuAction {
     this.enabled = true,
     this.destructive = false,
     this.keepOpenOnSelect = false,
+    this.dividerBefore = false,
     this.submenuMaxHeightFactor,
     this.children = const [],
     this.onSelected,
@@ -91,7 +94,7 @@ Future<void> showAdaptiveContextMenu({
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: barrierLabel ?? 'Dismiss',
+      barrierLabel: barrierLabel ?? context.l10n.commonDismiss,
       barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 120),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
@@ -266,7 +269,7 @@ class _MobileContextMenuSheetState extends State<_MobileContextMenuSheet> {
                     GenericIconButton(
                       icon: Icon(Icons.arrow_back, color: colors.textPrimary),
                       onPressed: _popSubmenu,
-                      tooltip: 'Back',
+                      tooltip: context.l10n.commonBack,
                     ),
                     const SizedBox(width: 4),
                     Expanded(
@@ -300,10 +303,26 @@ class _MobileContextMenuSheetState extends State<_MobileContextMenuSheet> {
                 itemCount: currentPage.actions.length,
                 itemBuilder: (itemContext, index) {
                   final action = currentPage.actions[index];
-                  return _MobileMenuTile(
+                  final tile = _MobileMenuTile(
                     action: action,
                     onSelected: () => _handleActionTap(action),
                   );
+                  if (index > 0 && action.dividerBefore) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Divider(
+                          height: 9,
+                          thickness: 1,
+                          indent: 12,
+                          endIndent: 12,
+                          color: colors.borderSubtle,
+                        ),
+                        tile,
+                      ],
+                    );
+                  }
+                  return tile;
                 },
               ),
             ),
@@ -397,7 +416,14 @@ class _DesktopContextMenuDialogState extends State<_DesktopContextMenuDialog> {
     }
 
     final double proposedY;
-    final menuH = _menuHeight(widget.actions.length);
+    final dividerCount = widget.actions
+        .skip(1)
+        .where((a) => a.dividerBefore)
+        .length;
+    final menuH = _menuHeight(
+      widget.actions.length,
+      dividerCount: dividerCount,
+    );
     if (widget.anchorRect.bottom + menuH >
             widget.overlaySize.height - _screenMargin &&
         widget.anchorRect.top - menuH >= _screenMargin) {
@@ -432,8 +458,9 @@ class _DesktopContextMenuDialogState extends State<_DesktopContextMenuDialog> {
     return Rect.fromLTWH(position.dx, position.dy, _menuWidth, height);
   }
 
-  double _menuHeight(int itemCount, {double? maxHeight}) {
-    final naturalHeight = itemCount * _itemHeight + (_menuVerticalPadding * 2);
+  double _menuHeight(int itemCount, {double? maxHeight, int dividerCount = 0}) {
+    final naturalHeight =
+        itemCount * _itemHeight + dividerCount * 9.0 + (_menuVerticalPadding * 2);
     if (maxHeight != null) {
       return math.min(naturalHeight, maxHeight);
     }
@@ -680,25 +707,35 @@ class _DesktopContextMenuDialogState extends State<_DesktopContextMenuDialog> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (final action in levelState.actions)
+                            for (var i = 0; i < levelState.actions.length; i++) ...[
+                              if (i > 0 && levelState.actions[i].dividerBefore)
+                                Divider(
+                                  height: 9,
+                                  thickness: 1,
+                                  indent: 8,
+                                  endIndent: 8,
+                                  color: context.colors.borderSubtle,
+                                ),
                               _DesktopActionTile(
-                                action: action,
+                                action: levelState.actions[i],
                                 onHovered: (rowRect) {
                                   _onActionHovered(
                                     level: levelState.level,
-                                    action: action,
+                                    action: levelState.actions[i],
                                     rowRect: rowRect,
                                   );
                                 },
                                 onExit: (rowRect) {
-                                  if (!action.hasChildren) return;
+                                  if (!levelState.actions[i].hasChildren) return;
                                   _scheduleSubmenuClose(
                                     level: levelState.level,
                                     parentRowRect: rowRect,
                                   );
                                 },
-                                onTap: () => _onActionSelected(action),
+                                onTap: () =>
+                                    _onActionSelected(levelState.actions[i]),
                               ),
+                            ],
                           ],
                         ),
                       ),

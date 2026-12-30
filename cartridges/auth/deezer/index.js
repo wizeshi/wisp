@@ -66,7 +66,8 @@ class DeezerAuthCartridge {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         'Origin': 'https://www.deezer.com',
-        'Referer': 'https://www.deezer.com/'
+        'Referer': 'https://www.deezer.com/',
+        'Accept-Language': (typeof wisp !== 'undefined' && wisp && wisp.locale && wisp.locale.acceptLanguage) || 'en-US,en;q=0.9'
       },
       body: '{}'
     });

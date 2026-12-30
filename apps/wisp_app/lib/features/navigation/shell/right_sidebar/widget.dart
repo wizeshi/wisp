@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
@@ -31,6 +32,7 @@ import 'package:wisp/features/playback/widgets/animated_lyrics_preview.dart';
 import 'package:wisp/shared/widgets/layout/pane_resize_handle.dart';
 import 'package:wisp/shared/widgets/display/focus_freeze_builder.dart';
 import 'package:wisp/features/connect/widgets/connect_menu.dart';
+import 'package:wisp/features/social/widgets/friends_activity_panel.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/display/hover_underline.dart';
 import 'package:wisp/shared/widgets/buttons/like_button.dart';
@@ -114,20 +116,32 @@ class _RightSidebarState extends State<RightSidebar> {
                           ),
                         );
                       },
-                      child: rightSidebarContent == RightSidebarContent.connect
-                          ? ConnectMenu(
-                              key: const ValueKey('connect-sidebar-content'),
-                              compact: false,
-                              onClose: () {
-                                context
-                                    .read<NavigationState>()
-                                    .showLibrarySidebar();
-                              },
-                            )
-                          : _LibrarySidebarBody(
-                              key: const ValueKey('library-sidebar-content'),
-                              showHoverControls: _isHoveringSidebar,
+                      child: switch (rightSidebarContent) {
+                        RightSidebarContent.connect => ConnectMenu(
+                          key: const ValueKey('connect-sidebar-content'),
+                          compact: false,
+                          onClose: () {
+                            context
+                                .read<NavigationState>()
+                                .showLibrarySidebar();
+                          },
+                        ),
+                        RightSidebarContent.friendsActivity =>
+                          FriendsActivityPanel(
+                            key: const ValueKey(
+                              'friends-activity-sidebar-content',
                             ),
+                            onClose: () {
+                              context
+                                  .read<NavigationState>()
+                                  .showLibrarySidebar();
+                            },
+                          ),
+                        RightSidebarContent.library => _LibrarySidebarBody(
+                          key: const ValueKey('library-sidebar-content'),
+                          showHoverControls: _isHoveringSidebar,
+                        ),
+                      },
                     ),
                   ),
                 ),
@@ -238,7 +252,7 @@ class _IdleNowPlayingHeader extends StatelessWidget {
                   child: IgnorePointer(
                     ignoring: !showHoverControls,
                     child: GenericIconButton(
-                      tooltip: 'Hide sidebar',
+                      tooltip: context.l10n.sidebarHide,
                       icon: Icon(
                         Symbols.right_panel_close,
                         color: colors.textPrimary,
@@ -263,7 +277,7 @@ class _IdleNowPlayingHeader extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Now Playing',
+              context.l10n.sidebarNowPlaying,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -309,7 +323,7 @@ class _RightSidebarEmptyState extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                'Nothing playing',
+                context.l10n.sidebarNothingPlaying,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.textPrimary,
@@ -319,7 +333,7 @@ class _RightSidebarEmptyState extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Play a track to see artwork, lyrics, artist info, and what’s up next.',
+                context.l10n.sidebarNothingPlayingBody,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.textMuted,
@@ -453,7 +467,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                 child: IgnorePointer(
                   ignoring: !showHoverControls,
                   child: GenericIconButton(
-                    tooltip: 'Hide sidebar',
+                    tooltip: context.l10n.sidebarHide,
                     icon: Icon(
                       Symbols.right_panel_close,
                       color: primaryText,
@@ -529,7 +543,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
               child: Builder(
                 builder: (buttonContext) {
                   return GenericIconButton(
-                    tooltip: 'More',
+                    tooltip: context.l10n.commonMore,
                     icon: Icon(
                       context.tokens.moreIcon,
                       color: primaryText,
@@ -619,7 +633,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                     child: IgnorePointer(
                       ignoring: !showHoverControls,
                       child: GenericIconButton(
-                        tooltip: 'Share',
+                        tooltip: context.l10n.commonShare,
                         icon: Icon(
                           Icons.share,
                           color: primaryText,
@@ -682,7 +696,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
           data,
           libraryState,
         );
-        final headerText = resolvedContextName ?? 'Now Playing';
+        final headerText = resolvedContextName ?? context.l10n.sidebarNowPlaying;
         final canOpenContext =
             data.playbackContextID != null &&
             data.playbackContextID!.isNotEmpty &&
@@ -839,7 +853,7 @@ class _NowPlayingCardState extends State<_NowPlayingCard> {
                 const SizedBox(height: 12),
                 if (track == null)
                   Text(
-                    'Nothing playing',
+                    context.l10n.sidebarNothingPlaying,
                     style: TextStyle(color: secondaryText, fontSize: 13),
                   )
                 else
@@ -1441,7 +1455,9 @@ class _ShowInfoCard extends StatelessWidget {
     final colors = context.colors;
     final showTitle = (track.showName?.trim().isNotEmpty ?? false)
         ? track.showName!.trim()
-        : (track.artists.isNotEmpty ? track.artists.first.name : 'Podcast');
+        : (track.artists.isNotEmpty
+            ? track.artists.first.name
+            : context.l10n.commonPodcast);
     final canOpenShow = track.showId != null && track.showId!.isNotEmpty;
 
     return _SectionCard(
@@ -1450,7 +1466,7 @@ class _ShowInfoCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'About the show',
+            context.l10n.sidebarAboutShow,
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 14,
@@ -1497,7 +1513,7 @@ class _ShowInfoCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Podcast',
+                      context.l10n.commonPodcast,
                       style: TextStyle(
                         color: colors.textMuted,
                         fontSize: 12,
@@ -1536,7 +1552,7 @@ class _ShowInfoCard extends StatelessWidget {
                     showId: track.showId!,
                     source: track.source,
                   ),
-                  child: const Text('Open show'),
+                  child: Text(context.l10n.sidebarOpenShow),
                 ),
               TextButton(
                 onPressed: () => AppNavigation.instance.openEpisode(
@@ -1544,7 +1560,7 @@ class _ShowInfoCard extends StatelessWidget {
                   episodeId: track.id,
                   source: track.source,
                 ),
-                child: const Text('Episode & transcript'),
+                child: Text(context.l10n.sidebarEpisodeTranscript),
               ),
             ],
           ),
@@ -1666,12 +1682,12 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                               ),
                             ),
                           ),
-                          const Positioned(
+                          Positioned(
                             left: 12,
                             top: 12,
                             child: Text(
-                              'About the artist',
-                              style: TextStyle(
+                              context.l10n.sidebarAboutArtist,
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -1719,12 +1735,27 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                             const SizedBox(height: 4),
                             Text(
                               isLoading
-                                  ? 'Loading artist info…'
+                                  ? context.l10n.sidebarLoadingArtist
                                   : data == null
-                                  ? 'Artist info unavailable'
+                                  ? context.l10n.sidebarArtistUnavailable
                                   : data.monthlyListeners != null
-                                  ? '${_formatNumber(data.monthlyListeners!)} monthly listeners'
-                                  : '${_formatNumber(data.followers)} followers',
+                                  ? context.l10n.commonMonthlyListeners(
+                                      formatLocalizedNumber(
+                                        data.monthlyListeners!,
+                                        localeTag: Localizations.maybeLocaleOf(
+                                          context,
+                                        )?.toLanguageTag(),
+                                      ),
+                                    )
+                                  : context.l10n.commonFollowerCount(
+                                      data.followers,
+                                      formatLocalizedNumber(
+                                        data.followers,
+                                        localeTag: Localizations.maybeLocaleOf(
+                                          context,
+                                        )?.toLanguageTag(),
+                                      ),
+                                    ),
                               style: TextStyle(
                                 color: colors.textSecondary,
                                 fontSize: 13,
@@ -1782,19 +1813,6 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
     } catch (_) {
       throw Exception('Failed to load artist info');
     }
-  }
-
-  String _formatNumber(int value) {
-    if (value >= 1000000000) {
-      return '${(value / 1000000000).toStringAsFixed(1)}B';
-    }
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    }
-    if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}K';
-    }
-    return value.toString();
   }
 
   void _openArtist(GenericArtist? data, GenericSimpleArtist fallback) {
@@ -1982,7 +2000,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Lyrics Preview',
+                            context.l10n.sidebarLyricsPreview,
                             style: TextStyle(
                               color: fgPrimary,
                               fontSize: 14,
@@ -1992,7 +2010,7 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                           const SizedBox(height: 10),
                           if (isLoading && lyrics == null)
                             Text(
-                              'Loading lyrics…',
+                              context.l10n.sidebarLoadingLyrics,
                               style: TextStyle(
                                 color: fgSecondary,
                                 fontSize: 13,
@@ -2022,7 +2040,9 @@ class _LyricsPreviewCardState extends State<_LyricsPreviewCard> {
                           Text(
                             lyrics == null
                                 ? ''
-                                : 'Lyrics provided by ${lyrics.cartridgeLabel}',
+                                : context.l10n.sidebarLyricsProvidedBy(
+                                    lyrics.cartridgeLabel,
+                                  ),
                             style: TextStyle(color: fgSecondary, fontSize: 11),
                           ),
                         ],
@@ -2276,7 +2296,7 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Up next',
+                        context.l10n.sidebarUpNext,
                         style: TextStyle(
                           color: context.colors.textPrimary,
                           fontSize: 14,
@@ -2286,7 +2306,7 @@ class _QueuePreviewCardState extends State<_QueuePreviewCard> {
                       const SizedBox(height: 4),
                       if (upcoming.isEmpty)
                         Text(
-                          'Queue is empty',
+                          context.l10n.sidebarQueueEmpty,
                           style: TextStyle(
                             color: context.colors.textMuted,
                             fontSize: 13,

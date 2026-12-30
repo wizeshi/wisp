@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:wisp_installer/installation/install_controller.dart';
 import 'package:wisp_installer/installation/models/install_status.dart';
 import 'package:wisp_installer/installation/models/install_task.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/theme.dart';
 import 'package:wisp_installer/widgets/install_console.dart';
 
@@ -62,8 +63,8 @@ class _InstallationProgressStepState extends State<InstallationProgressStep> {
                         Text(
                           isFailed
                               ? (ctrl.isUninstallFlow
-                                    ? 'Uninstallation encountered an error'
-                                    : 'Installation encountered an error')
+                                    ? context.l10n.progressUninstallError
+                                    : context.l10n.progressInstallError)
                               : ctrl.currentTaskLabel,
                           style: TextStyle(
                             fontSize: 19,
@@ -75,8 +76,11 @@ class _InstallationProgressStepState extends State<InstallationProgressStep> {
                         const SizedBox(height: 3),
                         Text(
                           ctrl.totalSteps > 0
-                              ? 'Step ${ctrl.currentStepNumber} of ${ctrl.totalSteps}'
-                              : 'Preparing...',
+                              ? context.l10n.progressStepOf(
+                                  ctrl.currentStepNumber,
+                                  ctrl.totalSteps,
+                                )
+                              : context.l10n.progressPreparing,
                           style: TextStyle(
                             fontSize: 12.5,
                             color: colors.textSecondary,
@@ -113,7 +117,8 @@ class _InstallationProgressStepState extends State<InstallationProgressStep> {
               if (isFailed) ...[
                 const SizedBox(height: 12),
                 _ErrorRecoveryBanner(
-                  errorMessage: ctrl.errorMessage ?? 'Unknown error occurred.',
+                  errorMessage:
+                      ctrl.errorMessage ?? context.l10n.progressUnknownError,
                   canSkip: ctrl.canSkipFailedTask,
                   isUninstallFlow: ctrl.isUninstallFlow,
                   onRetry: ctrl.retryFailedTask,
@@ -159,8 +164,8 @@ class _InstallationProgressStepState extends State<InstallationProgressStep> {
                     ),
                     label: Text(
                       ctrl.showDetailedProgress
-                          ? 'Hide Detailed Logs'
-                          : 'Show Detailed Logs',
+                          ? context.l10n.progressHideLogs
+                          : context.l10n.progressShowLogs,
                       style: const TextStyle(fontSize: 12.5),
                     ),
                   ),
@@ -173,7 +178,9 @@ class _InstallationProgressStepState extends State<InstallationProgressStep> {
                         size: 15,
                       ),
                       label: Text(
-                        _copiedLogs ? 'Copied!' : 'Copy logs',
+                        _copiedLogs
+                            ? context.l10n.progressCopied
+                            : context.l10n.progressCopyLogs,
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -355,18 +362,18 @@ class _ErrorRecoveryBanner extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Retry step'),
+                label: Text(context.l10n.progressRetryStep),
               ),
               if (canSkip)
                 OutlinedButton.icon(
                   onPressed: onSkip,
                   icon: const Icon(Icons.skip_next_rounded, size: 16),
-                  label: const Text('Skip & continue'),
+                  label: Text(context.l10n.progressSkipAndContinue),
                 ),
               if (!isUninstallFlow)
                 TextButton(
                   onPressed: onBack,
-                  child: const Text('Back to setup'),
+                  child: Text(context.l10n.progressBackToSetup),
                 ),
             ],
           ),

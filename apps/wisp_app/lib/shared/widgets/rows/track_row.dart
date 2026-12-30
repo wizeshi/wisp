@@ -5,6 +5,7 @@ import 'dart:collection';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
+import 'package:wisp/core/l10n/formatters.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/dj/widgets/dj_artwork_avatar.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -196,6 +197,9 @@ class TrackRow extends StatelessWidget {
 
   final bool isCollapsed;
 
+  /// Whether this row is currently part of an inline multi-selection (Ctrl/Shift+Click).
+  final bool isSelected;
+
   /// When non-null, overrides [context.watchIsCurrentTrackHere]. Useful for views
   /// like the playback queue where "current" is determined by queue position
   /// rather than parent view context.
@@ -236,6 +240,7 @@ class TrackRow extends StatelessWidget {
     this.dateColumnWidth = 120,
     this.trailing,
     this.isCollapsed = false,
+    this.isSelected = false,
     this.isCurrentOverride,
     this.isPlayingOverride,
   }) : assert(
@@ -245,21 +250,6 @@ class TrackRow extends StatelessWidget {
          'playIconLocation: PlayIconLocation.number needs a non-null index '
          '— otherwise there is nowhere for the play button to appear.',
        );
-
-  static const List<String> _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
 
   static String _formatDuration(int seconds) {
     final hours = seconds ~/ 3600;
@@ -272,7 +262,7 @@ class TrackRow extends StatelessWidget {
   }
 
   static String _formatDateAdded(DateTime date) =>
-      '${_months[date.month - 1]} ${date.day}, ${date.year}';
+      formatLocalizedShortDateTime(date);
 
   String get _artistNames => track.artists.map((a) => a.name).join(', ');
 
@@ -578,7 +568,8 @@ class TrackRow extends StatelessWidget {
 
     final artwork = _artwork;
 
-    return HoverRegion(
+    final accent = Theme.of(context).colorScheme.primary;
+    final rowWidget = HoverRegion(
       onTap: onTap,
       onLongPress: isDesktopPlatform ? null : onLongPress,
       onSecondaryTapDown: onSecondaryTapDown,
@@ -794,6 +785,18 @@ class TrackRow extends StatelessWidget {
             ),
           ),
         ),
+    );
+    if (!isSelected) return rowWidget;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: colors.isDark ? 0.18 : 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.45),
+          width: 1,
+        ),
+      ),
+      child: rowWidget,
     );
   }
 }

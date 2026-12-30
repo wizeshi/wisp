@@ -9,6 +9,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   dynamic_color
   flutter_js
   flutter_secure_storage_windows
+  flutter_timezone
   media_kit_libs_windows_audio
   pasteboard
   permission_handler_windows

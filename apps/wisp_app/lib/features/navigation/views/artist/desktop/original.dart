@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -95,7 +96,7 @@ extension DesktopOriginalArtistStyle on ArtistDetailViewState {
                       sizeOverride: 200,
                       shape: ArtworkShape.circle,
                       fallbackIcon: Icons.person_rounded,
-                      semanticLabel: 'Photo of $name',
+                      semanticLabel: context.l10n.artistPhotoLabel(name),
                     ),
                   ),
                   const SizedBox(width: 24),
@@ -105,7 +106,7 @@ extension DesktopOriginalArtistStyle on ArtistDetailViewState {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'ARTIST',
+                          context.l10n.commonArtist.toUpperCase(),
                           style: TextStyle(
                             color: colors.textMuted,
                             fontSize: 12,
@@ -151,7 +152,7 @@ extension DesktopOriginalArtistStyle on ArtistDetailViewState {
               const SizedBox(height: 28),
               if (currentArtist != null && currentArtist.topSongs.isNotEmpty) ...[
                 buildTopTracksSection(
-                  title: 'Popular',
+                  title: context.l10n.artistPopular,
                   spotifyStyle: false,
                 ),
                 const SizedBox(height: 28),

@@ -2,6 +2,7 @@
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 
@@ -24,15 +25,17 @@ class MobileListSortHeader extends StatelessWidget {
     required this.style,
   });
 
-  List<({ListSortMethod method, String label})> get _options {
+  List<({ListSortMethod method, String label})> _options(
+    AppLocalizations l10n,
+  ) {
     return [
-      (method: ListSortMethod.title, label: 'Title'),
-      (method: ListSortMethod.author, label: 'Artist'),
+      (method: ListSortMethod.title, label: l10n.listSortTitle),
+      (method: ListSortMethod.author, label: l10n.listSortArtist),
       if (type == SharedListType.playlist) ...[
-        (method: ListSortMethod.album, label: 'Album'),
-        (method: ListSortMethod.addedAt, label: 'Date added'),
+        (method: ListSortMethod.album, label: l10n.listSortAlbum),
+        (method: ListSortMethod.addedAt, label: l10n.listSortDateAdded),
       ],
-      (method: ListSortMethod.duration, label: 'Duration'),
+      (method: ListSortMethod.duration, label: l10n.listSortDuration),
     ];
   }
 
@@ -51,7 +54,7 @@ class MobileListSortHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = style == AppStyle.AppleMusic;
-    final options = _options;
+    final options = _options(context.l10n);
     final radius = _pillRadius;
 
     return WispSingleChildScrollView(

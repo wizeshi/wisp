@@ -1,9 +1,11 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/rows/generic_row.dart';
 
 class ShowRow extends StatelessWidget {
@@ -58,9 +60,12 @@ class ShowRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kindLabel = show.isAudiobook ? 'Audiobook' : 'Podcast';
+    final l10n = context.l10n;
+    final kindLabel = show.isAudiobook ? l10n.commonAudiobook : l10n.commonPodcast;
     final pub = show.publisher.trim();
-    final subtitle = pub.isNotEmpty ? '$kindLabel • $pub' : kindLabel;
+    final subtitle = pub.isNotEmpty
+        ? l10n.commonKindPublisher(kindLabel, pub)
+        : kindLabel;
 
     return GenericRow(
       title: show.title,
@@ -78,12 +83,21 @@ class ShowRow extends StatelessWidget {
         size: ArtworkSize.small,
         sizeOverride: height,
         fallbackIcon: Icons.podcasts_rounded,
-        semanticLabel: 'Artwork for ${show.title}',
+        semanticLabel: l10n.commonArtworkFor(show.title),
       ),
       onTap: () => AppNavigation.instance.openShow(
         context,
         showId: show.id,
         source: show.source,
+      ),
+      onSecondaryTapDown: (details) => EntityContextMenus.showShowMenu(
+        context,
+        show: show,
+        globalPosition: details.globalPosition,
+      ),
+      onLongPress: () => EntityContextMenus.showShowMenu(
+        context,
+        show: show,
       ),
     );
   }

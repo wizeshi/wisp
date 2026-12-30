@@ -7,9 +7,15 @@ enum MetadataCapability {
   canvas('canvas'),
   npv('npv'),
   library('library'),
+  libraryWrite('library_write'),
   playlistManagement('playlist_management'),
+  folderManagement('folder_management'),
   recommendations('recommendations'),
+  radio('radio'),
   userProfile('user_profile'),
+  userSocial('user_social'),
+  trackCredits('track_credits'),
+  tasteProfile('taste_profile'),
   dj('dj'),
   podcasts('podcasts');
 

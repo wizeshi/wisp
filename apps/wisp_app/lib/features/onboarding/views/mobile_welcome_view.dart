@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
@@ -131,7 +132,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
 
     setState(() {
       _isInstalling = true;
-      _installProgressMessage = 'Installing selected cartridges...';
+      _installProgressMessage = context.l10n.onboardingInstallCartridgesProgress;
     });
 
     final prefs = context.read<PreferencesProvider>();
@@ -146,8 +147,11 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
         current++;
         if (mounted) {
           setState(() {
-            _installProgressMessage =
-                'Installing ${pkg.name} ($current/$total)...';
+            _installProgressMessage = context.l10n.onboardingInstallingItem(
+              pkg.name,
+              current,
+              total,
+            );
           });
         }
         await repo.installOrUpdateCartridge(pkg, preferences: prefs);
@@ -166,7 +170,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
 
     if (mounted) {
       setState(() {
-        _installProgressMessage = 'Initializing services...';
+        _installProgressMessage = context.l10n.onboardingInitServices;
       });
     }
 
@@ -192,11 +196,13 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
     try {
       await auth.login();
       if (mounted && auth.isAuthenticated) {
-        context.showSuccessAlert('Connected to ${auth.displayName}!');
+        context.showSuccessAlert(
+          context.l10n.onboardingConnectedTo(auth.displayName),
+        );
       }
     } catch (e) {
       if (mounted) {
-        context.showErrorAlert('Login failed: $e');
+        context.showErrorAlert(context.l10n.onboardingLoginFailed('$e'));
       }
     } finally {
       if (mounted) {
@@ -211,11 +217,13 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
     try {
       await auth.logout();
       if (mounted) {
-        context.showSuccessAlert('Logged out from ${auth.displayName}');
+        context.showSuccessAlert(
+          context.l10n.onboardingLoggedOutFrom(auth.displayName),
+        );
       }
     } catch (e) {
       if (mounted) {
-        context.showErrorAlert('Logout failed: $e');
+        context.showErrorAlert(context.l10n.onboardingLogoutFailed('$e'));
       }
     }
   }
@@ -223,7 +231,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
   Future<void> _completeOnboarding() async {
     setState(() {
       _isFinalizing = true;
-      _finalizingMessage = 'Finalizing setup...';
+      _finalizingMessage = context.l10n.onboardingFinalizing;
     });
 
     final prefs = context.read<PreferencesProvider>();
@@ -306,6 +314,10 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                   ],
                 ),
                 centerTitle: true,
+                actions: [
+                  _OnboardingLanguageButton(),
+                  const SizedBox(width: 8),
+                ],
               ),
         body: Stack(
           children: [
@@ -340,8 +352,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       const SizedBox(height: 8),
                       Text(
                         _isInstalling
-                            ? 'Downloading and configuring extensions'
-                            : 'Getting everything ready for you',
+                            ? context.l10n.onboardingDownloadingSubtitle
+                            : context.l10n.onboardingReadySubtitle,
                         style: TextStyle(
                           color: context.colors.textSecondary,
                           fontSize: 13,
@@ -387,7 +399,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Welcome to wisp',
+              context.l10n.onboardingWelcomeTitle,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 24,
@@ -398,7 +410,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
             ),
             const SizedBox(height: 6),
             Text(
-              'wisp uses modular cartridges for streaming metadata, synchronized lyrics, and accounts. Select the cartridges you want to install.',
+              context.l10n.onboardingWelcomeBody,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -416,7 +428,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       CircularProgressIndicator(color: primaryColor),
                       const SizedBox(height: 16),
                       Text(
-                        'Discovering available extensions...',
+                        context.l10n.onboardingDiscovering,
                         style: TextStyle(
                           color: context.colors.textSecondary,
                           fontSize: 13,
@@ -439,7 +451,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'No online extensions found.',
+                        context.l10n.onboardingNoExtensionsTitle,
                         style: TextStyle(
                           color: context.colors.textPrimary,
                           fontSize: 16,
@@ -447,7 +459,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'You can still stream music using the built-in YouTube engine.',
+                        context.l10n.onboardingNoExtensionsBody,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: context.colors.textSecondary,
@@ -458,7 +470,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       GenericOutlinedButton.icon(
                         onPressed: _loadCatalog,
                         icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Retry'),
+                        label: Text(context.l10n.commonRetry),
                       ),
                     ],
                   ),
@@ -468,7 +480,10 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               Row(
                 children: [
                   Text(
-                    'CARTRIDGES (${_selectedCartridgeKeys.length}/${_catalog.length})',
+                    context.l10n.onboardingCartridgesCount(
+                      _selectedCartridgeKeys.length,
+                      _catalog.length,
+                    ),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -485,8 +500,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                     minimumSize: const Size(0, 32),
                     child: Text(
                       _selectedCartridgeKeys.length == _catalog.length
-                          ? 'Deselect All'
-                          : 'Select All',
+                          ? context.l10n.onboardingDeselectAll
+                          : context.l10n.onboardingSelectAll,
                       style: TextStyle(fontSize: 12, color: primaryColor),
                     ),
                   ),
@@ -694,8 +709,10 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               icon: const Icon(Icons.arrow_forward_rounded, size: 18),
               label: Text(
                 _selectedCartridgeKeys.isEmpty
-                    ? 'Continue without Cartridges'
-                    : 'Install & Continue (${_selectedCartridgeKeys.length})',
+                    ? context.l10n.onboardingContinueWithout
+                    : context.l10n.onboardingInstallAndContinue(
+                        _selectedCartridgeKeys.length,
+                      ),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -713,7 +730,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
               child: GenericTextButton(
                 onPressed: () => _goToStep(1),
                 child: Text(
-                  'Skip extension installation',
+                  context.l10n.onboardingSkipInstall,
                   style: TextStyle(
                     color: context.colors.textSecondary,
                     fontSize: 13,
@@ -779,7 +796,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      'Connect Your Accounts',
+                      context.l10n.onboardingConnectAccountsTitle,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 24,
@@ -790,7 +807,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Log in to sync your library, playlists, and synchronized lyrics. You can also sign in anytime later in Settings.',
+                      context.l10n.onboardingConnectAccountsBody,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
@@ -823,7 +840,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                     ),
                                     const SizedBox(height: 14),
                                     Text(
-                                      'No Accounts Required',
+                                      context.l10n.onboardingNoAccountsTitle,
                                       style: TextStyle(
                                         color: context.colors.textPrimary,
                                         fontSize: 16,
@@ -832,7 +849,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      'Your installed extensions stream music and lyrics anonymously without an account login.',
+                                      context.l10n.onboardingNoAccountsBody,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: context.colors.textSecondary,
@@ -931,8 +948,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                     const SizedBox(height: 2),
                                                     Text(
                                                       isConnected
-                                                          ? 'Connected and synchronized'
-                                                          : 'Import playlists, library, and lyrics',
+                                                          ? context.l10n.onboardingAccountConnected
+                                                          : context.l10n.onboardingAccountSubtitle,
                                                       style: TextStyle(
                                                         color: isConnected
                                                             ? (colors.isDark
@@ -959,8 +976,8 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                 Icons.logout,
                                                 size: 16,
                                               ),
-                                              label: const Text(
-                                                'Disconnect / Switch Account',
+                                              label: Text(
+                                                context.l10n.onboardingDisconnectSwitch,
                                               ),
                                               foregroundColor:
                                                   colors.textSecondary,
@@ -1000,8 +1017,10 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                                                     ),
                                               label: Text(
                                                 isLoggingIn
-                                                    ? 'Connecting...'
-                                                    : 'Sign in with ${auth.displayName}',
+                                                    ? context.l10n.onboardingConnecting
+                                                    : context.l10n.onboardingSignInWith(
+                                                        auth.displayName,
+                                                      ),
                                               ),
                                               backgroundColor:
                                                   auth.id == 'spotify'
@@ -1052,9 +1071,9 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
-                        'Start Listening',
-                        style: TextStyle(
+                      child: Text(
+                        context.l10n.onboardingStartListening,
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1066,7 +1085,7 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
                         child: GenericTextButton(
                           onPressed: _completeOnboarding,
                           child: Text(
-                            'Skip for now',
+                            context.l10n.onboardingSkipForNow,
                             style: TextStyle(
                               color: context.colors.textSecondary,
                               fontSize: 13,
@@ -1082,6 +1101,67 @@ class _MobileWelcomeViewState extends State<MobileWelcomeView> {
           },
         );
       },
+    );
+  }
+}
+
+class _OnboardingLanguageButton extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l10n = context.l10n;
+    final currentTag = context.select<PreferencesProvider, String?>(
+      (prefs) => prefs.appLocaleTag,
+    );
+    final detectedSystemLang = AppLocaleService.instance
+        .detectedSystemLanguageEndonym();
+    final shortLabel = currentTag == null
+        ? AppLocaleService.instance.current.language.toUpperCase()
+        : (currentTag.startsWith('pt') ? 'PT' : 'EN');
+
+    return PopupMenuButton<String>(
+      tooltip: l10n.onboardingLanguageLabel,
+      color: colors.surfaceElevated,
+      initialValue: currentTag ?? 'system',
+      onSelected: (value) {
+        context.read<PreferencesProvider>().setAppLocaleTag(
+          value == 'system' ? null : value,
+        );
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'system',
+          child: Text(l10n.commonSystemDefaultWithValue(detectedSystemLang)),
+        ),
+        for (final opt in WispLocaleInfo.supportedLanguageOptions)
+          PopupMenuItem(
+            value: opt.tag,
+            child: Text(opt.endonym),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: colors.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.language_rounded, size: 16, color: colors.textSecondary),
+            const SizedBox(width: 4),
+            Text(
+              shortLabel,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

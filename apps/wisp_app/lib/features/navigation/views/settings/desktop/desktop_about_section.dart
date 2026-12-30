@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
@@ -58,7 +59,7 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
       _logoTapResetTimer?.cancel();
       _logoTapCount = 0;
       prefs.setDebugModeEnabled(true);
-      context.showSuccessAlert('Developer mode enabled');
+      context.showSuccessAlert(context.l10n.settingsDeveloperModeEnabled);
     }
   }
 
@@ -93,18 +94,19 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
     final green = colors.isDark ? Colors.greenAccent : Colors.green.shade700;
     final orange = colors.isDark ? Colors.orange[300]! : Colors.orange[800]!;
 
+    final l10n = context.l10n;
     final Widget statusBadge = switch (_status) {
       _UpdateCheckStatus.loading => DesktopSettingsStatusBadge(
-        label: 'Checking…',
+        label: l10n.settingsChecking,
         color: colors.textMuted,
       ),
       _UpdateCheckStatus.upToDate => DesktopSettingsStatusBadge(
-        label: isPreRelease ? 'Pre-Release' : 'Up to date',
+        label: isPreRelease ? l10n.settingsPreRelease : l10n.settingsUpToDate,
         color: green,
         icon: Icons.check_circle_outline_rounded,
       ),
       _UpdateCheckStatus.updateAvailable => DesktopSettingsStatusBadge(
-        label: 'Update available',
+        label: l10n.settingsUpdateAvailable,
         color: orange,
         icon: Icons.arrow_upward_rounded,
       ),
@@ -115,11 +117,11 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
     };
 
     final String versionSubtitle = switch (_status) {
-      _UpdateCheckStatus.loading => 'Version $cleanVersion · Checking…',
+      _UpdateCheckStatus.loading => 'Version $cleanVersion · ${l10n.settingsChecking}',
       _UpdateCheckStatus.upToDate =>
-        'Version $cleanVersion · ${isPreRelease ? 'Pre-Release' : 'Up to date'}',
+        'Version $cleanVersion · ${isPreRelease ? l10n.settingsPreRelease : l10n.settingsUpToDate}',
       _UpdateCheckStatus.updateAvailable =>
-        'Version $cleanVersion · New release available',
+        'Version $cleanVersion · ${l10n.settingsUpdateAvailable}',
       _UpdateCheckStatus.failed => 'Version $cleanVersion',
     };
 
@@ -127,8 +129,8 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.about.title,
-          subtitle: SettingsCategory.about.subtitle,
+          title: SettingsCategory.about.localizedTitle(l10n),
+          subtitle: SettingsCategory.about.localizedSubtitle(l10n),
         ),
         DesktopSettingsGroup(
           title: 'wisp',
@@ -181,7 +183,7 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
         ),
         const SizedBox(height: 24),
         DesktopSettingsGroup(
-          title: 'Links & Updates',
+          title: l10n.settingsLinksUpdatesGroup,
           children: [
             DesktopSettingsActionRow(
               leading: Icon(
@@ -191,7 +193,7 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
                 color: isUpdateAvailable ? orange : colors.textSecondary,
                 size: 20,
               ),
-              title: 'Version & updates',
+              title: l10n.settingsVersionUpdatesTitle,
               subtitle: versionSubtitle,
               subtitleColor: isUpdateAvailable ? orange : colors.textSecondary,
               showChevron: isUpdateAvailable,

@@ -25,6 +25,7 @@ import 'package:wisp_ytdlp_manager/wisp_ytdlp_manager.dart';
 import 'package:wisp/data/sources/youtube/youtube_metadata.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/sources/metadata/metadata_source_manager.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
@@ -35,16 +36,22 @@ import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
+import 'package:wisp/features/library/state/sidebar_hidden_store.dart';
+import 'package:wisp/features/settings/state/shortcut_registry.dart';
 import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/dj/services/dj_session_controller.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/cache/audio/audio_mapping_store.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/cache/playlist_cover_store.dart';
+import 'package:wisp/services/audio/blocked_artists_store.dart';
+import 'package:wisp/services/audio/sleep_timer_service.dart';
 import 'package:wisp/services/notifications/desktop_notification_center.dart';
 import 'package:wisp/services/discord/discord_service.dart';
 import 'package:wisp/services/scrobbling/scrobble_tracker_service.dart';
@@ -72,6 +79,15 @@ void main() async {
 
   final binding = WispScaledWidgetsBinding.ensureInitialized();
 
+  // Initialize resolved UI locale, content region/market, and IANA timezone
+  // before cartridges or views begin issuing localized requests.
+  await AppLocaleService.instance.initialize();
+  final coldBootLocaleChanged =
+      await AppLocaleService.instance.consumeContentLocaleChangeFlag();
+  if (coldBootLocaleChanged) {
+    unawaited(MetadataCacheStore.instance.invalidateLocalizedEntries());
+  }
+
   // Clamp image cache size to prevent unbounded memory growth on desktop
   PaintingBinding.instance.imageCache.maximumSizeBytes = 18 * 1024 * 1024; // 18 MB
   PaintingBinding.instance.imageCache.maximumSize = 80;
@@ -94,6 +110,10 @@ void main() async {
 
   // Initialize audio_service for background audio playback
   unawaited(EpisodeProgressStore.instance.initialize());
+  unawaited(PlaylistCoverStore.instance.initialize());
+  unawaited(BlockedArtistsStore.instance.initialize());
+  unawaited(SidebarHiddenStore.instance.initialize());
+  unawaited(WispShortcutRegistry.instance.initialize());
   final handler = await AudioService.init(
     builder: () => WispAudioHandler(),
     cacheManager: Platform.isWindows
@@ -112,6 +132,7 @@ void main() async {
   );
   final playbackCoordinator = PlaybackCoordinator();
   playbackCoordinator.bindAudioHandler(handler);
+  SleepTimerService.instance.bindCoordinator(playbackCoordinator);
 
   // Initialize window manager with custom titlebar (desktop only)
   if (isDesktopPlatform) {
@@ -240,12 +261,16 @@ class WispApp extends StatefulWidget {
   State<WispApp> createState() => _WispAppState();
 }
 
-class _WispAppState extends State<WispApp> with WindowListener {
+class _WispAppState extends State<WispApp>
+    with WindowListener, WidgetsBindingObserver {
   bool _isClosing = false;
   late final PreferencesProvider _preferences;
   late final GoRouter _router;
   late final ValueNotifier<(bool, bool)> _onboardingRefreshNotifier;
   late final VoidCallback _onboardingPrefListener;
+  late final VoidCallback _localeListener;
+  String _lastContentLocaleSignature =
+      AppLocaleService.instance.current.contentLocaleSignature;
   Timer? _metadataPruneTimer;
   StreamSubscription<Uri>? _appLinksSub;
   ConnectSessionProvider? _connectSession;
@@ -273,6 +298,24 @@ class _WispAppState extends State<WispApp> with WindowListener {
       }
     };
     _preferences.addListener(_onboardingPrefListener);
+    WidgetsBinding.instance.addObserver(this);
+    _localeListener = () {
+      final info = AppLocaleService.instance.current;
+      SharedJsRuntime.instance.updateLocale(info);
+      final sig = info.contentLocaleSignature;
+      if (sig != _lastContentLocaleSignature) {
+        _lastContentLocaleSignature = sig;
+        // Purge L1 immediately before notifying downstream listeners so views
+        // refreshing on the same tick never read stale entries from another locale.
+        unawaited(MetadataCacheStore.instance.invalidateLocalizedEntries());
+        unawaited(
+          AppLocaleService.instance.consumeContentLocaleChangeFlag(
+            currentSignature: sig,
+          ),
+        );
+      }
+    };
+    AppLocaleService.instance.listenable.addListener(_localeListener);
     DiscordService.instance.bindPreferences(_preferences);
     ScrobbleTrackerService.instance.bind(
       audioHandler: widget.audioHandler,
@@ -363,11 +406,18 @@ class _WispAppState extends State<WispApp> with WindowListener {
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    AppLocaleService.instance.handleSystemLocalesChanged(locales);
+  }
+
+  @override
   void dispose() {
     _appLinksSub?.cancel();
     _appLinksSub = null;
     _metadataPruneTimer?.cancel();
     _lifecycleListener?.dispose();
+    AppLocaleService.instance.listenable.removeListener(_localeListener);
+    WidgetsBinding.instance.removeObserver(this);
     _preferences.removeListener(_syncUiScaleToBinding);
     _preferences.removeListener(_onboardingPrefListener);
     _onboardingRefreshNotifier.dispose();
@@ -658,6 +708,32 @@ class _WispAppState extends State<WispApp> with WindowListener {
           },
         ),
 
+        ChangeNotifierProxyProvider4<
+          MetadataManager,
+          LibraryState,
+          LibraryFolderState,
+          LocalPlaylistState,
+          LibraryWriteCoordinator
+        >(
+          create: (_) => LibraryWriteCoordinator(),
+          update: (_, metadata, library, folderState, local, coordinator) {
+            final c = coordinator ?? LibraryWriteCoordinator();
+            c.bind(
+              metadataManager: metadata,
+              libraryState: library,
+              folderState: folderState,
+              localPlaylistState: local,
+            );
+            return c;
+          },
+        ),
+
+        ChangeNotifierProvider.value(value: PlaylistCoverStore.instance),
+        ChangeNotifierProvider.value(value: BlockedArtistsStore.instance),
+        ChangeNotifierProvider.value(value: SleepTimerService.instance),
+        ChangeNotifierProvider.value(value: SidebarHiddenStore.instance),
+        ChangeNotifierProvider.value(value: WispShortcutRegistry.instance),
+
         ChangeNotifierProvider.value(value: widget.audioHandler),
         ChangeNotifierProvider.value(value: widget.playbackCoordinator),
         ChangeNotifierProvider.value(value: ListeningHabitsService.instance),
@@ -759,10 +835,19 @@ class _WispAppState extends State<WispApp> with WindowListener {
             );
           }
 
-          return MaterialApp.router(
-            routerConfig: _router,
-            title: 'wisp',
-            scrollBehavior: const DesktopSmoothScrollBehavior(),
+          return ValueListenableBuilder<WispLocaleInfo>(
+            valueListenable: AppLocaleService.instance.listenable,
+            builder: (context, localeInfo, _) {
+              return MaterialApp.router(
+                routerConfig: _router,
+                title: 'wisp',
+                locale: localeInfo.uiLocale,
+                supportedLocales: AppLocaleService.supportedLocales,
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  ...GlobalMaterialLocalizations.delegates,
+                ],
+                scrollBehavior: const DesktopSmoothScrollBehavior(),
             builder: (context, child) {
               final currentTheme = Theme.of(context);
               final isDark = currentTheme.brightness == Brightness.dark;
@@ -822,9 +907,11 @@ class _WispAppState extends State<WispApp> with WindowListener {
                 ),
               );
             },
-            theme: _cachedLightTheme!,
-            darkTheme: _cachedDarkTheme!,
-            themeMode: themeSlice.themeMode,
+                theme: _cachedLightTheme!,
+                darkTheme: _cachedDarkTheme!,
+                themeMode: themeSlice.themeMode,
+              );
+            },
           );
         },
       ),

@@ -9,6 +9,7 @@ import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
@@ -220,7 +221,7 @@ class _OriginalMobileFullScreenPlayerState
         final contextType = p.playbackContext?.type;
         final contextName = p.playbackContext?.name;
 
-        String firstLine = 'PLAYING FROM';
+        String firstLine = context.l10n.playerPlayingFrom.toUpperCase();
         String secondLine = '';
 
         if (contextType != null &&
@@ -235,15 +236,17 @@ class _OriginalMobileFullScreenPlayerState
         if (connect.phase == ConnectPhase.pairing) {
           firstLine = 'HANDOFF | PAIRING';
           secondLine = connect.pendingPairRequest != null
-              ? 'Incoming pairing request'
-              : 'Waiting for device...';
+              ? context.l10n.playerIncomingPairing
+              : context.l10n.playerWaitingForDevice;
         } else if (connect.isLinked) {
           if (connect.isHost) {
             firstLine = 'HANDOFF | LISTENING ON';
-            secondLine = _resolveHandoffPeerName(connect) ?? 'Linked device';
+            secondLine = _resolveHandoffPeerName(connect) ??
+          context.l10n.playerLinkedDevice;
           } else if (connect.isTarget) {
             firstLine = 'HANDOFF | CONTROLLING FROM';
-            secondLine = _resolveHandoffPeerName(connect) ?? 'Host device';
+            secondLine = _resolveHandoffPeerName(connect) ??
+          context.l10n.playerHostDevice;
           }
         }
 
@@ -297,7 +300,7 @@ class _OriginalMobileFullScreenPlayerState
                     color: Colors.white,
                     size: 24,
                   ),
-                  tooltip: 'Collapse',
+                  tooltip: context.l10n.playerCollapse,
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
                 const Spacer(),
@@ -321,7 +324,7 @@ class _OriginalMobileFullScreenPlayerState
                     color: Colors.white,
                     size: 22,
                   ),
-                  tooltip: 'More options',
+                  tooltip: context.l10n.playerMoreOptions,
                   onPressed: !hasTrack
                       ? null
                       : () {
@@ -486,7 +489,7 @@ class _OriginalMobileFullScreenPlayerState
                                           )
                                         : null,
                                     child: Text(
-                                      currentTrack?.title ?? 'No track playing',
+                                      currentTrack?.title ?? context.l10n.playerNoTrackPlaying,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -508,7 +511,7 @@ class _OriginalMobileFullScreenPlayerState
                             ClickableArtistNames(
                               artists: artists,
                               enabled: !(currentTrack?.isNarration ?? false),
-                              emptyText: 'No Artist',
+                              emptyText: context.l10n.playerNoArtist,
                               style: const TextStyle(
                                 color: Colors.white70,
                                 fontSize: 13,
@@ -521,21 +524,22 @@ class _OriginalMobileFullScreenPlayerState
                       if (_mode == OriginalMobilePlayerMode.lyrics &&
                           currentTrack != null &&
                           !currentTrack.isNarration) ...[
+                        const SizedBox(width: 6),
                         LyricsShareButton(
                           track: currentTrack,
                           color: Colors.white,
                           iconSize: 18,
                           minSize: 30,
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: InlineDelayEditor(
-                            lyricsCartridge: lyricsCartridge,
-                            trackId: currentTrack.id,
-                            visible: true,
-                            liquidGlass: false,
-                          ),
+                        const SizedBox(width: 4),
+                        InlineDelayEditor(
+                          lyricsCartridge: lyricsCartridge,
+                          trackId: currentTrack.id,
+                          visible: true,
+                          liquidGlass: true,
+                          showLabel: false,
                         ),
+                        const SizedBox(width: 4),
                       ],
                       LikeButton(
                         track: currentTrack,
@@ -634,7 +638,7 @@ class _OriginalMobileFullScreenPlayerState
     bool showMiniCover = false,
     String imageUrl = '',
   }) {
-    final title = currentTrack?.title ?? 'No track playing';
+    final title = currentTrack?.title ?? context.l10n.playerNoTrackPlaying;
     final artists = currentTrack?.artists ?? const <GenericSimpleArtist>[];
     final album = currentTrack?.album;
     final hasAlbum = album != null && album.id.isNotEmpty;
@@ -902,7 +906,7 @@ class _OriginalMobileFullScreenPlayerState
               decoration: shuffleActive ? null : tonalDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.sm,
-              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+              tooltip: state.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listShuffle,
               icon: Icon(
                 tokens.shuffleIcon,
                 color: state.isDJMode
@@ -917,7 +921,7 @@ class _OriginalMobileFullScreenPlayerState
               decoration: tonalDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.md,
-              tooltip: 'Previous',
+              tooltip: context.l10n.playerPrevious,
               icon: Icon(
                 tokens.playPrevIcon,
                 color: !state.hasQueue ? Colors.white30 : Colors.white,
@@ -938,7 +942,7 @@ class _OriginalMobileFullScreenPlayerState
               decoration: tonalDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.md,
-              tooltip: state.isNarration ? 'Skip speech' : 'Next',
+              tooltip: state.isNarration ? context.l10n.playerSkipSpeech : context.l10n.playerNext,
               icon: Icon(
                 tokens.playNextIcon,
                 color: !state.hasQueue ? Colors.white30 : Colors.white,
@@ -957,7 +961,7 @@ class _OriginalMobileFullScreenPlayerState
               decoration: repeatActive ? null : tonalDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.sm,
-              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+              tooltip: state.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listRepeat,
               icon: Icon(
                 repeatIcon,
                 color: state.isDJMode
@@ -1354,7 +1358,7 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
             children: [
               _buildModeTab(
                 mode: OriginalMobilePlayerMode.player,
-                tooltip: 'Player',
+                tooltip: context.l10n.playerTabPlayer,
                 icon: Symbols.album,
                 primaryColor: primaryColor,
                 onPrimary: onPrimary,
@@ -1364,8 +1368,8 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
                 builder: (context, isNarration, _) => _buildModeTab(
                   mode: OriginalMobilePlayerMode.lyrics,
                   tooltip: isNarration
-                      ? 'Unavailable during DJ speech'
-                      : 'Lyrics',
+                      ? context.l10n.playerUnavailableDuringDjSpeech
+                      : context.l10n.playerLyrics,
                   icon: Symbols.lyrics,
                   primaryColor: primaryColor,
                   onPrimary: onPrimary,
@@ -1374,7 +1378,7 @@ class OriginalMobileUtilitiesRow extends StatelessWidget {
               ),
               _buildModeTab(
                 mode: OriginalMobilePlayerMode.queue,
-                tooltip: 'Queue',
+                tooltip: context.l10n.playerQueue,
                 icon: Symbols.queue_music,
                 primaryColor: primaryColor,
                 onPrimary: onPrimary,

@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -29,9 +30,10 @@ class HabitsTopListsSection extends StatelessWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 820;
 
+        final l10n = context.l10n;
         final topArtistsCard = _SectionCard(
-          title: 'Top Artists',
-          emptyText: 'No artists yet',
+          title: l10n.habitsTopArtists,
+          emptyText: l10n.habitsNoArtistsYet,
           child: analytics.topArtists.isEmpty
               ? null
               : Column(
@@ -46,8 +48,8 @@ class HabitsTopListsSection extends StatelessWidget {
         );
 
         final topTracksCard = _SectionCard(
-          title: 'Top Tracks',
-          emptyText: 'No tracks yet',
+          title: l10n.habitsTopTracks,
+          emptyText: l10n.habitsNoTracksYet,
           child: analytics.topTracks.isEmpty
               ? null
               : Column(
@@ -62,8 +64,8 @@ class HabitsTopListsSection extends StatelessWidget {
         );
 
         final topAlbumsCard = _SectionCard(
-          title: 'Top Albums',
-          emptyText: 'No albums yet',
+          title: l10n.habitsTopAlbums,
+          emptyText: l10n.habitsNoAlbumsYet,
           child: analytics.topAlbums.isEmpty
               ? null
               : Column(
@@ -78,8 +80,8 @@ class HabitsTopListsSection extends StatelessWidget {
         );
 
         final topGenresCard = _SectionCard(
-          title: 'Top Genres',
-          emptyText: 'No genre metadata yet',
+          title: l10n.habitsTopGenres,
+          emptyText: l10n.habitsNoGenresYet,
           child: analytics.topGenres.isEmpty
               ? null
               : Column(
@@ -135,14 +137,13 @@ class HabitsRecentHistoryCard extends StatelessWidget {
 
   const HabitsRecentHistoryCard({super.key, required this.recentPlays});
 
-  String _formatRelative(DateTime dt) {
-    final diff = DateTime.now().difference(dt.toLocal());
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays < 7) return '${diff.inDays}d ago';
+  String _formatRelative(DateTime dt, AppLocalizations l10n, String? localeTag) {
     final local = dt.toLocal();
-    return '${local.month}/${local.day}/${local.year}';
+    final diff = DateTime.now().difference(local);
+    if (diff.inDays < 7) {
+      return formatLocalizedRelativeTime(local, l10n);
+    }
+    return formatLocalizedShortDate(local.toIso8601String(), localeTag: localeTag);
   }
 
   @override
@@ -150,8 +151,8 @@ class HabitsRecentHistoryCard extends StatelessWidget {
     final colors = context.colors;
 
     return _SectionCard(
-      title: 'Recent History',
-      emptyText: 'No completed plays in this range',
+      title: context.l10n.habitsRecentHistory,
+      emptyText: context.l10n.habitsNoRecentPlays,
       child: recentPlays.isEmpty
           ? null
           : Column(
@@ -201,7 +202,7 @@ class HabitsRecentHistoryCard extends StatelessWidget {
                                 Text(
                                   rec.artistNames.isNotEmpty
                                       ? rec.artistNames.join(', ')
-                                      : 'Unknown Artist',
+                                      : context.l10n.commonUnknownArtist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -214,7 +215,11 @@ class HabitsRecentHistoryCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 10),
                           Text(
-                            _formatRelative(rec.completedAt),
+                            _formatRelative(
+                              rec.completedAt,
+                              context.l10n,
+                              Localizations.maybeLocaleOf(context)?.toLanguageTag(),
+                            ),
                             style: TextStyle(
                               fontSize: 11.5,
                               color: colors.textMuted,

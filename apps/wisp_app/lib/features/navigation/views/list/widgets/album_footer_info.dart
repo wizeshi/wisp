@@ -3,46 +3,21 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
-
-const List<String> _kMonths = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
 
 /// Formats an album release date according to [precision] (`'day'`, `'month'`,
 /// `'year'`). Returns `null` when the date represents an unknown epoch fallback.
-String? formatAlbumReleaseDate(DateTime? releaseDate, {String? precision}) {
-  if (releaseDate == null) return null;
-  // Treat Unix epoch fallback (1970-01-01) and very old sentinel dates as unknown.
-  if (releaseDate.millisecondsSinceEpoch == 0) return null;
-  if (releaseDate.year <= 1900) return null;
-  if (releaseDate.year == 1970 &&
-      releaseDate.month == 1 &&
-      releaseDate.day == 1 &&
-      (precision == null || precision.trim().isEmpty)) {
-    return null;
-  }
-
-  final norm = precision?.trim().toLowerCase() ?? 'day';
-  if (norm == 'year') {
-    return '${releaseDate.year}';
-  }
-  final monthName = _kMonths[(releaseDate.month - 1).clamp(0, 11)];
-  if (norm == 'month') {
-    return '$monthName ${releaseDate.year}';
-  }
-  return '$monthName ${releaseDate.day}, ${releaseDate.year}';
+String? formatAlbumReleaseDate(
+  DateTime? releaseDate, {
+  String? precision,
+  String? localeTag,
+}) {
+  return formatLocalizedReleaseDate(
+    releaseDate,
+    precision: precision,
+    localeTag: localeTag,
+  );
 }
 
 /// Renders album release date and copyright / label lines at the bottom of
@@ -68,6 +43,7 @@ class AlbumFooterInfo extends StatelessWidget {
     final dateText = formatAlbumReleaseDate(
       releaseDate,
       precision: releaseDatePrecision,
+      localeTag: Localizations.maybeLocaleOf(context)?.toLanguageTag(),
     );
     final lines = copyrights
         .map((c) => c.trim())

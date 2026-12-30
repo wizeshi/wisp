@@ -249,8 +249,11 @@ class LibraryFolderState extends ChangeNotifier {
   Future<PlaylistFolder> createFolder({
     required String title,
     File? thumbnailFile,
+    String? idOverride,
   }) async {
-    final id = _generateId();
+    final id = (idOverride != null && idOverride.trim().isNotEmpty)
+        ? idOverride.trim()
+        : _generateId();
     String? thumbnailPath;
     if (thumbnailFile != null) {
       thumbnailPath = await FolderThumbnailStore.instance.saveThumbnail(
@@ -441,7 +444,10 @@ class LibraryFolderState extends ChangeNotifier {
     notifyListeners();
     await _savePrefs(keys: const {_prefsFolders});
 
-    if (metadataManager != null && metadataManager.isAuthenticated) {
+    if (metadataManager != null &&
+        metadataManager.canWriteTo(
+          requiredCapability: MetadataCapability.libraryWrite,
+        )) {
       try {
         final uri = folderId;
         if (targetPinned) {

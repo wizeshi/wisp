@@ -5,11 +5,13 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/text_parser.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -19,6 +21,7 @@ import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/layout/mobile_bottom_padding.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/rows/episode_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 
@@ -50,6 +53,7 @@ class _ShowViewState extends State<ShowView> {
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _isSaved = false;
+  ShowPermissions? _permissions;
   bool _descriptionExpanded = false;
   String? _error;
 
@@ -149,13 +153,19 @@ class _ShowViewState extends State<ShowView> {
         setState(() => _isSaved = localMatch);
       }
       final metadata = context.read<MetadataManager>();
-      final savedMap = await metadata.checkEntitiesSaved(
-        ['spotify:show:${show.id}'],
+      final perms = await metadata.showPermissions(
+        show.id,
         source: show.source,
+        context: show,
+        inLibrary: localMatch,
+        isPinned: show.isPinned,
+        forceRefresh: true,
       );
-      final remote = savedMap['spotify:show:${show.id}'];
-      if (mounted && remote != null) {
-        setState(() => _isSaved = remote);
+      if (mounted) {
+        setState(() {
+          _permissions = perms;
+          _isSaved = perms.inLibrary;
+        });
       }
     } catch (_) {}
   }
@@ -164,23 +174,25 @@ class _ShowViewState extends State<ShowView> {
     final show = _show;
     if (show == null) return;
     final nextSaved = !_isSaved;
-    setState(() => _isSaved = nextSaved);
-    try {
-      final metadata = context.read<MetadataManager>();
-      final library = context.read<LibraryState>();
-      if (nextSaved) {
-        await metadata.saveShow(show.id, source: show.source);
-        library.addShow(show);
-      } else {
-        await metadata.unsaveShow(show.id, source: show.source);
-        library.removeShow(show.id);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isSaved = !nextSaved);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update saved state: $e')),
-      );
+    final coordinator = context.read<LibraryWriteCoordinator>();
+    final result = await coordinator.execute(
+      SaveShowMutation(show: show, saved: nextSaved),
+    );
+    if (!mounted) return;
+    if (result.success) {
+      setState(() {
+        _isSaved = nextSaved;
+        _permissions = _permissions?.copyWith(
+          inLibrary: nextSaved,
+          canSaveToLibrary: !nextSaved,
+          canRemoveFromLibrary: nextSaved,
+        );
+      });
+      context.showSuccessAlert(result.message);
+    } else if (result.blocked) {
+      context.showWarningAlert(result.message);
+    } else {
+      context.showErrorAlert(result.message);
     }
   }
 
@@ -214,7 +226,7 @@ class _ShowViewState extends State<ShowView> {
     if (url != null && url.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: url));
       if (mounted) {
-        context.showSuccessAlert('Show link copied to clipboard');
+        context.showSuccessAlert(context.l10n.showLinkCopied);
       }
     }
   }
@@ -259,7 +271,7 @@ class _ShowViewState extends State<ShowView> {
               Icon(Icons.podcasts_rounded, size: 42, color: colors.textMuted),
               const SizedBox(height: 12),
               Text(
-                'Failed to load show',
+                context.l10n.showFailedToLoad,
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 16,
@@ -275,7 +287,7 @@ class _ShowViewState extends State<ShowView> {
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: () => _loadShow(reset: true),
-                child: const Text('Retry'),
+                child: Text(context.l10n.commonRetry),
               ),
             ],
           ),
@@ -299,20 +311,30 @@ class _ShowViewState extends State<ShowView> {
 
     final show = _show!;
     final description = TextParser.decodeHtmlEntities(show.description.trim());
-    final kindLabel = show.isAudiobook ? 'Audiobook' : 'Podcast';
+    final kindLabel = show.isAudiobook
+        ? context.l10n.showKindAudiobook
+        : context.l10n.showKindPodcast;
     final topPadding = isMobile
         ? MediaQuery.paddingOf(context).top + kToolbarHeight + 8
         : 24.0;
     final hPad = isMobile ? 16.0 : 24.0;
 
-    final followButton = FilledButton.icon(
-      onPressed: _toggleSaved,
-      icon: Icon(
-        _isSaved ? Icons.check_rounded : Icons.add_rounded,
-        size: 18,
-      ),
-      label: Text(_isSaved ? 'Following' : 'Follow'),
-    );
+    final canToggleFollow = _permissions == null ||
+        (_isSaved
+            ? _permissions!.canRemoveFromLibrary
+            : _permissions!.canSaveToLibrary);
+    final followButton = canToggleFollow
+        ? FilledButton.icon(
+            onPressed: _toggleSaved,
+            icon: Icon(
+              _isSaved ? Icons.check_rounded : Icons.add_rounded,
+              size: 18,
+            ),
+            label: Text(
+              _isSaved ? context.l10n.showFollowing : context.l10n.showFollow,
+            ),
+          )
+        : const SizedBox.shrink();
     final trailerButton = show.trailer != null
         ? OutlinedButton.icon(
             onPressed: _playTrailer,
@@ -320,15 +342,25 @@ class _ShowViewState extends State<ShowView> {
               Icons.play_arrow_rounded,
               size: 18,
             ),
-            label: const Text('Trailer'),
+            label: Text(context.l10n.showTrailer),
           )
         : null;
     final shareButton = IconButton(
-      tooltip: 'Share show',
+      tooltip: context.l10n.showShareTooltip,
       onPressed: _shareShow,
       icon: Icon(
         Icons.share_outlined,
         color: colors.textSecondary,
+      ),
+    );
+    final moreButton = Builder(
+      builder: (btnCtx) => IconButton(
+        tooltip: context.l10n.menuMoreOptions,
+        onPressed: () => EntityContextMenus.showShowMenu(btnCtx, show: show),
+        icon: Icon(
+          Icons.more_horiz,
+          color: colors.textSecondary,
+        ),
       ),
     );
 
@@ -338,7 +370,7 @@ class _ShowViewState extends State<ShowView> {
         actionButtons = Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const SizedBox(width: 48),
+            SizedBox(width: 48, child: Center(child: moreButton)),
             const SizedBox(width: 6),
             followButton,
             const SizedBox(width: 6),
@@ -355,6 +387,7 @@ class _ShowViewState extends State<ShowView> {
             followButton,
             trailerButton,
             shareButton,
+            moreButton,
           ],
         );
       }
@@ -368,6 +401,7 @@ class _ShowViewState extends State<ShowView> {
           followButton,
           ?trailerButton,
           shareButton,
+          moreButton,
           if (show.ratingAverage != null)
             _RatingPill(
               average: show.ratingAverage!,
@@ -586,7 +620,9 @@ class _ShowViewState extends State<ShowView> {
                         if (description.length > 180) ...[
                           const SizedBox(height: 4),
                           Text(
-                            _descriptionExpanded ? 'Show less' : 'Show more',
+                            _descriptionExpanded
+                                ? context.l10n.searchShowLess
+                                : context.l10n.showShowMore,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -607,8 +643,8 @@ class _ShowViewState extends State<ShowView> {
                   children: [
                     Text(
                       show.isAudiobook
-                          ? 'Chapters ($_totalEpisodes)'
-                          : 'All Episodes ($_totalEpisodes)',
+                          ? context.l10n.showChaptersCount(_totalEpisodes)
+                          : context.l10n.showAllEpisodesCount(_totalEpisodes),
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
@@ -620,9 +656,15 @@ class _ShowViewState extends State<ShowView> {
                         style: const ButtonStyle(
                           visualDensity: VisualDensity.compact,
                         ),
-                        segments: const [
-                          ButtonSegment(value: 'newest', label: Text('Newest')),
-                          ButtonSegment(value: 'oldest', label: Text('Oldest')),
+                        segments: [
+                          ButtonSegment(
+                            value: 'newest',
+                            label: Text(context.l10n.showSortNewest),
+                          ),
+                          ButtonSegment(
+                            value: 'oldest',
+                            label: Text(context.l10n.showSortOldest),
+                          ),
                         ],
                         selected: {_sort},
                         onSelectionChanged: (sel) {
@@ -677,7 +719,7 @@ class _ShowViewState extends State<ShowView> {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Text('Load more episodes'),
+                      : Text(context.l10n.showLoadMoreEpisodes),
                 ),
               ),
             ),

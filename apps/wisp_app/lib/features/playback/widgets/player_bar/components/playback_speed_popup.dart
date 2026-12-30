@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -64,7 +65,7 @@ class PlaybackSpeedButton extends StatelessWidget {
     final fg = isModified ? accent : baseFg;
 
     return Tooltip(
-      message: 'Playback speed (${formatPlaybackSpeed(speed)})',
+      message: context.l10n.playerSpeedTooltip(formatPlaybackSpeed(speed)),
       child: Material(
         color:
             backgroundColor ??
@@ -117,7 +118,7 @@ Future<void> _openPlaybackSpeedPopup(
   await showGeneralDialog<void>(
     context: buttonContext,
     barrierDismissible: true,
-    barrierLabel: 'Dismiss playback speed',
+    barrierLabel: buttonContext.l10n.playerDismissSpeed,
     barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 120),
     pageBuilder: (dialogContext, _, _) {
@@ -282,7 +283,7 @@ class _PlaybackSpeedPopupOverlay extends StatelessWidget {
         Row(
           children: [
             Text(
-              'Playback Speed',
+              context.l10n.playerPlaybackSpeed,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,

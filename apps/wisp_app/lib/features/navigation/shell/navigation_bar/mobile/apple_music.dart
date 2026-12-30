@@ -2,6 +2,7 @@
 
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 class WispMobileAppleMusicNavBar extends StatelessWidget {
@@ -35,9 +36,10 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
           ]
         : null;
 
+    final l10n = context.l10n;
     final items = [
       LiquidGlassTabBarItem(
-        label: 'Home',
+        label: l10n.navHome,
         iconBuilder: (context, i) => Icon(
           tokens.homeIcon,
           size: i.size,
@@ -46,7 +48,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
         ),
       ),
       LiquidGlassTabBarItem(
-        label: 'Search',
+        label: l10n.navSearch,
         iconBuilder: (context, i) => Icon(
           tokens.searchIcon,
           size: i.size,
@@ -55,7 +57,7 @@ class WispMobileAppleMusicNavBar extends StatelessWidget {
         ),
       ),
       LiquidGlassTabBarItem(
-        label: 'Library',
+        label: l10n.navLibrary,
         iconBuilder: (context, i) => Icon(
           tokens.libraryIcon,
           size: i.size,

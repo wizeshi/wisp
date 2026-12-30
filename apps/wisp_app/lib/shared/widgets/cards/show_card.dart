@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -43,7 +44,7 @@ class ShowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedSubtitle = subtitle ?? _buildSubtitle();
+    final resolvedSubtitle = subtitle ?? _buildSubtitle(context.l10n);
     return GenericCard(
       width: width,
       title: show.title,
@@ -58,12 +59,14 @@ class ShowCard extends StatelessWidget {
     );
   }
 
-  String _buildSubtitle() {
+  String _buildSubtitle(AppLocalizations l10n) {
     final pub = show.publisher.trim();
     if (show.isAudiobook) {
-      return pub.isNotEmpty ? 'Audiobook • $pub' : 'Audiobook';
+      return pub.isNotEmpty
+          ? l10n.commonAudiobookPublisher(pub)
+          : l10n.commonAudiobook;
     }
-    return pub.isNotEmpty ? pub : 'Podcast';
+    return pub.isNotEmpty ? pub : l10n.commonPodcast;
   }
 }
 

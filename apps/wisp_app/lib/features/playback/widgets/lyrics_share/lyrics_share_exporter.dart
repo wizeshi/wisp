@@ -5,6 +5,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:wisp/core/l10n/app_locale_service.dart';
+import 'package:wisp/l10n/app_localizations.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -84,7 +86,9 @@ class LyricsShareExporter {
     required GenericSong track,
   }) async {
     final saved = await FilePicker.saveFile(
-      dialogTitle: 'Save Lyrics Image',
+      dialogTitle: lookupAppLocalizations(
+        AppLocaleService.instance.current.uiLocale,
+      ).lyricsSaveImageTitle,
       fileName: buildFileName(track),
       bytes: pngBytes,
       mimeType: 'image/png',

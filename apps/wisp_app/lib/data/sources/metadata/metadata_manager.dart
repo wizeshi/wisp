@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:wisp/core/utils/logger.dart';
+import 'package:wisp/data/cache/entity_permissions_cache.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/models/metadata_cartridge.dart';
@@ -13,10 +14,21 @@ import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 
+/// Thrown when a remote mutation is attempted while writing is disabled,
+/// the target cartridge is unauthenticated, or a required capability is absent.
+class WriteDisabledException implements Exception {
+  final String message;
+  const WriteDisabledException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 /// Central manager orchestrating catalog, search, and detail metadata operations
 /// across multiple built-in and dynamic metadata cartridges.
 class MetadataManager extends ChangeNotifier {
   final Map<String, MetadataCartridge> _cartridges = {};
+  final EntityPermissionsCache permissionsCache = EntityPermissionsCache();
   List<MetadataCartridge>? _cachedAllCartridges;
   List<MetadataCartridge>? _cachedAvailableCartridges;
   PreferencesProvider? _preferences;
@@ -47,7 +59,7 @@ class MetadataManager extends ChangeNotifier {
     if (prefs == null) return '';
     final disabled = prefs.disabledCartridgeIds.join(',');
     final order = prefs.getCartridgeOrder('metadata').join(',');
-    return '$disabled|$order';
+    return '$disabled|$order|${prefs.allowWriting}';
   }
 
   void bindPreferences(PreferencesProvider preferences) {
@@ -57,6 +69,7 @@ class MetadataManager extends ChangeNotifier {
     _lastMetadataPrefsSignature = _computeMetadataPrefsSignature(preferences);
     _preferences?.addListener(_onPreferencesChanged);
     _cachedAvailableCartridges = null;
+    permissionsCache.clear();
     notifyListeners();
   }
 
@@ -65,6 +78,7 @@ class MetadataManager extends ChangeNotifier {
     if (nextSig == _lastMetadataPrefsSignature) return;
     _lastMetadataPrefsSignature = nextSig;
     _cachedAvailableCartridges = null;
+    permissionsCache.clear();
     notifyListeners();
   }
 
@@ -236,6 +250,96 @@ class MetadataManager extends ChangeNotifier {
     return availableCartridges.where((p) => p.supports(capability)).toList();
   }
 
+  /// Global remote write flag from preferences (defaults to `true` when unbound).
+  bool get allowWriting => _preferences?.allowWriting ?? true;
+
+  /// Resolves the target cartridge or returns `null` if none exists.
+  MetadataCartridge? _resolveCartridgeOrNull({
+    String? cartridgeId,
+    String? source,
+  }) {
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      final p = getCartridge(cartridgeId);
+      if (p != null) return p;
+    }
+    if (source != null && source.trim().isNotEmpty) {
+      final p = getCartridgeForSource(source);
+      if (p != null) return p;
+    }
+    return activeCatalogCartridge ??
+        (availableCartridges.isNotEmpty ? availableCartridges.first : null) ??
+        (_cartridges.isNotEmpty ? _cartridges.values.first : null);
+  }
+
+  /// Whether the target cartridge (resolved by [source] or [cartridgeId])
+  /// is currently authenticated.
+  bool isAuthenticatedFor({String? cartridgeId, String? source}) {
+    return _resolveCartridgeOrNull(
+          cartridgeId: cartridgeId,
+          source: source,
+        )?.isAuthenticated ??
+        false;
+  }
+
+  /// Whether remote writes are allowed for the target cartridge right now.
+  /// Combines global [allowWriting], cartridge auth, and optional capability.
+  bool canWriteTo({
+    String? cartridgeId,
+    String? source,
+    MetadataCapability? requiredCapability,
+  }) {
+    if (!allowWriting) return false;
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) return false;
+    if (requiredCapability != null) {
+      if (requiredCapability == MetadataCapability.libraryWrite) {
+        return cartridge.supportsLibraryWrite;
+      }
+      if (requiredCapability == MetadataCapability.radio) {
+        return cartridge.supportsRadio;
+      }
+      return cartridge.supports(requiredCapability);
+    }
+    return true;
+  }
+
+  MetadataCartridge _assertCanWrite({
+    String? cartridgeId,
+    String? source,
+    MetadataCapability? requiredCapability,
+  }) {
+    if (!allowWriting) {
+      throw const WriteDisabledException(
+        'Read-only mode is enabled in Accounts settings.',
+      );
+    }
+    final cartridge = _resolveCartridge(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (!cartridge.isAuthenticated) {
+      throw WriteDisabledException(
+        '${cartridge.displayName} is not connected.',
+      );
+    }
+    if (requiredCapability != null) {
+      final supported = switch (requiredCapability) {
+        MetadataCapability.libraryWrite => cartridge.supportsLibraryWrite,
+        MetadataCapability.radio => cartridge.supportsRadio,
+        _ => cartridge.supports(requiredCapability),
+      };
+      if (!supported) {
+        throw WriteDisabledException(
+          '${cartridge.displayName} does not support ${requiredCapability.id}.',
+        );
+      }
+    }
+    return cartridge;
+  }
+
   /// Authentication & state proxies for the active cartridge
   bool get isAuthenticated => activeCatalogCartridge?.isAuthenticated ?? false;
   bool get isLoading => activeCatalogCartridge?.isLoading ?? false;
@@ -276,11 +380,13 @@ class MetadataManager extends ChangeNotifier {
 
   Future<void> login(BuildContext context) async {
     await activeCatalogCartridge?.login(context);
+    permissionsCache.clear();
     notifyListeners();
   }
 
   Future<void> logout() async {
     await activeCatalogCartridge?.logout();
+    permissionsCache.clear();
     notifyListeners();
   }
 
@@ -1075,8 +1181,17 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.saveShow(showId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.saveShow(showId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'show',
+      id: showId,
+    );
   }
 
   Future<void> unsaveShow(
@@ -1084,8 +1199,17 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.unsaveShow(showId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unsaveShow(showId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'show',
+      id: showId,
+    );
   }
 
   Future<void> saveEpisode(
@@ -1093,8 +1217,17 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.saveEpisode(episodeId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.saveEpisode(episodeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'episode',
+      id: episodeId,
+    );
   }
 
   Future<void> unsaveEpisode(
@@ -1102,8 +1235,17 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.unsaveEpisode(episodeId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unsaveEpisode(episodeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'episode',
+      id: episodeId,
+    );
   }
 
   Future<Map<String, bool>> checkEntitiesSaved(
@@ -1185,47 +1327,110 @@ class MetadataManager extends ChangeNotifier {
 
   /// Save / unsave album in user library.
   Future<void> saveAlbum(String albumId, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.saveAlbum(albumId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.saveAlbum(albumId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'album',
+      id: albumId,
+    );
   }
 
   Future<void> unsaveAlbum(String albumId, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.unsaveAlbum(albumId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unsaveAlbum(albumId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'album',
+      id: albumId,
+    );
   }
 
   /// Follow / unfollow artist in user library.
   Future<void> followArtist(String artistId, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.followArtist(artistId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.followArtist(artistId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'artist',
+      id: artistId,
+    );
   }
 
   Future<void> unfollowArtist(String artistId, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.unfollowArtist(artistId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unfollowArtist(artistId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'artist',
+      id: artistId,
+    );
   }
 
   /// Like status and mutations.
   bool isTrackLiked(String trackId, {String? cartridgeId, String? source}) {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.isTrackLiked(trackId);
+    final cartridge = _resolveCartridgeOrNull(cartridgeId: cartridgeId, source: source);
+    return cartridge?.isTrackLiked(trackId) ?? false;
   }
 
   Future<void> toggleTrackLike(GenericSong track, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source ?? track.source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
     await cartridge.toggleTrackLike(track);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'track',
+      id: track.id,
+    );
     notifyListeners();
   }
 
   Future<void> likeTrack(GenericSong track, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source ?? track.source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
     await cartridge.likeTrack(track);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'track',
+      id: track.id,
+    );
     notifyListeners();
   }
 
   Future<void> unlikeTrack(GenericSong track, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source ?? track.source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source ?? track.source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
     await cartridge.unlikeTrack(track);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'track',
+      id: track.id,
+    );
     notifyListeners();
   }
 
@@ -1381,8 +1586,8 @@ class MetadataManager extends ChangeNotifier {
   }
 
   bool supportsUserFollow({String? cartridgeId, String? source}) {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.supportsUserFollow;
+    final cartridge = _resolveCartridgeOrNull(cartridgeId: cartridgeId, source: source);
+    return cartridge?.supportsUserFollow ?? false;
   }
 
   Future<void> followUser(
@@ -1390,8 +1595,17 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
     await cartridge.followUser(userId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+    );
   }
 
   Future<void> unfollowUser(
@@ -1399,8 +1613,90 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
     await cartridge.unfollowUser(userId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+    );
+  }
+
+  Future<void> editUserProfile({
+    String? displayName,
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
+    await cartridge.editUserProfile(displayName: displayName);
+    permissionsCache.invalidateType(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+    );
+    notifyListeners();
+  }
+
+  Future<void> blockUser(
+    String userId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
+    await cartridge.blockUser(userId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+    );
+  }
+
+  Future<void> unblockUser(
+    String userId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
+    await cartridge.unblockUser(userId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+    );
+  }
+
+  Future<void> setUserActivityHidden(
+    String userId,
+    bool hidden, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.userSocial,
+    );
+    await cartridge.setUserActivityHidden(userId, hidden);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+    );
   }
 
   Future<String> createPlaylist({
@@ -1410,8 +1706,80 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.createPlaylist(name: name, description: description, isPublic: isPublic);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
+    final id = await cartridge.createPlaylist(
+      name: name,
+      description: description,
+      isPublic: isPublic,
+    );
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: id,
+    );
+    return id;
+  }
+
+  Future<void> savePlaylist(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.savePlaylist(playlistId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<void> unsavePlaylist(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unsavePlaylist(playlistId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<void> setPlaylistPublic(
+    String playlistId,
+    bool isPublic, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
+    await cartridge.setPlaylistPublic(playlistId, isPublic);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
   }
 
   Future<void> _invalidatePlaylistCache(String playlistId, String cartridgeId) async {
@@ -1446,7 +1814,11 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.addTracksToPlaylist(playlistId, trackIds);
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
@@ -1457,8 +1829,13 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.addPlaylistToFolder(playlistId: playlistId, folderId: folderId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.addPlaylistToFolder(playlistId: playlistId, folderId: folderId);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
   }
 
   Future<void> removePlaylistFromFolder({
@@ -1466,8 +1843,13 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.removePlaylistFromFolder(playlistId: playlistId);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.removePlaylistFromFolder(playlistId: playlistId);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
   }
 
   Future<void> pinLibraryItem({
@@ -1475,8 +1857,13 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.pinLibraryItem(uri);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.pinLibraryItem(uri);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
   }
 
   Future<void> unpinLibraryItem({
@@ -1484,8 +1871,600 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
-    return cartridge.unpinLibraryItem(uri);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.unpinLibraryItem(uri);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<String> createFolder({
+    required String name,
+    RootlistPosition position = const RootlistPosition.top(),
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.folderManagement,
+    );
+    final id = await cartridge.createFolder(name: name, position: position);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+    return id;
+  }
+
+  Future<void> renameFolder(
+    String folderId,
+    String newName, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.folderManagement,
+    );
+    await cartridge.renameFolder(folderId, newName);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<void> deleteFolder(
+    String folderId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.folderManagement,
+    );
+    await cartridge.deleteFolder(folderId);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<void> moveInRootlist(
+    List<String> uris,
+    RootlistPosition position, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.libraryWrite,
+    );
+    await cartridge.moveInRootlist(uris, position);
+    await evictLibraryCache(cartridgeId: cartridge.cartridgeId);
+  }
+
+  Future<Set<String>> getIgnoredTrackIds({
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.supports(MetadataCapability.tasteProfile)) {
+      return const {};
+    }
+    return cartridge.getIgnoredTrackIds();
+  }
+
+  Future<void> setTrackExcludedFromTaste(
+    String trackId,
+    bool excluded, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.tasteProfile,
+    );
+    await cartridge.setTrackExcludedFromTaste(trackId, excluded);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'track',
+      id: trackId,
+    );
+  }
+
+  Future<TrackCredits?> getTrackCredits(
+    String trackId, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.supports(MetadataCapability.trackCredits)) {
+      return null;
+    }
+    return cartridge.getTrackCredits(trackId);
+  }
+
+  Future<String?> getRadioPlaylistId({
+    required String type,
+    required String id,
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.supportsRadio) {
+      return null;
+    }
+    return cartridge.getRadioPlaylistId(type: type, id: id);
+  }
+
+  Future<List<FriendActivityItem>> getFriendsActivity({
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) {
+      return const [];
+    }
+    return cartridge.getFriendsActivity();
+  }
+
+  Future<List<WhatsNewItem>> getWhatsNewFeed({
+    int limit = 20,
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) {
+      return const [];
+    }
+    return cartridge.getWhatsNewFeed(limit: limit);
+  }
+
+  Future<void> markWhatsNewSeen({
+    List<String>? itemIds,
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) return;
+    await cartridge.markWhatsNewSeen(itemIds: itemIds);
+  }
+
+  Future<List<RecentSearchItem>> getRecentSearches({
+    int limit = 20,
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) return const [];
+    return cartridge.getRecentSearches(limit: limit);
+  }
+
+  Future<void> saveRecentSearch(
+    RecentSearchItem item, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated || !allowWriting) return;
+    await cartridge.saveRecentSearch(item);
+  }
+
+  Future<void> removeRecentSearch(
+    RecentSearchItem item, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated || !allowWriting) return;
+    await cartridge.removeRecentSearch(item);
+  }
+
+  Future<List<RecentSearchItem>> getSearchSuggestions(
+    String query, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null) return const [];
+    return cartridge.getSearchSuggestions(query);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entity Permissions API (cached + write-gated)
+  // ---------------------------------------------------------------------------
+
+  Future<Set<String>> getEditablePlaylistIds({
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null || !cartridge.isAuthenticated) return const {};
+    return cartridge.getEditablePlaylistIds();
+  }
+
+  PlaylistPermissions? getCachedPlaylistPermissions(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+  }) {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null) return null;
+    final cached = permissionsCache.get<PlaylistPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
+    return cached?.applyWriteGate(allowWriting);
+  }
+
+  Future<PlaylistPermissions> playlistPermissions(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+    GenericPlaylist? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return PlaylistPermissions.readOnly(
+        inLibrary: inLibrary,
+        isPinned: isPinned,
+        isSystem: isLikedSongsPlaylistId(playlistId),
+      );
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<PlaylistPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'playlist',
+        id: playlistId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.playlistPermissions(
+      playlistId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+    permissionsCache.put<PlaylistPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<AlbumPermissions> albumPermissions(
+    String albumId, {
+    String? cartridgeId,
+    String? source,
+    GenericAlbum? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return AlbumPermissions.readOnly(inLibrary: inLibrary, isPinned: isPinned);
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<AlbumPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'album',
+        id: albumId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.albumPermissions(
+      albumId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+    permissionsCache.put<AlbumPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'album',
+      id: albumId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<ArtistPermissions> artistPermissions(
+    String artistId, {
+    String? cartridgeId,
+    String? source,
+    GenericSimpleArtist? context,
+    bool isFollowing = false,
+    bool isPinned = false,
+    bool isBlocked = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return ArtistPermissions.readOnly(
+        isFollowing: isFollowing,
+        isPinned: isPinned,
+        isBlocked: isBlocked,
+      );
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<ArtistPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'artist',
+        id: artistId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.artistPermissions(
+      artistId,
+      context: context,
+      isFollowing: isFollowing,
+      isPinned: isPinned,
+      isBlocked: isBlocked,
+    );
+    permissionsCache.put<ArtistPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'artist',
+      id: artistId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<UserPermissions> userPermissions(
+    String userId, {
+    String? cartridgeId,
+    String? source,
+    GenericUser? context,
+    bool isFollowing = false,
+    bool isBlocked = false,
+    bool? isActivityHidden,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return UserPermissions.readOnly(
+        isFollowing: isFollowing,
+        isBlocked: isBlocked,
+        isActivityHidden: isActivityHidden,
+      );
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<UserPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'user',
+        id: userId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.userPermissions(
+      userId,
+      context: context,
+      isFollowing: isFollowing,
+      isBlocked: isBlocked,
+      isActivityHidden: isActivityHidden,
+    );
+    permissionsCache.put<UserPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'user',
+      id: userId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<TrackPermissions> trackPermissions(
+    String trackId, {
+    String? cartridgeId,
+    String? source,
+    GenericSong? context,
+    String? playlistId,
+    bool? isExcludedFromTaste,
+    bool canRemoveFromPlaylist = false,
+    bool canReorderInPlaylist = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return TrackPermissions.readOnly(
+        isLocal: context?.source.toLowerCase() == 'local',
+        isNarration: context?.isNarration ?? false,
+      );
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<TrackPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'track',
+        id: trackId,
+        subKey: playlistId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.trackPermissions(
+      trackId,
+      context: context,
+      playlistId: playlistId,
+      isExcludedFromTaste: isExcludedFromTaste,
+      canRemoveFromPlaylist: canRemoveFromPlaylist,
+      canReorderInPlaylist: canReorderInPlaylist,
+    );
+    permissionsCache.put<TrackPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'track',
+      id: trackId,
+      subKey: playlistId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<ShowPermissions> showPermissions(
+    String showId, {
+    String? cartridgeId,
+    String? source,
+    GenericShow? context,
+    bool inLibrary = false,
+    bool isPinned = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return ShowPermissions.readOnly(inLibrary: inLibrary, isPinned: isPinned);
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<ShowPermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'show',
+        id: showId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.showPermissions(
+      showId,
+      context: context,
+      inLibrary: inLibrary,
+      isPinned: isPinned,
+    );
+    permissionsCache.put<ShowPermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'show',
+      id: showId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<EpisodePermissions> episodePermissions(
+    String episodeId, {
+    String? cartridgeId,
+    String? source,
+    GenericEpisode? context,
+    bool inLibrary = false,
+    bool isFinished = false,
+    bool forceRefresh = false,
+  }) async {
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source ?? context?.source,
+    );
+    if (cartridge == null) {
+      return EpisodePermissions.readOnly(
+        inLibrary: inLibrary,
+        isFinished: isFinished,
+        isVideoOnly: context?.isVideoOnly ?? false,
+      );
+    }
+    if (!forceRefresh) {
+      final cached = permissionsCache.get<EpisodePermissions>(
+        cartridgeId: cartridge.cartridgeId,
+        type: 'episode',
+        id: episodeId,
+      );
+      if (cached != null) return cached.applyWriteGate(allowWriting);
+    }
+    final raw = await cartridge.episodePermissions(
+      episodeId,
+      context: context,
+      inLibrary: inLibrary,
+      isFinished: isFinished,
+    );
+    permissionsCache.put<EpisodePermissions>(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'episode',
+      id: episodeId,
+      value: raw,
+    );
+    return raw.applyWriteGate(allowWriting);
+  }
+
+  Future<FolderPermissions> folderPermissions(
+    String folderId, {
+    String? cartridgeId,
+    String? source,
+    bool isRemote = false,
+    bool isPinned = false,
+  }) async {
+    if (!isRemote) {
+      return FolderPermissions.local(isPinned: isPinned);
+    }
+    final cartridge = _resolveCartridgeOrNull(
+      cartridgeId: cartridgeId,
+      source: source,
+    );
+    if (cartridge == null) {
+      return FolderPermissions(
+        isRemote: true,
+        isPinned: isPinned,
+        canRename: false,
+        canDelete: false,
+        canPin: false,
+        canChangeThumbnail: true,
+        canMoveItems: false,
+      );
+    }
+    final raw = await cartridge.folderPermissions(
+      folderId,
+      isRemote: isRemote,
+      isPinned: isPinned,
+    );
+    return raw.applyWriteGate(allowWriting);
   }
 
   Future<List<String>> getTrackGenres(String trackId, {String? cartridgeId, String? source}) async {
@@ -1581,9 +2560,18 @@ class MetadataManager extends ChangeNotifier {
   }
 
   Future<void> renamePlaylist(String playlistId, String name, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.renamePlaylist(playlistId, name);
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
   }
 
   Future<void> updatePlaylistDetails(
@@ -1594,7 +2582,11 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.updatePlaylistDetails(
       playlistId,
       name: name,
@@ -1602,12 +2594,26 @@ class MetadataManager extends ChangeNotifier {
       isPublic: isPublic,
     );
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
   }
 
   Future<void> deletePlaylist(String playlistId, {String? cartridgeId, String? source}) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.deletePlaylist(playlistId);
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
+    permissionsCache.invalidate(
+      cartridgeId: cartridge.cartridgeId,
+      type: 'playlist',
+      id: playlistId,
+    );
   }
 
   Future<void> removeTracksFromPlaylist(
@@ -1616,7 +2622,11 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.removeTracksFromPlaylist(playlistId, trackIds);
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
@@ -1628,8 +2638,28 @@ class MetadataManager extends ChangeNotifier {
     String? cartridgeId,
     String? source,
   }) async {
-    final cartridge = _resolveCartridge(cartridgeId: cartridgeId, source: source);
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
     await cartridge.reorderPlaylistTracks(playlistId, oldIndex, newIndex);
+    await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
+  }
+
+  Future<void> movePlaylistItems(
+    String playlistId,
+    List<String> uids,
+    PlaylistMovePosition position, {
+    String? cartridgeId,
+    String? source,
+  }) async {
+    final cartridge = _assertCanWrite(
+      cartridgeId: cartridgeId,
+      source: source,
+      requiredCapability: MetadataCapability.playlistManagement,
+    );
+    await cartridge.movePlaylistItems(playlistId, uids, position);
     await _invalidatePlaylistCache(playlistId, cartridge.cartridgeId);
   }
 

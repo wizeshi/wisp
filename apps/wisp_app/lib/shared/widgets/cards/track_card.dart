@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
@@ -34,7 +35,7 @@ class TrackCard extends StatelessWidget {
         source: ArtworkSource.fromUrl(track.thumbnailUrl),
         size: ArtworkSize.large,
         fallbackIcon: Icons.music_note,
-        semanticLabel: 'Artwork for ${track.title}',
+        semanticLabel: context.l10n.commonArtworkFor(track.title),
       ),
       isPlayingSelector: (context) => context.watchIsPlayingTrack(track.id),
       onTap: onTap,

@@ -4,7 +4,7 @@ publish_to: 'none'
 
 resolution: workspace
 
-version: 26.12.1+613
+version: 26.12.1+620
 
 environment:
   sdk: ^3.13.0
@@ -12,6 +12,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  flutter_timezone: ^5.1.1
 
   # Logging
   logger: ^2.6.2
@@ -116,3 +120,4 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  generate: true

@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -194,43 +195,44 @@ class BestMatchCard extends StatelessWidget {
     final String kindLabel;
     final bool isArtist = bestMatch.kind == SearchBestMatchKind.artist;
 
+    final l10n = context.l10n;
     switch (bestMatch.kind) {
       case SearchBestMatchKind.track:
         final track = bestMatch.track!;
         title = track.title;
         subtitle = track.artists.map((a) => a.name).join(', ');
         imageUrl = track.thumbnailUrl;
-        kindLabel = 'Song';
+        kindLabel = l10n.commonSong;
       case SearchBestMatchKind.artist:
         final artist = bestMatch.artist!;
         title = artist.name;
-        subtitle = 'Artist';
+        subtitle = l10n.commonArtist;
         imageUrl = artist.thumbnailUrl;
-        kindLabel = 'Artist';
+        kindLabel = l10n.commonArtist;
       case SearchBestMatchKind.album:
         final album = bestMatch.album!;
         title = album.title;
         subtitle = album.artists.map((a) => a.name).join(', ');
         imageUrl = album.thumbnailUrl;
-        kindLabel = 'Album';
+        kindLabel = l10n.commonAlbum;
       case SearchBestMatchKind.playlist:
         final playlist = bestMatch.playlist!;
         title = playlist.title;
         subtitle = playlist.author.displayName;
         imageUrl = playlist.thumbnailUrl;
-        kindLabel = 'Playlist';
+        kindLabel = l10n.commonPlaylist;
       case SearchBestMatchKind.show:
         final show = bestMatch.show!;
         title = show.title;
         subtitle = show.publisher;
         imageUrl = show.thumbnailUrl;
-        kindLabel = show.isAudiobook ? 'Audiobook' : 'Podcast';
+        kindLabel = show.isAudiobook ? l10n.commonAudiobook : l10n.commonPodcast;
       case SearchBestMatchKind.episode:
         final episode = bestMatch.episode!;
         title = episode.title;
         subtitle = episode.showName;
         imageUrl = episode.thumbnailUrl;
-        kindLabel = 'Episode';
+        kindLabel = l10n.commonEpisode;
     }
 
     final handleTap = onTap ?? () => _defaultTap(context);
@@ -380,7 +382,7 @@ class BestMatchCard extends StatelessWidget {
                   size: ArtworkSize.large,
                   shape: isArtist ? ArtworkShape.circle : ArtworkShape.rounded,
                   fallbackIcon: isArtist ? tokens.personIcon : Icons.music_note,
-                  semanticLabel: 'Artwork for $title',
+                  semanticLabel: context.l10n.commonArtworkFor(title),
                 ),
               ),
             ),

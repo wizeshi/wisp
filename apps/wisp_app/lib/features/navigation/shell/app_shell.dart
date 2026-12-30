@@ -6,12 +6,14 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/core/utils/ui_scale.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/features/settings/state/shortcut_registry.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
@@ -101,24 +103,17 @@ class _AppShellState extends State<AppShell> {
     if (event is! KeyDownEvent) return false;
 
     final logicalKey = event.logicalKey;
-    if (_handleCommandPaletteShortcut(logicalKey)) {
-      return true;
-    }
-
-    if (_isDesktop && _handleZoomShortcut(logicalKey)) {
-      return true;
-    }
-
     final isEditingText = _isEditingText();
 
-    if (logicalKey == LogicalKeyboardKey.space) {
-      if (isEditingText) return false;
-      final coordinator = context.read<PlaybackCoordinator>();
-      if (coordinator.effectiveIsPlaying) {
-        unawaited(coordinator.pause());
-      } else {
-        unawaited(coordinator.play());
-      }
+    if (_handleSearchAliasShortcut(logicalKey)) {
+      return true;
+    }
+
+    final matchedAction = WispShortcutRegistry.instance.match(
+      event,
+      isEditingText: isEditingText,
+    );
+    if (matchedAction != null && _executeShortcutAction(matchedAction)) {
       return true;
     }
 
@@ -152,7 +147,7 @@ class _AppShellState extends State<AppShell> {
           final prefs = context.read<PreferencesProvider>();
           prefs.setDebugModeEnabled(true).then((newMode) {
             if (mounted) {
-              context.showSuccessAlert('Debug mode enabled');
+              context.showSuccessAlert(context.l10n.settingsDebugModeEnabled);
             }
           });
           _lastKeysPressed.clear();
@@ -163,7 +158,7 @@ class _AppShellState extends State<AppShell> {
     return false;
   }
 
-  bool _handleCommandPaletteShortcut(LogicalKeyboardKey logicalKey) {
+  bool _handleSearchAliasShortcut(LogicalKeyboardKey logicalKey) {
     final keyboard = HardwareKeyboard.instance;
     final hasPrimaryModifier = isApplePlatform
         ? keyboard.isMetaPressed &&
@@ -172,48 +167,97 @@ class _AppShellState extends State<AppShell> {
         : keyboard.isControlPressed &&
               !keyboard.isMetaPressed &&
               !keyboard.isAltPressed;
-    if (!hasPrimaryModifier || logicalKey != LogicalKeyboardKey.keyK) {
-      return false;
+    if (hasPrimaryModifier && logicalKey == LogicalKeyboardKey.keyF) {
+      unawaited(CommandPaletteDialog.toggle(context));
+      return true;
     }
-    unawaited(CommandPaletteDialog.toggle(context));
-    return true;
+    return false;
   }
 
-  bool _handleZoomShortcut(LogicalKeyboardKey logicalKey) {
-    final keyboard = HardwareKeyboard.instance;
-    final hasPrimaryModifier = isApplePlatform
-        ? keyboard.isMetaPressed &&
-              !keyboard.isControlPressed &&
-              !keyboard.isAltPressed
-        : keyboard.isControlPressed &&
-              !keyboard.isMetaPressed &&
-              !keyboard.isAltPressed;
-    if (!hasPrimaryModifier) return false;
-
-    if (logicalKey == LogicalKeyboardKey.equal ||
-        logicalKey == LogicalKeyboardKey.add ||
-        logicalKey == LogicalKeyboardKey.numpadAdd) {
-      unawaited(context.read<PreferencesProvider>().stepUiScalePercent(1));
-      return true;
+  bool _executeShortcutAction(WispShortcutAction action) {
+    final coordinator = context.read<PlaybackCoordinator>();
+    final handler = context.read<global_audio_player.WispAudioHandler>();
+    switch (action) {
+      case WispShortcutAction.playPause:
+        unawaited(
+          coordinator.effectiveIsPlaying
+              ? coordinator.pause()
+              : coordinator.play(),
+        );
+        return true;
+      case WispShortcutAction.previousTrack:
+        unawaited(coordinator.skipPrevious());
+        return true;
+      case WispShortcutAction.nextTrack:
+        unawaited(coordinator.skipNext());
+        return true;
+      case WispShortcutAction.seekBack:
+        final pos = handler.position - const Duration(seconds: 5);
+        unawaited(handler.seek(pos.isNegative ? Duration.zero : pos));
+        return true;
+      case WispShortcutAction.seekAhead:
+        final next = handler.position + const Duration(seconds: 5);
+        final dur = handler.duration;
+        unawaited(handler.seek(dur > Duration.zero && next > dur ? dur : next));
+        return true;
+      case WispShortcutAction.volumeUp:
+        unawaited(handler.setVolume((handler.volume + 0.05).clamp(0.0, 1.0)));
+        return true;
+      case WispShortcutAction.volumeDown:
+        unawaited(handler.setVolume((handler.volume - 0.05).clamp(0.0, 1.0)));
+        return true;
+      case WispShortcutAction.mute:
+        unawaited(handler.setVolume(handler.volume > 0 ? 0.0 : 1.0));
+        return true;
+      case WispShortcutAction.toggleShuffle:
+        unawaited(coordinator.toggleShuffle());
+        return true;
+      case WispShortcutAction.cycleRepeat:
+        unawaited(coordinator.toggleRepeat());
+        return true;
+      case WispShortcutAction.toggleLyrics:
+        if (NavigationHistory.instance.currentRouteName == '/lyrics') {
+          NavigationHistory.instance.goBack();
+        } else if (AppNavigation.instance.fullPlayerDesktopMode.value ==
+            FullPlayerDesktopMode.lyrics) {
+          AppNavigation.instance.restorePreviousFullPlayerDesktopMode();
+        } else {
+          AppNavigation.instance.openLyrics();
+        }
+        return true;
+      case WispShortcutAction.toggleQueue:
+        context.read<NavigationState>().toggleRightSidebar();
+        return true;
+      case WispShortcutAction.search:
+        unawaited(CommandPaletteDialog.toggle(context));
+        return true;
+      case WispShortcutAction.navBack:
+        if (NavigationHistory.instance.canGoBack) {
+          NavigationHistory.instance.goBack();
+        }
+        return true;
+      case WispShortcutAction.navForward:
+        if (NavigationHistory.instance.canGoForward) {
+          NavigationHistory.instance.goForward();
+        }
+        return true;
+      case WispShortcutAction.zoomIn:
+        if (!_isDesktop) return false;
+        unawaited(context.read<PreferencesProvider>().stepUiScalePercent(1));
+        return true;
+      case WispShortcutAction.zoomOut:
+        if (!_isDesktop) return false;
+        unawaited(context.read<PreferencesProvider>().stepUiScalePercent(-1));
+        return true;
+      case WispShortcutAction.zoomReset:
+        if (!_isDesktop) return false;
+        unawaited(
+          context.read<PreferencesProvider>().setUiScalePercent(
+            kDefaultUiScalePercent,
+          ),
+        );
+        return true;
     }
-
-    if (logicalKey == LogicalKeyboardKey.minus ||
-        logicalKey == LogicalKeyboardKey.numpadSubtract) {
-      unawaited(context.read<PreferencesProvider>().stepUiScalePercent(-1));
-      return true;
-    }
-
-    if (logicalKey == LogicalKeyboardKey.digit0 ||
-        logicalKey == LogicalKeyboardKey.numpad0) {
-      unawaited(
-        context.read<PreferencesProvider>().setUiScalePercent(
-          kDefaultUiScalePercent,
-        ),
-      );
-      return true;
-    }
-
-    return false;
   }
 
   bool _isEditingText() {
@@ -303,16 +347,16 @@ class _AppShellState extends State<AppShell> {
     final shouldExit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Exit App'),
-        content: const Text('Do you want to exit wisp?'),
+        title: Text(context.l10n.shellExitAppTitle),
+        content: Text(context.l10n.shellExitAppMessage),
         actions: [
           GenericTextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.commonCancel),
           ),
           GenericTextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Exit'),
+            child: Text(context.l10n.commonExit),
           ),
         ],
       ),

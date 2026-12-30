@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
@@ -67,7 +68,7 @@ class TrustedDevicesDialog extends StatelessWidget {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'No trusted devices yet.',
+              context.l10n.trustedDevicesEmpty,
               style: TextStyle(color: colors.textSecondary),
             ),
           );
@@ -133,14 +134,21 @@ class TrustedDevicesDialog extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Trusted: ${_formatDateTime(context, device.trustedAt)}',
+                            context.l10n.trustedDevicesTrustedAt(
+                              _formatDateTime(context, device.trustedAt),
+                            ),
                             style: TextStyle(
                               color: colors.textSecondary,
                               fontSize: 11,
                             ),
                           ),
                           Text(
-                            'Last connection: ${_formatDateTime(context, device.lastConnectionAt)}',
+                            context.l10n.trustedDevicesLastConnection(
+                              _formatDateTime(
+                                context,
+                                device.lastConnectionAt,
+                              ),
+                            ),
                             style: TextStyle(
                               color: colors.textSecondary,
                               fontSize: 11,
@@ -164,13 +172,15 @@ class TrustedDevicesDialog extends StatelessWidget {
                                   backgroundColor:
                                       confirmColors.surfaceElevated,
                                   title: Text(
-                                    'Forget device?',
+                                    confirmContext.l10n.trustedDevicesForgetTitle,
                                     style: TextStyle(
                                       color: confirmColors.textPrimary,
                                     ),
                                   ),
                                   content: Text(
-                                    'Remove ${device.name} from trusted devices?',
+                                    confirmContext.l10n.trustedDevicesForgetBody(
+                                      device.name,
+                                    ),
                                     style: TextStyle(
                                       color: confirmColors.textSecondary,
                                     ),
@@ -181,7 +191,7 @@ class TrustedDevicesDialog extends StatelessWidget {
                                         confirmContext,
                                       ).pop(false),
                                       child: Text(
-                                        'Cancel',
+                                        confirmContext.l10n.commonCancel,
                                         style: TextStyle(
                                           color: confirmColors.textSecondary,
                                         ),
@@ -192,7 +202,7 @@ class TrustedDevicesDialog extends StatelessWidget {
                                         confirmContext,
                                       ).pop(true),
                                       child: Text(
-                                        'Forget',
+                                        confirmContext.l10n.trustedDevicesForget,
                                         style: TextStyle(
                                           color: confirmDestructive,
                                         ),
@@ -209,7 +219,7 @@ class TrustedDevicesDialog extends StatelessWidget {
                         await prefs.forgetTrustedDevice(device.id);
                       },
                       child: Text(
-                        'Forget',
+                        context.l10n.trustedDevicesForget,
                         style: TextStyle(color: destructiveRed),
                       ),
                     ),
@@ -251,7 +261,7 @@ class TrustedDevicesDialog extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'Trusted Devices',
+                      context.l10n.trustedDevicesTitle,
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 18,
@@ -262,7 +272,7 @@ class TrustedDevicesDialog extends StatelessWidget {
                   GenericTextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: Text(
-                      'Close',
+                      context.l10n.commonClose,
                       style: TextStyle(color: colors.textSecondary),
                     ),
                   ),
@@ -279,7 +289,7 @@ class TrustedDevicesDialog extends StatelessWidget {
     return AlertDialog(
       backgroundColor: colors.surfaceElevated,
       title: Text(
-        'Trusted Devices',
+        context.l10n.trustedDevicesTitle,
         style: TextStyle(color: colors.textPrimary),
       ),
       content: SizedBox(width: 620, child: _buildDevicesContent(context)),
@@ -287,7 +297,7 @@ class TrustedDevicesDialog extends StatelessWidget {
         GenericTextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(
-            'Close',
+            context.l10n.commonClose,
             style: TextStyle(color: colors.textSecondary),
           ),
         ),

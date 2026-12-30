@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
@@ -99,7 +100,7 @@ class _QueueViewState extends State<QueueView> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Queue',
+          context.l10n.playerQueue,
           style: TextStyle(
             color: colors.textPrimary,
             fontWeight: FontWeight.bold,
@@ -116,7 +117,7 @@ class _QueueViewState extends State<QueueView> {
                   context.read<PlaybackCoordinator>().clearQueue();
                 },
                 child: Text(
-                  'Clear',
+                  context.l10n.commonClear,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.primary,
                   ),
@@ -181,8 +182,8 @@ class _QueueViewState extends State<QueueView> {
                   children: [
                     Text(
                       contextName != null && contextName.isNotEmpty
-                          ? 'Next up from:'
-                          : 'Next up',
+                          ? context.l10n.queueNextUpFrom
+                          : context.l10n.queueNextUp,
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 14,
@@ -199,7 +200,7 @@ class _QueueViewState extends State<QueueView> {
                       )
                     else
                       Text(
-                        'Queue',
+                        context.l10n.playerQueue,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 24,
@@ -215,7 +216,7 @@ class _QueueViewState extends State<QueueView> {
                     context.read<PlaybackCoordinator>().clearQueue();
                   },
                   icon: const Icon(Icons.delete_outline, size: 20),
-                  label: const Text('Clear queue'),
+                  label: Text(context.l10n.queueClearQueue),
                   foregroundColor: colors.textSecondary,
                 ),
             ],
@@ -239,12 +240,12 @@ class _QueueViewState extends State<QueueView> {
           Icon(Icons.queue_music, size: 64, color: colors.textMuted),
           const SizedBox(height: 16),
           Text(
-            'Queue is empty',
+            context.l10n.sidebarQueueEmpty,
             style: TextStyle(color: colors.textMuted, fontSize: 18),
           ),
           const SizedBox(height: 8),
           Text(
-            'Play some music to start your queue',
+            context.l10n.queueEmptySubtitle,
             style: TextStyle(color: colors.textMuted, fontSize: 14),
           ),
         ],
@@ -267,7 +268,7 @@ class _QueueViewState extends State<QueueView> {
       if (widget.contentOnly) {
         return Center(
           child: Text(
-            'Queue is empty',
+            context.l10n.sidebarQueueEmpty,
             style: TextStyle(color: Colors.grey[500], fontSize: 18),
           ),
         );
@@ -576,7 +577,7 @@ void showMobileQueueSheet(BuildContext context) {
                             context.read<PlaybackCoordinator>().clearQueue();
                           },
                           child: Text(
-                            'Clear',
+                            context.l10n.commonClear,
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.primary,
                             ),

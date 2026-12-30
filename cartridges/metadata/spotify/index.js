@@ -7,6 +7,90 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const APP_VERSION = '1.2.96.238.g5c95ebca';
 const SPOTIFY_DJ_PLAYLIST_ID = '37i9dQZF1EYkqdzj48dyYq';
 
+// ---------------------------------------------------------------------------
+// Localization Helpers (powered by host wisp.locale, matching rustify)
+// ---------------------------------------------------------------------------
+const MARKET_TO_LOCALE = {
+  AR: 'es-AR',
+  AU: 'en-AU',
+  AT: 'de-AT',
+  BE: 'nl-BE',
+  BR: 'pt-BR',
+  CA: 'en-CA',
+  CH: 'de-CH',
+  DE: 'de-DE',
+  DK: 'da-DK',
+  ES: 'es-ES',
+  FI: 'fi-FI',
+  FR: 'fr-FR',
+  GB: 'en-GB',
+  IE: 'en-IE',
+  IN: 'en-IN',
+  IT: 'it-IT',
+  JP: 'ja-JP',
+  KR: 'ko-KR',
+  MX: 'es-MX',
+  NL: 'nl-NL',
+  NO: 'nb-NO',
+  PL: 'pl-PL',
+  PT: 'pt-PT',
+  SE: 'sv-SE',
+  US: 'en-US'
+};
+
+function getLocaleInfo() {
+  return (typeof wisp !== 'undefined' && wisp && wisp.locale) ? wisp.locale : {};
+}
+
+function getAcceptLanguage(explicitLang) {
+  if (typeof explicitLang === 'string' && explicitLang.trim().length > 0) {
+    return explicitLang.trim();
+  }
+  const market = getEffectiveMarket();
+  if (market && MARKET_TO_LOCALE[market]) {
+    const tag = MARKET_TO_LOCALE[market];
+    const short = tag.split('-')[0].toLowerCase();
+    return short === 'en'
+      ? tag + ',' + short + ';q=0.9'
+      : tag + ',' + short + ';q=0.9,en;q=0.8';
+  }
+  const al = getLocaleInfo().acceptLanguage;
+  if (typeof al === 'string' && al.trim().length > 0) return al.trim();
+  return 'en-US,en;q=0.9';
+}
+
+function getSpotifyLocale(explicitLang) {
+  const full = getAcceptLanguage(explicitLang);
+  const first = full.split(/[,;]/)[0].trim();
+  if (!first) return '';
+  const code = first.split('-')[0].toLowerCase();
+  return (code === 'pt' || code === 'zh') ? first : code;
+}
+
+function getClientTimeZone(explicitTz) {
+  if (typeof explicitTz === 'string' && explicitTz.trim().length > 0) {
+    return explicitTz.trim();
+  }
+  const hostTz = getLocaleInfo().timezone;
+  if (typeof hostTz === 'string' && hostTz.trim().length > 0) {
+    return hostTz.trim();
+  }
+  try {
+    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (typeof resolved === 'string' && resolved.trim().length > 0) {
+        return resolved.trim();
+      }
+    }
+  } catch (_) {}
+  return 'UTC';
+}
+
+function getEffectiveMarket(explicitMarket) {
+  const m = String(explicitMarket || getLocaleInfo().market || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(m) ? m : '';
+}
+
 function isSpotifyDjUri(uriOrId) {
   if (!uriOrId) return false;
   const s = String(uriOrId);
@@ -149,7 +233,7 @@ async function queryGraphQL(operationName, sha256Hash, variables = {}) {
     'Referer': 'https://open.spotify.com/',
     'app-platform': 'WebPlayer',
     'spotify-app-version': APP_VERSION,
-    'Accept-Language': 'en'
+    'Accept-Language': getAcceptLanguage()
   });
 
   const payload = {
@@ -211,7 +295,8 @@ async function fetchSpClient(endpoint, options = {}) {
     'Origin': 'https://open.spotify.com',
     'Referer': 'https://open.spotify.com/',
     'app-platform': 'WebPlayer',
-    'spotify-app-version': APP_VERSION
+    'spotify-app-version': APP_VERSION,
+    'Accept-Language': getAcceptLanguage()
   }, options.headers || {});
 
   let res = await wisp.fetch(url, {
@@ -246,7 +331,8 @@ async function fetchWebApi(endpoint, options = {}) {
   const buildHeaders = (t) => Object.assign({
     'Authorization': 'Bearer ' + t.accessToken,
     'Accept': 'application/json',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'Accept-Language': getAcceptLanguage()
   }, options.headers || {});
 
   let res = await wisp.fetch(url, {
@@ -828,8 +914,26 @@ function fullPlaylistToGeneric(data, offset = 0, limit = 50) {
 
   const totalCount = (pl.content && pl.content.totalCount) || (pl.tracks && pl.tracks.total) || (songs ? songs.length : (pl.total || 0));
   const hasMore = (offset + limit) < totalCount;
+  const isPublic = typeof pl.basePermission === 'string'
+    ? pl.basePermission.toUpperCase() !== 'BLOCKED'
+    : (typeof pl.public === 'boolean' ? pl.public : undefined);
+  const rawMembers = (pl.members && Array.isArray(pl.members.items)) ? pl.members.items : [];
+  const collaborators = [];
+  for (let i = 0; i < rawMembers.length; i++) {
+    const member = rawMembers[i];
+    const uData = (member && member.user && member.user.data) || (member && member.data) || null;
+    if (!uData) continue;
+    const mId = uData.username || uData.id || '';
+    if (!mId) continue;
+    collaborators.push({
+      id: mId,
+      source: 'spotify',
+      display_name: uData.name || uData.displayName || mId,
+      avatar_url: extractImageUrl(uData.avatar || uData.images)
+    });
+  }
 
-  return {
+  const out = {
     id: id,
     source: 'spotify',
     title: pl.name || '',
@@ -842,6 +946,9 @@ function fullPlaylistToGeneric(data, offset = 0, limit = 50) {
     has_more: hasMore,
     is_pinned: !!(data.pinned || (data.item && data.item.pinned))
   };
+  if (typeof isPublic === 'boolean') out.is_public = isPublic;
+  if (collaborators.length > 0) out.collaborators = collaborators;
+  return out;
 }
 
 async function fullArtistToGeneric(data) {
@@ -1083,7 +1190,7 @@ function simplifiedArtistToGeneric(data) {
 async function getTrack(trackId) {
   const cleanId = trackId.includes(':') ? trackId.split(':').pop() : trackId;
   const hexGid = spotifyIdToHexGid(cleanId);
-  const endpoint = 'https://spclient.wg.spotify.com/metadata/4/track/' + hexGid + '?market=from_token';
+  const endpoint = 'https://spclient.wg.spotify.com/metadata/4/track/' + hexGid + '?market=' + encodeURIComponent(getEffectiveMarket() || 'from_token');
 
   const res = await fetchSpClient(endpoint);
   if (res.status !== 200) {
@@ -1201,7 +1308,7 @@ async function getAlbum(albumId, options = {}) {
     'b9bfabef66ed756e5e13f68a942deb60bd4125ec1f1be8cc42769dc0259b4b10',
     {
       uri: 'spotify:album:' + cleanId,
-      locale: '',
+      locale: getSpotifyLocale(),
       offset: offset,
       limit: limit
     }
@@ -1284,7 +1391,7 @@ async function getArtist(artistId) {
     'eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7',
     {
       uri: 'spotify:artist:' + cleanId,
-      locale: '',
+      locale: getSpotifyLocale(),
       preReleaseV2: false,
       includeMusicVideoPreviews: false
     }
@@ -1550,26 +1657,42 @@ async function getUserProfile() {
 }
 
 async function getUserHome(options = {}) {
-  let timezone = options.timezone;
-  if (!timezone) {
-    try {
-      if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      }
-    } catch (_) {}
-  }
-  timezone = timezone || 'UTC';
-  const data = await queryGraphQL(
-    'home',
-    '66aedae92842f23d5254ba3371f4f7def0bf00342d0cbe3fea3de198d9414a60',
-    {
+  const timezone = getClientTimeZone(options && options.timezone);
+  const locale = getSpotifyLocale();
+  const desktopVars = {
+    includeHomeChapterVideoCards: false,
+    homeEndUserIntegration: 'INTEGRATION_DESKTOP',
+    timeZone: timezone,
+    sp_t: '',
+    facet: '',
+    sectionItemsLimit: 10,
+    includeEpisodeContentRatingsV2: false
+  };
+  if (locale) desktopVars.locale = locale;
+
+  let data;
+  try {
+    data = await queryGraphQL(
+      'home',
+      'b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b',
+      desktopVars
+    );
+  } catch (e) {
+    console.warn('[Spotify/Metadata] Desktop home query failed, falling back to web player hash: ' + e);
+    const webVars = {
       homeEndUserIntegration: 'INTEGRATION_WEB_PLAYER',
       timeZone: timezone,
       sp_t: '',
       facet: '',
       sectionItemsLimit: 10
-    }
-  );
+    };
+    if (locale) webVars.locale = locale;
+    data = await queryGraphQL(
+      'home',
+      '66aedae92842f23d5254ba3371f4f7def0bf00342d0cbe3fea3de198d9414a60',
+      webVars
+    );
+  }
 
   const homeObj = (data.data && data.data.home) || {};
   const sectionItems = (homeObj.sectionContainer && homeObj.sectionContainer.sections && homeObj.sectionContainer.sections.items) || [];
@@ -2036,57 +2159,115 @@ async function getCuratedStatus(trackIds) {
   }
 }
 
-async function createPlaylist(options) {
+async function createPlaylist(options = {}) {
   const user = await getUserProfile();
   if (!user || !user.id) throw new Error('Cannot create playlist: User not found');
 
-  const res = await fetchWebApi('users/' + encodeURIComponent(user.id) + '/playlists', {
+  const name = String(options.name || 'New Playlist').trim() || 'New Playlist';
+  const values = { name: name };
+  if (typeof options.description === 'string' && options.description.length > 0) {
+    values.description = options.description;
+  }
+
+  const res = await fetchSpClient('/playlist/v2/playlist', {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      name: options.name || 'New Playlist',
-      description: options.description || '',
-      public: options.isPublic !== undefined ? options.isPublic : true
+      ops: [
+        {
+          kind: 'UPDATE_LIST_ATTRIBUTES',
+          updateListAttributes: {
+            newAttributes: { values: values }
+          }
+        }
+      ]
     })
   });
 
-  if (res.status !== 200 && res.status !== 201) {
+  if (res.status < 200 || res.status >= 300) {
     throw new Error('createPlaylist failed: ' + res.status);
   }
 
   const json = await res.json();
-  return json.id;
+  const uri = json && json.uri ? String(json.uri) : '';
+  if (!uri) throw new Error('createPlaylist response has no uri');
+  const cleanId = _cleanSpotifyId(uri);
+
+  const ts = String(Date.now());
+  const add = {
+    items: [{ uri: uri, attributes: { timestamp: ts } }]
+  };
+  _applyRootlistPosition(add, options.position);
+  await _postRootlistChanges(user.id, _listChangesBody([{ kind: 'ADD', add: add }]));
+
+  if (typeof options.isPublic === 'boolean') {
+    await setPlaylistPublic(cleanId, options.isPublic);
+  } else if (typeof options.public === 'boolean') {
+    await setPlaylistPublic(cleanId, options.public);
+  }
+
+  return cleanId;
 }
 
 async function renamePlaylist(playlistId, name) {
-  const cleanId = playlistId.includes(':') ? playlistId.split(':').pop() : playlistId;
-  const res = await fetchWebApi('playlists/' + encodeURIComponent(cleanId), {
-    method: 'PUT',
-    body: JSON.stringify({ name: name })
-  });
-  return res.status === 200;
+  return updatePlaylistDetails(playlistId, { name: name });
 }
 
 async function updatePlaylistDetails(playlistId, options = {}) {
-  const cleanId = playlistId.includes(':') ? playlistId.split(':').pop() : playlistId;
-  const payload = {};
-  if (typeof options.name === 'string') payload.name = options.name;
-  if (typeof options.description === 'string') payload.description = options.description;
-  if (typeof options.isPublic === 'boolean') payload.public = options.isPublic;
-  else if (typeof options.public === 'boolean') payload.public = options.public;
+  const cleanId = _cleanSpotifyId(playlistId);
+  const values = {};
+  const noValue = [];
 
-  const res = await fetchWebApi('playlists/' + encodeURIComponent(cleanId), {
-    method: 'PUT',
-    body: JSON.stringify(payload)
-  });
-  return res.status === 200;
+  if (typeof options.name === 'string') {
+    const trimmed = options.name.trim();
+    if (!trimmed) throw new Error('Playlist name cannot be empty');
+    values.name = trimmed;
+  }
+  if (options.clearDescription === true) {
+    noValue.push('LIST_DESCRIPTION');
+  } else if (typeof options.description === 'string') {
+    if (options.description.length === 0) {
+      noValue.push('LIST_DESCRIPTION');
+    } else {
+      values.description = options.description;
+    }
+  }
+
+  if (Object.keys(values).length > 0 || noValue.length > 0) {
+    const newAttributes = {};
+    if (Object.keys(values).length > 0) newAttributes.values = values;
+    if (noValue.length > 0) newAttributes.noValue = noValue;
+    await _postPlaylistChanges(cleanId, _listChangesBody([
+      {
+        kind: 'UPDATE_LIST_ATTRIBUTES',
+        updateListAttributes: { newAttributes: newAttributes }
+      }
+    ]));
+  }
+
+  if (typeof options.isPublic === 'boolean') {
+    await setPlaylistPublic(cleanId, options.isPublic);
+  } else if (typeof options.public === 'boolean') {
+    await setPlaylistPublic(cleanId, options.public);
+  }
+
+  return true;
 }
 
 async function deletePlaylist(playlistId) {
-  const cleanId = playlistId.includes(':') ? playlistId.split(':').pop() : playlistId;
-  const res = await fetchWebApi('playlists/' + encodeURIComponent(cleanId) + '/followers', {
-    method: 'DELETE'
-  });
-  return res.status === 200;
+  const cleanId = _cleanSpotifyId(playlistId);
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('Cannot delete playlist: User not found');
+  await _postRootlistChanges(user.id, _listChangesBody([
+    {
+      kind: 'REM',
+      rem: {
+        itemsAsKey: true,
+        items: [{ uri: 'spotify:playlist:' + cleanId }]
+      }
+    }
+  ]));
+  return true;
 }
 
 const PLAYLIST_MUTATION_HASH = 'b907ad6b088d5bf7680fa81198996d58398c2d55dfcdf59fcc959e0be98a418a';
@@ -2832,7 +3013,7 @@ async function getUserProfileView(userId, options = {}) {
   const aLimit = options.artistLimit || 10;
   const eLimit = options.episodeLimit || 10;
   const url = '/user-profile-view/v3/profile/' + encodeURIComponent(cleanId) +
-    '?playlist_limit=' + pLimit + '&artist_limit=' + aLimit + '&episode_limit=' + eLimit + '&market=from_token';
+    '?playlist_limit=' + pLimit + '&artist_limit=' + aLimit + '&episode_limit=' + eLimit + '&market=' + encodeURIComponent(getEffectiveMarket() || 'from_token');
 
   const res = await fetchSpClient(url, {
     headers: {
@@ -2939,7 +3120,7 @@ async function getUserProfileView(userId, options = {}) {
 
 async function getUserFollowers(userId) {
   const cleanId = userId.includes(':') ? userId.split(':').pop() : userId;
-  const url = '/user-profile-view/v3/profile/' + encodeURIComponent(cleanId) + '/followers?market=from_token';
+  const url = '/user-profile-view/v3/profile/' + encodeURIComponent(cleanId) + '/followers?market=' + encodeURIComponent(getEffectiveMarket() || 'from_token');
   const res = await fetchSpClient(url, {
     headers: {
       'Accept': 'application/x-protobuf, application/protobuf, application/json, */*'
@@ -3014,7 +3195,7 @@ async function getUserFollowers(userId) {
 
 async function getUserFollowing(userId) {
   const cleanId = userId.includes(':') ? userId.split(':').pop() : userId;
-  const url = '/user-profile-view/v3/profile/' + encodeURIComponent(cleanId) + '/following?market=from_token';
+  const url = '/user-profile-view/v3/profile/' + encodeURIComponent(cleanId) + '/following?market=' + encodeURIComponent(getEffectiveMarket() || 'from_token');
   const res = await fetchSpClient(url, {
     headers: {
       'Accept': 'application/x-protobuf, application/protobuf, application/json, */*'
@@ -3295,7 +3476,7 @@ async function getTrackIsrc(trackId) {
 
     // 1. Check direct metadata/4/track endpoint first (fastest)
     try {
-      const endpoint = 'https://spclient.wg.spotify.com/metadata/4/track/' + hexGid + '?market=from_token';
+      const endpoint = 'https://spclient.wg.spotify.com/metadata/4/track/' + hexGid + '?market=' + encodeURIComponent(getEffectiveMarket() || 'from_token');
       const res = await fetchSpClient(endpoint);
       if (res.status === 200) {
         const data = await res.json();
@@ -4220,11 +4401,11 @@ function mapDjStatusError(status) {
   return err;
 }
 
-async function fetchDjPlaylistV2(market, signal) {
+async function fetchDjPlaylistV2(market, signal, language) {
   const path = signal ? '/signals' : '';
   let url = SPOTIFY_DJ_SPCLIENT_BASE + '/playlist/v2/playlist/' +
     SPOTIFY_DJ_PLAYLIST_ID + path + '?format=json&product=0';
-  const cleanMarket = String(market || '').trim().toUpperCase();
+  const cleanMarket = getEffectiveMarket(market);
   if (/^[A-Z]{2}$/.test(cleanMarket)) {
     url += '&country=' + cleanMarket;
   }
@@ -4235,7 +4416,8 @@ async function fetchDjPlaylistV2(market, signal) {
       'spotify-list-player-enabled': 'true',
       'x-accept-list-items': 'audio-track, audio-episode, video-episode, audiobook',
       'Accept': 'application/json',
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      'Accept-Language': getAcceptLanguage(language)
     },
     body: signal
       ? JSON.stringify({
@@ -4581,9 +4763,10 @@ async function probeDjLexiconSession() {
 }
 
 async function getDJCapabilities(options = {}) {
-  const market = (options && options.market) || '';
+  const market = getEffectiveMarket(options && options.market);
+  const language = options && options.language;
   try {
-    const v = await fetchDjPlaylistV2(market, null);
+    const v = await fetchDjPlaylistV2(market, null, language);
     if (djPlaylistItems(v).length > 0) {
       return {
         available: true,
@@ -4653,7 +4836,7 @@ async function getDJCapabilities(options = {}) {
 
 async function startDJSession(options = {}) {
   const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
-  const market = (options && options.market) || '';
+  const market = getEffectiveMarket(options && options.market);
   const sessionId = generateUuid();
   if (prompt) {
     return await startDjPromptSession(market, prompt, sessionId);
@@ -4665,7 +4848,7 @@ async function nextDJSegment(options = {}) {
   const sessionId = (options && options.sessionId) || generateUuid();
   const reason = String((options && options.reason) || 'continue').toLowerCase();
   const cursor = options && options.cursor;
-  const market = (options && options.market) || (cursor && cursor.market) || '';
+  const market = getEffectiveMarket((options && options.market) || (cursor && cursor.market));
   const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
 
   if (reason === 'prompt') {
@@ -4685,6 +4868,1146 @@ async function nextDJSegment(options = {}) {
     return await loadDjRequestedPage(market, nextPage, cursor.ids || [], null, sessionId);
   }
   return await startDjRadioSession(sessionId);
+}
+
+// ---------------------------------------------------------------------------
+// Permissions, Rootlist v2, Social, Credits, Taste & Discovery Helpers
+// (Modeled on davidonchik/rustify; zero BigInt for QuickJS compatibility)
+// ---------------------------------------------------------------------------
+const HASH_PLAYLIST_PERMISSIONS = 'e43d1d35f231cf289c23c9d9c489f4a4f502e4eda09839c530608f107b6556b8';
+const HASH_EDITABLE_PLAYLISTS = 'd5c4b8096437dcc2ac9528c91dfcd299e35b747cda2f8f75d28f41f49c5092ba';
+const HASH_ARE_ENTITIES_IN_LIBRARY = '134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed';
+const HASH_USER_FOLLOW = 'c00e0cb6c7766e7230fc256cf4fe07aec63b53d1160a323940fce7b664e95596';
+const HASH_TRACK_CREDITS = 'c5ac6204bd7548b8c191923166af82bd119ae3ac6d775354d56ed0dbe54bba3d';
+const HASH_WHATS_NEW = 'd889c8c936ab192af8ced595427f5ba2acdf63478fdc0a181c8d477f8322630e';
+const HASH_RECENT_SEARCHES = '167ce429fb79589360d2f75a6f63eb71a08a68c8cf833f70ec291742e01cb4cc';
+const HASH_SEARCH_SUGGESTIONS = '384b40abf8539c17d0627bc004f87b92b98bead65ff7173f68895633c66b1c06';
+
+function _cleanSpotifyId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  return s.includes(':') ? s.split(':').pop() : s;
+}
+
+function _randomHex8() {
+  const hex = '0123456789abcdef';
+  let out = '';
+  for (let i = 0; i < 16; i++) {
+    out += hex[Math.floor(Math.random() * 16)];
+  }
+  return out;
+}
+
+function _encodeFolderName(name) {
+  const collapsed = String(name || '').trim().replace(/\s+/g, ' ');
+  return encodeURIComponent(collapsed).replace(/%20/g, '+');
+}
+
+function _folderHash(folderUri) {
+  const s = String(folderUri || '');
+  const idx = s.lastIndexOf(':folder:');
+  if (idx >= 0) return s.slice(idx + 8);
+  const parts = s.split(':');
+  return parts.length >= 5 ? parts[4] : s;
+}
+
+function _rootlistRefUri(uri) {
+  const s = String(uri || '');
+  if (s.indexOf(':folder:') >= 0) {
+    return 'spotify:start-group:' + _folderHash(s);
+  }
+  return s;
+}
+
+function _applyRootlistPosition(target, position) {
+  const pos = position || { moveType: 'top' };
+  const mt = String(pos.moveType || 'top').toLowerCase();
+  if (mt === 'bottom') {
+    target.addLast = true;
+  } else if (mt === 'beforeuri' && pos.targetUri) {
+    target.addBeforeItem = { uri: _rootlistRefUri(pos.targetUri), attributes: {} };
+  } else if (mt === 'afteruri' && pos.targetUri) {
+    target.addAfterItem = { uri: _rootlistRefUri(pos.targetUri), attributes: {} };
+  } else {
+    target.addFirst = true;
+  }
+}
+
+function _listChangesBody(ops) {
+  return {
+    deltas: [
+      {
+        ops: ops,
+        info: { source: { client: 'WEBPLAYER' } }
+      }
+    ],
+    wantResultingRevisions: false,
+    wantSyncResult: false,
+    nonces: []
+  };
+}
+
+async function _postRootlistChanges(username, body) {
+  const res = await fetchSpClient('/playlist/v2/user/' + encodeURIComponent(username) + '/rootlist/changes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('rootlist/changes failed: ' + res.status);
+  }
+  return res;
+}
+
+async function _postPlaylistChanges(playlistId, body) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  const res = await fetchSpClient('/playlist/v2/playlist/' + encodeURIComponent(cleanId) + '/changes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('playlist/changes failed: ' + res.status);
+  }
+  return res;
+}
+
+async function savePlaylist(playlistId) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('Cannot save playlist: User not found');
+  const ts = String(Date.now());
+  await _postRootlistChanges(user.id, _listChangesBody([
+    {
+      kind: 'ADD',
+      add: {
+        addFirst: true,
+        items: [{ uri: 'spotify:playlist:' + cleanId, attributes: { timestamp: ts } }]
+      }
+    }
+  ]));
+  return true;
+}
+
+async function unsavePlaylist(playlistId) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('Cannot remove playlist: User not found');
+  await _postRootlistChanges(user.id, _listChangesBody([
+    {
+      kind: 'REM',
+      rem: {
+        itemsAsKey: true,
+        items: [{ uri: 'spotify:playlist:' + cleanId }]
+      }
+    }
+  ]));
+  return true;
+}
+
+async function setPlaylistPublic(playlistId, isPublic) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('Cannot update playlist visibility: User not found');
+  await _postRootlistChanges(user.id, _listChangesBody([
+    {
+      kind: 'UPDATE_ITEM_ATTRIBUTES',
+      updateItemAttributes: {
+        newAttributes: { values: { public: !!isPublic } },
+        item: { uri: 'spotify:playlist:' + cleanId }
+      }
+    }
+  ]));
+  return true;
+}
+
+async function movePlaylistItems(playlistId, uids, position) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  if (!Array.isArray(uids) || uids.length === 0) return true;
+  const pos = position || { moveType: 'BOTTOM_OF_PLAYLIST', fromUid: null };
+  await queryGraphQL(
+    'moveItemsInPlaylist',
+    PLAYLIST_MUTATION_HASH,
+    {
+      newPosition: {
+        moveType: pos.moveType || 'BOTTOM_OF_PLAYLIST',
+        fromUid: pos.fromUid || null
+      },
+      playlistUri: 'spotify:playlist:' + cleanId,
+      uids: uids
+    }
+  );
+  return true;
+}
+
+async function createFolder(options = {}) {
+  const name = String(options.name || '').trim();
+  if (!name) throw new Error('Folder name cannot be empty');
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('User not found');
+  const hash = _randomHex8();
+  const folderUri = 'spotify:user:' + user.id + ':folder:' + hash;
+  const encoded = _encodeFolderName(name);
+  const ts = String(Date.now());
+  const add = {
+    items: [
+      { uri: 'spotify:start-group:' + hash + ':' + encoded, attributes: { timestamp: ts } },
+      { uri: 'spotify:end-group:' + hash, attributes: { timestamp: ts } }
+    ]
+  };
+  _applyRootlistPosition(add, options.position);
+  await _postRootlistChanges(user.id, _listChangesBody([{ kind: 'ADD', add: add }]));
+  return folderUri;
+}
+
+async function renameFolder(folderId, newName) {
+  const cleanName = String(newName || '').trim();
+  if (!cleanName) throw new Error('Folder name cannot be empty');
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('User not found');
+  const hash = _folderHash(folderId);
+  const baseline = 'spotify:start-group:' + hash;
+  const newStart = baseline + ':' + _encodeFolderName(cleanName);
+  const tempStart = 'spotify:start-group:' + _randomHex8() + ':' + _encodeFolderName(cleanName);
+  const ts = String(Date.now());
+  await _postRootlistChanges(user.id, _listChangesBody([
+    {
+      kind: 'ADD',
+      add: {
+        addBeforeItem: { uri: baseline, attributes: {} },
+        items: [{ uri: tempStart, attributes: { timestamp: ts } }]
+      }
+    },
+    { kind: 'REM', rem: { itemsAsKey: true, items: [{ uri: baseline }] } },
+    {
+      kind: 'ADD',
+      add: {
+        addBeforeItem: { uri: tempStart, attributes: {} },
+        items: [{ uri: newStart, attributes: { timestamp: ts } }]
+      }
+    },
+    { kind: 'REM', rem: { itemsAsKey: true, items: [{ uri: tempStart }] } }
+  ]));
+  return true;
+}
+
+async function deleteFolder(folderId) {
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('User not found');
+  const hash = _folderHash(folderId);
+  const rootRes = await fetchSpClient('/playlist/v2/user/' + encodeURIComponent(user.id) + '/rootlist?format=json');
+  if (rootRes.status !== 200) throw new Error('rootlist fetch failed: ' + rootRes.status);
+  const root = await rootRes.json();
+  const items = (root && root.contents && Array.isArray(root.contents.items)) ? root.contents.items : [];
+  const startPrefix = 'spotify:start-group:' + hash;
+  let startIdx = -1;
+  for (let i = 0; i < items.length; i++) {
+    const u = items[i] && items[i].uri ? String(items[i].uri) : '';
+    if (u === startPrefix || u.indexOf(startPrefix + ':') === 0) {
+      startIdx = i;
+      break;
+    }
+  }
+  if (startIdx < 0) throw new Error('Folder start marker not found');
+  const endUri = 'spotify:end-group:' + hash;
+  let endIdx = -1;
+  for (let i = startIdx; i < items.length; i++) {
+    if (items[i] && items[i].uri === endUri) {
+      endIdx = i;
+      break;
+    }
+  }
+  if (endIdx < 0) throw new Error('Folder end marker not found');
+  const body = {
+    baseRevision: root.revision,
+    deltas: [
+      {
+        ops: [{ kind: 'REM', rem: { fromIndex: startIdx, length: endIdx - startIdx + 1 } }],
+        info: { source: { client: 'WEBPLAYER' } }
+      }
+    ],
+    wantResultingRevisions: false,
+    wantSyncResult: false,
+    nonces: []
+  };
+  await _postRootlistChanges(user.id, body);
+  return true;
+}
+
+async function moveInRootlist(uris, position) {
+  if (!Array.isArray(uris) || uris.length === 0) return true;
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('User not found');
+  const mov = {
+    items: uris.map(u => ({ uri: u, attributes: {} }))
+  };
+  _applyRootlistPosition(mov, position);
+  await _postRootlistChanges(user.id, _listChangesBody([{ kind: 'MOV', mov: mov }]));
+  return true;
+}
+
+async function followUser(userId) {
+  const cleanId = _cleanSpotifyId(userId);
+  await queryGraphQL('followUsers', HASH_USER_FOLLOW, { usernames: [cleanId] });
+  return true;
+}
+
+async function unfollowUser(userId) {
+  const cleanId = _cleanSpotifyId(userId);
+  await queryGraphQL('unfollowUsers', HASH_USER_FOLLOW, { usernames: [cleanId] });
+  return true;
+}
+
+async function isFollowingUsers(userIds) {
+  if (!Array.isArray(userIds) || userIds.length === 0) return {};
+  const uris = userIds.map(id => 'spotify:user:' + _cleanSpotifyId(id));
+  const data = await queryGraphQL('isFollowingUsers', HASH_USER_FOLLOW, { uris: uris });
+  const users = (data && data.data && Array.isArray(data.data.users)) ? data.data.users : [];
+  const out = {};
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    if (!u || !u.uri) continue;
+    out[_cleanSpotifyId(u.uri)] = !!u.following;
+  }
+  return out;
+}
+
+async function editUserProfile(options = {}) {
+  const name = options && typeof options.displayName === 'string' ? options.displayName.trim() : '';
+  if (!name) throw new Error('Display name cannot be empty');
+  const user = await getUserProfile();
+  if (!user || !user.id) throw new Error('User not found');
+  const paths = new SimpleProtoWriter();
+  paths.writeString(1, 'name');
+  const value = new SimpleProtoWriter();
+  value.writeString(1, name);
+  const profile = new SimpleProtoWriter();
+  profile.writeMessage(2, value);
+  const body = new SimpleProtoWriter();
+  body.writeMessage(1, paths);
+  body.writeMessage(2, profile);
+  const res = await fetchSpClient('/identity/v3/user/username/' + encodeURIComponent(user.id), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-protobuf', 'Accept': 'application/json' },
+    body: new Uint8Array(body.buffer)
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('editUserProfile failed: ' + res.status);
+  }
+  return true;
+}
+
+async function _isBlockingUser(userId) {
+  try {
+    const me = await getUserProfile();
+    if (!me || !me.id) return false;
+    const cleanId = _cleanSpotifyId(userId);
+    const res = await fetchSpClient(
+      '/socialgraph/v4/' + encodeURIComponent(me.id) + '/is-blocking/' + encodeURIComponent(cleanId),
+      { headers: { 'Accept': 'application/x-protobuf' } }
+    );
+    if (res.status !== 200) return false;
+    if (typeof res.arrayBuffer === 'function') {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      return buf.length >= 2 && buf[0] === 8 && buf[1] === 1;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function blockUser(userId) {
+  const me = await getUserProfile();
+  if (!me || !me.id) throw new Error('User not found');
+  const cleanId = _cleanSpotifyId(userId);
+  const res = await fetchSpClient(
+    '/socialgraph/v4/' + encodeURIComponent(me.id) + '/is-blocking/' + encodeURIComponent(cleanId),
+    { method: 'POST' }
+  );
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('blockUser failed: ' + res.status);
+  }
+  return true;
+}
+
+async function unblockUser(userId) {
+  const me = await getUserProfile();
+  if (!me || !me.id) throw new Error('User not found');
+  const cleanId = _cleanSpotifyId(userId);
+  const res = await fetchSpClient(
+    '/socialgraph/v4/' + encodeURIComponent(me.id) + '/is-blocking/' + encodeURIComponent(cleanId),
+    { method: 'DELETE' }
+  );
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('unblockUser failed: ' + res.status);
+  }
+  return true;
+}
+
+async function _isActivityHidden(userId) {
+  try {
+    const cleanId = _cleanSpotifyId(userId);
+    const res = await fetchSpClient('/listening-activity/v1/hidden/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: cleanId })
+    });
+    if (res.status !== 200) return null;
+    const json = await res.json();
+    if (typeof json.isHidden === 'boolean') return json.isHidden;
+    if (typeof json.hidden === 'boolean') return json.hidden;
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function setUserActivityHidden(userId, hidden) {
+  const cleanId = _cleanSpotifyId(userId);
+  const res = await fetchSpClient('/listening-activity/v1/hide', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: cleanId, hide: !!hidden })
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('setUserActivityHidden failed: ' + res.status);
+  }
+  return true;
+}
+
+async function getIgnoredTrackIds() {
+  try {
+    const me = await getUserProfile();
+    if (!me || !me.id) return [];
+    const body = new SimpleProtoWriter();
+    body.writeString(1, me.id);
+    body.writeString(2, 'ignoreinrecs');
+    body.writeInt32(4, 300);
+    const res = await fetchSpClient('/collection/v2/paging', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/protobuf', 'Accept': 'application/protobuf' },
+      body: new Uint8Array(body.buffer)
+    });
+    if (res.status !== 200 || typeof res.arrayBuffer !== 'function') return [];
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const text = [];
+    let str = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      if (b >= 32 && b < 127) {
+        str += String.fromCharCode(b);
+      } else {
+        if (str.indexOf('spotify:track:') >= 0) {
+          const match = str.match(/spotify:track:[A-Za-z0-9]+/);
+          if (match) text.push(_cleanSpotifyId(match[0]));
+        }
+        str = '';
+      }
+    }
+    if (str.indexOf('spotify:track:') >= 0) {
+      const match = str.match(/spotify:track:[A-Za-z0-9]+/);
+      if (match) text.push(_cleanSpotifyId(match[0]));
+    }
+    return Array.from(new Set(text));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function setTrackExcludedFromTaste(trackId, excluded) {
+  const me = await getUserProfile();
+  if (!me || !me.id) throw new Error('User not found');
+  const cleanId = _cleanSpotifyId(trackId);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const item = new SimpleProtoWriter();
+  item.writeString(1, 'spotify:track:' + cleanId);
+  item.writeInt32(2, nowSec);
+  item.writeInt32(3, excluded ? 0 : 1);
+  const body = new SimpleProtoWriter();
+  body.writeString(1, me.id);
+  body.writeString(2, 'ignoreinrecs');
+  body.writeMessage(3, item);
+  body.writeString(4, _randomHex8());
+  const res = await fetchSpClient('/collection/v2/write', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/protobuf', 'Accept': 'application/protobuf' },
+    body: new Uint8Array(body.buffer)
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('setTrackExcludedFromTaste failed: ' + res.status);
+  }
+  return true;
+}
+
+async function getEditablePlaylistIds() {
+  try {
+    const data = await queryGraphQL('editablePlaylists', HASH_EDITABLE_PLAYLISTS, {
+      offset: 0,
+      limit: 200
+    });
+    const raw = (data && data.data && data.data.me && data.data.me.editablePlaylists && data.data.me.editablePlaylists.items) || [];
+    const ids = [];
+    for (let i = 0; i < raw.length; i++) {
+      const it = raw[i];
+      const uri = (it && (it.uri || (it.data && it.data.uri))) || '';
+      const id = _cleanSpotifyId(uri);
+      if (id) ids.push(id);
+    }
+    return ids;
+  } catch (e) {
+    console.warn('[Spotify/Metadata] getEditablePlaylistIds fallback: ' + e);
+    return [];
+  }
+}
+
+async function playlistPermissions(playlistId, context = {}) {
+  const cleanId = _cleanSpotifyId(playlistId);
+  const isSystem = cleanId === 'liked_songs' || isSpotifyDjUri(cleanId);
+  if (isSystem) {
+    return {
+      is_owner: false,
+      is_collaborator: false,
+      in_library: true,
+      is_pinned: !!context.is_pinned,
+      is_public: false,
+      is_system: true,
+      is_local: false,
+      is_remote_backed: true,
+      can_save_to_library: false,
+      can_remove_from_library: false,
+      can_delete: false,
+      can_edit_details: false,
+      can_change_visibility: false,
+      can_change_cover: true,
+      can_add_tracks: false,
+      can_remove_tracks: false,
+      can_reorder_tracks: false,
+      can_pin: true,
+      can_move_to_folder: false,
+      can_share: false
+    };
+  }
+
+  let user = null;
+  try { user = await getUserProfile(); } catch (_) {}
+  const myId = user && user.id ? String(user.id).toLowerCase() : '';
+  const ownerId = context.owner_id ? String(context.owner_id).toLowerCase() : '';
+  let isOwner = !!(myId && ownerId && myId === ownerId);
+  let isCollaborator = false;
+  let inLibrary = !!context.in_library;
+  let isPublic = typeof context.is_public === 'boolean' ? context.is_public : null;
+
+  try {
+    const permData = await queryGraphQL('playlistPermissions', HASH_PLAYLIST_PERMISSIONS, {
+      uri: 'spotify:playlist:' + cleanId
+    });
+    const pl = permData && permData.data && permData.data.playlistV2;
+    if (pl) {
+      const level = String(pl.basePermission || '').toUpperCase();
+      if (level) isPublic = level !== 'BLOCKED';
+      const perms = pl.permissions || pl.viewerPermissions || {};
+      if (perms.isOwner === true) isOwner = true;
+      if (perms.canEditItems === true && !isOwner) isCollaborator = true;
+      if (typeof perms.inLibrary === 'boolean') inLibrary = perms.inLibrary;
+      const oData = (pl.ownerV2 && pl.ownerV2.data) || null;
+      if (oData && myId) {
+        const remoteOwner = String(oData.username || oData.id || '').toLowerCase();
+        if (remoteOwner) isOwner = remoteOwner === myId;
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const saved = await checkEntitiesSaved(['spotify:playlist:' + cleanId]);
+    if (typeof saved['spotify:playlist:' + cleanId] === 'boolean') {
+      inLibrary = saved['spotify:playlist:' + cleanId];
+    }
+  } catch (_) {}
+
+  const out = {
+    is_owner: isOwner,
+    is_collaborator: isCollaborator,
+    in_library: inLibrary || isOwner,
+    is_pinned: !!context.is_pinned,
+    is_system: false,
+    is_local: false,
+    is_remote_backed: true,
+    can_save_to_library: !isOwner && !inLibrary,
+    can_remove_from_library: !isOwner && inLibrary,
+    can_delete: isOwner,
+    can_edit_details: isOwner,
+    can_change_visibility: isOwner,
+    can_change_cover: true,
+    can_add_tracks: isOwner || isCollaborator,
+    can_remove_tracks: isOwner || isCollaborator,
+    can_reorder_tracks: isOwner || isCollaborator,
+    can_pin: isOwner || inLibrary,
+    can_move_to_folder: isOwner || inLibrary,
+    can_share: true
+  };
+  if (typeof isPublic === 'boolean') out.is_public = isPublic;
+  return out;
+}
+
+async function albumPermissions(albumId, context = {}) {
+  const cleanId = _cleanSpotifyId(albumId);
+  let inLibrary = !!context.in_library;
+  try {
+    const saved = await checkEntitiesSaved(['spotify:album:' + cleanId]);
+    if (typeof saved['spotify:album:' + cleanId] === 'boolean') {
+      inLibrary = saved['spotify:album:' + cleanId];
+    }
+  } catch (_) {}
+  return {
+    in_library: inLibrary,
+    is_pinned: !!context.is_pinned,
+    can_save_to_library: !inLibrary,
+    can_remove_from_library: inLibrary,
+    can_pin: inLibrary,
+    can_add_to_playlist: true,
+    can_share: true
+  };
+}
+
+async function artistPermissions(artistId, context = {}) {
+  const cleanId = _cleanSpotifyId(artistId);
+  let isFollowing = !!context.is_following;
+  try {
+    const saved = await checkEntitiesSaved(['spotify:artist:' + cleanId]);
+    if (typeof saved['spotify:artist:' + cleanId] === 'boolean') {
+      isFollowing = saved['spotify:artist:' + cleanId];
+    }
+  } catch (_) {}
+  return {
+    is_following: isFollowing,
+    is_pinned: !!context.is_pinned,
+    is_blocked: !!context.is_blocked,
+    can_follow: !isFollowing,
+    can_unfollow: isFollowing,
+    can_pin: isFollowing,
+    can_block: true,
+    can_radio: true,
+    can_share: true
+  };
+}
+
+async function userPermissions(userId, context = {}) {
+  const cleanId = _cleanSpotifyId(userId);
+  let me = null;
+  try { me = await getUserProfile(); } catch (_) {}
+  const isSelf = !!(me && me.id && String(me.id).toLowerCase() === cleanId.toLowerCase());
+  let isFollowing = !!context.is_following;
+  let isBlocked = !!context.is_blocked;
+  let isActivityHidden = typeof context.is_activity_hidden === 'boolean' ? context.is_activity_hidden : null;
+
+  if (!isSelf) {
+    try {
+      const fMap = await isFollowingUsers([cleanId]);
+      if (typeof fMap[cleanId] === 'boolean') isFollowing = fMap[cleanId];
+    } catch (_) {}
+    isBlocked = await _isBlockingUser(cleanId);
+    isActivityHidden = await _isActivityHidden(cleanId);
+  }
+
+  const out = {
+    is_self: isSelf,
+    is_following: isFollowing,
+    is_blocked: isBlocked,
+    can_edit_profile: isSelf,
+    can_follow: !isSelf && !isFollowing,
+    can_unfollow: !isSelf && isFollowing,
+    can_block: !isSelf,
+    can_hide_activity: !isSelf && isActivityHidden !== null,
+    can_share: true
+  };
+  if (typeof isActivityHidden === 'boolean') out.is_activity_hidden = isActivityHidden;
+  return out;
+}
+
+async function trackPermissions(trackId, context = {}) {
+  const cleanId = _cleanSpotifyId(trackId);
+  const isNarration = !!context.is_narration;
+  let isLiked = !!context.is_liked;
+  if (!isNarration) {
+    try {
+      const status = await getCuratedStatus([cleanId]);
+      if (typeof status[cleanId] === 'boolean') isLiked = status[cleanId];
+    } catch (_) {}
+  }
+  return {
+    is_liked: isLiked,
+    is_excluded_from_taste: !!context.is_excluded_from_taste,
+    is_local: false,
+    is_narration: isNarration,
+    can_like: !isNarration && !isLiked,
+    can_unlike: !isNarration && isLiked,
+    can_add_to_playlist: !isNarration,
+    can_remove_from_playlist: !!context.can_remove_from_playlist,
+    can_reorder_in_playlist: !!context.can_reorder_in_playlist,
+    can_exclude_from_taste: !isNarration,
+    can_view_credits: !isNarration,
+    can_radio: !isNarration,
+    can_share: !isNarration
+  };
+}
+
+async function showPermissions(showId, context = {}) {
+  const cleanId = _cleanSpotifyId(showId);
+  let inLibrary = !!context.in_library;
+  try {
+    const saved = await checkEntitiesSaved(['spotify:show:' + cleanId]);
+    if (typeof saved['spotify:show:' + cleanId] === 'boolean') {
+      inLibrary = saved['spotify:show:' + cleanId];
+    }
+  } catch (_) {}
+  return {
+    in_library: inLibrary,
+    is_pinned: !!context.is_pinned,
+    can_save_to_library: !inLibrary,
+    can_remove_from_library: inLibrary,
+    can_pin: inLibrary,
+    can_share: true
+  };
+}
+
+async function episodePermissions(episodeId, context = {}) {
+  const cleanId = _cleanSpotifyId(episodeId);
+  const isVideoOnly = !!context.is_video_only;
+  let inLibrary = !!context.in_library;
+  try {
+    const saved = await checkEntitiesSaved(['spotify:episode:' + cleanId]);
+    if (typeof saved['spotify:episode:' + cleanId] === 'boolean') {
+      inLibrary = saved['spotify:episode:' + cleanId];
+    }
+  } catch (_) {}
+  return {
+    in_library: inLibrary,
+    is_finished: !!context.is_finished,
+    is_video_only: isVideoOnly,
+    can_save_to_library: !inLibrary,
+    can_remove_from_library: inLibrary,
+    can_play: !isVideoOnly,
+    can_mark_played: true,
+    can_add_to_playlist: !isVideoOnly,
+    can_share: true
+  };
+}
+
+async function folderPermissions(folderId, context = {}) {
+  const isRemote = !!context.is_remote || String(folderId || '').indexOf(':folder:') >= 0;
+  return {
+    is_remote: isRemote,
+    is_pinned: !!context.is_pinned,
+    can_rename: true,
+    can_delete: true,
+    can_pin: true,
+    can_change_thumbnail: true,
+    can_move_items: true
+  };
+}
+
+async function getEntityPermissions(type, id, context = {}) {
+  const t = String(type || '').toLowerCase();
+  if (t === 'playlist') return await playlistPermissions(id, context);
+  if (t === 'album') return await albumPermissions(id, context);
+  if (t === 'artist') return await artistPermissions(id, context);
+  if (t === 'user') return await userPermissions(id, context);
+  if (t === 'track' || t === 'song') return await trackPermissions(id, context);
+  if (t === 'show') return await showPermissions(id, context);
+  if (t === 'episode') return await episodePermissions(id, context);
+  if (t === 'folder') return await folderPermissions(id, context);
+  return null;
+}
+
+async function getRadioPlaylistId(type, id) {
+  const cleanType = String(type || 'track').toLowerCase();
+  const cleanId = _cleanSpotifyId(id);
+  const seed = 'spotify:' + cleanType + ':' + cleanId;
+  const res = await fetchSpClient('/inspiredby-mix/v2/seed_to_playlist/' + seed + '?response-format=json');
+  if (res.status !== 200) return null;
+  const data = await res.json();
+  const items = data && data.mediaItems;
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const uri = items[0] && items[0].uri ? String(items[0].uri) : '';
+  return uri ? _cleanSpotifyId(uri) : null;
+}
+
+async function getTrackCredits(trackId) {
+  const cleanId = _cleanSpotifyId(trackId);
+  const data = await queryGraphQL('queryTrackCreditsGroupedModal', HASH_TRACK_CREDITS, {
+    trackUri: 'spotify:track:' + cleanId
+  });
+  const trait = data && data.data && data.data.trackUnion && data.data.trackUnion.creditsTrait;
+  if (!trait) return { groups: [], sources: [] };
+  const rawGroups = (trait.roleGroups || trait.groups || []);
+  const groups = [];
+  for (let i = 0; i < rawGroups.length; i++) {
+    const g = rawGroups[i];
+    if (!g) continue;
+    const rawPeople = g.contributors || g.people || g.credits || [];
+    const people = [];
+    for (let j = 0; j < rawPeople.length; j++) {
+      const p = rawPeople[j];
+      if (!p) continue;
+      const name = p.name || (p.artist && p.artist.profile && p.artist.profile.name) || '';
+      if (!name) continue;
+      const uri = p.uri || (p.artist && p.artist.uri) || null;
+      people.push({
+        name: name,
+        role: p.role || p.roleTitle || '',
+        uri: uri,
+        artist_id: uri && uri.indexOf(':artist:') >= 0 ? _cleanSpotifyId(uri) : null
+      });
+    }
+    if (people.length > 0) {
+      groups.push({
+        name: g.name || g.title || 'Credits',
+        people: people
+      });
+    }
+  }
+  const sources = Array.isArray(trait.sources) ? trait.sources.map(String) : [];
+  return { groups: groups, sources: sources };
+}
+
+const _friendsProfileCache = new Map();
+const _friendsTrackCache = new Map();
+const _FRIENDS_CACHE_MAX = 512;
+
+function _normalizeSpotifyImageUrl(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'string') {
+    let url = raw.trim();
+    if (!url) return '';
+    if (url.indexOf('spotify:image:') === 0) {
+      url = 'https://i.scdn.co/image/' + url.slice('spotify:image:'.length);
+    } else if (url.indexOf('http://') === 0) {
+      url = 'https://' + url.slice('http://'.length);
+    }
+    return url;
+  }
+  const extracted = extractImageUrl(raw);
+  return extracted ? _normalizeSpotifyImageUrl(extracted) : '';
+}
+
+function _cacheSetBounded(map, key, val) {
+  if (map.size >= _FRIENDS_CACHE_MAX) map.clear();
+  map.set(key, val);
+}
+
+function _latestPerFriend(items) {
+  const map = new Map();
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const prev = map.get(it.user_id);
+    if (!prev || it.timestamp_ms > prev.timestamp_ms || (it.timestamp_ms === prev.timestamp_ms && it.is_playing && !prev.is_playing)) {
+      map.set(it.user_id, it);
+    }
+  }
+  const out = Array.from(map.values());
+  out.sort((a, b) => (Number(b.is_playing) - Number(a.is_playing)) || (b.timestamp_ms - a.timestamp_ms));
+  return out;
+}
+
+async function getFriendsActivity() {
+  // Primary: live listening activity feed (raw entries lack names/covers; enrich below like rustify)
+  try {
+    const res = await fetchSpClient('/listening-activity/v1/feed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unused: true, resultLimit: 100 })
+    });
+    if (res.status === 200) {
+      const json = await res.json();
+      const entities = Array.isArray(json.entities) ? json.entities : [];
+      const entries = [];
+      for (let i = 0; i < entities.length; i++) {
+        const entity = entities[i] && (entities[i].userEntity || entities[i].followEntity);
+        if (!entity || !entity.uri) continue;
+        const userUri = String(entity.uri);
+        if (userUri.indexOf('spotify:user:') !== 0) continue;
+        const activity = entity.activity;
+        if (!activity || !activity.entityUri) continue;
+        const trackUri = String(activity.entityUri);
+        const ts = typeof activity.timestamp === 'number'
+          ? activity.timestamp
+          : (Date.parse(String(activity.timestamp || '')) || 0);
+        const uid = _cleanSpotifyId(userUri);
+        const tid = _cleanSpotifyId(trackUri);
+        entries.push({
+          user_id: uid,
+          source: 'spotify',
+          user_name: entity.name || '',
+          avatar_url: _normalizeSpotifyImageUrl(entity.image || entity.avatar || entity.imageUrl),
+          timestamp_ms: ts,
+          is_playing: !!activity.isPlaying,
+          track_id: tid,
+          track_uri: trackUri,
+          track_title: activity.name || activity.title || '',
+          artist_name: activity.artistName || '',
+          artist_id: activity.artistUri ? _cleanSpotifyId(activity.artistUri) : '',
+          cover_url: _normalizeSpotifyImageUrl(activity.coverArt || activity.image || activity.imageUrl)
+        });
+      }
+
+      const latest = _latestPerFriend(entries);
+      if (latest.length > 0) {
+        // 1. Batch-enrich missing tracks via getTracks (chunks of 50)
+        const missingTrackIds = [];
+        const seenTrack = new Set();
+        for (let i = 0; i < latest.length; i++) {
+          const e = latest[i];
+          if (e.track_uri.indexOf('spotify:track:') !== 0) continue;
+          const cached = _friendsTrackCache.get(e.track_id);
+          if (cached) continue;
+          if (!e.track_title || !e.cover_url || !e.artist_name) {
+            if (!seenTrack.has(e.track_id)) {
+              seenTrack.add(e.track_id);
+              missingTrackIds.push(e.track_id);
+            }
+          }
+        }
+        for (let i = 0; i < missingTrackIds.length; i += 50) {
+          const chunk = missingTrackIds.slice(i, i + 50);
+          try {
+            const tracks = await getTracks(chunk);
+            if (Array.isArray(tracks)) {
+              for (let j = 0; j < tracks.length; j++) {
+                const t = tracks[j];
+                if (!t || !t.id) continue;
+                const tid = _cleanSpotifyId(t.id);
+                const artists = Array.isArray(t.artists) ? t.artists : [];
+                const artistName = artists.map(a => a && a.name ? a.name : '').filter(Boolean).join(', ');
+                const artistId = (artists[0] && artists[0].id) ? _cleanSpotifyId(artists[0].id) : '';
+                const coverUrl = _normalizeSpotifyImageUrl(t.thumbnail_url || t.thumbnailUrl || (t.album && t.album.thumbnail_url));
+                _cacheSetBounded(_friendsTrackCache, tid, {
+                  title: t.title || '',
+                  artistName: artistName,
+                  artistId: artistId,
+                  coverUrl: coverUrl
+                });
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Enrich missing user profiles via getUserProfileView (parallel batches of 6)
+        const missingUserIds = [];
+        const seenUser = new Set();
+        for (let i = 0; i < latest.length; i++) {
+          const e = latest[i];
+          if (_friendsProfileCache.has(e.user_id)) continue;
+          if (!e.user_name || e.user_name === e.user_id || !e.avatar_url) {
+            if (!seenUser.has(e.user_id)) {
+              seenUser.add(e.user_id);
+              missingUserIds.push(e.user_id);
+            }
+          }
+        }
+        for (let i = 0; i < missingUserIds.length; i += 6) {
+          const batch = missingUserIds.slice(i, i + 6);
+          await Promise.all(batch.map(async (uid) => {
+            try {
+              const p = await getUserProfileView(uid, {
+                playlistLimit: 0,
+                artistLimit: 0,
+                episodeLimit: 0
+              });
+              if (p) {
+                _cacheSetBounded(_friendsProfileCache, uid, {
+                  name: p.display_name || p.displayName || p.name || '',
+                  avatarUrl: _normalizeSpotifyImageUrl(p.avatar_url || p.avatarUrl || p.image)
+                });
+              }
+            } catch (_) {}
+          }));
+        }
+
+        return latest.map(e => {
+          const prof = _friendsProfileCache.get(e.user_id);
+          const trk = _friendsTrackCache.get(e.track_id);
+          const resolvedName = (e.user_name && e.user_name !== e.user_id)
+            ? e.user_name
+            : ((prof && prof.name) ? prof.name : e.user_id);
+          return {
+            user_id: e.user_id,
+            source: 'spotify',
+            user_name: resolvedName,
+            avatar_url: e.avatar_url || (prof && prof.avatarUrl) || '',
+            timestamp_ms: e.timestamp_ms,
+            is_playing: e.is_playing,
+            track_id: e.track_id,
+            track_title: e.track_title || (trk && trk.title) || '',
+            artist_name: e.artist_name || (trk && trk.artistName) || '',
+            artist_id: e.artist_id || (trk && trk.artistId) || '',
+            cover_url: e.cover_url || (trk && trk.coverUrl) || ''
+          };
+        });
+      }
+    }
+  } catch (_) {}
+
+  // Fallback: legacy buddylist endpoint (already carries names, songs, and covers)
+  try {
+    const res = await fetchSpClient('/presence-view/v1/buddylist');
+    if (res.status !== 200) return [];
+    const json = await res.json();
+    const friends = Array.isArray(json.friends) ? json.friends : [];
+    const out = [];
+    for (let i = 0; i < friends.length; i++) {
+      const f = friends[i];
+      if (!f || !f.user || !f.track) continue;
+      out.push({
+        user_id: _cleanSpotifyId(f.user.uri),
+        source: 'spotify',
+        user_name: f.user.name || _cleanSpotifyId(f.user.uri),
+        avatar_url: _normalizeSpotifyImageUrl(f.user.imageUrl),
+        timestamp_ms: Number(f.timestamp) || 0,
+        is_playing: false,
+        track_id: _cleanSpotifyId(f.track.uri),
+        track_title: f.track.name || '',
+        artist_name: (f.track.artist && f.track.artist.name) || '',
+        artist_id: (f.track.artist && f.track.artist.uri) ? _cleanSpotifyId(f.track.artist.uri) : '',
+        cover_url: _normalizeSpotifyImageUrl(f.track.imageUrl)
+      });
+    }
+    return _latestPerFriend(out);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function getWhatsNewFeed(options = {}) {
+  try {
+    const limit = Number(options.limit) || 20;
+    const data = await queryGraphQL('queryWhatsNewFeed', HASH_WHATS_NEW, {
+      offset: 0,
+      limit: limit,
+      onlyUnplayedEpisodes: false,
+      includedContentTypes: ['ALBUM', 'EPISODE']
+    });
+    const feed = data && data.data && data.data.whatsNewFeedItems;
+    const items = (feed && Array.isArray(feed.items)) ? feed.items : [];
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      const wrapper = items[i];
+      const entity = wrapper && wrapper.content && wrapper.content.data;
+      if (!entity || !entity.uri) continue;
+      const typename = String(entity.__typename || '').toLowerCase();
+      const type = typename.indexOf('episode') >= 0 ? 'episode' : 'album';
+      out.push({
+        id: _cleanSpotifyId(entity.uri),
+        source: 'spotify',
+        type: type,
+        title: entity.name || '',
+        subtitle: (entity.artists && entity.artists.items && entity.artists.items[0] && entity.artists.items[0].profile && entity.artists.items[0].profile.name) ||
+                  (entity.podcastV2 && entity.podcastV2.data && entity.podcastV2.data.name) || '',
+        thumbnail_url: extractImageUrl(entity.coverArt || entity.images),
+        release_date: (entity.date && entity.date.isoString) || (entity.releaseDate && entity.releaseDate.isoString) || null,
+        is_new: wrapper.state === 'UNREAD' || wrapper.state === 'NEW'
+      });
+    }
+    return out;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function markWhatsNewSeen(options = {}) {
+  try {
+    const itemIds = Array.isArray(options.itemIds) ? options.itemIds : [];
+    if (itemIds.length === 0) return true;
+    await queryGraphQL('SetItemsStateInWhatsNewFeed', HASH_WHATS_NEW, {
+      itemUris: itemIds,
+      state: 'READ'
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function _parseRecentSearchEntry(wrapper) {
+  const data = wrapper && (wrapper.data || wrapper.item && wrapper.item.data) || wrapper;
+  if (!data || !data.uri || data.__typename === 'NotFound') return null;
+  const typename = String(data.__typename || '').toLowerCase();
+  let type = 'track';
+  if (typename.indexOf('artist') >= 0) type = 'artist';
+  else if (typename.indexOf('album') >= 0) type = 'album';
+  else if (typename.indexOf('playlist') >= 0) type = 'playlist';
+  else if (typename.indexOf('podcast') >= 0 || typename.indexOf('show') >= 0) type = 'show';
+  else if (typename.indexOf('episode') >= 0) type = 'episode';
+  else if (typename.indexOf('user') >= 0) type = 'user';
+  return {
+    id: _cleanSpotifyId(data.uri),
+    source: 'spotify',
+    type: type,
+    title: data.name || (data.profile && data.profile.name) || '',
+    subtitle: '',
+    thumbnail_url: extractImageUrl(data.coverArt || data.images || (data.visuals && data.visuals.avatarImage)),
+    timestamp_ms: Date.now()
+  };
+}
+
+async function getRecentSearches(options = {}) {
+  try {
+    const limit = Number(options.limit) || 20;
+    const data = await queryGraphQL('recentSearches', HASH_RECENT_SEARCHES, { limit: limit });
+    const raw = (data && data.data && data.data.me && data.data.me.recentSearches && data.data.me.recentSearches.items) || [];
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const parsed = _parseRecentSearchEntry(raw[i]);
+      if (parsed && parsed.id) out.push(parsed);
+    }
+    return out;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function saveRecentSearch(item) {
+  if (!item || item.type === 'query' || !item.id) return false;
+  try {
+    await queryGraphQL('saveRecentSearches', HASH_RECENT_SEARCHES, {
+      uris: ['spotify:' + item.type + ':' + _cleanSpotifyId(item.id)]
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function removeRecentSearch(item) {
+  if (!item || item.type === 'query' || !item.id) return false;
+  try {
+    await queryGraphQL('removeRecentSearches', HASH_RECENT_SEARCHES, {
+      uris: ['spotify:' + item.type + ':' + _cleanSpotifyId(item.id)]
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function getSearchSuggestions(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  try {
+    const data = await queryGraphQL('searchSuggestions', HASH_SEARCH_SUGGESTIONS, {
+      query: q,
+      limit: 10
+    });
+    const raw = (data && data.data && data.data.searchV2 && data.data.searchV2.topResultsV2 && data.data.searchV2.topResultsV2.itemsV2) || [];
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const parsed = _parseRecentSearchEntry(raw[i]);
+      if (parsed && parsed.id) out.push(parsed);
+    }
+    return out;
+  } catch (_) {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -4728,6 +6051,42 @@ const SpotifyMetadataCartridge = {
   addTracksToPlaylist,
   removeTracksFromPlaylist,
   reorderPlaylistTracks,
+  movePlaylistItems,
+  savePlaylist,
+  unsavePlaylist,
+  setPlaylistPublic,
+  getEntityPermissions,
+  playlistPermissions,
+  albumPermissions,
+  artistPermissions,
+  userPermissions,
+  trackPermissions,
+  showPermissions,
+  episodePermissions,
+  folderPermissions,
+  getEditablePlaylistIds,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  moveInRootlist,
+  followUser,
+  unfollowUser,
+  isFollowingUsers,
+  editUserProfile,
+  blockUser,
+  unblockUser,
+  setUserActivityHidden,
+  getIgnoredTrackIds,
+  setTrackExcludedFromTaste,
+  getRadioPlaylistId,
+  getTrackCredits,
+  getFriendsActivity,
+  getWhatsNewFeed,
+  markWhatsNewSeen,
+  getRecentSearches,
+  saveRecentSearch,
+  removeRecentSearch,
+  getSearchSuggestions,
   getSimilarTracks,
   addPlaylistToFolder,
   removePlaylistFromFolder,

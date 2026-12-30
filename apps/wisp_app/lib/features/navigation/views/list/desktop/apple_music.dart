@@ -3,6 +3,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart' hide RepeatMode;
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 
 import 'package:wisp/core/utils/text_parser.dart';
@@ -44,6 +45,7 @@ class DesktopAppleMusicListView extends StatefulWidget {
   final int totalTracks;
   final int totalDurationSecs;
   final bool isLiked;
+  final bool? showLikeButton;
   final bool isLoading;
   final PlaybackContext viewContext;
   final PlaybackContext? recommendationsViewContext;
@@ -62,6 +64,9 @@ class DesktopAppleMusicListView extends StatefulWidget {
   final bool isLoadingRecommendations;
   final Set<String> addingRecommendationTrackIDs;
   final Set<String> addedRecommendationTrackIDs;
+  final Set<int> selectedTrackIndices;
+  final ValueChanged<int>? onTrackTap;
+  final void Function(BuildContext context, GenericSong song, int sortedIndex, Offset? position)? onTrackRowContextMenu;
 
   final VoidCallback onPlayAll;
   final VoidCallback onShuffle;
@@ -101,6 +106,7 @@ class DesktopAppleMusicListView extends StatefulWidget {
     required this.totalTracks,
     required this.totalDurationSecs,
     required this.isLiked,
+    this.showLikeButton,
     required this.isLoading,
     required this.viewContext,
     this.recommendationsViewContext,
@@ -125,6 +131,9 @@ class DesktopAppleMusicListView extends StatefulWidget {
     required this.onPlayTrack,
     required this.onTrackToggleLike,
     required this.onTrackContextMenu,
+    this.selectedTrackIndices = const {},
+    this.onTrackTap,
+    this.onTrackRowContextMenu,
     required this.onSort,
     required this.onSearchQueryChanged,
     this.onOpenAlbum,
@@ -390,7 +399,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                             fontSize: 13,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'Filter in list',
+                            hintText: context.l10n.listFilterInList,
                             hintStyle: TextStyle(
                               color: colors.textMuted,
                               fontSize: 13,
@@ -410,7 +419,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                           minWidth: 28,
                           minHeight: 28,
                         ),
-                        tooltip: 'Clear filter',
+                        tooltip: context.l10n.listClearFilter,
                         icon: Icon(
                           CupertinoIcons.xmark_circle_fill,
                           size: 16,
@@ -433,7 +442,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                 minWidth: 40,
                 minHeight: 36,
               ),
-              tooltip: 'Filter in list',
+              tooltip: context.l10n.listFilterInList,
               icon: Icon(
                 CupertinoIcons.search,
                 color: primary,
@@ -474,7 +483,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
               icon: isPlayingList
                   ? context.tokens.pauseIcon
                   : context.tokens.playIcon,
-              label: isPlayingList ? 'Pause' : 'Play',
+              label: isPlayingList ? context.l10n.episodePause : context.l10n.episodePlay,
               isCompact: isCompact,
             );
           },
@@ -491,7 +500,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
               context,
               onPressed: widget.isLoading ? null : widget.onShuffle,
               icon: context.tokens.shuffleIcon,
-              label: 'Shuffle',
+              label: context.l10n.listShuffle,
               isCompact: isCompact,
               isHighlighted: shuffleActive,
             );
@@ -508,7 +517,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
             final isActive = repeatMode != RepeatMode.off;
             final primary = Theme.of(context).colorScheme.primary;
             return GenericIconButton(
-              tooltip: 'Repeat',
+              tooltip: context.l10n.listRepeat,
               onPressed: widget.isLoading ? null : widget.onToggleLoop,
               icon: Icon(
                 repeatMode == RepeatMode.one
@@ -530,7 +539,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
           context,
           maxExpandedWidth: expandedSearchWidth,
         ),
-        if (widget.type == SharedListType.album)
+        if (widget.showLikeButton ?? (widget.type == SharedListType.album))
           GenericIconButton(
             onPressed: widget.onToggleLike,
             icon: Icon(
@@ -645,14 +654,14 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                   children: [
                     if (widget.totalTracks > 0)
                       Text(
-                        formatListTrackCount(widget.totalTracks),
+                        formatListTrackCount(widget.totalTracks, context.l10n),
                         style: TextStyle(color: colors.textSecondary),
                       ),
                     if (widget.totalTracks > 0 && widget.totalDurationSecs > 0)
                       Text(' • ', style: TextStyle(color: colors.textSecondary)),
                     if (widget.totalDurationSecs > 0)
                       Text(
-                        formatListTotalDuration(widget.totalDurationSecs),
+                        formatListTotalDuration(widget.totalDurationSecs, context.l10n),
                         style: TextStyle(color: colors.textSecondary),
                       ),
                   ],
@@ -815,14 +824,18 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
           const SizedBox(width: 12),
           Expanded(
             flex: 3,
-            child: _buildSortableColumn(context, 'Title', ListSortMethod.title),
+            child: _buildSortableColumn(
+              context,
+              context.l10n.listSortTitle,
+              ListSortMethod.title,
+            ),
           ),
           if (metrics.showArtistColumn)
             Expanded(
               flex: 2,
               child: _buildSortableColumn(
                 context,
-                'Artist',
+                context.l10n.listSortArtist,
                 ListSortMethod.author,
               ),
             ),
@@ -831,7 +844,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
               flex: 2,
               child: _buildSortableColumn(
                 context,
-                'Album',
+                context.l10n.listSortAlbum,
                 ListSortMethod.album,
               ),
             ),
@@ -930,6 +943,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
             viewContext: widget.viewContext,
             index: null,
             playIconLocation: PlayIconLocation.art,
+            isSelected: widget.selectedTrackIndices.contains(originalIndex),
             showAlbumName: isPlaylist && metrics.showAlbumColumn,
             showDuration: true,
             showArtistColumn: metrics.showArtistColumn,
@@ -944,14 +958,33 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                 ),
               ),
             ),
-            onTap: () => widget.onPlayTrack(rowIndex),
+            onTap: () => (widget.onTrackTap ?? widget.onPlayTrack)(rowIndex),
             onPlayPause: () => widget.onPlayTrack(rowIndex),
             onAlbumTap: () => widget.onOpenAlbum?.call(song.album),
             onArtistTap: (artist) => widget.onOpenArtist?.call(artist),
-            onMoreTap: (buttonContext) =>
-                widget.onTrackContextMenu(buttonContext, song, null),
-            onSecondaryTapDown: (details) =>
-                widget.onTrackContextMenu(context, song, details.globalPosition),
+            onMoreTap: (buttonContext) {
+              if (widget.onTrackRowContextMenu != null) {
+                widget.onTrackRowContextMenu!(buttonContext, song, rowIndex, null);
+              } else {
+                widget.onTrackContextMenu(buttonContext, song, null);
+              }
+            },
+            onSecondaryTapDown: (details) {
+              if (widget.onTrackRowContextMenu != null) {
+                widget.onTrackRowContextMenu!(
+                  context,
+                  song,
+                  rowIndex,
+                  details.globalPosition,
+                );
+              } else {
+                widget.onTrackContextMenu(
+                  context,
+                  song,
+                  details.globalPosition,
+                );
+              }
+            },
           ),
         );
       }, childCount: widget.sortedIndices.length, addAutomaticKeepAlives: false),
@@ -978,7 +1011,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Recommended',
+                      context.l10n.listRecommended,
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -986,7 +1019,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                       ),
                     ),
                     Text(
-                      'Based on what is in this playlist',
+                      context.l10n.listRecommendedSubtitle,
                       style: TextStyle(fontSize: 13, color: colors.textMuted),
                     ),
                   ],
@@ -1000,7 +1033,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                 icon: widget.isLoadingRecommendations
                     ? const WispSpinner(size: 14, strokeWidth: 2)
                     : const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
+                label: Text(context.l10n.listRefresh),
               ),
             ],
           ),
@@ -1040,7 +1073,7 @@ class _DesktopAppleMusicListViewState extends State<DesktopAppleMusicListView> {
                       : () => widget.onAddRecommendedTrack(song),
                   child: isAdding
                       ? const WispSpinner(size: 14, strokeWidth: 2)
-                      : Text(isAdded ? 'Added' : 'Add'),
+                      : Text(isAdded ? context.l10n.listAdded : context.l10n.listAdd),
                 ),
               ),
             ),

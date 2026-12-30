@@ -5,6 +5,7 @@ import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
@@ -56,7 +57,7 @@ class _ConnectMenuState extends State<ConnectMenu> {
         return AlertDialog(
           backgroundColor: dialogColors.surfaceElevated,
           title: Text(
-            'Request Failed',
+            dialogContext.l10n.connectRequestFailed,
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: Text(
@@ -67,7 +68,7 @@ class _ConnectMenuState extends State<ConnectMenu> {
             GenericTextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
-                'Cancel',
+                dialogContext.l10n.commonCancel,
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
             ),
@@ -77,7 +78,7 @@ class _ConnectMenuState extends State<ConnectMenu> {
                 connect.retryRejectedPairingWithLowerSecurity();
               },
               child: Text(
-                'Retry',
+                dialogContext.l10n.commonRetry,
                 style: TextStyle(
                   color: Theme.of(dialogContext).colorScheme.onPrimary,
                 ),
@@ -137,9 +138,9 @@ class _ConnectMenuState extends State<ConnectMenu> {
                         ? Colors.amber
                         : Colors.amber.shade800,
                     icon: Icons.info_outline,
-                    title: 'Security warning',
+                    title: context.l10n.connectSecurityWarning,
                     message: connect.pendingSecurityWarningMessage!,
-                    actionLabel: 'Dismiss',
+                    actionLabel: context.l10n.commonDismiss,
                     onAction: connect.clearPendingSecurityWarning,
                   ),
                 ),
@@ -152,9 +153,9 @@ class _ConnectMenuState extends State<ConnectMenu> {
                         ? Colors.redAccent
                         : Colors.red.shade700,
                     icon: Icons.error_outline,
-                    title: 'Request Failed',
+                    title: context.l10n.connectRequestFailed,
                     message: errorMessage,
-                    actionLabel: securityRetryError ? 'Retry' : 'Dismiss',
+                    actionLabel: securityRetryError ? context.l10n.commonRetry : context.l10n.commonDismiss,
                     onAction: securityRetryError
                         ? () => _showSecurityRetryDialog(context, connect)
                         : connect.clearErrorMessage,
@@ -201,7 +202,7 @@ class _ConnectMenuState extends State<ConnectMenu> {
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
                   children: [
                     if (!isMobile && outputDevices.isNotEmpty) ...[
-                      const _ListSectionLabel(text: 'Audio outputs'),
+                      _ListSectionLabel(text: context.l10n.connectAudioOutputs),
                       const SizedBox(height: 8),
                       ...outputDevices.map(
                         (outputDevice) => Padding(
@@ -215,12 +216,12 @@ class _ConnectMenuState extends State<ConnectMenu> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    const _ListSectionLabel(text: 'Handoff devices'),
+                    _ListSectionLabel(text: context.l10n.connectHandoffDevices),
                     const SizedBox(height: 8),
                     if (devices.isEmpty)
                       _ListInlineEmpty(
                         accent: accent,
-                        text: 'No handoff devices found on this network.',
+                        text: context.l10n.connectNoHandoffDevices,
                       )
                     else
                       ...devices.map((device) {
@@ -269,16 +270,17 @@ class _ConnectMenuState extends State<ConnectMenu> {
                                 .where((d) => d.cartridgeId == cartridge.id)
                                 .toList(growable: false);
                             final statusText = status == null
-                                ? 'Not connected'
+                                ? context.l10n.connectStatusNotConnected
                                 : switch (status.state) {
                                     'connected' =>
                                       remoteDevices.isEmpty
                                           ? 'Connected — no other devices online'
-                                          : 'Connected',
+                                          : context.l10n.connectStatusConnected,
                                     'connecting' => 'Connecting...',
                                     'reconnecting' => 'Reconnecting...',
                                     'error' =>
-                                      status.message ?? 'Connection error',
+                                      status.message ??
+                                          context.l10n.connectStatusError,
                                     _ => 'Disconnected',
                                   };
                             if (remoteDevices.isEmpty) {
@@ -386,7 +388,7 @@ class _ConnectMenuHeader extends StatelessWidget {
               ),
               if (!compact)
                 GenericIconButton(
-                  tooltip: 'Close',
+                  tooltip: context.l10n.commonClose,
                   onPressed: onClose,
                   icon: Icon(Icons.close, color: context.colors.textSecondary),
                 ),
@@ -442,14 +444,15 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
       case ConnectionKind.none:
         icon = _LocalOutputIcon(accent: accent);
         title = connect.localDeviceName;
-        subtitle = 'This Device';
+        subtitle = context.l10n.connectThisDevice;
         break;
       case ConnectionKind.audio:
         icon = audioDevice == null
             ? _LocalOutputIcon(accent: accent)
             : _AudioOutputIcon(device: audioDevice, accent: accent);
-        final kindLabel = audioDevice?.kind.label ?? 'Audio device';
-        subtitle = '$kindLabel - This Device';
+        final kindLabel =
+            audioDevice?.kind.label ?? context.l10n.connectAudioDevice;
+        subtitle = context.l10n.connectThisDeviceSubtitle(kindLabel);
         final name = audioDevice?.name?.trim();
         title = (name == null || name.isEmpty) ? kindLabel : name;
         break;
@@ -457,9 +460,10 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
         final type = handoffType ?? HandoffDeviceType.desktop;
         icon = _HandoffIcon(type: type, accent: accent);
         subtitle = type == HandoffDeviceType.mobile
-            ? 'Handoff on mobile'
-            : 'Handoff on desktop';
-        title = connect.activeOutputDeviceName ?? 'Handoff device';
+            ? context.l10n.connectHandoffOnMobile
+            : context.l10n.connectHandoffOnDesktop;
+        title =
+            connect.activeOutputDeviceName ?? context.l10n.connectHandoffDevice;
         break;
     }
 
@@ -514,7 +518,7 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
               if (isMobile)
                 GenericIconButton(
                   key: _outputSwitcherKey,
-                  tooltip: 'Switch System Output',
+                  tooltip: context.l10n.connectSwitchSystemOutput,
                   onPressed: _openOutputSwitcher,
                   icon: Icon(
                     Icons.output,
@@ -523,7 +527,7 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
                   ),
                 ),
               GenericIconButton(
-                tooltip: 'Refresh devices',
+                tooltip: context.l10n.connectRefreshDevices,
                 onPressed: connect.refreshConnectMenuData,
                 icon: Icon(
                   Icons.refresh,
@@ -534,7 +538,7 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
               if (connectionKind == ConnectionKind.handoff)
                 GenericTextButton(
                   onPressed: () => connect.unlink(localResumed: true),
-                  child: const Text('Unlink'),
+                  child: Text(context.l10n.connectUnlink),
                 ),
             ],
           ),
@@ -619,8 +623,10 @@ class _CartridgeDeviceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final subtitleParts = <String>[
-      device.kind.name == 'unknown' ? 'Remote device' : device.kind.name,
-      if (selected) 'Connected' else if (device.isActive) 'Active',
+      device.kind.name == 'unknown'
+          ? context.l10n.connectRemoteDevice
+          : device.kind.name,
+      if (selected) context.l10n.connectStatusConnected else if (device.isActive) 'Active',
     ];
     return Material(
       color: selected ? accent.withValues(alpha: 0.18) : colors.surface,
@@ -925,7 +931,7 @@ class _HandoffModeSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Handoff mode',
+            context.l10n.connectHandoffMode,
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 13,
@@ -953,14 +959,14 @@ class _HandoffModeSection extends StatelessWidget {
                     : Colors.transparent,
               ),
             ),
-            segments: const [
+            segments: [
               ButtonSegment<ConnectLinkMode>(
                 value: ConnectLinkMode.fullHandoff,
-                label: Text('Full handoff'),
+                label: Text(context.l10n.connectFullHandoff),
               ),
               ButtonSegment<ConnectLinkMode>(
                 value: ConnectLinkMode.controlOnly,
-                label: Text('Controls only'),
+                label: Text(context.l10n.connectControlsOnly),
               ),
             ],
             selected: {connect.nextOutgoingLinkMode},
@@ -973,7 +979,7 @@ class _HandoffModeSection extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Remember for next session',
+                  context.l10n.connectRememberNextSession,
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 12,
@@ -1050,7 +1056,9 @@ class _DeviceCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      selected ? 'Connected' : device.platform,
+                      selected
+                          ? context.l10n.connectStatusConnected
+                          : device.platform,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1124,8 +1132,8 @@ class _PendingPairRequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final modeLabel = request.requestedMode == ConnectLinkMode.fullHandoff
-        ? 'Full handoff'
-        : 'Controls only';
+        ? context.l10n.connectFullHandoff
+        : context.l10n.connectControlsOnly;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1146,7 +1154,7 @@ class _PendingPairRequestCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Incoming handoff request',
+                      context.l10n.connectIncomingRequest,
                       style: TextStyle(
                         color: accent,
                         fontSize: 13,
@@ -1193,7 +1201,7 @@ class _PendingPairRequestCard extends StatelessWidget {
                   side: BorderSide(color: context.colors.border),
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Text(
-                    'Decline',
+                    context.l10n.connectDecline,
                     style: TextStyle(
                       color: context.colors.textSecondary,
                       fontSize: 13,
@@ -1208,9 +1216,12 @@ class _PendingPairRequestCard extends StatelessWidget {
                   onPressed: connect.acceptIncomingPair,
                   backgroundColor: accent,
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: const Text(
-                    'Accept',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  child: Text(
+                    context.l10n.connectAccept,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -1234,7 +1245,8 @@ class _PendingTrustPromptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final deviceName = connect.pendingTrustPromptDeviceName ?? 'This device';
+    final deviceName = connect.pendingTrustPromptDeviceName ??
+        context.l10n.connectThisDeviceLower;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1254,7 +1266,7 @@ class _PendingTrustPromptCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Trust device?',
+                      context.l10n.connectTrustDeviceTitle,
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 13,
@@ -1283,7 +1295,7 @@ class _PendingTrustPromptCard extends StatelessWidget {
                   side: BorderSide(color: colors.border),
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Text(
-                    'Not now',
+                    context.l10n.connectNotNow,
                     style: TextStyle(
                       color: colors.textSecondary,
                       fontSize: 13,
@@ -1300,9 +1312,12 @@ class _PendingTrustPromptCard extends StatelessWidget {
                   },
                   backgroundColor: accent,
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: const Text(
-                    'Trust device',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  child: Text(
+                    context.l10n.connectTrustDeviceAction,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),

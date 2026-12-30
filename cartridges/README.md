@@ -176,6 +176,20 @@ const tokens = await wisp.auth.getTokens({
 console.log(tokens.accessToken);
 ```
 
+### Locale & Timezone Context (`wisp.locale`)
+Exposes the user's resolved language, region/market override, RFC 9110 `Accept-Language` header, and canonical IANA timezone ID (replacing broken `Intl.DateTimeFormat()` lookups inside QuickJS):
+
+- `wisp.locale.tag`: Normalized BCP-47 tag (e.g. `'pt-PT'`, `'en-US'`, `'en-GB'`).
+- `wisp.locale.language`: ISO 639-1 primary language subtag (e.g. `'pt'`, `'en'`).
+- `wisp.locale.region`: ISO 3166-1 alpha-2 region from override or OS locale (e.g. `'PT'`).
+- `wisp.locale.market`: Explicit user market override (`''` when automatic).
+- `wisp.locale.timezone`: Canonical IANA timezone ID (e.g. `'Europe/Lisbon'`, `'UTC'`).
+- `wisp.locale.acceptLanguage`: Ready-to-send `Accept-Language` header (e.g. `'pt-PT,pt;q=0.9,en;q=0.5'`).
+- `wisp.locale.systemTag`: Raw OS locale BCP-47 tag.
+- `wisp.locale.isRtl`: Boolean RTL direction hint.
+- `wisp.locale.get()`: Returns a shallow copy of the current locale snapshot.
+- `wisp.locale.onChange(listener)`: Subscribes to live locale/region changes and returns an unsubscribe function.
+
 ### Cryptographic Utilities (`wisp.crypto`)
 High-performance native cryptography primitives:
 - `wisp.crypto.totp(base32Secret, { digits, interval })`: Generates RFC 6238 TOTP codes.

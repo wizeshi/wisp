@@ -229,6 +229,10 @@ function pbZigzag32(v) {
 
 function getClientTimeZone() {
   try {
+    if (typeof wisp !== 'undefined' && wisp && wisp.locale && typeof wisp.locale.timezone === 'string') {
+      const tz = wisp.locale.timezone.trim();
+      if (tz.length > 0) return tz;
+    }
     if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (typeof tz === 'string' && tz.trim().length > 0) return tz.trim();
@@ -239,6 +243,14 @@ function getClientTimeZone() {
 
 function getClientLanguage() {
   try {
+    if (typeof wisp !== 'undefined' && wisp && wisp.locale) {
+      if (typeof wisp.locale.language === 'string' && wisp.locale.language.trim().length > 0) {
+        return wisp.locale.language.trim().toLowerCase();
+      }
+      if (typeof wisp.locale.tag === 'string' && wisp.locale.tag.trim().length > 0) {
+        return wisp.locale.tag.trim().split(/[-_.]/)[0].toLowerCase();
+      }
+    }
     if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
       const locale = Intl.DateTimeFormat().resolvedOptions().locale;
       if (typeof locale === 'string' && locale.trim().length > 0) {

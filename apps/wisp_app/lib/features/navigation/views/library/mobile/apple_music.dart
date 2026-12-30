@@ -2,6 +2,7 @@
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -70,7 +71,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                   children: [
                     Expanded(
                       child: Text(
-                        'Library',
+                        context.l10n.libraryTitle,
                         style: TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.bold,
@@ -93,7 +94,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                   Divider(height: 1, color: colors.borderSubtle),
                   buildCategoryRow(
                     LibraryView.playlists,
-                    'Playlists',
+                    context.l10n.libraryPlaylists,
                     CupertinoIcons.music_note_list,
                   ),
                   Padding(
@@ -102,7 +103,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                   ),
                   buildCategoryRow(
                     LibraryView.albums,
-                    'Albums',
+                    context.l10n.libraryAlbums,
                     CupertinoIcons.square_stack,
                   ),
                   Padding(
@@ -111,7 +112,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                   ),
                   buildCategoryRow(
                     LibraryView.artists,
-                    'Artists',
+                    context.l10n.libraryArtists,
                     CupertinoIcons.music_mic,
                   ),
                   Padding(
@@ -120,7 +121,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                   ),
                   buildCategoryRow(
                     LibraryView.podcasts,
-                    'Podcasts',
+                    context.l10n.libraryPodcasts,
                     CupertinoIcons.mic_fill,
                   ),
                   Divider(height: 1, color: colors.borderSubtle),

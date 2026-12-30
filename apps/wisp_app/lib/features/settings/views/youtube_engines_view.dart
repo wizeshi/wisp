@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
@@ -74,11 +75,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
     if (!mounted) return;
     final updates = _service.updatesAvailableCount;
     if (updates > 0) {
-      context.showInfoAlert(
-        '$updates ${updates == 1 ? 'engine update' : 'engine updates'} available',
-      );
+      context.showInfoAlert(context.l10n.ytEnginesUpdatesCountAlert(updates));
     } else {
-      context.showSuccessAlert('All checkable engines are up to date');
+      context.showSuccessAlert(context.l10n.ytEnginesAllUpToDateAlert);
     }
   }
 
@@ -89,10 +88,14 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         youtubeMetadata: _readYouTubeMetadata(),
       );
       if (!mounted) return;
-      context.showSuccessAlert('${snapshot.displayName} updated successfully');
+      context.showSuccessAlert(
+        context.l10n.ytEnginesUpdatedSuccess(snapshot.displayName),
+      );
     } catch (e) {
       if (!mounted) return;
-      context.showErrorAlert('Failed to update ${snapshot.displayName}: $e');
+      context.showErrorAlert(
+        context.l10n.ytEnginesUpdateFailed(snapshot.displayName, '$e'),
+      );
     }
   }
 
@@ -105,8 +108,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
 
     final picked = await FilePicker.pickFile(
       dialogTitle: isJar
-          ? 'Select ${snapshot.displayName} JAR file'
-          : 'Select yt-dlp executable',
+          ? context.l10n.ytEnginesSelectJarTitle(snapshot.displayName)
+          : context.l10n.ytEnginesSelectYtDlpTitle,
       type: allowedExtensions != null ? FileType.custom : FileType.any,
       allowedExtensions: allowedExtensions,
     );
@@ -125,24 +128,24 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           return AlertDialog(
             backgroundColor: colors.surfaceElevated,
             title: Text(
-              'Replace ${snapshot.displayName}?',
+              ctx.l10n.ytEnginesReplaceTitle(snapshot.displayName),
               style: TextStyle(color: colors.textPrimary),
             ),
             content: Text(
-              'This will replace the currently installed ${snapshot.displayName} file with:\n\n$filePath',
+              ctx.l10n.ytEnginesReplaceBody(snapshot.displayName, filePath),
               style: TextStyle(color: colors.textSecondary, fontSize: 13),
             ),
             actions: [
               GenericTextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(
-                  'Cancel',
+                  ctx.l10n.commonCancel,
                   style: TextStyle(color: colors.textSecondary),
                 ),
               ),
               GenericElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Replace'),
+                child: Text(ctx.l10n.ytEnginesReplace),
               ),
             ],
           );
@@ -159,12 +162,12 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
       );
       if (!mounted) return;
       context.showSuccessAlert(
-        '${snapshot.displayName} installed from local file',
+        context.l10n.ytEnginesManualInstalled(snapshot.displayName),
       );
     } catch (e) {
       if (!mounted) return;
       context.showErrorAlert(
-        'Manual install failed for ${snapshot.displayName}: $e',
+        context.l10n.ytEnginesManualInstallFailed(snapshot.displayName, '$e'),
       );
     }
   }
@@ -176,10 +179,14 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         youtubeMetadata: _readYouTubeMetadata(),
       );
       if (!mounted) return;
-      context.showSuccessAlert('${snapshot.displayName} daemon restarted');
+      context.showSuccessAlert(
+        context.l10n.ytEnginesDaemonRestarted(snapshot.displayName),
+      );
     } catch (e) {
       if (!mounted) return;
-      context.showErrorAlert('Failed to restart ${snapshot.displayName}: $e');
+      context.showErrorAlert(
+        context.l10n.ytEnginesRestartFailed(snapshot.displayName, '$e'),
+      );
     }
   }
 
@@ -204,10 +211,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         youtubeMetadata: _readYouTubeMetadata(),
       );
       if (!mounted) return;
-      context.showSuccessAlert('Java 21 runtime installed/repaired');
+      context.showSuccessAlert(context.l10n.ytEnginesJavaRepaired);
     } catch (e) {
       if (!mounted) return;
-      context.showErrorAlert('Java 21 repair failed: $e');
+      context.showErrorAlert(context.l10n.ytEnginesJavaRepairFailed('$e'));
     }
   }
 
@@ -215,17 +222,17 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
     try {
       await _service.installOrRepairNode();
       if (!mounted) return;
-      context.showSuccessAlert('Node.js runtime installed/repaired');
+      context.showSuccessAlert(context.l10n.ytEnginesNodeRepaired);
     } catch (e) {
       if (!mounted) return;
-      context.showErrorAlert('Node.js repair failed: $e');
+      context.showErrorAlert(context.l10n.ytEnginesNodeRepairFailed('$e'));
     }
   }
 
   Future<void> _copyPath(String path) async {
     await Clipboard.setData(ClipboardData(text: path));
     if (!mounted) return;
-    context.showInfoAlert('Path copied to clipboard');
+    context.showInfoAlert(context.l10n.ytEnginesPathCopied);
   }
 
   String _formatBytes(int bytes) {
@@ -248,7 +255,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: const Text('YouTube Engines'),
+        title: Text(context.l10n.ytEnginesTitle),
         actions: [
           if (isMobileLayout)
             ListenableBuilder(
@@ -261,7 +268,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                 );
                 if (!hasCheckable) return const SizedBox.shrink();
                 return GenericIconButton(
-                  tooltip: 'Check all for updates',
+                  tooltip: context.l10n.ytEnginesCheckAllTooltip,
                   onPressed:
                       _service.isCheckingAllUpdates ? null : _handleCheckAll,
                   icon: _service.isCheckingAllUpdates
@@ -273,7 +280,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           ListenableBuilder(
             listenable: _service,
             builder: (context, _) => GenericIconButton(
-              tooltip: 'Refresh status',
+              tooltip: context.l10n.ytEnginesRefreshTooltip,
               onPressed: _service.isRefreshing ? null : _service.refreshAll,
               icon: _service.isRefreshing
                   ? const WispSpinner(size: 18, strokeWidth: 2)
@@ -346,10 +353,13 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                   },
                 ),
                 const SizedBox(height: 14),
-                _buildSectionLabel(context, 'PRIORITY & ENGINES'),
+                _buildSectionLabel(
+                  context,
+                  context.l10n.ytEnginesPrioritySection,
+                ),
                 const SizedBox(height: 4),
                 Text(
-                  'Drag engines to change fallback order. wisp tries enabled engines from top to bottom until a valid audio stream is returned.',
+                  context.l10n.ytEnginesPriorityDescription,
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 12,
@@ -390,7 +400,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                           onToggle: (nextValue) {
                             if (!nextValue && enabled && enabledCount <= 1) {
                               context.showWarningAlert(
-                                'At least one YouTube engine must remain enabled.',
+                                context.l10n.ytEnginesAtLeastOneWarning,
                               );
                               return;
                             }
@@ -407,7 +417,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                 ),
                 if (isDesktopPlatform) ...[
                   const SizedBox(height: 14),
-                  _buildSectionLabel(context, 'SHARED RUNTIMES'),
+                  _buildSectionLabel(
+                    context,
+                    context.l10n.ytEnginesSharedRuntimes,
+                  ),
                   const SizedBox(height: 8),
                   ListenableBuilder(
                     listenable: _service,
@@ -483,8 +496,12 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         Expanded(
                           child: Text(
                             updates.length == 1
-                                ? '${updates.first.displayName} update available'
-                                : '${updates.length} engine updates available',
+                                ? context.l10n.ytEnginesSingleUpdateAvailable(
+                                    updates.first.displayName,
+                                  )
+                                : context.l10n.ytEnginesUpdatesCountAlert(
+                                    updates.length,
+                                  ),
                             style: TextStyle(
                               color: colors.isDark
                                   ? Colors.amber[200]
@@ -496,7 +513,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         ),
                         if (updates.length == 1)
                           Text(
-                            'View',
+                            context.l10n.ytEnginesView,
                             style: TextStyle(
                               color: amber,
                               fontSize: 13,
@@ -513,8 +530,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              const Expanded(
-                child: MobileSettingsSectionHeader('Priority & Engines'),
+              Expanded(
+                child: MobileSettingsSectionHeader(
+                  context.l10n.ytEnginesPrioritySectionMobile,
+                ),
               ),
               if (hasCustomConfig)
                 Padding(
@@ -529,7 +548,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                       vertical: 4,
                     ),
                     visualDensity: VisualDensity.compact,
-                    child: const Text('Reset'),
+                    child: Text(context.l10n.ytEnginesReset),
                   ),
                 ),
             ],
@@ -537,7 +556,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Text(
-              'Drag to reorder • Tap an engine for details & actions',
+              context.l10n.ytEnginesMobileHint,
               style: TextStyle(color: colors.textSecondary, fontSize: 12),
             ),
           ),
@@ -586,7 +605,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                       onToggle: (nextValue) {
                         if (!nextValue && enabled && enabledCount <= 1) {
                           context.showWarningAlert(
-                            'At least one YouTube engine must remain enabled.',
+                            context.l10n.ytEnginesAtLeastOneWarning,
                           );
                           return;
                         }
@@ -609,7 +628,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           ),
           if (isDesktopPlatform) ...[
             const MobileSettingsDivider(),
-            const MobileSettingsSectionHeader('Shared Runtimes'),
+            MobileSettingsSectionHeader(
+              context.l10n.ytEnginesSharedRuntimesMobile,
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               child: ListenableBuilder(
@@ -620,7 +641,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           ],
           if (unsupportedEngines.isNotEmpty) ...[
             const MobileSettingsDivider(),
-            const MobileSettingsSectionHeader('Unavailable on this platform'),
+            MobileSettingsSectionHeader(
+              context.l10n.ytEnginesUnavailableSection,
+            ),
             ...unsupportedEngines.map((engine) {
               final snapshot = _service.snapshotFor(engine);
               return Padding(
@@ -642,7 +665,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                     const SizedBox(height: 2),
                     Text(
                       snapshot.unsupportedReason ??
-                          'Not supported on this platform.',
+                          context.l10n.ytEnginesNotSupported,
                       style: TextStyle(
                         color: colors.textMuted,
                         fontSize: 12,
@@ -691,14 +714,15 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         summaryLine = '$installed → $latest';
       } else {
         summaryLine = latest != null && latest.isNotEmpty
-            ? 'Update: $latest'
-            : 'Update available';
+            ? context.l10n.ytEnginesUpdateColon(latest)
+            : context.l10n.settingsUpdateAvailable;
       }
     } else if (hasUpdateResult) {
       statusIcon = Icons.check_circle_rounded;
       statusColor = green;
-      summaryLine =
-          '${installed?.isNotEmpty == true ? installed : latest} • Up to date';
+      summaryLine = context.l10n.ytEnginesUpToDateBullet(
+        '${installed?.isNotEmpty == true ? installed : latest}',
+      );
     } else if (snapshot.status == YouTubeEngineHealthStatus.missing ||
         snapshot.status == YouTubeEngineHealthStatus.error) {
       statusIcon = Icons.error_outline_rounded;
@@ -814,7 +838,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                       ] else if (snapshot.lastTestResult != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          'Test: ${snapshot.lastTestResult}',
+                          context.l10n.ytEnginesTestPrefix(
+                            snapshot.lastTestResult!,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -882,7 +908,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
 
               final detailChips = <String>[
                 if (snapshot.source != null && snapshot.source!.isNotEmpty)
-                  'Source: ${_formatSource(snapshot.source!)}',
+                  ctx.l10n.ytEnginesSourcePrefix(
+                    _formatSource(ctx, snapshot.source!),
+                  ),
                 if (snapshot.fileSizeBytes != null &&
                     snapshot.fileSizeBytes! > 0)
                   _formatBytes(snapshot.fileSizeBytes!),
@@ -993,7 +1021,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                     if (snapshot.lastTestResult != null) ...[
                       const SizedBox(height: 10),
                       Text(
-                        'Test: ${snapshot.lastTestResult}',
+                        ctx.l10n.ytEnginesTestPrefix(snapshot.lastTestResult!),
                         style: TextStyle(
                           color: snapshot.lastTestSucceeded ? green : red,
                           fontSize: 12,
@@ -1024,8 +1052,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         ),
                         label: Text(
                           snapshot.updateResult?.latestVersion != null
-                              ? 'Update to ${snapshot.updateResult!.latestVersion}'
-                              : 'Update',
+                              ? ctx.l10n.ytEnginesUpdateTo(
+                                  snapshot.updateResult!.latestVersion!,
+                                )
+                              : ctx.l10n.marketplaceUpdate,
                         ),
                         backgroundColor: amber.withValues(alpha: 0.2),
                         foregroundColor:
@@ -1038,8 +1068,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                           snapshot.isBusy ? null : () => _handleTest(snapshot),
                       child: Text(
                         snapshot.busyAction == 'testing'
-                            ? 'Testing...'
-                            : 'Test Engine',
+                            ? ctx.l10n.ytEnginesTesting
+                            : ctx.l10n.ytEnginesTestEngine,
                       ),
                     ),
                     if (snapshot.canCheckUpdates) ...[
@@ -1053,8 +1083,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                                 ),
                         child: Text(
                           snapshot.busyAction == 'checking'
-                              ? 'Checking...'
-                              : 'Check for Update',
+                              ? ctx.l10n.ytEnginesChecking
+                              : ctx.l10n.ytEnginesCheckForUpdate,
                         ),
                       ),
                     ],
@@ -1066,7 +1096,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         onPressed: snapshot.isBusy
                             ? null
                             : () => _handleInstallOrUpdate(snapshot),
-                        child: const Text('Install'),
+                        child: Text(ctx.l10n.marketplaceInstall),
                       ),
                     ] else if (snapshot.canInstallOrRepair &&
                         !snapshot.hasUpdate) ...[
@@ -1075,7 +1105,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         onPressed: snapshot.isBusy
                             ? null
                             : () => _handleInstallOrUpdate(snapshot),
-                        child: const Text('Reinstall'),
+                        child: Text(ctx.l10n.ytEnginesReinstall),
                       ),
                     ],
                     if (snapshot.canManualInstall) ...[
@@ -1084,7 +1114,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         onPressed: snapshot.isBusy
                             ? null
                             : () => _handleManualInstall(snapshot),
-                        child: const Text('Manual Install...'),
+                        child: Text(ctx.l10n.ytEnginesManualInstall),
                       ),
                     ],
                     if (snapshot.canRestartDaemon &&
@@ -1097,8 +1127,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                             : () => _handleRestart(snapshot),
                         child: Text(
                           snapshot.busyAction == 'restarting'
-                              ? 'Restarting...'
-                              : 'Restart Daemon',
+                              ? ctx.l10n.ytEnginesRestarting
+                              : ctx.l10n.ytEnginesRestartDaemon,
                         ),
                       ),
                     ],
@@ -1108,7 +1138,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                       GenericButton.outlinedIcon(
                         onPressed: () => _copyPath(snapshot.installPath!),
                         icon: const Icon(Icons.copy_rounded, size: 15),
-                        label: const Text('Copy Path'),
+                        label: Text(ctx.l10n.ytEnginesCopyPath),
                         tooltip: snapshot.installPath!,
                       ),
                     ],
@@ -1147,8 +1177,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
         const SizedBox(height: 2),
         Text(
           updates > 0
-              ? '$updates engine ${updates == 1 ? 'update is' : 'updates are'} available to install.'
-              : 'Inspect versions, update engines individually, repair runtimes, or install local binaries/JARs.',
+              ? context.l10n.ytEnginesHeaderUpdatesSubtitle(updates)
+              : context.l10n.ytEnginesHeaderIdleSubtitle,
           style: TextStyle(color: colors.textSecondary, fontSize: 12),
         ),
       ],
@@ -1162,7 +1192,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
             _invalidatePrefetch();
           },
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: const Text('Reset Default Order'),
+          child: Text(context.l10n.ytEnginesResetDefaultOrder),
         ),
       if (hasCheckable)
         GenericButton.tonalIcon(
@@ -1172,8 +1202,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
               : const Icon(Icons.system_update_alt_rounded, size: 16),
           label: Text(
             _service.isCheckingAllUpdates
-                ? 'Checking...'
-                : 'Check All for Updates',
+                ? context.l10n.ytEnginesChecking
+                : context.l10n.ytEnginesCheckAllUpdates,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         ),
@@ -1247,7 +1277,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
     final versionBadge = _buildVersionBadge(context, snapshot);
     final detailChips = <String>[
       if (snapshot.source != null && snapshot.source!.isNotEmpty)
-        'Source: ${_formatSource(snapshot.source!)}',
+        context.l10n.ytEnginesSourcePrefix(
+          _formatSource(context, snapshot.source!),
+        ),
       if (snapshot.fileSizeBytes != null && snapshot.fileSizeBytes! > 0)
         _formatBytes(snapshot.fileSizeBytes!),
       if (snapshot.secondaryDetail != null &&
@@ -1307,7 +1339,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              index == 0 ? '#1 Primary' : '#${index + 1}',
+                              index == 0
+                                  ? context.l10n.ytEnginesPrimaryBadge
+                                  : '#${index + 1}',
                               style: TextStyle(
                                 color: index == 0 ? primary : colors.textMuted,
                                 fontSize: 10,
@@ -1381,7 +1415,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
             if (snapshot.lastTestResult != null) ...[
               const SizedBox(height: 6),
               Text(
-                'Test: ${snapshot.lastTestResult}',
+                context.l10n.ytEnginesTestPrefix(snapshot.lastTestResult!),
                 style: TextStyle(
                   color: snapshot.lastTestSucceeded
                       ? (colors.isDark
@@ -1420,8 +1454,10 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                     icon: const Icon(Icons.system_update_alt_rounded, size: 15),
                     label: Text(
                       snapshot.updateResult?.latestVersion != null
-                          ? 'Update to ${snapshot.updateResult!.latestVersion}'
-                          : 'Update',
+                          ? context.l10n.ytEnginesUpdateTo(
+                              snapshot.updateResult!.latestVersion!,
+                            )
+                          : context.l10n.marketplaceUpdate,
                     ),
                     backgroundColor: (colors.isDark
                             ? Colors.amber
@@ -1444,8 +1480,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                     visualDensity: VisualDensity.compact,
                     child: Text(
                       snapshot.busyAction == 'checking'
-                          ? 'Checking...'
-                          : 'Check Update',
+                          ? context.l10n.ytEnginesChecking
+                          : context.l10n.ytEnginesCheckUpdate,
                     ),
                   ),
                 if (isMissing && (snapshot.canInstallOrRepair || snapshot.canUpdate))
@@ -1455,7 +1491,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         : () => _handleInstallOrUpdate(snapshot),
                     padding: compactBtnPadding,
                     visualDensity: VisualDensity.compact,
-                    child: const Text('Install'),
+                    child: Text(context.l10n.marketplaceInstall),
                   )
                 else if (snapshot.canInstallOrRepair && !snapshot.hasUpdate)
                   GenericOutlinedButton(
@@ -1464,7 +1500,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         : () => _handleInstallOrUpdate(snapshot),
                     padding: compactBtnPadding,
                     visualDensity: VisualDensity.compact,
-                    child: const Text('Reinstall'),
+                    child: Text(context.l10n.ytEnginesReinstall),
                   ),
                 if (snapshot.canManualInstall)
                   GenericOutlinedButton(
@@ -1473,7 +1509,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                         : () => _handleManualInstall(snapshot),
                     padding: compactBtnPadding,
                     visualDensity: VisualDensity.compact,
-                    child: const Text('Manual Install...'),
+                    child: Text(context.l10n.ytEnginesManualInstall),
                   ),
                 if (snapshot.canRestartDaemon &&
                     snapshot.status == YouTubeEngineHealthStatus.running)
@@ -1485,8 +1521,8 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                     visualDensity: VisualDensity.compact,
                     child: Text(
                       snapshot.busyAction == 'restarting'
-                          ? 'Restarting...'
-                          : 'Restart',
+                          ? context.l10n.ytEnginesRestarting
+                          : context.l10n.ytEnginesRestart,
                     ),
                   ),
                 if (snapshot.installPath != null &&
@@ -1494,7 +1530,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                   GenericButton.outlinedIcon(
                     onPressed: () => _copyPath(snapshot.installPath!),
                     icon: const Icon(Icons.copy_rounded, size: 14),
-                    label: const Text('Copy Path'),
+                    label: Text(context.l10n.ytEnginesCopyPath),
                     tooltip: snapshot.installPath!,
                     padding: compactBtnPadding,
                     visualDensity: VisualDensity.compact,
@@ -1504,7 +1540,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                   padding: compactBtnPadding,
                   visualDensity: VisualDensity.compact,
                   child: Text(
-                    snapshot.busyAction == 'testing' ? 'Testing...' : 'Test',
+                    snapshot.busyAction == 'testing'
+                        ? context.l10n.ytEnginesTesting
+                        : context.l10n.ytEnginesTest,
                   ),
                 ),
               ],
@@ -1549,9 +1587,9 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           latest.isNotEmpty) {
         label = '$installed → $latest';
       } else if (latest != null && latest.isNotEmpty) {
-        label = 'Latest: $latest';
+        label = context.l10n.ytEnginesLatestColon(latest);
       } else {
-        label = 'Update available';
+        label = context.l10n.settingsUpdateAvailable;
       }
     } else if (hasUpdateResult) {
       bgColor = green.withValues(alpha: 0.16);
@@ -1563,9 +1601,11 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
           latest != null &&
           latest.isNotEmpty &&
           installed != latest) {
-        label = '$installed (latest: $latest)';
+        label = context.l10n.ytEnginesInstalledWithLatest(installed, latest);
       } else {
-        label = '${installed?.isNotEmpty == true ? installed : latest} • Up to date';
+        label = context.l10n.ytEnginesUpToDateBullet(
+          '${installed?.isNotEmpty == true ? installed : latest}',
+        );
       }
     } else {
       bgColor = colors.surfaceSubtle;
@@ -1660,10 +1700,11 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
                       ),
                       _buildPill(
                         label: runtime.isBusy
-                            ? 'Working...'
+                            ? context.l10n.ytEnginesWorking
                             : runtime.installed
-                                ? (runtime.version ?? 'Installed')
-                                : 'Missing',
+                                ? (runtime.version ??
+                                    context.l10n.marketplaceFilterInstalled)
+                                : context.l10n.ytEnginesMissing,
                         color: runtime.isBusy
                             ? Theme.of(context).colorScheme.primary
                             : statusColor,
@@ -1694,7 +1735,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
             if (runtime.path != null && runtime.path!.isNotEmpty) ...[
               const SizedBox(width: 8),
               GenericIconButton(
-                tooltip: 'Copy path (${runtime.path})',
+                tooltip: context.l10n.ytEnginesCopyPathTooltip(runtime.path!),
                 onPressed: () => _copyPath(runtime.path!),
                 icon: Icon(
                   Icons.copy_rounded,
@@ -1708,7 +1749,11 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
               onPressed: runtime.isBusy ? null : onRepair,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               visualDensity: VisualDensity.compact,
-              child: Text(runtime.installed ? 'Repair' : 'Install'),
+              child: Text(
+                runtime.installed
+                    ? context.l10n.ytEnginesRepair
+                    : context.l10n.marketplaceInstall,
+              ),
             ),
           ],
         ),
@@ -1734,7 +1779,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         title: Text(
-          'Unavailable on this platform (${engines.length})',
+          context.l10n.ytEnginesUnavailableSectionCount(engines.length),
           style: TextStyle(
             color: colors.textSecondary,
             fontSize: 13,
@@ -1754,7 +1799,7 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
               style: TextStyle(color: colors.textSecondary, fontSize: 13),
             ),
             subtitle: Text(
-              snapshot.unsupportedReason ?? 'Not supported on this platform.',
+              snapshot.unsupportedReason ?? context.l10n.ytEnginesNotSupported,
               style: TextStyle(color: colors.textMuted, fontSize: 12),
             ),
           );
@@ -1826,12 +1871,13 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
     );
   }
 
-  String _formatSource(String source) {
+  String _formatSource(BuildContext context, String source) {
+    final l10n = context.l10n;
     return switch (source.toLowerCase()) {
       'github' => 'GitHub',
-      'manual' => 'Manual',
-      'bundled' => 'Bundled',
-      'managed' => 'Managed',
+      'manual' => l10n.ytEnginesSourceManual,
+      'bundled' => l10n.ytEnginesSourceBundled,
+      'managed' => l10n.ytEnginesSourceManaged,
       _ => source,
     };
   }
@@ -1841,43 +1887,70 @@ class _YouTubeEnginesViewState extends State<YouTubeEnginesView> {
     YouTubeEngineSnapshot snapshot,
   ) {
     final colors = context.colors;
+    final l10n = context.l10n;
     final primary = Theme.of(context).colorScheme.primary;
     final green = colors.isDark ? Colors.greenAccent : Colors.green.shade700;
     final amber = colors.isDark ? Colors.amber : Colors.amber[800]!;
     final red = colors.isDark ? Colors.redAccent : Colors.red.shade700;
 
     if (snapshot.busyAction == 'installing') {
-      return (label: 'Installing...', color: primary);
+      return (label: l10n.marketplaceInstalling, color: primary);
     }
     if (snapshot.busyAction == 'updating' || snapshot.busyAction == 'manual') {
-      return (label: 'Updating...', color: primary);
+      return (label: l10n.marketplaceUpdating, color: primary);
     }
     if (snapshot.busyAction == 'checking') {
-      return (label: 'Checking...', color: primary);
+      return (label: l10n.ytEnginesChecking, color: primary);
     }
     if (snapshot.hasUpdate) {
-      return (label: 'Update Available', color: amber);
+      return (label: l10n.ytEnginesStatusUpdateAvailable, color: amber);
     }
 
     return switch (snapshot.status) {
-      YouTubeEngineHealthStatus.running => (label: 'Running', color: green),
-      YouTubeEngineHealthStatus.ready => (label: 'Ready', color: green),
-      YouTubeEngineHealthStatus.installedIdle =>
-        (label: 'Installed', color: green),
-      YouTubeEngineHealthStatus.missing => (label: 'Missing', color: red),
-      YouTubeEngineHealthStatus.missingRuntime =>
-        (label: 'Runtime Missing', color: amber),
-      YouTubeEngineHealthStatus.error => (label: 'Error', color: red),
-      YouTubeEngineHealthStatus.installing =>
-        (label: 'Installing...', color: primary),
-      YouTubeEngineHealthStatus.updating =>
-        (label: 'Updating...', color: primary),
-      YouTubeEngineHealthStatus.checking =>
-        (label: 'Checking...', color: primary),
-      YouTubeEngineHealthStatus.unsupported =>
-        (label: 'Unavailable', color: colors.textMuted),
-      YouTubeEngineHealthStatus.unknown =>
-        (label: 'Checking...', color: colors.textMuted),
+      YouTubeEngineHealthStatus.running => (
+        label: l10n.ytEnginesStatusRunning,
+        color: green,
+      ),
+      YouTubeEngineHealthStatus.ready => (
+        label: l10n.ytEnginesStatusReady,
+        color: green,
+      ),
+      YouTubeEngineHealthStatus.installedIdle => (
+        label: l10n.marketplaceFilterInstalled,
+        color: green,
+      ),
+      YouTubeEngineHealthStatus.missing => (
+        label: l10n.ytEnginesMissing,
+        color: red,
+      ),
+      YouTubeEngineHealthStatus.missingRuntime => (
+        label: l10n.ytEnginesStatusRuntimeMissing,
+        color: amber,
+      ),
+      YouTubeEngineHealthStatus.error => (
+        label: l10n.ytEnginesStatusError,
+        color: red,
+      ),
+      YouTubeEngineHealthStatus.installing => (
+        label: l10n.marketplaceInstalling,
+        color: primary,
+      ),
+      YouTubeEngineHealthStatus.updating => (
+        label: l10n.marketplaceUpdating,
+        color: primary,
+      ),
+      YouTubeEngineHealthStatus.checking => (
+        label: l10n.ytEnginesChecking,
+        color: primary,
+      ),
+      YouTubeEngineHealthStatus.unsupported => (
+        label: l10n.ytEnginesStatusUnavailable,
+        color: colors.textMuted,
+      ),
+      YouTubeEngineHealthStatus.unknown => (
+        label: l10n.ytEnginesChecking,
+        color: colors.textMuted,
+      ),
     };
   }
 }

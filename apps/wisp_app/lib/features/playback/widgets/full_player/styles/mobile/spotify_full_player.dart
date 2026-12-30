@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
@@ -206,7 +207,7 @@ class _SpotifyMobileFullScreenPlayerState
         final contextType = player.playbackContext?.type;
         final contextName = player.playbackContext?.name;
 
-        String firstLine = 'playing from';
+        String firstLine = context.l10n.playerPlayingFrom.toLowerCase();
         String secondLine = '';
 
         if (contextType != null &&
@@ -222,17 +223,19 @@ class _SpotifyMobileFullScreenPlayerState
         if (connect.phase == ConnectPhase.pairing) {
           firstLine = 'Handoff | Pairing';
           if (connect.pendingPairRequest != null) {
-            secondLine = 'Incoming pairing request';
+            secondLine = context.l10n.playerIncomingPairing;
           } else {
-            secondLine = 'Waiting for device...';
+            secondLine = context.l10n.playerWaitingForDevice;
           }
         } else if (connect.isLinked) {
           if (connect.isHost) {
             firstLine = 'Handoff | Listening on';
-            secondLine = _resolveHandoffPeerName(connect) ?? 'Linked device';
+            secondLine = _resolveHandoffPeerName(connect) ??
+          context.l10n.playerLinkedDevice;
           } else if (connect.isTarget) {
             firstLine = 'Handoff | Controlling from';
-            secondLine = _resolveHandoffPeerName(connect) ?? 'Host device';
+            secondLine = _resolveHandoffPeerName(connect) ??
+          context.l10n.playerHostDevice;
           }
         }
 
@@ -545,7 +548,7 @@ class _SpotifyMobileFullScreenPlayerState
     Color likeColor,
     bool useCoverArt,
   ) {
-    final title = currentTrack?.title ?? 'No track playing';
+    final title = currentTrack?.title ?? context.l10n.playerNoTrackPlaying;
     final List<GenericSimpleArtist> artists =
         currentTrack?.artists ?? const <GenericSimpleArtist>[];
     final GenericSimpleAlbum? album = currentTrack?.album;
@@ -627,7 +630,7 @@ class _SpotifyMobileFullScreenPlayerState
                       artists: artists,
                       album: album,
                       enabled: !(currentTrack?.isNarration ?? false),
-                      emptyText: 'No Artist',
+                      emptyText: context.l10n.playerNoArtist,
                       style: TextStyle(color: Colors.grey[400], fontSize: 16),
                     ),
                   ),
@@ -994,7 +997,9 @@ class _SpotifyMobileFullScreenPlayerState
                   ? Colors.grey[600]
                   : (state.shuffleEnabled ? bgColor : Colors.grey[300]),
               padding: const EdgeInsets.all(8),
-              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : null,
+              tooltip: state.isDJMode
+                  ? context.l10n.artistUnavailableInDj
+                  : null,
               onPressed: state.isDJMode
                   ? null
                   : () {
@@ -1019,7 +1024,9 @@ class _SpotifyMobileFullScreenPlayerState
             // Next
             GenericIconButton(
               style: AppStyle.Spotify,
-              tooltip: state.isNarration ? 'Skip speech' : null,
+              tooltip: state.isNarration
+                  ? context.l10n.playerSkipSpeech
+                  : null,
               icon: const Icon(Icons.skip_next),
               iconSize: 36,
               color: Colors.white,
@@ -1050,7 +1057,9 @@ class _SpotifyMobileFullScreenPlayerState
                         ? bgColor
                         : Colors.grey[300]),
               padding: const EdgeInsets.all(8),
-              tooltip: state.isDJMode ? 'Unavailable in DJ mode' : null,
+              tooltip: state.isDJMode
+                  ? context.l10n.artistUnavailableInDj
+                  : null,
               onPressed: state.isDJMode
                   ? null
                   : () {
@@ -2106,10 +2115,10 @@ class _SpotifyPreviewPositionGateState
               padding: const EdgeInsets.only(bottom: 8.0),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Lyrics Preview',
-                      style: TextStyle(
+                      context.l10n.playerLyricsPreview,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -2118,7 +2127,7 @@ class _SpotifyPreviewPositionGateState
                   ),
                   GenericIconButton(
                     style: AppStyle.Spotify,
-                    tooltip: 'Open lyrics',
+                    tooltip: context.l10n.playerOpenLyrics,
                     onPressed: lyrics == null ||
                             context
                                     .read<global_audio_player.WispAudioHandler>()

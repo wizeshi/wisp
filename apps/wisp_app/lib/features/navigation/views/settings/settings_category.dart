@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 /// Shared category taxonomy for desktop and mobile Settings.
 enum SettingsCategory {
@@ -15,33 +16,33 @@ enum SettingsCategory {
   /// Route slug used in `/settings/section/:section` and `?section=`.
   String get slug => name;
 
-  /// Display title shown in navigation rails, hubs, and headers.
-  String get title => switch (this) {
-    SettingsCategory.accounts => 'Accounts',
-    SettingsCategory.appearance => 'Appearance',
-    SettingsCategory.playback => 'Playback',
-    SettingsCategory.connections => 'Connections',
-    SettingsCategory.storage => 'Storage & Downloads',
-    SettingsCategory.developer => 'Developer',
-    SettingsCategory.about => 'About',
+  /// Localized display title shown in navigation rails, hubs, and headers.
+  String localizedTitle(AppLocalizations l10n) => switch (this) {
+    SettingsCategory.accounts => l10n.settingsCatAccounts,
+    SettingsCategory.appearance => l10n.settingsCatAppearance,
+    SettingsCategory.playback => l10n.settingsCatPlayback,
+    SettingsCategory.connections => l10n.settingsCatConnections,
+    SettingsCategory.storage => l10n.settingsCatStorage,
+    SettingsCategory.developer => l10n.settingsCatDeveloper,
+    SettingsCategory.about => l10n.settingsCatAbout,
   };
 
-  /// Concise description shown under desktop category headers.
-  String get subtitle => switch (this) {
-    SettingsCategory.accounts =>
-      'Manage connected services and library permissions',
-    SettingsCategory.appearance =>
-      'Customize style, theme, scaling, and visual effects',
-    SettingsCategory.playback =>
-      'Audio quality, playback behavior, and YouTube engines',
-    SettingsCategory.connections =>
-      'LAN handoff and Discord listening activity',
-    SettingsCategory.storage =>
-      'Audio cache, downloads, limits, and trashed playlists',
-    SettingsCategory.developer =>
-      'Debug options and advanced cartridge utilities',
-    SettingsCategory.about => 'Version, updates, and project information',
+  /// Display title resolved from the active [AppLocaleService] locale.
+  String get title => localizedTitle(AppLocaleService.instance.l10n);
+
+  /// Localized concise description shown under desktop category headers.
+  String localizedSubtitle(AppLocalizations l10n) => switch (this) {
+    SettingsCategory.accounts => l10n.settingsCatAccountsSub,
+    SettingsCategory.appearance => l10n.settingsAppearanceSubtitle,
+    SettingsCategory.playback => l10n.settingsCatPlaybackSub,
+    SettingsCategory.connections => l10n.settingsCatConnectionsSub,
+    SettingsCategory.storage => l10n.settingsCatStorageSub,
+    SettingsCategory.developer => l10n.settingsCatDeveloperSub,
+    SettingsCategory.about => l10n.settingsCatAboutSub,
   };
+
+  /// Concise description resolved from the active [AppLocaleService] locale.
+  String get subtitle => localizedSubtitle(AppLocaleService.instance.l10n);
 
   /// Icon representing this category in navigation hubs and rails.
   IconData get icon => switch (this) {

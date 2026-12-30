@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -110,7 +111,7 @@ class AlbumCard extends StatelessWidget {
         source: ArtworkSource.fromUrl(album.thumbnailUrl),
         size: ArtworkSize.large,
         fallbackIcon: Icons.album,
-        semanticLabel: 'Artwork for ${album.title}',
+        semanticLabel: context.l10n.commonArtworkFor(album.title),
       ),
       isPlayingSelector: (context) => context.watchIsPlayingAlbum(
         albumId: album.id,

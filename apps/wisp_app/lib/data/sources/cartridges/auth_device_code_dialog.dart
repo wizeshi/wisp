@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wisp/core/network/app_http_client.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
@@ -186,7 +187,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
       await Future<void>.delayed(_pollInterval);
       if (_disposed || !mounted) return;
       if (DateTime.now().isAfter(deadline)) {
-        _setTerminal('The authorization code expired. Close and try again.');
+        _setTerminal(context.l10n.authCodeExpired);
         return;
       }
 
@@ -247,7 +248,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             return;
           }
           logger.e('[AuthDeviceCodeDialog] HTTP 200 missing access_token: ${res.body}');
-          _setTerminal('Authorization response was missing an access token.');
+          _setTerminal(context.l10n.authMissingAccessToken);
           return;
         }
 
@@ -281,14 +282,14 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
               '[AuthDeviceCodeDialog] Authorization failed '
               '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']})',
             );
-            _setTerminal('The authorization code expired. Close and try again.');
+            _setTerminal(context.l10n.authCodeExpired);
             return;
           case 'access_denied':
             logger.w(
               '[AuthDeviceCodeDialog] Authorization failed '
               '(HTTP ${res.statusCode}, error=$errCode, desc=${json['error_description']})',
             );
-            _setTerminal('Authorization was denied in the browser.');
+            _setTerminal(context.l10n.authAccessDenied);
             return;
           default:
             if (res.statusCode == 408 || res.statusCode == 429 || res.statusCode >= 500) {
@@ -304,7 +305,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             );
             _setTerminal(
               json['error_description']?.toString() ??
-                  'Authorization failed (HTTP ${res.statusCode}).',
+                  context.l10n.authFailedHttp(res.statusCode),
             );
             return;
         }
@@ -361,8 +362,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.description ??
-                    'Open the verification link in your browser and confirm the code below to link your account.',
+                widget.description ?? context.l10n.authDeviceCodeInstructions,
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 16),
@@ -390,7 +390,9 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
                     ),
                     GenericTextButton(
                       onPressed: _copyCode,
-                      child: Text(_copied ? 'Copied' : 'Copy'),
+                      child: Text(
+                        _copied ? context.l10n.authCopied : context.l10n.authCopy,
+                      ),
                     ),
                   ],
                 ),
@@ -403,7 +405,7 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
               const SizedBox(height: 16),
               if (_terminalError)
                 Text(
-                  _statusMessage ?? 'Authorization failed.',
+                  _statusMessage ?? context.l10n.authFailed,
                   style: TextStyle(color: colorScheme.error, fontSize: 13),
                 )
               else
@@ -420,7 +422,9 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Waiting for approval... (${_formatCountdown(_remainingSecs)})',
+                        context.l10n.authWaitingApproval(
+                          _formatCountdown(_remainingSecs),
+                        ),
                         style: TextStyle(color: colors.textSecondary, fontSize: 13),
                       ),
                     ),
@@ -433,12 +437,15 @@ class _AuthDeviceCodeDialogState extends State<AuthDeviceCodeDialog> {
       actions: [
         GenericTextButton(
           onPressed: () => Navigator.of(context).pop(null),
-          child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
+          child: Text(
+            context.l10n.commonCancel,
+            style: TextStyle(color: colors.textSecondary),
+          ),
         ),
         if (!_terminalError)
           GenericElevatedButton(
             onPressed: _openBrowser,
-            child: const Text('Open Browser'),
+            child: Text(context.l10n.authOpenBrowser),
           ),
       ],
     );

@@ -11,6 +11,7 @@ import 'package:wisp_installer/installation/models/preflight_state.dart';
 import 'package:wisp_installer/installation/services/preflight_service.dart';
 import 'package:wisp_installer/installation/services/cartridge_catalog_service.dart';
 import 'package:wisp_installer/installation/services/windows_integration_service.dart';
+import 'package:wisp_installer/l10n/l10n.dart';
 import 'package:wisp_installer/utils/logger.dart';
 import 'package:wisp_installer/utils/theme.dart';
 import 'package:wisp_installer/views/component_select.dart';
@@ -250,77 +251,79 @@ class _AppShellState extends State<AppShell> with WindowListener {
     return 'Desktop';
   }
 
-  List<SidebarStepInfo> get _sidebarSteps {
+  List<SidebarStepInfo> _sidebarSteps(AppLocalizations l10n) {
     if (_mode == InstallerMode.uninstall) {
-      return const [
+      return [
         SidebarStepInfo(
           id: 'welcome',
-          title: 'Welcome',
-          subtitle: 'Choose action',
+          title: l10n.shellStepWelcome,
+          subtitle: l10n.shellStepChooseAction,
         ),
         SidebarStepInfo(
           id: 'uninstallOptions',
-          title: 'Uninstall',
-          subtitle: 'Review & options',
+          title: l10n.shellStepUninstall,
+          subtitle: l10n.shellStepReviewOptions,
         ),
         SidebarStepInfo(
           id: 'installing',
-          title: 'Removing',
-          subtitle: 'Cleaning up files',
+          title: l10n.shellStepRemoving,
+          subtitle: l10n.shellStepCleaningUp,
         ),
         SidebarStepInfo(
           id: 'complete',
-          title: 'Complete',
-          subtitle: 'Summary',
+          title: l10n.shellStepComplete,
+          subtitle: l10n.shellStepSummary,
         ),
       ];
     }
 
     if (_mode == InstallerMode.express || _mode == InstallerMode.update) {
       return [
-        const SidebarStepInfo(
+        SidebarStepInfo(
           id: 'welcome',
-          title: 'Welcome',
-          subtitle: 'Setup mode',
+          title: l10n.shellStepWelcome,
+          subtitle: l10n.shellStepSetupMode,
         ),
         SidebarStepInfo(
           id: 'installing',
-          title: _mode == InstallerMode.update ? 'Updating' : 'Installing',
-          subtitle: 'Core, engines & cartridges',
+          title: _mode == InstallerMode.update
+              ? l10n.shellStepUpdating
+              : l10n.shellStepInstalling,
+          subtitle: l10n.shellStepCoreEngines,
         ),
-        const SidebarStepInfo(
+        SidebarStepInfo(
           id: 'complete',
-          title: 'Ready',
-          subtitle: 'Launch wisp',
+          title: l10n.shellStepReady,
+          subtitle: l10n.shellStepLaunchWisp,
         ),
       ];
     }
 
-    return const [
+    return [
       SidebarStepInfo(
         id: 'welcome',
-        title: 'Welcome',
-        subtitle: 'Setup mode',
+        title: l10n.shellStepWelcome,
+        subtitle: l10n.shellStepSetupMode,
       ),
       SidebarStepInfo(
         id: 'components',
-        title: 'Components',
-        subtitle: 'Options & engines',
+        title: l10n.shellStepComponents,
+        subtitle: l10n.shellStepOptionsEngines,
       ),
       SidebarStepInfo(
         id: 'cartridges',
-        title: 'Cartridges',
-        subtitle: 'Extensions',
+        title: l10n.shellStepCartridges,
+        subtitle: l10n.shellStepExtensions,
       ),
       SidebarStepInfo(
         id: 'installing',
-        title: 'Installing',
-        subtitle: 'Applying changes',
+        title: l10n.shellStepInstalling,
+        subtitle: l10n.shellStepApplyingChanges,
       ),
       SidebarStepInfo(
         id: 'complete',
-        title: 'Ready',
-        subtitle: 'Launch wisp',
+        title: l10n.shellStepReady,
+        subtitle: l10n.shellStepLaunchWisp,
       ),
     ];
   }
@@ -528,21 +531,19 @@ class _AppShellState extends State<AppShell> with WindowListener {
       final shouldExit = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Cancel setup?'),
-          content: const Text(
-            'Setup is currently in progress. Closing now may leave the installation incomplete.',
-          ),
+          title: Text(ctx.l10n.shellCancelSetupTitle),
+          content: Text(ctx.l10n.shellCancelSetupBody),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep running'),
+              child: Text(ctx.l10n.shellKeepRunning),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: ctx.installerColors.danger,
               ),
-              child: const Text('Stop & Exit'),
+              child: Text(ctx.l10n.shellStopAndExit),
             ),
           ],
         ),
@@ -721,25 +722,25 @@ class _AppShellState extends State<AppShell> with WindowListener {
           leading: OutlinedButton.icon(
             onPressed: _goBack,
             icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: const Text('Back'),
+            label: Text(context.l10n.commonBack),
           ),
           trailing: FilledButton.icon(
             onPressed: () =>
                 setState(() => _currentStep = WizardStep.cartridges),
             icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-            label: const Text('Next: Cartridges'),
+            label: Text(context.l10n.shellNextCartridges),
           ),
         );
       case WizardStep.cartridges:
         final installLabel = selectedCartridgeCount > 0
-            ? 'Install ($selectedCartridgeCount cartridges)'
-            : 'Install without cartridges';
+            ? context.l10n.shellInstallWithCartridges(selectedCartridgeCount)
+            : context.l10n.shellInstallWithoutCartridges;
         return _BottomActionBar(
           colors: colors,
           leading: OutlinedButton.icon(
             onPressed: _goBack,
             icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: const Text('Back'),
+            label: Text(context.l10n.commonBack),
           ),
           trailing: FilledButton.icon(
             onPressed: _startCustomInstall,
@@ -753,7 +754,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
           leading: OutlinedButton.icon(
             onPressed: _goBack,
             icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: const Text('Back'),
+            label: Text(context.l10n.commonBack),
           ),
           trailing: FilledButton.icon(
             onPressed: _startUninstall,
@@ -762,7 +763,7 @@ class _AppShellState extends State<AppShell> with WindowListener {
               foregroundColor: Colors.white,
             ),
             icon: const Icon(Icons.delete_outline_rounded, size: 17),
-            label: const Text('Uninstall wisp'),
+            label: Text(context.l10n.shellUninstallWisp),
           ),
         );
     }
@@ -770,20 +771,23 @@ class _AppShellState extends State<AppShell> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final bottomBar = _buildBottomBar();
 
     return Scaffold(
       body: Column(
         children: [
           InstallerTitleBar(
-            subtitle: _mode == InstallerMode.uninstall ? 'Uninstall' : null,
+            subtitle: _mode == InstallerMode.uninstall
+                ? l10n.shellStepUninstall
+                : null,
             onCloseRequested: _handleCloseRequested,
           ),
           Expanded(
             child: Row(
               children: [
                 StepSidebar(
-                  steps: _sidebarSteps,
+                  steps: _sidebarSteps(l10n),
                   currentStepId: _currentStep.name,
                   platformLabel: _detectedPlatform,
                   isElevated: _preflight?.isElevated ?? false,

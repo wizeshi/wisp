@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
@@ -88,7 +89,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Failed to load cartridges: $e';
+        _errorMessage = context.l10n.marketplaceLoadError('$e');
         _isLoading = false;
       });
     }
@@ -97,7 +98,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
   Future<void> _installOrUpdate(CartridgePackage pkg) async {
     if (!pkg.isCompatible) {
       context.showErrorAlert(
-        '${pkg.name} requires wisp v${pkg.minAppVersion ?? "newer"}.',
+        context.l10n.marketplaceRequiresVersion(
+          pkg.name,
+          pkg.minAppVersion ?? 'newer',
+        ),
       );
       return;
     }
@@ -140,34 +144,42 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       setState(() => _busyCartridgeKeys.remove(pkg.catalogKey));
 
       if (success) {
-        context.showSuccessAlert('${pkg.name} installed successfully!');
+        context.showSuccessAlert(
+          context.l10n.marketplaceInstalledSuccess(pkg.name),
+        );
         _loadCatalog();
       } else {
-        context.showErrorAlert('Failed to install ${pkg.name}');
+        context.showErrorAlert(context.l10n.marketplaceInstallFailed(pkg.name));
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _busyCartridgeKeys.remove(pkg.catalogKey));
-      context.showErrorAlert('Failed to install ${pkg.name}: $e');
+      context.showErrorAlert(
+        context.l10n.marketplaceInstallFailedError(pkg.name, '$e'),
+      );
     }
   }
 
   Future<void> _showInstallBlockersDialog(CartridgeInstallPlan plan) async {
     final colors = context.colors;
+    final l10n = context.l10n;
     final issues = <String>[
       for (final dep in plan.missingDependencies)
-        '• Missing dependency: ${dep.id}${dep.repo != null ? " (from ${dep.repo})" : ""}',
+        l10n.marketplaceMissingDep(
+          dep.id,
+          dep.repo != null ? l10n.marketplaceFromRepoSuffix(dep.repo!) : '',
+        ),
       for (final inc in plan.incompatiblePackages)
         inc.minAppVersion != null && !inc.isCompatible
-            ? '• ${inc.name} requires wisp v${inc.minAppVersion}'
-            : '• ${inc.name} v${inc.version} does not meet the required minimum version',
+            ? l10n.marketplaceIncompatibleBullet(inc.name, inc.minAppVersion!)
+            : l10n.marketplaceMinVersionNotMet(inc.name, inc.version),
     ];
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.colors.surfaceElevated,
-        title: Text('Cannot Install ${plan.target.name}'),
+        title: Text(ctx.l10n.marketplaceCannotInstallTitle(plan.target.name)),
         content: Text(
           issues.join('\n'),
           style: TextStyle(color: colors.textSecondary, fontSize: 13),
@@ -175,7 +187,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
         actions: [
           GenericTextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
+            child: Text(ctx.l10n.commonClose),
           ),
         ],
       ),
@@ -274,20 +286,25 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     if (!mounted) return;
     if (count == updates.length) {
       context.showSuccessAlert(
-        'Updated $count of ${updates.length} cartridges.',
+        context.l10n.marketplaceUpdatedCount(count, updates.length),
       );
     } else if (count > 0) {
-      final suffix = skipped > 0 ? ' ($skipped skipped)' : '';
       context.showWarningAlert(
-        'Updated $count of ${updates.length} cartridges$suffix.',
+        skipped > 0
+            ? context.l10n.marketplaceUpdatedCountSkipped(
+                count,
+                updates.length,
+                skipped,
+              )
+            : context.l10n.marketplaceUpdatedCount(count, updates.length),
       );
     } else if (skipped == updates.length) {
       context.showWarningAlert(
-        'No cartridges updated ($skipped skipped).',
+        context.l10n.marketplaceNoneUpdatedSkipped(skipped),
       );
     } else {
       context.showErrorAlert(
-        'Failed to update cartridges (0 of ${updates.length} updated).',
+        context.l10n.marketplaceUpdateAllFailed(updates.length),
       );
     }
     _loadCatalog();
@@ -311,22 +328,25 @@ class _MarketplaceViewState extends State<MarketplaceView> {
         return AlertDialog(
           backgroundColor: dialogColors.surfaceElevated,
           title: Text(
-            'Uninstall ${pkg.name}?',
+            ctx.l10n.marketplaceUninstallTitle(pkg.name),
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: Text(
             activeDependents.isNotEmpty
-                ? 'Warning: The following active cartridges depend on ${pkg.name} and will stop functioning:\n\n'
-                      '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
-                      'Are you sure you want to remove ${pkg.name}?'
-                : 'Are you sure you want to remove ${pkg.name}?',
+                ? ctx.l10n.marketplaceUninstallDepsBody(
+                    pkg.name,
+                    activeDependents
+                        .map((d) => '• ${d.name} (${d.type})')
+                        .join('\n'),
+                  )
+                : ctx.l10n.marketplaceUninstallConfirmBody(pkg.name),
             style: TextStyle(color: dialogColors.textSecondary),
           ),
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(
-                'Cancel',
+                ctx.l10n.commonCancel,
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
             ),
@@ -334,7 +354,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
               backgroundColor: Colors.red[700],
               foregroundColor: Colors.white,
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Uninstall'),
+              child: Text(ctx.l10n.marketplaceUninstall),
             ),
           ],
         );
@@ -349,10 +369,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     setState(() => _busyCartridgeKeys.remove(pkg.catalogKey));
 
     if (success) {
-      context.showSuccessAlert('${pkg.name} uninstalled.');
+      context.showSuccessAlert(context.l10n.marketplaceUninstalled(pkg.name));
       _loadCatalog();
     } else {
-      context.showErrorAlert('Failed to uninstall ${pkg.name}');
+      context.showErrorAlert(context.l10n.marketplaceUninstallFailed(pkg.name));
     }
   }
 
@@ -430,24 +450,24 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       backgroundColor: colors.canvas,
       appBar: AppBar(
         title: Text(
-          'Marketplace',
+          context.l10n.marketplaceTitle,
           style: isMobile ? const TextStyle(fontSize: 18) : null,
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
           GenericIconButton(
-            tooltip: 'Manage Repositories',
+            tooltip: context.l10n.marketplaceManageRepos,
             icon: const Icon(Icons.dns_outlined),
             onPressed: _openRepositoriesManager,
           ),
           GenericIconButton(
-            tooltip: 'Cartridge Priority Order',
+            tooltip: context.l10n.marketplacePriorityOrder,
             icon: const Icon(Icons.low_priority),
             onPressed: () => _showPriorityOrderDialog(context),
           ),
           GenericIconButton(
-            tooltip: 'Refresh catalog',
+            tooltip: context.l10n.marketplaceRefreshCatalog,
             icon: const Icon(Icons.refresh),
             onPressed: _isLoading ? null : () => _loadCatalog(forceRefresh: true),
           ),
@@ -468,12 +488,12 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                     controller: _searchController,
                     style: TextStyle(color: colors.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
-                      hintText: 'Search cartridges...',
+                      hintText: context.l10n.marketplaceSearchHint,
                       hintStyle: TextStyle(color: colors.textMuted),
                       prefixIcon: Icon(Icons.search, color: colors.textSecondary),
                       suffixIcon: _searchQuery.isNotEmpty
                           ? GenericIconButton(
-                              tooltip: 'Clear search',
+                              tooltip: context.l10n.navClearSearch,
                               icon: Icon(
                                 Icons.close,
                                 color: colors.textMuted,
@@ -513,9 +533,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                           fontSize: 13,
                         ),
                         items: [
-                          const DropdownMenuItem(
+                          DropdownMenuItem(
                             value: 'all',
-                            child: Text('All Repos'),
+                            child: Text(context.l10n.marketplaceAllRepos),
                           ),
                           for (final repo in configuredRepos)
                             DropdownMenuItem(
@@ -558,9 +578,24 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                                 filter.startsWith('Updates'));
                         final isUpdateTab = filter.startsWith('Updates');
                         final chipColor = isUpdateTab ? amberAccent : primaryColor;
+                        final l10n = context.l10n;
+                        final filterLabel = isUpdateTab
+                            ? l10n.marketplaceFilterUpdates(updateCount)
+                            : switch (filter) {
+                                'All' => l10n.marketplaceFilterAll,
+                                'Metadata' => l10n.marketplaceFilterMetadata,
+                                'Audio' => l10n.marketplaceFilterAudio,
+                                'Lyrics' => l10n.marketplaceFilterLyrics,
+                                'Auth' => l10n.marketplaceFilterAuth,
+                                'Scrobbling' =>
+                                  l10n.marketplaceFilterScrobbling,
+                                'Handoff' => l10n.marketplaceFilterHandoff,
+                                'Installed' => l10n.marketplaceFilterInstalled,
+                                _ => filter,
+                              };
 
                         return ChoiceChip(
-                          label: Text(filter),
+                          label: Text(filterLabel),
                           selected: isSelected,
                           selectedColor: chipColor.withValues(alpha: 0.22),
                           labelStyle: TextStyle(
@@ -607,7 +642,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                         GenericFilledButton.icon(
                           onPressed: () => _loadCatalog(forceRefresh: true),
                           icon: const Icon(Icons.refresh),
-                          label: const Text('Try Again'),
+                          label: Text(context.l10n.marketplaceTryAgain),
                         ),
                       ],
                     ),
@@ -625,8 +660,8 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                       Center(
                         child: Text(
                           _selectedFilter.startsWith('Updates')
-                              ? 'All installed cartridges are up to date.'
-                              : 'No cartridges found.',
+                              ? context.l10n.marketplaceAllUpToDate
+                              : context.l10n.marketplaceNoCartridges,
                           style: TextStyle(color: colors.textMuted),
                         ),
                       ),
@@ -702,7 +737,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Cartridges run JavaScript code inside wisp. Only install cartridges and add repositories from authors you trust.',
+              context.l10n.marketplaceTrustBanner,
               style: TextStyle(
                 fontSize: 12,
                 color: colors.textSecondary,
@@ -734,7 +769,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Could not load ${repoErrors.length} ${repoErrors.length == 1 ? "repository" : "repositories"}: ${repoErrors.values.first}',
+              context.l10n.marketplaceRepoLoadError(
+                repoErrors.length,
+                repoErrors.values.first,
+              ),
               style: TextStyle(fontSize: 12, color: colors.textPrimary),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -742,7 +780,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           ),
           GenericTextButton(
             onPressed: _openRepositoriesManager,
-            child: const Text('Manage'),
+            child: Text(context.l10n.marketplaceManage),
           ),
         ],
       ),
@@ -773,7 +811,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '$updateCount ${updateCount == 1 ? "cartridge update" : "cartridge updates"} available',
+                context.l10n.marketplaceUpdatesAvailableBanner(updateCount),
                 style: TextStyle(
                   color: amberAccent,
                   fontWeight: FontWeight.bold,
@@ -782,7 +820,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
               ),
               const SizedBox(height: 2),
               Text(
-                'Install updates to get the latest sources and fixes.',
+                context.l10n.marketplaceUpdatesAvailableSubtitle,
                 style: TextStyle(
                   color: colors.isDark ? Colors.amber[200] : Colors.amber[900],
                   fontSize: 11,
@@ -803,9 +841,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       icon: _isUpdatingAll
           ? const WispSpinner(size: 14, strokeWidth: 2, color: Colors.black)
           : const Icon(Icons.download, size: 16),
-      label: const Text(
-        'Update All',
-        style: TextStyle(fontWeight: FontWeight.bold),
+      label: Text(
+        context.l10n.marketplaceUpdateAll,
+        style: const TextStyle(fontWeight: FontWeight.bold),
       ),
     );
 
@@ -862,20 +900,23 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             return AlertDialog(
               backgroundColor: dialogColors.surfaceElevated,
               title: Text(
-                'Disable ${pkg.name}?',
+                ctx.l10n.marketplaceDisableTitle(pkg.name),
                 style: TextStyle(color: dialogColors.textPrimary),
               ),
               content: Text(
-                'The following active cartridges depend on ${pkg.name} and will also be disabled:\n\n'
-                '${activeDependents.map((d) => '• ${d.name} (${d.type})').join('\n')}\n\n'
-                'Do you want to proceed?',
+                ctx.l10n.marketplaceDisableDepsBody(
+                  pkg.name,
+                  activeDependents
+                      .map((d) => '• ${d.name} (${d.type})')
+                      .join('\n'),
+                ),
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
               actions: [
                 GenericTextButton(
                   onPressed: () => Navigator.of(ctx).pop(false),
                   child: Text(
-                    'Cancel',
+                    ctx.l10n.commonCancel,
                     style: TextStyle(color: dialogColors.textSecondary),
                   ),
                 ),
@@ -883,7 +924,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                   backgroundColor: Colors.red[700],
                   foregroundColor: Colors.white,
                   onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('Disable All'),
+                  child: Text(ctx.l10n.marketplaceDisableAll),
                 ),
               ],
             );
@@ -1008,7 +1049,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           Icon(Icons.arrow_upward, size: 10, color: amberAccent),
           const SizedBox(width: 2),
           Text(
-            'v${pkg.version} available',
+            context.l10n.marketplaceVersionAvailable(pkg.version),
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.bold,
@@ -1030,7 +1071,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
         border: Border.all(color: Colors.blue.withValues(alpha: 0.4)),
       ),
       child: Text(
-        'repo: v${pkg.version}',
+        context.l10n.marketplaceRepoVersion(pkg.version),
         style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w600,
@@ -1063,7 +1104,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           ),
           const SizedBox(width: 3),
           Text(
-            pkg.isOfficial ? 'Official' : pkg.repoName,
+            pkg.isOfficial ? context.l10n.marketplaceOfficial : pkg.repoName,
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,
@@ -1096,14 +1137,16 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     Widget buildActionButton({required bool fullWidth}) {
       if (!pkg.isCompatible) {
         return Tooltip(
-          message: 'Requires wisp v${pkg.minAppVersion}',
+          message: context.l10n.marketplaceRequiresShort(
+            pkg.minAppVersion ?? '',
+          ),
           child: GenericFilledButton.icon(
             onPressed: null,
             backgroundColor: colors.surfaceSubtle,
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             icon: const Icon(Icons.block, size: 16),
-            label: const Text('Incompatible'),
+            label: Text(context.l10n.marketplaceIncompatible),
           ),
         );
       }
@@ -1116,7 +1159,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
           visualDensity: VisualDensity.compact,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           icon: const Icon(Icons.swap_horiz, size: 16),
-          label: const Text('Switch'),
+          label: Text(context.l10n.marketplaceSwitch),
         );
         return fullWidth ? SizedBox(width: double.infinity, child: btn) : btn;
       }
@@ -1127,7 +1170,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         icon: const Icon(Icons.download, size: 16),
-        label: const Text('Install'),
+        label: Text(context.l10n.marketplaceInstall),
       );
       return fullWidth ? SizedBox(width: double.infinity, child: btn) : btn;
     }
@@ -1174,7 +1217,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'by ${pkg.author}',
+                            context.l10n.marketplaceByAuthor(pkg.author),
                             style: TextStyle(
                               fontSize: 12,
                               color: colors.textMuted,
@@ -1212,7 +1255,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'by ${pkg.author}',
+                        context.l10n.marketplaceByAuthor(pkg.author),
                         style: TextStyle(fontSize: 12, color: colors.textMuted),
                       ),
                     ],
@@ -1233,9 +1276,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     icon: const Icon(Icons.system_update_alt, size: 16),
-                    label: const Text(
-                      'Update',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                    label: Text(
+                      context.l10n.marketplaceUpdate,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   )
                 else
@@ -1265,12 +1308,22 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             runSpacing: 6,
             children: [
               _buildBadge(pkg.type.toUpperCase(), Colors.blueGrey),
-              _buildBadge('Priority: ${pkg.priority}', Colors.deepPurple),
+              _buildBadge(
+                context.l10n.marketplacePriorityBadge(pkg.priority),
+                Colors.deepPurple,
+              ),
               if (!pkg.isCompatible && pkg.minAppVersion != null)
-                _buildBadge('Requires wisp v${pkg.minAppVersion}', Colors.red),
+                _buildBadge(
+                  context.l10n.marketplaceRequiresShort(pkg.minAppVersion!),
+                  Colors.red,
+                ),
               if (isInstalledElsewhere)
                 _buildBadge(
-                  'Installed from ${pkg.installedRepoName ?? pkg.installedRepoId ?? "another repo"}',
+                  context.l10n.marketplaceInstalledFrom(
+                    pkg.installedRepoName ??
+                        pkg.installedRepoId ??
+                        context.l10n.marketplaceAnotherRepo,
+                  ),
                   Colors.orange,
                 ),
               ...pkg.supportedSyncModes.map(
@@ -1295,7 +1348,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                   const WispSpinner(size: 18, strokeWidth: 2),
                   const SizedBox(width: 10),
                   Text(
-                    hasUpdate ? 'Updating...' : 'Installing...',
+                    hasUpdate
+                        ? context.l10n.marketplaceUpdating
+                        : context.l10n.marketplaceInstalling,
                     style: TextStyle(fontSize: 12, color: colors.textSecondary),
                   ),
                 ],
@@ -1316,15 +1371,15 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                         vertical: 10,
                       ),
                       icon: const Icon(Icons.system_update_alt, size: 16),
-                      label: const Text(
-                        'Update',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      label: Text(
+                        context.l10n.marketplaceUpdate,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   GenericIconButton(
-                    tooltip: 'Uninstall',
+                    tooltip: context.l10n.marketplaceUninstall,
                     icon: Icon(
                       Icons.delete_outline,
                       color: colors.isDark ? Colors.redAccent : Colors.red[700],
@@ -1367,7 +1422,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 onChanged: (val) => _toggleCartridgeEnabled(pkg, val, prefs),
               ),
               GenericIconButton(
-                tooltip: 'Uninstall',
+                tooltip: context.l10n.marketplaceUninstall,
                 icon: Icon(
                   Icons.delete_outline,
                   color: destructiveRed,
@@ -1388,7 +1443,9 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                isEnabled ? 'Enabled' : 'Disabled',
+                isEnabled
+                    ? context.l10n.marketplaceEnabled
+                    : context.l10n.marketplaceDisabled,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -1412,7 +1469,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 size: 18,
               ),
               label: Text(
-                'Uninstall',
+                context.l10n.marketplaceUninstall,
                 style: TextStyle(
                   color: destructiveRed,
                   fontSize: 12,
@@ -1493,8 +1550,8 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
           Expanded(
             child: Text(
               plan.replacements.isNotEmpty
-                  ? 'Switch to ${target.name}?'
-                  : 'Install ${target.name}?',
+                  ? context.l10n.marketplaceReviewSwitchTitle(target.name)
+                  : context.l10n.marketplaceReviewInstallTitle(target.name),
               style: TextStyle(color: colors.textPrimary, fontSize: 17),
             ),
           ),
@@ -1517,7 +1574,7 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
                   ),
                 ),
                 child: Text(
-                  'Cartridges execute actual JavaScript code inside wisp. Only install cartridges from authors and repositories you trust.',
+                  context.l10n.marketplaceReviewWarning,
                   style: TextStyle(
                     fontSize: 12,
                     color: colors.textPrimary,
@@ -1527,30 +1584,35 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Author: ${target.author}',
+                context.l10n.marketplaceReviewAuthor(target.author),
                 style: TextStyle(fontSize: 13, color: colors.textSecondary),
               ),
               const SizedBox(height: 3),
               Text(
-                'Repository: ${target.repoName} (${target.isOfficial ? "Official" : "Third-Party"})',
+                context.l10n.marketplaceReviewRepo(
+                  target.repoName,
+                  target.isOfficial
+                      ? context.l10n.marketplaceOfficial
+                      : context.l10n.marketplaceThirdParty,
+                ),
                 style: TextStyle(fontSize: 13, color: colors.textSecondary),
               ),
               const SizedBox(height: 3),
               Text(
-                'Version: v${target.version}',
+                context.l10n.marketplaceReviewVersion(target.version),
                 style: TextStyle(fontSize: 13, color: colors.textSecondary),
               ),
               if (target.service != null && target.service!.isNotEmpty) ...[
                 const SizedBox(height: 3),
                 Text(
-                  'Vault / Auth Service Access: ${target.service}',
+                  context.l10n.marketplaceReviewVault(target.service!),
                   style: TextStyle(fontSize: 13, color: colors.textSecondary),
                 ),
               ],
               if (deps.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Dependencies to install:',
+                  context.l10n.marketplaceReviewDeps,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -1573,7 +1635,7 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
               if (plan.externalReposToAdd.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'External dependency repositories to add:',
+                  context.l10n.marketplaceReviewExternalRepos,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -1592,7 +1654,7 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
               if (plan.replacements.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Will replace existing installed cartridge(s):',
+                  context.l10n.marketplaceReviewReplacements,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -1615,7 +1677,7 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
                   value: _trustRepo,
                   onChanged: (val) => setState(() => _trustRepo = val ?? false),
                   title: Text(
-                    'Trust repository "${target.repoName}" (don\'t prompt again for its cartridges)',
+                    context.l10n.marketplaceTrustRepoCheckbox(target.repoName),
                     style: TextStyle(fontSize: 12.5, color: colors.textPrimary),
                   ),
                   controlAffinity: ListTileControlAffinity.leading,
@@ -1632,7 +1694,7 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
             trustRepo: false,
           )),
           child: Text(
-            'Cancel',
+            context.l10n.commonCancel,
             style: TextStyle(color: colors.textSecondary),
           ),
         ),
@@ -1642,7 +1704,9 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
             trustRepo: _trustRepo,
           )),
           child: Text(
-            plan.replacements.isNotEmpty ? 'Switch & Install' : 'Install',
+            plan.replacements.isNotEmpty
+                ? context.l10n.marketplaceSwitchAndInstall
+                : context.l10n.marketplaceInstall,
             style: TextStyle(color: Theme.of(context).colorScheme.onPrimary),
           ),
         ),
@@ -1684,7 +1748,7 @@ class _RepositoriesManagerDialogState
 
     final prefs = context.read<PreferencesProvider>();
     if (prefs.cartridgeRepositories.any((r) => r.id == parsed.id)) {
-      setState(() => _inputError = 'This repository is already added.');
+      setState(() => _inputError = context.l10n.marketplaceRepoAlreadyAdded);
       return;
     }
     setState(() => _inputError = null);
@@ -1696,26 +1760,25 @@ class _RepositoriesManagerDialogState
         return AlertDialog(
           backgroundColor: dialogColors.surfaceElevated,
           title: Text(
-            'Add Third-Party Repository?',
+            ctx.l10n.marketplaceAddThirdPartyRepoTitle,
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: Text(
-            'Repository: ${parsed.shortLocation}\n\n'
-            'Cartridges installed from external repositories execute actual JavaScript code inside wisp. Only add repositories maintained by authors you trust.',
+            ctx.l10n.marketplaceAddThirdPartyRepoBody(parsed.shortLocation),
             style: TextStyle(color: dialogColors.textSecondary, fontSize: 13),
           ),
           actions: [
             GenericTextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(
-                'Cancel',
+                ctx.l10n.commonCancel,
                 style: TextStyle(color: dialogColors.textSecondary),
               ),
             ),
             GenericFilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               child: Text(
-                'Add Repository',
+                ctx.l10n.marketplaceAddRepository,
                 style: TextStyle(
                   color: Theme.of(ctx).colorScheme.onPrimary,
                 ),
@@ -1754,7 +1817,7 @@ class _RepositoriesManagerDialogState
                 children: [
                   Expanded(
                     child: Text(
-                      'Cartridge Repositories',
+                      context.l10n.marketplaceRepositoriesTitle,
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -1770,7 +1833,7 @@ class _RepositoriesManagerDialogState
               ),
               const SizedBox(height: 6),
               Text(
-                'Add a GitHub repository (owner/repo or owner/repo@branch) or an HTTPS cartridges.json index URL.',
+                context.l10n.marketplaceRepositoriesSubtitle,
                 style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
               const SizedBox(height: 12),
@@ -1782,7 +1845,7 @@ class _RepositoriesManagerDialogState
                       controller: _inputController,
                       style: TextStyle(color: colors.textPrimary, fontSize: 13),
                       decoration: InputDecoration(
-                        hintText: 'e.g. alice/wisp-cartridges or https://.../cartridges.json',
+                        hintText: context.l10n.marketplaceRepositoriesHint,
                         hintStyle: TextStyle(color: colors.textMuted, fontSize: 12),
                         errorText: _inputError,
                         filled: true,
@@ -1802,7 +1865,7 @@ class _RepositoriesManagerDialogState
                   const SizedBox(width: 8),
                   GenericFilledButton(
                     onPressed: _handleAddRepository,
-                    child: const Text('Add'),
+                    child: Text(context.l10n.marketplaceAdd),
                   ),
                 ],
               ),
@@ -1853,7 +1916,7 @@ class _RepositoriesManagerDialogState
                                     if (repo.isOfficial) ...[
                                       const SizedBox(width: 6),
                                       Text(
-                                        'Official',
+                                        ctx.l10n.marketplaceOfficial,
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
@@ -1865,7 +1928,7 @@ class _RepositoriesManagerDialogState
                                     ] else if (repo.isTrusted) ...[
                                       const SizedBox(width: 6),
                                       Text(
-                                        'Trusted',
+                                        ctx.l10n.marketplaceTrusted,
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
@@ -1903,8 +1966,8 @@ class _RepositoriesManagerDialogState
                           if (!repo.isOfficial) ...[
                             GenericIconButton(
                               tooltip: repo.isTrusted
-                                  ? 'Revoke trust'
-                                  : 'Mark as trusted',
+                                  ? ctx.l10n.marketplaceRevokeTrust
+                                  : ctx.l10n.marketplaceMarkTrusted,
                               icon: Icon(
                                 repo.isTrusted
                                     ? Icons.verified_user
@@ -1930,7 +1993,7 @@ class _RepositoriesManagerDialogState
                                   .setCartridgeRepositoryEnabled(repo.id, val),
                             ),
                             GenericIconButton(
-                              tooltip: 'Remove repository',
+                              tooltip: ctx.l10n.marketplaceRemoveRepo,
                               icon: Icon(
                                 Icons.delete_outline,
                                 color: colors.isDark
@@ -2004,7 +2067,7 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
                 children: [
                   Expanded(
                     child: Text(
-                      'Cartridge Priority & Fallbacks',
+                      context.l10n.marketplacePriorityTitle,
                       style: TextStyle(
                         fontSize: isMobile ? 16 : 18,
                         fontWeight: FontWeight.bold,
@@ -2022,7 +2085,7 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
               ),
               const SizedBox(height: 6),
               Text(
-                'Drag items to set priority order. The top cartridge is the active one; subsequent cartridges act as fallbacks.',
+                context.l10n.marketplacePrioritySubtitle,
                 style: TextStyle(fontSize: 12, color: colors.textSecondary),
               ),
               const SizedBox(height: 12),
@@ -2030,15 +2093,15 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
                 controller: _tabController,
                 indicatorColor: Theme.of(context).colorScheme.primary,
                 tabs: isMobile
-                    ? const [
-                        Tab(text: 'Metadata'),
-                        Tab(text: 'Audio'),
-                        Tab(text: 'Lyrics'),
+                    ? [
+                        Tab(text: context.l10n.marketplaceFilterMetadata),
+                        Tab(text: context.l10n.marketplaceFilterAudio),
+                        Tab(text: context.l10n.marketplaceFilterLyrics),
                       ]
-                    : const [
-                        Tab(text: 'Metadata Cartridges'),
-                        Tab(text: 'Audio Cartridges'),
-                        Tab(text: 'Lyrics Cartridges'),
+                    : [
+                        Tab(text: context.l10n.marketplaceTabMetadataLong),
+                        Tab(text: context.l10n.marketplaceTabAudioLong),
+                        Tab(text: context.l10n.marketplaceTabLyricsLong),
                       ],
               ),
               const SizedBox(height: 12),
@@ -2144,7 +2207,7 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
     if (items.isEmpty) {
       return Center(
         child: Text(
-          'No installed $type cartridges found.',
+          context.l10n.marketplaceNoInstalledOfType(type),
           style: TextStyle(color: context.colors.textSecondary),
         ),
       );
@@ -2215,7 +2278,9 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
                     ),
                   ),
                   subtitle: Text(
-                    isActive ? 'Active / Primary' : 'Fallback #$index',
+                    isActive
+                        ? context.l10n.marketplaceActivePrimary
+                        : context.l10n.marketplaceFallbackIndex(index),
                     style: TextStyle(
                       fontSize: 11,
                       color: isActive
@@ -2243,9 +2308,9 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
             alignment: Alignment.centerRight,
             child: GenericTextButton.icon(
               icon: const Icon(Icons.restore, size: 14),
-              label: const Text(
-                'Reset to Defaults',
-                style: TextStyle(fontSize: 12),
+              label: Text(
+                context.l10n.marketplaceResetDefaults,
+                style: const TextStyle(fontSize: 12),
               ),
               onPressed: () {
                 prefs.resetCartridgeOrder(type);

@@ -547,6 +547,38 @@ void main() {
       expect(cartridge.setDelayCalls, 0);
       expect(cartridge.cachedDelay, 1.5);
     });
+
+    testWidgets(
+      'compact liquid glass mode hides label and still commits edits',
+      (tester) async {
+        final cartridge = _RecordingLyricsCartridge(cachedDelay: 0.5);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.dark(appStyle: AppStyle.AppleMusic),
+            home: Scaffold(
+              body: InlineDelayEditor(
+                lyricsCartridge: cartridge,
+                trackId: 't1',
+                visible: true,
+                liquidGlass: true,
+                showLabel: false,
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byType(LiquidGlassLens), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.text('Delay:'), findsNothing);
+
+        await tester.enterText(find.byType(TextField), '2.25');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+
+        expect(cartridge.setDelayCalls, greaterThanOrEqualTo(1));
+        expect(cartridge.cachedDelay, 2.25);
+      },
+    );
   });
 
   group('GenericSwitch and GenericSlider style support', () {

@@ -9,10 +9,15 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/features/social/widgets/friends_activity_panel.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
+import 'package:wisp/shared/widgets/menus/playlist_folder_modals.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/cache/metadata_diff.dart';
 import 'package:wisp/data/cache/metadata_revalidator.dart';
@@ -70,6 +75,7 @@ class UserDetailViewState extends State<UserDetailView> {
   MetadataRevalidatorToken _revalidationToken = MetadataRevalidatorToken();
   String? _currentUserId;
   GenericUser? _user;
+  UserPermissions? _userPermissions;
   bool? _isFollowingOverride;
   bool _isUpdatingFollow = false;
   String? _errorMessage;
@@ -186,6 +192,7 @@ class UserDetailViewState extends State<UserDetailView> {
           _user = user;
           _isLoading = false;
         });
+        unawaited(_refreshUserPermissions(user));
       },
       onRefreshing: (refreshing) {
         if (mounted && _isRefreshing != refreshing) {
@@ -204,9 +211,30 @@ class UserDetailViewState extends State<UserDetailView> {
 
   bool get _isDesktop => isDesktopPlatform;
 
+  Future<void> _refreshUserPermissions(GenericUser user) async {
+    try {
+      final metadataManager = context.read<MetadataManager>();
+      final perms = await metadataManager.userPermissions(
+        user.id,
+        source: user.source.isNotEmpty ? user.source : widget.source,
+        context: user,
+        isFollowing: user.followers.any((f) => f.id == _currentUserId),
+        forceRefresh: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _userPermissions = perms;
+        _isFollowingOverride = perms.isFollowing;
+      });
+    } catch (_) {}
+  }
+
   bool get _isFollowedByCurrentUser {
     if (_isFollowingOverride != null) {
       return _isFollowingOverride!;
+    }
+    if (_userPermissions != null) {
+      return _userPermissions!.isFollowing;
     }
     final currentUserId = _currentUserId;
     final user = _user;
@@ -217,6 +245,7 @@ class UserDetailViewState extends State<UserDetailView> {
   }
 
   bool get _isOwnProfile {
+    if (_userPermissions?.isSelf == true) return true;
     final currentUserId = _currentUserId;
     final user = _user;
     return currentUserId != null &&
@@ -228,10 +257,9 @@ class UserDetailViewState extends State<UserDetailView> {
   Future<void> _toggleFollowUser() async {
     final user = _user;
     if (user == null || _isUpdatingFollow) return;
-    final metadataManager = context.read<MetadataManager>();
-    final source = user.source.isNotEmpty ? user.source : widget.source;
-    if (!metadataManager.supportsUserFollow(source: source)) return;
-
+    final source = user.source.isNotEmpty
+        ? user.source
+        : (widget.source ?? context.read<MetadataManager>().activeCartridgeId);
     final wasFollowing = _isFollowedByCurrentUser;
     final targetFollowing = !wasFollowing;
     setState(() {
@@ -240,21 +268,32 @@ class UserDetailViewState extends State<UserDetailView> {
     });
 
     try {
-      if (targetFollowing) {
-        await metadataManager.followUser(user.id, source: source);
+      final result = await context.read<LibraryWriteCoordinator>().execute(
+        FollowUserMutation(
+          userId: user.id,
+          source: source,
+          following: targetFollowing,
+          displayName: user.displayName,
+        ),
+      );
+      if (!mounted) return;
+      if (result.success) {
+        setState(() {
+          _userPermissions = _userPermissions?.copyWith(
+            isFollowing: targetFollowing,
+            canFollow: !targetFollowing,
+            canUnfollow: targetFollowing,
+          );
+        });
+        context.showSuccessAlert(result.message);
       } else {
-        await metadataManager.unfollowUser(user.id, source: source);
+        setState(() => _isFollowingOverride = wasFollowing);
+        if (result.blocked) {
+          context.showWarningAlert(result.message);
+        } else {
+          context.showErrorAlert(result.message);
+        }
       }
-      if (!mounted) return;
-      context.showSuccessAlert(
-        targetFollowing ? 'Following ${user.displayName}' : 'Unfollowed ${user.displayName}',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isFollowingOverride = wasFollowing);
-      context.showErrorAlert(
-        'Failed to ${targetFollowing ? 'follow' : 'unfollow'} user: $e',
-      );
     } finally {
       if (mounted) {
         setState(() => _isUpdatingFollow = false);
@@ -344,11 +383,13 @@ class UserDetailViewState extends State<UserDetailView> {
       (m) => m.hasEnabledCartridges,
     );
     if (!hasEnabledCartridges) {
-      return const CartridgeDisabledState(message: 'No metadata cartridge is enabled.');
+      return CartridgeDisabledState(
+        message: context.l10n.homeNoMetadataCartridge,
+      );
     }
 
     final user = _user;
-    final title = user?.displayName ?? 'User';
+    final title = user?.displayName ?? context.l10n.commonUser;
 
     Widget body = () {
       Widget content = _isLoading && user == null
@@ -537,12 +578,50 @@ class UserDetailViewState extends State<UserDetailView> {
                       ),
                     ),
                     if (canFollow) ...[
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
                       _buildFollowButton(
                         foregroundColor: colors.textPrimary,
                         borderColor: colors.border,
                       ),
+                    ] else if (_isOwnProfile &&
+                        (_userPermissions?.canEditProfile ?? false)) ...[
+                      const SizedBox(width: 8),
+                      _buildEditProfileButton(
+                        user: user,
+                        foregroundColor: colors.textPrimary,
+                        borderColor: colors.border,
+                      ),
                     ],
+                    if (_isOwnProfile &&
+                        context.read<MetadataManager>().hasCapability(
+                          MetadataCapability.userSocial,
+                          source: user.source.isNotEmpty
+                              ? user.source
+                              : widget.source,
+                        ))
+                      GenericIconButton(
+                        tooltip: context.l10n.socialFriendsActivity,
+                        onPressed: () => FriendsActivityPanel.showSheet(context),
+                        icon: Icon(
+                          Icons.group_outlined,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    Builder(
+                      builder: (btnCtx) => GenericIconButton(
+                        tooltip: context.l10n.menuMoreOptions,
+                        onPressed: () => EntityContextMenus.showUserMenu(
+                          btnCtx,
+                          user: user,
+                          permissions: _userPermissions,
+                          onStateChanged: () => unawaited(_loadUser()),
+                        ),
+                        icon: Icon(
+                          Icons.more_horiz,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -625,34 +704,84 @@ class UserDetailViewState extends State<UserDetailView> {
                 ],
               ),
             ),
-            if (!_isOwnProfile &&
-                context.read<MetadataManager>().supportsUserFollow(
-                  source: user.source.isNotEmpty ? user.source : widget.source,
-                ))
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0, 1],
-                    colors: [actionsRowColor, Colors.transparent],
-                  ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 1],
+                  colors: [actionsRowColor, Colors.transparent],
                 ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: IntrinsicWidth(
-                    child: _buildFollowButton(
+              ),
+              child: Row(
+                children: [
+                  if (!_isOwnProfile &&
+                      context.read<MetadataManager>().supportsUserFollow(
+                        source: user.source.isNotEmpty
+                            ? user.source
+                            : widget.source,
+                      ))
+                    _buildFollowButton(
+                      foregroundColor: colors.textPrimary,
+                      borderColor: colors.border,
+                    )
+                  else if (_isOwnProfile &&
+                      (_userPermissions?.canEditProfile ?? false))
+                    _buildEditProfileButton(
+                      user: user,
                       foregroundColor: colors.textPrimary,
                       borderColor: colors.border,
                     ),
+                  const SizedBox(width: 8),
+                  Builder(
+                    builder: (btnCtx) => GenericIconButton(
+                      tooltip: context.l10n.menuMoreOptions,
+                      onPressed: () => EntityContextMenus.showUserMenu(
+                        btnCtx,
+                        user: user,
+                        permissions: _userPermissions,
+                        onStateChanged: () => unawaited(_loadUser()),
+                      ),
+                      icon: Icon(
+                        Icons.more_horiz,
+                        color: colors.textSecondary,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
+            ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildEditProfileButton({
+    required GenericUser user,
+    required Color foregroundColor,
+    required Color borderColor,
+  }) {
+    return GenericOutlinedButton.icon(
+      onPressed: () async {
+        await PlaylistFolderModals.showEditUserProfileDialog(
+          context,
+          currentName: user.displayName,
+          source: user.source.isNotEmpty
+              ? user.source
+              : (widget.source ??
+                    context.read<MetadataManager>().activeCartridgeId),
+        );
+        if (mounted) unawaited(_loadUser());
+      },
+      icon: const Icon(Icons.edit_outlined, size: 18),
+      label: Text(context.l10n.menuEditProfile),
+      foregroundColor: foregroundColor,
+      side: BorderSide(color: borderColor),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
     );
   }
 
@@ -662,7 +791,9 @@ class UserDetailViewState extends State<UserDetailView> {
   }) {
     final tokens = WispStyleTokens.fromStyle(effectiveStyle);
     final isFollowing = _isFollowedByCurrentUser;
-    final label = isFollowing ? 'Following' : 'Follow';
+    final label = isFollowing
+        ? context.l10n.userFollowing
+        : context.l10n.commonFollow;
     final icon = isFollowing ? tokens.personIcon : tokens.personAddIcon;
 
     return GenericOutlinedButton.icon(
@@ -679,7 +810,7 @@ class UserDetailViewState extends State<UserDetailView> {
   String playlistSubtitle(GenericSimplePlaylist playlist) {
     final followerCount = playlist.followerCount ?? 0;
     if (followerCount > 0) {
-      return '$followerCount ${followerCount == 1 ? 'Follower' : 'Followers'}';
+      return '$followerCount ${followerCount == 1 ? context.l10n.userFollowerSingular : context.l10n.userFollowers}';
     }
     final ownerName = playlist.owner?.displayName.trim();
     if (ownerName != null && ownerName.isNotEmpty) {
@@ -693,7 +824,7 @@ class UserDetailViewState extends State<UserDetailView> {
     if (cartridgeName != null && cartridgeName.isNotEmpty) {
       return 'By $cartridgeName';
     }
-    return 'Playlist';
+    return context.l10n.commonPlaylist;
   }
 
   Widget _buildAvatar(String? imageUrl, {required double size}) {
@@ -703,7 +834,7 @@ class UserDetailViewState extends State<UserDetailView> {
       sizeOverride: size,
       shape: ArtworkShape.circle,
       fallbackIcon: CupertinoIcons.person_crop_circle,
-      semanticLabel: 'User avatar',
+      semanticLabel: context.l10n.userAvatarLabel,
     );
   }
 

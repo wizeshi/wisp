@@ -3,6 +3,7 @@
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
 import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
@@ -24,29 +25,25 @@ class MobileConnectionsSettingsPage extends StatelessWidget {
 
   static const Color _discordBlurple = Color(0xFF5865F2);
 
-  String _securityLevelLabel(HandoffSecurityLevel level) => switch (level) {
-    HandoffSecurityLevel.keyExchange => 'Key-Exchange',
-    HandoffSecurityLevel.pinBased => 'PIN-based',
-  };
-
   Future<void> _pickSecurityLevel(
     BuildContext context,
     HandoffSecurityLevel currentLevel,
   ) async {
+    final l10n = context.l10n;
     final selected = await showMobileSettingsPickerSheet<HandoffSecurityLevel>(
       context: context,
-      title: 'Security level',
+      title: l10n.settingsSecurityLevelTitle,
       selectedValue: currentLevel,
-      options: const [
+      options: [
         MobileSettingsPickerOption(
           value: HandoffSecurityLevel.keyExchange,
-          label: 'Key-Exchange',
-          subtitle: 'Easiest, recommended',
+          label: l10n.settingsSecurityKeyExchange,
+          subtitle: l10n.settingsSecurityKeyExchangeSub,
         ),
         MobileSettingsPickerOption(
           value: HandoffSecurityLevel.pinBased,
-          label: 'PIN-based',
-          subtitle: 'Safer, requires PIN',
+          label: l10n.settingsSecurityPin,
+          subtitle: l10n.settingsSecurityPinSub,
         ),
       ],
     );
@@ -75,38 +72,41 @@ class MobileConnectionsSettingsPage extends StatelessWidget {
       ),
     );
     final trustedCount = state.trustedCount;
+    final l10n = context.l10n;
     final trustedSubtitle = trustedCount == 0
-        ? 'Auto-allowed handoff devices'
-        : '$trustedCount ${trustedCount == 1 ? 'device' : 'devices'}';
+        ? l10n.settingsTrustedAutoAllowed
+        : l10n.settingsDeviceCount(trustedCount);
 
     return MobileSettingsSubpageScaffold(
-      title: 'Connections',
+      title: l10n.settingsCatConnections,
       children: [
         MobileSettingsToggleTile(
-          title: 'LAN Connect',
-          subtitle: 'Hand off playback on local network',
+          title: l10n.settingsLanConnectTitle,
+          subtitle: l10n.settingsLanHandOffShort,
           value: state.lanConnectEnabled,
           onChanged: (value) {
             context.read<PreferencesProvider>().setLanConnectEnabled(value);
           },
         ),
         MobileSettingsActionTile(
-          title: 'Security level',
-          subtitle: _securityLevelLabel(state.securityLevel),
+          title: l10n.settingsSecurityLevelTitle,
+          subtitle: state.securityLevel == HandoffSecurityLevel.keyExchange
+              ? l10n.settingsSecurityKeyExchange
+              : l10n.settingsSecurityPin,
           showChevron: true,
           onTap: () => _pickSecurityLevel(context, state.securityLevel),
         ),
         MobileSettingsActionTile(
-          title: 'Trusted devices',
+          title: l10n.settingsTrustedDevicesTitle,
           subtitle: trustedSubtitle,
           showChevron: true,
           onTap: () => TrustedDevicesDialog.show(context),
         ),
         const MobileSettingsDivider(),
-        const MobileSettingsSectionHeader('Handoff Cartridges'),
+        MobileSettingsSectionHeader(l10n.settingsHandoffCartridgesGroup),
         const _MobileHandoffCartridgesSection(),
         const MobileSettingsDivider(),
-        const MobileSettingsSectionHeader('Scrobbling'),
+        MobileSettingsSectionHeader(l10n.settingsScrobblingGroup),
         const _MobileScrobblingSection(),
         const MobileSettingsDivider(),
         const MobileSettingsSectionHeader('Discord'),
@@ -139,17 +139,17 @@ class _MobileHandoffCartridgesSection extends StatelessWidget {
                   return '${s.name} ($st)';
                 })
                 .toList(growable: false);
+        final l10n = context.l10n;
         final subtitle = active.isEmpty
-            ? 'No handoff cartridges enabled'
+            ? l10n.settingsNoHandoffCartridges
             : active.join(' · ');
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             MobileSettingsToggleTile(
-              title: 'Handoff cartridges',
-              subtitle:
-                  'Enable cloud/external remote playback cartridges (e.g. Spotify Connect)',
+              title: l10n.settingsHandoffCartridgesTitle,
+              subtitle: l10n.settingsHandoffCartridgesSubtitle,
               value: enabled,
               onChanged: (value) {
                 context
@@ -158,7 +158,7 @@ class _MobileHandoffCartridgesSection extends StatelessWidget {
               },
             ),
             MobileSettingsActionTile(
-              title: 'Active services',
+              title: l10n.settingsActiveServicesTitle,
               subtitle: subtitle,
             ),
           ],
@@ -193,8 +193,9 @@ class _MobileScrobblingSection extends StatelessWidget {
                 .map((s) => s.name)
                 .toList(growable: false);
         final pendingCount = tracker?.pendingQueueCount ?? 0;
+        final l10n = context.l10n;
         final subtitle = activeNames.isEmpty
-            ? 'No scrobbling cartridges enabled'
+            ? l10n.settingsNoScrobblingCartridges
             : 'Active: ${activeNames.join(', ')}'
                   '${pendingCount > 0 ? ' · $pendingCount queued' : ''}';
 
@@ -202,15 +203,15 @@ class _MobileScrobblingSection extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             MobileSettingsToggleTile(
-              title: 'Scrobbling',
-              subtitle: 'Sync listening history and now-playing activity',
+              title: l10n.settingsScrobblingGroup,
+              subtitle: l10n.settingsScrobblingShortSub,
               value: enabled,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setScrobblingEnabled(value);
               },
             ),
             MobileSettingsActionTile(
-              title: 'Active services',
+              title: l10n.settingsActiveServicesTitle,
               subtitle: subtitle,
               onTap: pendingCount > 0 && tracker != null
                   ? () => tracker.flushRetryQueueNow()
@@ -234,11 +235,11 @@ class _MobileDiscordSection extends StatelessWidget {
       await discord.linkAccount();
       if (!context.mounted) return;
       if (discord.isLinked) {
-        context.showSuccessAlert('Connected to Discord!');
+        context.showSuccessAlert(context.l10n.settingsDiscordConnected);
       }
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Discord connection failed: $e');
+      context.showErrorAlert(context.l10n.settingsDiscordConnectFailed('$e'));
     }
   }
 
@@ -249,29 +250,39 @@ class _MobileDiscordSection extends StatelessWidget {
     try {
       await discord.unlinkAccount();
       if (!context.mounted) return;
-      context.showSuccessAlert('Disconnected from Discord');
+      context.showSuccessAlert(context.l10n.settingsDiscordDisconnected);
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Failed to disconnect Discord: $e');
+      context.showErrorAlert(context.l10n.settingsDiscordDisconnectFailed('$e'));
     }
   }
 
   (Color, String) _linkedStatus(BuildContext context, DiscordService discord) {
     final colors = context.colors;
+    final l10n = context.l10n;
     if (!discord.isPresenceEnabled) {
-      return (colors.textMuted, 'Paused');
+      return (colors.textMuted, l10n.settingsDiscordStatusPaused);
     }
 
     return switch (discord.connectionState) {
-      DiscordConnectionState.connected => (Colors.green, 'Connected'),
+      DiscordConnectionState.connected => (
+        Colors.green,
+        l10n.settingsDiscordStatusConnected,
+      ),
       DiscordConnectionState.connecting => (
         colors.isDark ? Colors.amber : Colors.amber[800]!,
-        'Connecting',
+        l10n.settingsDiscordStatusConnecting,
       ),
-      DiscordConnectionState.offline => (colors.textMuted, 'Offline'),
+      DiscordConnectionState.offline => (
+        colors.textMuted,
+        l10n.settingsDiscordStatusOffline,
+      ),
       DiscordConnectionState.authorizing ||
       DiscordConnectionState.sessionExpired ||
-      DiscordConnectionState.unlinked => (colors.textMuted, 'Idle'),
+      DiscordConnectionState.unlinked => (
+        colors.textMuted,
+        l10n.settingsDiscordStatusIdle,
+      ),
     };
   }
 
@@ -335,7 +346,7 @@ class _MobileDiscordSection extends StatelessWidget {
                 child: GenericButton.outlinedIcon(
                   onPressed: discord.cancelLinking,
                   icon: const WispSpinner(size: 14, strokeWidth: 2),
-                  label: const Text('Cancel'),
+                  label: Text(context.l10n.commonCancel),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 12,
@@ -355,8 +366,8 @@ class _MobileDiscordSection extends StatelessWidget {
                   icon: const Icon(Icons.discord, size: 18),
                   label: Text(
                     discord.sessionExpired
-                        ? 'Reconnect Discord'
-                        : 'Connect Discord',
+                        ? context.l10n.settingsDiscordReconnectMobile
+                        : context.l10n.settingsConnectDiscord,
                   ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -366,8 +377,8 @@ class _MobileDiscordSection extends StatelessWidget {
               )
             else ...[
               MobileSettingsToggleTile(
-                title: 'Share listening activity',
-                subtitle: 'Show current track on your profile',
+                title: context.l10n.settingsDiscordActivityTitle,
+                subtitle: context.l10n.settingsDiscordActivityMobileSubtitle,
                 value: discordPresenceEnabled,
                 onChanged: (value) async {
                   await context
@@ -381,7 +392,7 @@ class _MobileDiscordSection extends StatelessWidget {
                   size: 20,
                   color: colors.isDark ? Colors.red[300] : Colors.red[700],
                 ),
-                title: 'Disconnect Discord',
+                title: context.l10n.settingsDiscordDisconnectMobile,
                 isDestructive: true,
                 showChevron: false,
                 onTap: () => _handleDisconnect(context, discord),
@@ -460,14 +471,14 @@ class _MobileDiscordSection extends StatelessWidget {
 
     if (isAuthorizing) {
       return Text(
-        'Authorizing...',
+        context.l10n.settingsDiscordAuthorizing,
         style: TextStyle(color: colors.textSecondary, fontSize: 13),
       );
     }
 
     if (discord.sessionExpired) {
       return Text(
-        'Session expired · Reconnect to resume',
+        context.l10n.settingsDiscordExpiredShort,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: amberColor, fontSize: 13),
@@ -475,7 +486,7 @@ class _MobileDiscordSection extends StatelessWidget {
     }
 
     return Text(
-      'Share listening activity on Discord',
+      context.l10n.settingsDiscordShareMobileSubtitle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(color: colors.textSecondary, fontSize: 13),

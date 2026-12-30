@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp_playback_engine/wisp_playback_engine.dart'
@@ -207,7 +208,12 @@ class _EqualizerGraphWidgetState extends State<EqualizerGraphWidget> {
                 child: Text(
                   widget.preset == 'Custom'
                       ? 'Custom curve · double-tap node to reset'
-                      : 'Preset: ${widget.preset}',
+                      : context.l10n.palettePresetValue(
+                          localizedEqualizerPresetName(
+                            widget.preset,
+                            context.l10n,
+                          ),
+                        ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -220,7 +226,7 @@ class _EqualizerGraphWidgetState extends State<EqualizerGraphWidget> {
               TextButton.icon(
                 onPressed: isFlat ? null : () => _applyPreset('Flat'),
                 icon: const Icon(Icons.refresh_rounded, size: 15),
-                label: const Text('Reset'),
+                label: Text(context.l10n.ytEnginesReset),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -306,7 +312,10 @@ class _EqualizerGraphWidgetState extends State<EqualizerGraphWidget> {
                 for (final presetName
                     in PreferencesProvider.equalizerPresets.keys) ...[
                   _PresetChip(
-                    label: presetName,
+                    label: localizedEqualizerPresetName(
+                      presetName,
+                      context.l10n,
+                    ),
                     selected: widget.preset == presetName,
                     accentColor: primary,
                     onTap: () => _applyPreset(presetName),

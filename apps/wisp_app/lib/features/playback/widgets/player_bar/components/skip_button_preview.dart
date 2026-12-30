@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -50,8 +51,13 @@ SkipPreviewTarget? resolveSkipPreviewTarget({
   required RepeatMode repeatMode,
   required bool isDJMode,
   Duration? position,
+  AppLocalizations? l10n,
 }) {
   if (queue.isEmpty) return null;
+
+  final upNextLabel = l10n?.playerUpNext ?? 'Up next';
+  final restartLabel = l10n?.playerRestart ?? 'Restart';
+  final previousLabel = l10n?.playerPrevious ?? 'Previous';
 
   if (direction == SkipPreviewDirection.next) {
     final nextIndex = currentIndex + 1;
@@ -60,21 +66,21 @@ SkipPreviewTarget? resolveSkipPreviewTarget({
         return null;
       }
       if (repeatMode == RepeatMode.all) {
-        return SkipPreviewTarget(label: 'Up next', track: queue[0]);
+        return SkipPreviewTarget(label: upNextLabel, track: queue[0]);
       }
       return null;
     }
     if (nextIndex < 0) {
-      return SkipPreviewTarget(label: 'Up next', track: queue[0]);
+      return SkipPreviewTarget(label: upNextLabel, track: queue[0]);
     }
-    return SkipPreviewTarget(label: 'Up next', track: queue[nextIndex]);
+    return SkipPreviewTarget(label: upNextLabel, track: queue[nextIndex]);
   }
 
   // Previous: position-aware (> 3s restarts current track).
   final safeCurrentIndex =
       (currentIndex >= 0 && currentIndex < queue.length) ? currentIndex : 0;
   if (position != null && position.inSeconds > 3) {
-    return SkipPreviewTarget(label: 'Restart', track: queue[safeCurrentIndex]);
+    return SkipPreviewTarget(label: restartLabel, track: queue[safeCurrentIndex]);
   }
 
   final prevIndex = currentIndex - 1;
@@ -82,20 +88,20 @@ SkipPreviewTarget? resolveSkipPreviewTarget({
     if (repeatMode == RepeatMode.all) {
       final wrappedIndex = queue.length - 1;
       return SkipPreviewTarget(
-        label: wrappedIndex == safeCurrentIndex ? 'Restart' : 'Previous',
+        label: wrappedIndex == safeCurrentIndex ? restartLabel : previousLabel,
         track: queue[wrappedIndex],
       );
     }
     return SkipPreviewTarget(
-      label: safeCurrentIndex == 0 ? 'Restart' : 'Previous',
+      label: safeCurrentIndex == 0 ? restartLabel : previousLabel,
       track: queue[0],
     );
   }
 
   if (prevIndex >= queue.length) {
-    return SkipPreviewTarget(label: 'Previous', track: queue.last);
+    return SkipPreviewTarget(label: previousLabel, track: queue.last);
   }
-  return SkipPreviewTarget(label: 'Previous', track: queue[prevIndex]);
+  return SkipPreviewTarget(label: previousLabel, track: queue[prevIndex]);
 }
 
 /// Wraps a desktop player bar skip button and displays a non-interactive
@@ -223,8 +229,8 @@ class _SkipButtonPreviewHostState extends State<SkipButtonPreviewHost>
     final anchorSize = box.size;
     final mediaSize = MediaQuery.sizeOf(context);
     final fallbackLabel = widget.direction == SkipPreviewDirection.next
-        ? 'Next'
-        : 'Previous';
+        ? context.l10n.playerNext
+        : context.l10n.playerPrevious;
 
     _overlayEntry = OverlayEntry(
       builder: (overlayContext) {
@@ -300,8 +306,8 @@ class _SkipButtonPreviewHostState extends State<SkipButtonPreviewHost>
   @override
   Widget build(BuildContext context) {
     final semanticsLabel = widget.direction == SkipPreviewDirection.next
-        ? 'Next'
-        : 'Previous';
+        ? context.l10n.playerNext
+        : context.l10n.playerPrevious;
     if (!isDesktopPlatform) {
       return Semantics(label: semanticsLabel, button: true, child: widget.child);
     }
@@ -342,6 +348,7 @@ class _SkipPreviewOverlayContent extends StatelessWidget {
           repeatMode: player.repeatMode,
           isDJMode: player.isDJMode,
           position: pos,
+          l10n: context.l10n,
         );
       },
       builder: (context, target, _) {

@@ -3,17 +3,26 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 
 enum CommandPaletteCategory {
-  playback('Playback'),
-  navigation('Navigation'),
-  window('Window & UI'),
-  library('Library'),
-  recentTracks('Recent Tracks'),
-  search('Search');
+  playback,
+  navigation,
+  window,
+  library,
+  recentTracks,
+  search;
 
-  final String label;
-  const CommandPaletteCategory(this.label);
+  String localizedLabel(AppLocalizations l10n) => switch (this) {
+    CommandPaletteCategory.playback => l10n.paletteCatPlayback,
+    CommandPaletteCategory.navigation => l10n.paletteCatNavigation,
+    CommandPaletteCategory.window => l10n.paletteCatWindow,
+    CommandPaletteCategory.library => l10n.paletteCatLibrary,
+    CommandPaletteCategory.recentTracks => l10n.paletteCatRecentTracks,
+    CommandPaletteCategory.search => l10n.paletteCatSearch,
+  };
+
+  String get label => localizedLabel(AppLocaleService.instance.l10n);
 }
 
 enum CommandPalettePrefixMode {

@@ -3,6 +3,7 @@
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
 import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
@@ -42,8 +43,9 @@ class DesktopConnectionsSection extends StatelessWidget {
         trustedCount: prefs.trustedDevices.length,
       ),
     );
+    final l10n = context.l10n;
     final trustedSubtitle = state.trustedCount == 0
-        ? 'No trusted devices yet'
+        ? l10n.settingsNoTrustedDevices
         : '${state.trustedCount} trusted ${state.trustedCount == 1 ? 'device' : 'devices'}';
     final hasDiscord = maybeReadProvider<DiscordService>(context) != null;
 
@@ -51,16 +53,15 @@ class DesktopConnectionsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DesktopSettingsPageHeader(
-          title: SettingsCategory.connections.title,
-          subtitle: SettingsCategory.connections.subtitle,
+          title: SettingsCategory.connections.localizedTitle(l10n),
+          subtitle: SettingsCategory.connections.localizedSubtitle(l10n),
         ),
         DesktopSettingsGroup(
-          title: 'LAN Handoff',
+          title: l10n.settingsLanHandoffGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'LAN Connect',
-              subtitle:
-                  'Discover and hand off playback on your local network',
+              title: l10n.settingsLanConnectTitle,
+              subtitle: l10n.settingsLanConnectSubtitle,
               value: state.lanConnectEnabled,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setLanConnectEnabled(value);
@@ -74,7 +75,7 @@ class DesktopConnectionsSection extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Security level',
+                        l10n.settingsSecurityLevelTitle,
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontSize: 14,
@@ -83,7 +84,7 @@ class DesktopConnectionsSection extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'How devices authenticate for handoff',
+                        l10n.settingsSecurityLevelSubtitle,
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 12,
@@ -92,16 +93,16 @@ class DesktopConnectionsSection extends StatelessWidget {
                     ],
                   );
                   final control = DesktopSegmentedControl<HandoffSecurityLevel>(
-                    options: const [
+                    options: [
                       DesktopSegmentOption(
                         value: HandoffSecurityLevel.keyExchange,
-                        label: 'Key-Exchange',
-                        tooltip: 'Easiest, recommended',
+                        label: l10n.settingsSecurityKeyExchange,
+                        tooltip: l10n.settingsSecurityKeyExchangeSub,
                       ),
                       DesktopSegmentOption(
                         value: HandoffSecurityLevel.pinBased,
-                        label: 'PIN-based',
-                        tooltip: 'Safer, requires PIN',
+                        label: l10n.settingsSecurityPin,
+                        tooltip: l10n.settingsSecurityPinSub,
                       ),
                     ],
                     selectedValue: state.securityLevel,
@@ -137,14 +138,14 @@ class DesktopConnectionsSection extends StatelessWidget {
               ),
             ),
             DesktopSettingsActionRow(
-              title: 'Trusted devices',
+              title: l10n.settingsTrustedDevicesTitle,
               subtitle: trustedSubtitle,
               trailing: GenericButton.outlined(
                 onPressed: () => TrustedDevicesDialog.show(context),
                 foregroundColor: colors.textPrimary,
                 side: BorderSide(color: colors.border),
                 padding: kDesktopSettingsButtonPadding,
-                child: const Text('Manage'),
+                child: Text(l10n.settingsManage),
               ),
             ),
           ],
@@ -185,17 +186,17 @@ class _DesktopHandoffCartridgesGroup extends StatelessWidget {
                   return '${s.name} ($st)';
                 })
                 .toList(growable: false);
+        final l10n = context.l10n;
         final statusSubtitle = active.isEmpty
-            ? 'No handoff cartridges enabled'
+            ? l10n.settingsNoHandoffCartridges
             : active.join(' · ');
 
         return DesktopSettingsGroup(
-          title: 'Handoff Cartridges',
+          title: l10n.settingsHandoffCartridgesGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'Handoff cartridges',
-              subtitle:
-                  'Enable cloud/external remote playback cartridges (e.g. Spotify Connect)',
+              title: l10n.settingsHandoffCartridgesTitle,
+              subtitle: l10n.settingsHandoffCartridgesSubtitle,
               value: enabled,
               onChanged: (value) {
                 context
@@ -204,7 +205,7 @@ class _DesktopHandoffCartridgesGroup extends StatelessWidget {
               },
             ),
             DesktopSettingsActionRow(
-              title: 'Active services',
+              title: l10n.settingsActiveServicesTitle,
               subtitle: statusSubtitle,
             ),
           ],
@@ -240,25 +241,25 @@ class _DesktopScrobblingGroup extends StatelessWidget {
                 .map((s) => s.name)
                 .toList(growable: false);
         final pendingCount = tracker?.pendingQueueCount ?? 0;
+        final l10n = context.l10n;
         final statusSubtitle = activeNames.isEmpty
-            ? 'No scrobbling cartridges enabled'
+            ? l10n.settingsNoScrobblingCartridges
             : 'Active: ${activeNames.join(', ')}'
                   '${pendingCount > 0 ? ' · $pendingCount queued' : ''}';
 
         return DesktopSettingsGroup(
-          title: 'Scrobbling',
+          title: l10n.settingsScrobblingGroup,
           children: [
             DesktopSettingsToggleRow(
-              title: 'Scrobbling',
-              subtitle:
-                  'Sync listening history and now-playing activity to enabled scrobbling cartridges',
+              title: l10n.settingsScrobblingGroup,
+              subtitle: l10n.settingsScrobblingSubtitle,
               value: scrobblingEnabled,
               onChanged: (value) {
                 context.read<PreferencesProvider>().setScrobblingEnabled(value);
               },
             ),
             DesktopSettingsActionRow(
-              title: 'Active services',
+              title: l10n.settingsActiveServicesTitle,
               subtitle: statusSubtitle,
               trailing: pendingCount > 0 && tracker != null
                   ? GenericButton.outlined(
@@ -266,7 +267,7 @@ class _DesktopScrobblingGroup extends StatelessWidget {
                       foregroundColor: colors.textPrimary,
                       side: BorderSide(color: colors.border),
                       padding: kDesktopSettingsButtonPadding,
-                      child: const Text('Flush queue'),
+                      child: Text(l10n.settingsFlushQueue),
                     )
                   : null,
             ),
@@ -288,11 +289,11 @@ class _DesktopDiscordGroup extends StatelessWidget {
       await discord.linkAccount();
       if (!context.mounted) return;
       if (discord.isLinked) {
-        context.showSuccessAlert('Connected to Discord!');
+        context.showSuccessAlert(context.l10n.settingsDiscordConnected);
       }
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Discord connection failed: $e');
+      context.showErrorAlert(context.l10n.settingsDiscordConnectFailed('$e'));
     }
   }
 
@@ -303,31 +304,38 @@ class _DesktopDiscordGroup extends StatelessWidget {
     try {
       await discord.unlinkAccount();
       if (!context.mounted) return;
-      context.showSuccessAlert('Disconnected from Discord');
+      context.showSuccessAlert(context.l10n.settingsDiscordDisconnected);
     } catch (e) {
       if (!context.mounted) return;
-      context.showErrorAlert('Failed to disconnect Discord: $e');
+      context.showErrorAlert(context.l10n.settingsDiscordDisconnectFailed('$e'));
     }
   }
 
   (Color, String) _statusMeta(BuildContext context, DiscordService discord) {
     final colors = context.colors;
+    final l10n = context.l10n;
     if (!discord.isPresenceEnabled) {
-      return (colors.textMuted, 'Paused');
+      return (colors.textMuted, l10n.settingsDiscordStatusPaused);
     }
     return switch (discord.connectionState) {
       DiscordConnectionState.connected => (
         colors.isDark ? Colors.greenAccent : Colors.green.shade700,
-        'Connected',
+        l10n.settingsDiscordStatusConnected,
       ),
       DiscordConnectionState.connecting => (
         colors.isDark ? Colors.amber : Colors.amber.shade800,
-        'Connecting',
+        l10n.settingsDiscordStatusConnecting,
       ),
-      DiscordConnectionState.offline => (colors.textMuted, 'Offline'),
+      DiscordConnectionState.offline => (
+        colors.textMuted,
+        l10n.settingsDiscordStatusOffline,
+      ),
       DiscordConnectionState.authorizing ||
       DiscordConnectionState.sessionExpired ||
-      DiscordConnectionState.unlinked => (colors.textMuted, 'Idle'),
+      DiscordConnectionState.unlinked => (
+        colors.textMuted,
+        l10n.settingsDiscordStatusIdle,
+      ),
     };
   }
 
@@ -351,7 +359,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
       trailingAction = GenericButton.outlinedIcon(
         onPressed: discord.cancelLinking,
         icon: const WispSpinner(size: 14, strokeWidth: 2),
-        label: const Text('Cancel'),
+        label: Text(context.l10n.commonCancel),
         foregroundColor: colors.textSecondary,
         side: BorderSide(color: colors.border),
         padding: kDesktopSettingsButtonPadding,
@@ -360,7 +368,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
       trailingAction = GenericButton.outlinedIcon(
         onPressed: () => _handleDisconnect(context, discord),
         icon: Icon(Icons.link_off_rounded, size: 16, color: colors.textSecondary),
-        label: const Text('Disconnect'),
+        label: Text(context.l10n.settingsDisconnectDiscord),
         foregroundColor: colors.textPrimary,
         side: BorderSide(color: colors.border),
         padding: kDesktopSettingsButtonPadding,
@@ -373,7 +381,11 @@ class _DesktopDiscordGroup extends StatelessWidget {
         backgroundColor: DesktopConnectionsSection._discordBlurple,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.discord, size: 17),
-        label: Text(discord.sessionExpired ? 'Reconnect' : 'Connect Discord'),
+        label: Text(
+          discord.sessionExpired
+              ? context.l10n.settingsReconnectDiscord
+              : context.l10n.settingsConnectDiscord,
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       );
     }
@@ -396,7 +408,7 @@ class _DesktopDiscordGroup extends StatelessWidget {
                   : null,
               subtitle: isLinked && user != null && user.username.isNotEmpty
                   ? '@${user.username}'
-                  : 'Share what you are listening to on Discord',
+                  : context.l10n.settingsDiscordShareSubtitle,
               trailing: trailingAction,
             ),
             if (!isLinked && discord.sessionExpired)
@@ -405,17 +417,15 @@ class _DesktopDiscordGroup extends StatelessWidget {
                 child: DesktopSettingsInlineBanner(
                   icon: Icons.info_outline_rounded,
                   color: amber,
-                  message:
-                      'Account disconnected. Reconnect to resume sharing your listening activity.',
+                  message: context.l10n.settingsDiscordExpiredBanner,
                 ),
               ),
           ],
         ),
         if (isLinked)
           DesktopSettingsToggleRow(
-            title: 'Share listening activity',
-            subtitle:
-                'Display your current track and progress on your Discord profile',
+            title: context.l10n.settingsDiscordActivityTitle,
+            subtitle: context.l10n.settingsDiscordActivitySubtitle,
             value: presenceEnabled,
             onChanged: (value) async {
               await context

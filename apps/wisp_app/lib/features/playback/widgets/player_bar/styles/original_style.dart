@@ -92,8 +92,10 @@ class _OriginalCircularPlayButton extends StatelessWidget {
                 ),
                 onPressed: onPressed,
                 tooltip: isOfflineBlocked
-                    ? 'Offline: track not cached'
-                    : (data.isPlaying ? 'Pause' : 'Play'),
+                    ? context.l10n.playerOfflineNotCached
+                    : (data.isPlaying
+                        ? context.l10n.commonPause
+                        : context.l10n.commonPlay),
               ),
             ],
           ),
@@ -318,7 +320,7 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
               decoration: shuffleDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.sm,
-              tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Shuffle',
+              tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listShuffle,
               icon: Icon(tokens.shuffleIcon, color: shuffleColor, size: 20),
               onPressed: data.isDJMode ? null : coordinator.toggleShuffle,
             ),
@@ -374,7 +376,7 @@ class _OriginalDesktopPlaybackControls extends StatelessWidget {
               decoration: repeatDecoration,
               shape: M3EIconButtonShapeVariant.round,
               size: M3EIconButtonSize.sm,
-              tooltip: data.isDJMode ? 'Unavailable in DJ mode' : 'Repeat',
+              tooltip: data.isDJMode ? context.l10n.artistUnavailableInDj : context.l10n.listRepeat,
               icon: Icon(repeatIcon, color: repeatColor, size: 20),
               onPressed: data.isDJMode ? null : coordinator.toggleRepeat,
             ),
@@ -468,8 +470,10 @@ class _OriginalDesktopPlayPauseButton extends StatelessWidget {
           ),
           onPressed: onPressed,
           tooltip: isOfflineBlocked
-              ? 'Offline: track not cached'
-              : (data.isPlaying ? 'Pause' : 'Play'),
+              ? context.l10n.playerOfflineNotCached
+              : (data.isPlaying
+                  ? context.l10n.commonPause
+                  : context.l10n.commonPlay),
         );
       },
     );
@@ -549,7 +553,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     segments.add(
                       (radius) => _buildSegmentItem(
                         icon: Symbols.headphones,
-                        tooltip: 'DJ',
+                        tooltip: context.l10n.playerDjLabel,
                         isActive: false,
                         primaryColor: primaryColor,
                         onPrimaryColor: onPrimaryColor,
@@ -565,7 +569,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                   segments.add(
                     (radius) => _buildSegmentItem(
                       icon: tokens.sidebarIcon,
-                      tooltip: 'Sidebar',
+                      tooltip: context.l10n.playerSidebar,
                       isActive: isSidebarOpen,
                       primaryColor: primaryColor,
                       onPrimaryColor: onPrimaryColor,
@@ -584,7 +588,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                   segments.add(
                     (radius) => _buildSegmentItem(
                       icon: Symbols.skip_next,
-                      tooltip: 'Skip speech',
+                      tooltip: context.l10n.playerSkipSpeech,
                       isActive: true,
                       primaryColor: primaryColor,
                       onPrimaryColor: onPrimaryColor,
@@ -603,8 +607,8 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     (radius) => _buildSegmentItem(
                       icon: tokens.lyricsIcon,
                       tooltip: currentTrack?.isNarration == true
-                          ? 'Unavailable during DJ speech'
-                          : 'Lyrics',
+                          ? context.l10n.playerUnavailableDuringDjSpeech
+                          : context.l10n.playerLyrics,
                       isActive: isLyricsActive,
                       primaryColor: primaryColor,
                       onPrimaryColor: onPrimaryColor,
@@ -652,7 +656,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     segments.add(
                       (radius) => _buildSegmentItem(
                         icon: Symbols.headphones,
-                        tooltip: 'DJ',
+                        tooltip: context.l10n.playerDjLabel,
                         isActive: true,
                         primaryColor: primaryColor,
                         onPrimaryColor: onPrimaryColor,
@@ -666,7 +670,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     segments.add(
                       (radius) => _buildSegmentItem(
                         icon: tokens.queueIcon,
-                        tooltip: 'Queue',
+                        tooltip: context.l10n.playerQueue,
                         isActive: isQueueActive,
                         primaryColor: primaryColor,
                         onPrimaryColor: onPrimaryColor,
@@ -716,7 +720,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     builder: (context, isConnectActive, child) {
                       return _buildSegmentItem(
                         icon: tokens.connectIcon,
-                        tooltip: 'Handoff',
+                        tooltip: context.l10n.playerHandoff,
                         isActive: isConnectActive,
                         primaryColor: primaryColor,
                         onPrimaryColor: onPrimaryColor,
@@ -734,7 +738,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                   segments.add(
                     (radius) => _buildSegmentItem(
                       icon: tokens.fullscreenIcon,
-                      tooltip: 'Full Screen',
+                      tooltip: context.l10n.playerFullScreen,
                       isActive: false,
                       primaryColor: primaryColor,
                       onPrimaryColor: onPrimaryColor,
@@ -865,7 +869,7 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                                 mouseCursor: SystemMouseCursors.click,
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(),
-                                tooltip: volume == 0 ? 'Unmute' : 'Mute',
+                                tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
                                 onPressed: player.toggleMute,
                                 icon: Icon(
                                   volume == 0
@@ -1173,13 +1177,13 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
   }) {
     if (currentTrack == null) {
       return Text(
-        'No track playing',
+        context.l10n.playerNoTrackPlaying,
         style: TextStyle(color: context.colors.textMuted, fontSize: 14),
       );
     }
 
     final GenericSong track = currentTrack;
-    final qualityLabel = _formatTrackQualityLabel(quality);
+    final qualityLabel = _formatTrackQualityLabel(quality, context.l10n);
 
     return ConnectDeviceIndicator(
       builder: (context, showConnectStatus, connectStatusWidget) {
