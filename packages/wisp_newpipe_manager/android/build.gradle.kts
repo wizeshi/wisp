@@ -50,6 +50,7 @@ android {
     defaultConfig {
         minSdk = 24
         buildConfigField("String", "NEWPIPE_VERSION", "\"$newPipeVersion\"")
+        consumerProguardFiles("consumer-rules.pro")
     }
 }
 
