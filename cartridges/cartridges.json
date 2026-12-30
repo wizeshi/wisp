@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-30T02:56:56.298Z",
+  "updatedAt": "2026-12-30T21:04:39.852Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -323,8 +323,8 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.6.1",
-      "description": "Spotify catalog, search, albums, artists, playlists, user library, canvas, and AI DJ metadata cartridge.",
+      "version": "1.7.0",
+      "description": "Spotify catalog, search, albums, artists, playlists, user library, permissions, social, credits, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",
       "homepage": "https://spotify.com",
@@ -335,9 +335,15 @@
         "canvas",
         "npv",
         "library",
+        "library_write",
         "playlist_management",
+        "folder_management",
         "recommendations",
+        "radio",
         "user_profile",
+        "user_social",
+        "track_credits",
+        "taste_profile",
         "dj",
         "podcasts"
       ],
