@@ -99,19 +99,31 @@ class MobileSpotifyHome extends StatelessWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      data.greeting,
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: context.colors.textPrimary,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          data.greeting,
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: context.colors.textPrimary,
+                          ),
+                        ),
                       ),
-                    ),
+                      ...buildHomeMobileHeaderActions(
+                        context,
+                        actions,
+                        useAppleIcon: false,
+                      ),
+                    ],
                   ),
-                  ...buildHomeMobileHeaderActions(context, actions, useAppleIcon: false),
+                  const SizedBox(height: 10),
+                  buildHomeMobileQuickActionPills(context, actions),
                 ],
               ),
             ),

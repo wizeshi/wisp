@@ -255,7 +255,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                         message: context.l10n.socialWhatsNew,
                         child: _buildActionButton(
                           context,
-                          Icons.notifications_none_rounded,
+                          Icons.new_releases_outlined,
                           () => WhatsNewSheet.show(context),
                         ),
                       ),

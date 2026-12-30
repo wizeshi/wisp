@@ -88,7 +88,7 @@ class MobileOriginalHome extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Container(
-                padding: const EdgeInsets.fromLTRB(18, 16, 10, 16),
+                padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   gradient: LinearGradient(
@@ -101,35 +101,49 @@ class MobileOriginalHome extends StatelessWidget {
                   ),
                   border: Border.all(color: colors.borderSubtle),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            data.greeting,
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: colors.textPrimary,
-                            ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                data.greeting,
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                context.l10n.homePickUpWhereLeftOff,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            context.l10n.homePickUpWhereLeftOff,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        ...buildHomeMobileHeaderActions(
+                          context,
+                          actions,
+                          useAppleIcon: false,
+                        ),
+                      ],
                     ),
-                    ...buildHomeMobileHeaderActions(
+                    const SizedBox(height: 12),
+                    buildHomeMobileQuickActionPills(
                       context,
                       actions,
-                      useAppleIcon: false,
+                      pillBackgroundColor: colors.isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
                     ),
                   ],
                 ),

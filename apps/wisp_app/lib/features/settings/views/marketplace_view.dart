@@ -69,17 +69,25 @@ class _MarketplaceViewState extends State<MarketplaceView> {
     super.dispose();
   }
 
-  Future<void> _loadCatalog({bool forceRefresh = false}) async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loadCatalog({
+    bool forceRefresh = false,
+    bool showLoadingSpinner = true,
+  }) async {
+    if (showLoadingSpinner) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    } else if (_errorMessage != null) {
+      setState(() => _errorMessage = null);
+    }
 
     try {
       final prefs = context.read<PreferencesProvider>();
       final list = await _repoService.fetchCatalog(
         preferences: prefs,
         forceRefresh: forceRefresh,
+        bypassHttpCache: forceRefresh,
       );
       if (!mounted) return;
       setState(() {
@@ -648,24 +656,31 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                     ),
                   )
                 : filtered.isEmpty
-                ? WispListView(
-                    padding: EdgeInsets.all(horizontalPadding),
-                    children: [
-                      _buildTrustDisclaimerBanner(isMobile: isMobile),
-                      if (repoErrors.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        _buildRepoErrorBanner(repoErrors),
-                      ],
-                      const SizedBox(height: 48),
-                      Center(
-                        child: Text(
-                          _selectedFilter.startsWith('Updates')
-                              ? context.l10n.marketplaceAllUpToDate
-                              : context.l10n.marketplaceNoCartridges,
-                          style: TextStyle(color: colors.textMuted),
+                ? RefreshIndicator(
+                    onRefresh: () => _loadCatalog(
+                      forceRefresh: true,
+                      showLoadingSpinner: false,
+                    ),
+                    child: WispListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.all(horizontalPadding),
+                      children: [
+                        _buildTrustDisclaimerBanner(isMobile: isMobile),
+                        if (repoErrors.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _buildRepoErrorBanner(repoErrors),
+                        ],
+                        const SizedBox(height: 48),
+                        Center(
+                          child: Text(
+                            _selectedFilter.startsWith('Updates')
+                                ? context.l10n.marketplaceAllUpToDate
+                                : context.l10n.marketplaceNoCartridges,
+                            style: TextStyle(color: colors.textMuted),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   )
                 : Builder(
                     builder: (_) {
@@ -681,27 +696,34 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                           ),
                       ];
 
-                      return WispListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          isMobile ? 12 : 20,
-                          horizontalPadding,
-                          MediaQuery.paddingOf(context).bottom +
-                              (isMobile ? 96 : 20),
+                      return RefreshIndicator(
+                        onRefresh: () => _loadCatalog(
+                          forceRefresh: true,
+                          showLoadingSpinner: false,
                         ),
-                        itemCount: headerItems.length + filtered.length,
-                        separatorBuilder: (_, _) =>
-                            SizedBox(height: isMobile ? 12 : 16),
-                        itemBuilder: (context, index) {
-                          if (index < headerItems.length) {
-                            return headerItems[index];
-                          }
-                          return _buildCartridgeCard(
-                            filtered[index - headerItems.length],
-                            primaryColor,
-                            isMobile: isMobile,
-                          );
-                        },
+                        child: WispListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            isMobile ? 12 : 20,
+                            horizontalPadding,
+                            MediaQuery.paddingOf(context).bottom +
+                                (isMobile ? 96 : 20),
+                          ),
+                          itemCount: headerItems.length + filtered.length,
+                          separatorBuilder: (_, _) =>
+                              SizedBox(height: isMobile ? 12 : 16),
+                          itemBuilder: (context, index) {
+                            if (index < headerItems.length) {
+                              return headerItems[index];
+                            }
+                            return _buildCartridgeCard(
+                              filtered[index - headerItems.length],
+                              primaryColor,
+                              isMobile: isMobile,
+                            );
+                          },
+                        ),
                       );
                     },
                   ),

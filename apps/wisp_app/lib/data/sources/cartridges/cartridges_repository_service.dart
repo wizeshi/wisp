@@ -84,11 +84,28 @@ class CartridgesRepositoryService {
   static const String repoRawBaseUrl =
       'https://raw.githubusercontent.com/${CartridgeRepository.officialSlug}/main/cartridges';
 
-  static const Duration _updateCheckCooldown = Duration(minutes: 10);
+  static const Duration _updateCheckCooldown = Duration(minutes: 5);
+  static const Duration _catalogCacheTtl = Duration(minutes: 5);
 
   DateTime? _lastUpdateCheckAt;
   List<CartridgePackage>? _cachedCatalog;
   Future<List<CartridgePackage>>? _inFlightCatalogFetch;
+
+  @visibleForTesting
+  void resetCacheForTesting({DateTime? lastUpdateCheckAt}) {
+    _cachedCatalog = null;
+    _lastUpdateCheckAt = lastUpdateCheckAt;
+    _inFlightCatalogFetch = null;
+    packagesWithUpdate.value = const [];
+    updatesAvailableCount.value = 0;
+  }
+
+  Uri _withRawCacheBuster(Uri uri, String token, {String param = '_cb'}) {
+    if (uri.host != 'raw.githubusercontent.com') return uri;
+    final nextParams = Map<String, String>.from(uri.queryParameters);
+    nextParams[param] = token;
+    return uri.replace(queryParameters: nextParams);
+  }
 
   /// Per-repo non-fatal fetch errors from the last catalog fetch.
   final Map<String, String> lastRepoErrors = {};
@@ -246,16 +263,28 @@ class CartridgesRepositoryService {
     Map<String, String> headers = const {},
     Duration timeout = const Duration(seconds: 6),
     Directory? cacheDirOverride,
+    bool bypassCache = false,
   }) async {
     final cached = await _readHttpCache(url, cacheDirOverride: cacheDirOverride);
     final reqHeaders = Map<String, String>.from(headers);
-    if (cached?.etag != null && cached!.etag!.isNotEmpty) {
-      reqHeaders['If-None-Match'] = cached.etag!;
+    final Uri requestUri;
+    if (bypassCache) {
+      reqHeaders['Cache-Control'] = 'no-cache';
+      reqHeaders['Pragma'] = 'no-cache';
+      requestUri = _withRawCacheBuster(
+        Uri.parse(url),
+        DateTime.now().millisecondsSinceEpoch.toString(),
+      );
+    } else {
+      if (cached?.etag != null && cached!.etag!.isNotEmpty) {
+        reqHeaders['If-None-Match'] = cached.etag!;
+      }
+      requestUri = Uri.parse(url);
     }
     final res = await client
-        .get(Uri.parse(url), headers: reqHeaders)
+        .get(requestUri, headers: reqHeaders)
         .timeout(timeout);
-    if (res.statusCode == 304 && cached != null) {
+    if (!bypassCache && res.statusCode == 304 && cached != null) {
       return cached.body;
     }
     if (res.statusCode == 200) {
@@ -291,12 +320,17 @@ class CartridgesRepositoryService {
   Future<List<CartridgePackage>> fetchCatalog({
     PreferencesProvider? preferences,
     bool forceRefresh = false,
+    bool bypassHttpCache = false,
     http.Client? httpClientOverride,
     Directory? baseDirOverride,
     Directory? cacheDirOverride,
     bool includeLocalWorkspace = true,
   }) async {
+    final isCacheFresh =
+        _lastUpdateCheckAt != null &&
+        DateTime.now().difference(_lastUpdateCheckAt!) < _catalogCacheTtl;
     if (!forceRefresh &&
+        !bypassHttpCache &&
         httpClientOverride == null &&
         baseDirOverride == null &&
         cacheDirOverride == null) {
@@ -304,7 +338,7 @@ class CartridgesRepositoryService {
         return _inFlightCatalogFetch!;
       }
       final cached = _cachedCatalog;
-      if (cached != null) {
+      if (cached != null && isCacheFresh) {
         if (preferences == null) return cached;
         return cached
             .map(
@@ -321,6 +355,7 @@ class CartridgesRepositoryService {
 
     final future = _fetchCatalogInternal(
       preferences: preferences,
+      bypassHttpCache: bypassHttpCache,
       httpClientOverride: httpClientOverride,
       baseDirOverride: baseDirOverride,
       cacheDirOverride: cacheDirOverride,
@@ -340,6 +375,7 @@ class CartridgesRepositoryService {
 
   Future<List<CartridgePackage>> _fetchCatalogInternal({
     PreferencesProvider? preferences,
+    bool bypassHttpCache = false,
     http.Client? httpClientOverride,
     Directory? baseDirOverride,
     Directory? cacheDirOverride,
@@ -362,6 +398,7 @@ class CartridgesRepositoryService {
           httpClient: httpClient,
           preferences: preferences,
           cacheDirOverride: cacheDirOverride,
+          bypassHttpCache: bypassHttpCache,
         ),
       ),
     );
@@ -498,6 +535,7 @@ class CartridgesRepositoryService {
     http.Client? httpClient,
     PreferencesProvider? preferences,
     Directory? cacheDirOverride,
+    bool bypassHttpCache = false,
   }) async {
     final client = httpClient ?? AppHttpClient.instance.client;
     try {
@@ -510,6 +548,7 @@ class CartridgesRepositoryService {
             headers: const {'Accept': 'application/json', 'User-Agent': 'wisp-app'},
             timeout: const Duration(seconds: 6),
             cacheDirOverride: cacheDirOverride,
+            bypassCache: bypassHttpCache,
           );
           if (body == null) continue;
           final decoded = jsonDecode(body);
@@ -567,6 +606,7 @@ class CartridgesRepositoryService {
           repo,
           client: client,
           cacheDirOverride: cacheDirOverride,
+          bypassHttpCache: bypassHttpCache,
         );
       }
 
@@ -602,6 +642,7 @@ class CartridgesRepositoryService {
     CartridgeRepository repo, {
     required http.Client client,
     Directory? cacheDirOverride,
+    bool bypassHttpCache = false,
   }) async {
     final treeUrl =
         'https://api.github.com/repos/${repo.owner}/${repo.repo}/git/trees/${repo.branch}?recursive=1';
@@ -614,6 +655,7 @@ class CartridgesRepositoryService {
       },
       timeout: const Duration(seconds: 6),
       cacheDirOverride: cacheDirOverride,
+      bypassCache: bypassHttpCache,
     );
 
     if (treeBody == null) {
@@ -669,6 +711,7 @@ class CartridgesRepositoryService {
               rawManifestUrl,
               timeout: const Duration(seconds: 4),
               cacheDirOverride: cacheDirOverride,
+              bypassCache: bypassHttpCache,
             );
             if (mBody != null) {
               final json = jsonDecode(mBody) as Map<String, dynamic>;
@@ -1012,6 +1055,11 @@ class CartridgesRepositoryService {
   Future<int> checkForUpdates({
     PreferencesProvider? preferences,
     bool force = false,
+    bool bypassHttpCache = false,
+    http.Client? httpClientOverride,
+    Directory? baseDirOverride,
+    Directory? cacheDirOverride,
+    bool includeLocalWorkspace = true,
   }) async {
     final lastCheck = _lastUpdateCheckAt;
     if (!force &&
@@ -1022,11 +1070,19 @@ class CartridgesRepositoryService {
     try {
       final list = await fetchCatalog(
         preferences: preferences,
-        forceRefresh: force,
+        forceRefresh: true,
+        bypassHttpCache: force || bypassHttpCache,
+        httpClientOverride: httpClientOverride,
+        baseDirOverride: baseDirOverride,
+        cacheDirOverride: cacheDirOverride,
+        includeLocalWorkspace: includeLocalWorkspace,
       );
       final updates = list.where((p) => p.hasUpdate).toList();
       packagesWithUpdate.value = updates;
       updatesAvailableCount.value = updates.length;
+      if (baseDirOverride != null) {
+        _lastUpdateCheckAt = DateTime.now();
+      }
       return updates.length;
     } catch (e) {
       logger.d('[CartridgesRepositoryService] checkForUpdates error: $e');
@@ -1152,10 +1208,18 @@ class CartridgesRepositoryService {
         }
 
         final fileUrl = '$baseUrl/${pkg.path}/$fileName';
+        final requestUri = _withRawCacheBuster(
+          Uri.parse(fileUrl),
+          pkg.version,
+          param: 'v',
+        );
         final partFile = File('${targetFile.path}.part');
         IOSink? sink;
         try {
-          final request = http.Request('GET', Uri.parse(fileUrl));
+          final request = http.Request('GET', requestUri);
+          if (requestUri.host == 'raw.githubusercontent.com') {
+            request.headers['Cache-Control'] = 'no-cache';
+          }
           final response = await client
               .send(request)
               .timeout(const Duration(seconds: 15));

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -204,47 +205,6 @@ List<Widget> buildHomeMobileHeaderActions(
   bool useAppleIcon = false,
 }) {
   return [
-    Selector<MetadataManager, bool>(
-      selector: (_, m) => m.hasCapability(MetadataCapability.userSocial),
-      builder: (context, supportsSocial, _) {
-        if (!supportsSocial) return const SizedBox.shrink();
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GenericIconButton(
-              icon: Icon(
-                Icons.notifications_none_rounded,
-                color: context.colors.textPrimary,
-                size: 24,
-              ),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              onPressed: () => WhatsNewSheet.show(context),
-            ),
-            GenericIconButton(
-              icon: Icon(
-                Icons.group_outlined,
-                color: context.colors.textPrimary,
-                size: 24,
-              ),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              onPressed: () => FriendsActivityPanel.showSheet(context),
-            ),
-          ],
-        );
-      },
-    ),
-    GenericIconButton(
-      icon: Icon(
-        Symbols.headphones,
-        color: context.colors.textPrimary,
-        size: 24,
-      ),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-      onPressed: actions.onOpenDJ,
-    ),
     Selector<PreferencesProvider, bool>(
       selector: (context, prefs) => prefs.debugModeEnabled,
       builder: (context, debugModeEnabled, child) {
@@ -274,5 +234,84 @@ List<Widget> buildHomeMobileHeaderActions(
       onPressed: actions.onOpenSettings,
     ),
   ];
+}
+
+Widget buildHomeMobileQuickActionPills(
+  BuildContext context,
+  HomeViewActions actions, {
+  Color? pillBackgroundColor,
+}) {
+  final colors = context.colors;
+  final bg = pillBackgroundColor ?? colors.surfaceSubtle;
+
+  Widget buildPill({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: bg,
+      shape: StadiumBorder(side: BorderSide(color: colors.borderSubtle)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: colors.textPrimary),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  return SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        buildPill(
+          icon: Symbols.headphones,
+          label: context.l10n.titleBarDj,
+          onTap: actions.onOpenDJ,
+        ),
+        Selector<MetadataManager, bool>(
+          selector: (_, m) => m.hasCapability(MetadataCapability.userSocial),
+          builder: (context, supportsSocial, _) {
+            if (!supportsSocial) return const SizedBox.shrink();
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(width: 8),
+                buildPill(
+                  icon: Icons.new_releases_outlined,
+                  label: context.l10n.socialWhatsNew,
+                  onTap: () => WhatsNewSheet.show(context),
+                ),
+                const SizedBox(width: 8),
+                buildPill(
+                  icon: Icons.group_outlined,
+                  label: context.l10n.socialFriendsActivity,
+                  onTap: () => FriendsActivityPanel.showSheet(context),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
 }
 

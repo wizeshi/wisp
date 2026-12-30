@@ -86,8 +86,17 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
           ),
         ),
       ),
-      body: WispListView(
-        padding: EdgeInsets.fromLTRB(0, 4, 0, bottomInset + 24),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          final prefs = context.read<PreferencesProvider>();
+          await CartridgesRepositoryService.instance.checkForUpdates(
+            preferences: prefs,
+            force: true,
+          );
+        },
+        child: WispListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(0, 4, 0, bottomInset + 24),
         children: [
           MobileSettingsCategoryTile(
             icon: Icons.person_outline_rounded,
@@ -126,6 +135,7 @@ class _MobileSettingsHomeState extends State<MobileSettingsHome> {
             onTap: () => _openCategory(MobileSettingsCategory.about),
           ),
         ],
+        ),
       ),
     );
   }

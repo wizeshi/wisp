@@ -147,7 +147,7 @@ class _WhatsNewSheetState extends State<WhatsNewSheet> {
           child: Row(
             children: [
               Icon(
-                Icons.notifications_none_rounded,
+                Icons.new_releases_outlined,
                 size: 20,
                 color: colors.textSecondary,
               ),

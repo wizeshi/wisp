@@ -32,6 +32,7 @@ import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
 import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
 import 'package:wisp/data/sources/scrobbling/scrobble_source_manager.dart';
+import 'package:wisp/data/sources/cartridges/cartridges_repository_service.dart';
 import 'package:wisp/data/sources/cartridges/shared_js_runtime.dart';
 import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
@@ -428,6 +429,18 @@ class _WispAppState extends State<WispApp>
       windowManager.removeListener(this);
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        CartridgesRepositoryService.instance.checkForUpdates(
+          preferences: _preferences,
+        ),
+      );
+    }
   }
 
   @override
