@@ -2398,6 +2398,26 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
   }
 
+  static bool _isLoopbackHttpUri(Uri uri) {
+    if (!uri.isScheme('http') && !uri.isScheme('https')) return false;
+    final host = uri.host.toLowerCase();
+    return host == '127.0.0.1' || host == 'localhost' || host == '::1';
+  }
+
+  Future<bool> _isValidCachedAudioFile(String cacheTrackId, String path) async {
+    final file = File(path);
+    if (!await file.exists()) return false;
+    if (path.toLowerCase().endsWith('.ogg') &&
+        await AudioStreamingProxy.isUnstrippedSpotifyOggFile(file)) {
+      logger.w(
+        '[Audio/Player] Evicting legacy unstripped Spotify Ogg cache file for $cacheTrackId',
+      );
+      await AudioCacheManager.instance.removeFromCache(cacheTrackId);
+      return false;
+    }
+    return true;
+  }
+
   Future<PlaybackSource?> _getPlaybackSource(
     GenericSong track, {
     bool allowPrefetched = true,
@@ -2433,25 +2453,11 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
     final cacheManager = AudioCacheManager.instance;
 
-    Future<bool> isValidCachedAudioFile(String cacheTrackId, String path) async {
-      final file = File(path);
-      if (!await file.exists()) return false;
-      if (path.toLowerCase().endsWith('.ogg') &&
-          await AudioStreamingProxy.isUnstrippedSpotifyOggFile(file)) {
-        logger.w(
-          '[Audio/Player] Evicting legacy unstripped Spotify Ogg cache file for $cacheTrackId',
-        );
-        await cacheManager.removeFromCache(cacheTrackId);
-        return false;
-      }
-      return true;
-    }
-
     // 1. ALWAYS check local cache first by track.id before using any prefetched network stream!
     final cachedPath = track.id.isNotEmpty
         ? cacheManager.getCachedPath(track.id)
         : null;
-    if (cachedPath != null && await isValidCachedAudioFile(track.id, cachedPath)) {
+    if (cachedPath != null && await _isValidCachedAudioFile(track.id, cachedPath)) {
       await cacheManager.updateLastPlayed(track.id);
       final cacheEntry = cacheManager.getEntry(track.id);
       final quality = cacheEntry?.qualityInfo ??
@@ -2481,7 +2487,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
         if (!prefetched.uri.isScheme('file')) {
           final lateCachedPath = cacheManager.getCachedPath(track.id);
           if (lateCachedPath != null &&
-              await isValidCachedAudioFile(track.id, lateCachedPath)) {
+              await _isValidCachedAudioFile(track.id, lateCachedPath)) {
             await cacheManager.updateLastPlayed(track.id);
             final cacheEntry = cacheManager.getEntry(track.id);
             final quality = cacheEntry?.qualityInfo ??
@@ -2539,7 +2545,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     if (resolved.mediaId.isNotEmpty && resolved.mediaId != track.id) {
       final resolvedCachedPath = cacheManager.getCachedPath(resolved.mediaId);
       if (resolvedCachedPath != null &&
-          await isValidCachedAudioFile(resolved.mediaId, resolvedCachedPath)) {
+          await _isValidCachedAudioFile(resolved.mediaId, resolvedCachedPath)) {
         await cacheManager.updateLastPlayed(resolved.mediaId);
         final cacheEntry = cacheManager.getEntry(resolved.mediaId) ??
             cacheManager.getEntry(track.id);
@@ -2929,7 +2935,73 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       _saveQueue(queueChanged: false);
       return;
     }
-    await _engine.seek(position);
+
+    final activeSource = _engine.state.source;
+    final track = _currentTrack;
+    final requestToken = _trackChangeToken;
+    var upgradedToLocalFile = false;
+    var shouldPlayAfterUpgrade = _engineIsPlaying;
+
+    if (activeSource != null &&
+        _isLoopbackHttpUri(activeSource.uri) &&
+        track != null &&
+        !track.isNarration) {
+      final cacheManager = AudioCacheManager.instance;
+      var cachedPath = track.id.isNotEmpty
+          ? cacheManager.getCachedPath(track.id)
+          : null;
+      if (cachedPath == null) {
+        final videoId = activeSource.uri.queryParameters['videoId'];
+        if (videoId != null && videoId.isNotEmpty) {
+          cachedPath = cacheManager.getCachedPath(videoId);
+        }
+      }
+      if (cachedPath != null &&
+          await _isValidCachedAudioFile(track.id, cachedPath)) {
+        if (_disposed ||
+            requestToken != _trackChangeToken ||
+            _currentTrack?.id != track.id ||
+            !identical(_engine.state.source, activeSource)) {
+          return;
+        }
+        shouldPlayAfterUpgrade =
+            !_userPaused &&
+            (_engineIsPlaying ||
+                _state == PlaybackState.playing ||
+                _state == PlaybackState.loading);
+        final quality =
+            cacheManager.getEntry(track.id)?.qualityInfo ??
+            _activeTrackQuality ??
+            ActiveTrackQualityInfo.inferFromCachedPath(
+              filePath: cachedPath,
+              trackId: track.id,
+            );
+        final localSource = PlaybackSource(
+          uri: Uri.file(cachedPath),
+          expectedDuration:
+              activeSource.expectedDuration ??
+              (track.durationSecs > 0
+                  ? Duration(seconds: track.durationSecs)
+                  : null),
+          debugLabel: track.title,
+          isLossless: quality.isLossless,
+        );
+        logger.i(
+          '[Audio/Player] Upgrading active loopback stream to local file on seek: ${track.title} @ ${position.inMilliseconds}ms',
+        );
+        await _engine.loadCurrent(
+          localSource,
+          position: position,
+          play: shouldPlayAfterUpgrade,
+        );
+        if (_disposed || requestToken != _trackChangeToken) return;
+        upgradedToLocalFile = true;
+      }
+    }
+
+    if (!upgradedToLocalFile) {
+      await _engine.seek(position);
+    }
     _forcePositionUpdate(position);
     _ensureRpcTimer();
     _ensureMprisTimer();
@@ -2937,7 +3009,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     _clearPreloadBookkeeping();
     unawaited(_engine.clearPreload());
     unawaited(_schedulePlaybackPrefetchWindow(anchorIndex: _currentIndex));
-    if (_engineIsPlaying) {
+    if (upgradedToLocalFile ? shouldPlayAfterUpgrade : _engineIsPlaying) {
       _maybeSchedulePreload(position, duration);
     }
   }

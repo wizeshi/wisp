@@ -83,11 +83,13 @@ class AudioTrackCandidate {
 
 /// Configuration for decrypting segmented audio streams.
 class SegmentCipherConfig {
-  final String algorithm; // e.g. 'aes-ctr'
+  final String algorithm; // e.g. 'wasm-segment'
   final String keyHex;
   final String ivMode; // e.g. 'mp4-uuid'
   final String? initUuidHex;
   final String? segmentUuidHex;
+  final String? wasmModule;
+  final String? configHex;
   final Map<String, dynamic>? extra;
 
   SegmentCipherConfig({
@@ -96,16 +98,20 @@ class SegmentCipherConfig {
     this.ivMode = 'mp4-uuid',
     this.initUuidHex,
     this.segmentUuidHex,
+    this.wasmModule,
+    this.configHex,
     this.extra,
   });
 
   factory SegmentCipherConfig.fromMap(Map<String, dynamic> map) {
     return SegmentCipherConfig(
-      algorithm: map['algorithm']?.toString() ?? 'aes-ctr',
+      algorithm: map['algorithm']?.toString() ?? 'wasm-segment',
       keyHex: map['keyHex']?.toString() ?? map['key']?.toString() ?? '',
       ivMode: map['ivMode']?.toString() ?? 'mp4-uuid',
       initUuidHex: map['initUuidHex']?.toString(),
       segmentUuidHex: map['segmentUuidHex']?.toString(),
+      wasmModule: map['wasmModule']?.toString(),
+      configHex: map['configHex']?.toString(),
       extra: (map['extra'] as Map?)?.cast<String, dynamic>(),
     );
   }
@@ -116,6 +122,8 @@ class SegmentCipherConfig {
         'ivMode': ivMode,
         if (initUuidHex != null) 'initUuidHex': initUuidHex,
         if (segmentUuidHex != null) 'segmentUuidHex': segmentUuidHex,
+        if (wasmModule != null) 'wasmModule': wasmModule,
+        if (configHex != null) 'configHex': configHex,
         if (extra != null) 'extra': extra,
       };
 }

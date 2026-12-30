@@ -334,7 +334,9 @@ async function getStreamUrl(mediaId, options = {}) {
           segmentCount: payload.qb.n_segments || 0,
           container: payload.qb.container || 'flac',
           cipher: {
-            algorithm: 'aes-ctr',
+            algorithm: 'wasm-segment',
+            wasmModule: 'qobuz.wasm',
+            configHex: payload.qb.content_key + 'c7c75df0fdd951e98fc22971e4acf8d2' + '3b42129256f35f75923663b69a1f52b2',
             keyHex: payload.qb.content_key,
             ivMode: 'mp4-uuid',
             initUuidHex: 'c7c75df0fdd951e98fc22971e4acf8d2',

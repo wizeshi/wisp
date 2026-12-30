@@ -304,12 +304,13 @@ async function getStreamUrl(mediaIdOrCandidate, options = {}) {
     },
     customData: {
       cipher: {
-        algorithm: 'deezer-blowfish',
-        keyHex: keyHex,
-        ivHex: BF_IV_HEX,
-        stripeSize: 2048,
-        stripeInterval: 3,
-        format: format
+        algorithm: 'wasm-cipher',
+        wasmModule: 'deezer.wasm',
+        configHex: keyHex + BF_IV_HEX + '0000080000000003',
+        format: format,
+        alignMod: 2048,
+        alignRem: 0,
+        validateAudioMagic: isFlac
       }
     }
   };

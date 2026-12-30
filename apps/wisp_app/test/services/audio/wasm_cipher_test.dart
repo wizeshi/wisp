@@ -808,5 +808,240 @@ void main() {
         await oggCdn.close(force: true);
       }
     });
+
+    test('serves HTTP Range requests (206/416) on live WASM streams including skipBytes=167 and concurrent spool', () async {
+      final cartridgeDir = _resolveSpotifyCartridgeDir();
+      final wasmPath = File(p.join(cartridgeDir.path, 'playplay.wasm')).absolute.path;
+
+      // Build synthetic 167-byte prefixed Ogg Vorbis payload (> 8KB).
+      final vorbisBody = Uint8List(8192);
+      vorbisBody.setRange(0, 4, utf8.encode('OggS'));
+      vorbisBody[4] = 0x00;
+      vorbisBody[5] = 0x02;
+      vorbisBody[26] = 0x01;
+      vorbisBody[27] = 0x1E;
+      vorbisBody.setRange(28, 35, [0x01, 0x76, 0x6F, 0x72, 0x62, 0x69, 0x73]);
+      for (var i = 35; i < vorbisBody.length; i++) {
+        vorbisBody[i] = (i * 43 + 19) & 0xff;
+      }
+
+      final spotifyHeader = Uint8List(AudioStreamingProxy.spotifyOggHeaderBytes);
+      spotifyHeader.setRange(0, 4, utf8.encode('OggS'));
+      spotifyHeader[4] = 0x00;
+      spotifyHeader[5] = 0x00;
+      spotifyHeader[26] = 0x01;
+      spotifyHeader[27] = 139;
+      spotifyHeader.setRange(28, 32, utf8.encode('Spot'));
+      final prefixedPlain = Uint8List(spotifyHeader.length + vorbisBody.length)
+        ..setRange(0, spotifyHeader.length, spotifyHeader)
+        ..setRange(spotifyHeader.length, spotifyHeader.length + vorbisBody.length, vorbisBody);
+
+      final encEngine = WasmCipherEngine();
+      final Uint8List encryptedPrefixed;
+      try {
+        final sid = await encEngine.openStream(
+          canonicalWasmPath: wasmPath,
+          configBytes: JumoCryptoUtils.hexToBytes(refLicenseHex),
+        );
+        encryptedPrefixed = encEngine.decryptChunk(sid, 0, prefixedPlain);
+        encEngine.closeStream(sid);
+      } finally {
+        encEngine.dispose();
+      }
+
+      final rangeCdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => rangeCdn.close(force: true));
+      final gate = Completer<void>();
+
+      rangeCdn.listen((req) async {
+        final data = req.uri.path == '/prefixed' ? encryptedPrefixed : encryptedOgg;
+        final range = req.headers.value('range');
+        if (range != null && range.startsWith('bytes=')) {
+          final start = int.tryParse(range.substring(6).split('-').first) ?? 0;
+          final slice = data.sublist(start);
+          req.response.statusCode = 206;
+          req.response.headers.set('accept-ranges', 'bytes');
+          req.response.headers.set('content-range', 'bytes $start-${data.length - 1}/${data.length}');
+          req.response.headers.set('content-length', slice.length.toString());
+          if (req.uri.path == '/slow_spool' && start == 0 && !gate.isCompleted) {
+            req.response.bufferOutput = false;
+            final headLen = 512.clamp(0, slice.length);
+            req.response.add(slice.sublist(0, headLen));
+            await req.response.flush();
+            await gate.future;
+            req.response.add(slice.sublist(headLen));
+            await req.response.close();
+            return;
+          }
+          for (var i = 0; i < slice.length; i += 333) {
+            final end = (i + 333).clamp(0, slice.length);
+            req.response.add(slice.sublist(i, end));
+          }
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = 200;
+        req.response.headers.set('accept-ranges', 'bytes');
+        req.response.headers.set('content-length', data.length.toString());
+        req.response.add(data);
+        await req.response.close();
+      });
+
+      final proxy = AudioStreamingProxy.instance;
+      final client = http.Client();
+      try {
+        // 1. Live unprefixed Ogg: GET advertises Accept-Ranges: bytes + Content-Length
+        final uncachedUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_range_plain',
+          videoId: 'wasm_range_plain_vid',
+          trackTitle: 'Range Plain',
+          artistName: 'WASM Artist',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${rangeCdn.port}/plain',
+          spool: false,
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final fullRes = await client.get(Uri.parse(uncachedUrl));
+        expect(fullRes.statusCode, equals(200));
+        expect(fullRes.headers['accept-ranges'], equals('bytes'));
+        expect(fullRes.headers['content-length'], equals(plainOgg.length.toString()));
+        expect(fullRes.bodyBytes, equals(plainOgg));
+
+        // Mid-stream bounded, open-ended, suffix, and 416
+        Future<http.Response> getRange(String url, String range) async {
+          final r = http.Request('GET', Uri.parse(url))..headers['range'] = range;
+          return http.Response.fromStream(await client.send(r));
+        }
+
+        final rMid = await getRange(uncachedUrl, 'bytes=1234-3456');
+        expect(rMid.statusCode, equals(206));
+        expect(rMid.headers['accept-ranges'], equals('bytes'));
+        expect(rMid.headers['content-range'], equals('bytes 1234-3456/${plainOgg.length}'));
+        expect(rMid.headers['content-length'], equals('${3456 - 1234 + 1}'));
+        expect(rMid.bodyBytes, equals(plainOgg.sublist(1234, 3457)));
+
+        final rOpen = await getRange(uncachedUrl, 'bytes=2500-');
+        expect(rOpen.statusCode, equals(206));
+        expect(rOpen.headers['content-range'], equals('bytes 2500-${plainOgg.length - 1}/${plainOgg.length}'));
+        expect(rOpen.bodyBytes, equals(plainOgg.sublist(2500)));
+
+        final rSuffix = await getRange(uncachedUrl, 'bytes=-512');
+        expect(rSuffix.statusCode, equals(206));
+        expect(
+          rSuffix.headers['content-range'],
+          equals('bytes ${plainOgg.length - 512}-${plainOgg.length - 1}/${plainOgg.length}'),
+        );
+        expect(rSuffix.bodyBytes, equals(plainOgg.sublist(plainOgg.length - 512)));
+
+        final rOob = await getRange(uncachedUrl, 'bytes=${plainOgg.length + 10}-');
+        expect(rOob.statusCode, equals(416));
+        expect(rOob.headers['content-range'], equals('bytes */${plainOgg.length}'));
+
+        // 2. Live skipBytes=167 prefixed Ogg
+        final prefUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_range_pref',
+          videoId: 'wasm_range_pref_vid',
+          trackTitle: 'Range Prefixed',
+          artistName: 'Podcast',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${rangeCdn.port}/prefixed',
+          spool: false,
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'skipBytes': 167,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final prefFull = await client.get(Uri.parse(prefUrl));
+        expect(prefFull.statusCode, equals(200));
+        expect(prefFull.headers['accept-ranges'], equals('bytes'));
+        expect(prefFull.headers['content-length'], equals(vorbisBody.length.toString()));
+        expect(prefFull.bodyBytes, equals(vorbisBody));
+
+        final prefMid = await getRange(prefUrl, 'bytes=1234-3456');
+        expect(prefMid.statusCode, equals(206));
+        expect(prefMid.headers['content-range'], equals('bytes 1234-3456/${vorbisBody.length}'));
+        expect(prefMid.bodyBytes, equals(vorbisBody.sublist(1234, 3457)));
+
+        final prefOpen = await getRange(prefUrl, 'bytes=2500-');
+        expect(prefOpen.statusCode, equals(206));
+        expect(prefOpen.bodyBytes, equals(vorbisBody.sublist(2500)));
+
+        final prefSuffix = await getRange(prefUrl, 'bytes=-512');
+        expect(prefSuffix.statusCode, equals(206));
+        expect(prefSuffix.bodyBytes, equals(vorbisBody.sublist(vorbisBody.length - 512)));
+
+        final prefZero = await getRange(prefUrl, 'bytes=0-');
+        expect(prefZero.statusCode, equals(206));
+        expect(prefZero.headers['content-range'], equals('bytes 0-${vorbisBody.length - 1}/${vorbisBody.length}'));
+        expect(prefZero.bodyBytes, equals(vorbisBody));
+
+        final prefOob = await getRange(prefUrl, 'bytes=${vorbisBody.length}-');
+        expect(prefOob.statusCode, equals(416));
+        expect(prefOob.headers['content-range'], equals('bytes */${vorbisBody.length}'));
+
+        // 3. Range: bytes=0- spools to cache, AND concurrent mid-stream Range does not block on in-flight spool.
+        final slowSpoolUrl = proxy.buildProxyUrl(
+          trackId: 'wasm_range_concurrent_spool',
+          videoId: 'wasm_range_concurrent_spool_vid',
+          trackTitle: 'Concurrent Spool',
+          artistName: 'WASM Artist',
+          cartridgeId: 'spotify',
+          targetUrl: 'http://127.0.0.1:${rangeCdn.port}/slow_spool',
+          spool: true,
+          customData: {
+            'cipher': {
+              'algorithm': 'wasm-cipher',
+              'wasmModule': 'playplay.wasm',
+              'configHex': refLicenseHex,
+              'format': 'ogg',
+              'alignMod': 16,
+              'alignRem': 8,
+              'validateAudioMagic': true,
+            },
+          },
+        );
+        final httpClient = HttpClient();
+        addTearDown(() => httpClient.close(force: true));
+        final spoolReq = await httpClient.getUrl(Uri.parse(slowSpoolUrl));
+        spoolReq.headers.set('range', 'bytes=0-');
+        final spoolResp = await spoolReq.close();
+        expect(spoolResp.statusCode, equals(206));
+        expect(spoolResp.headers.value('content-range'), equals('bytes 0-${plainOgg.length - 1}/${plainOgg.length}'));
+        final spoolBytesFuture = spoolResp.fold<List<int>>([], (acc, c) => acc..addAll(c));
+
+        // While initial spool is blocked at 512 bytes, mid-stream Range must complete immediately.
+        final concurrentMid = await getRange(slowSpoolUrl, 'bytes=2000-2999').timeout(
+          const Duration(seconds: 3),
+        );
+        expect(concurrentMid.statusCode, equals(206));
+        expect(concurrentMid.bodyBytes, equals(plainOgg.sublist(2000, 3000)));
+
+        // Release initial spool and verify it completes & caches cleanly.
+        gate.complete();
+        expect(await spoolBytesFuture, equals(plainOgg));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(AudioStorageService.instance.isTrackCached('wasm_range_concurrent_spool'), isTrue);
+      } finally {
+        client.close();
+      }
+    });
   });
 }

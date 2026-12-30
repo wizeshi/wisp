@@ -90,9 +90,17 @@ class _PooledWasmCipherModule {
     required this.memory,
     required this.allocFn,
     required this.deallocFn,
-    required this.initFn,
-    required this.decryptFn,
-    required this.freeFn,
+    this.initFn,
+    this.decryptFn,
+    this.freeFn,
+    this.segmentInitFn,
+    this.segmentHeaderPtrFn,
+    this.segmentHeaderLenFn,
+    this.segmentTablePtrFn,
+    this.segmentTableLenFn,
+    this.segmentDecryptFn,
+    this.segmentOutputPtrFn,
+    this.segmentFreeFn,
     this.lastErrorPtrFn,
     this.lastErrorLenFn,
   });
@@ -101,11 +109,32 @@ class _PooledWasmCipherModule {
   final WasmMemory memory;
   final WasmFunction allocFn;
   final WasmFunction deallocFn;
-  final WasmFunction initFn;
-  final WasmFunction decryptFn;
-  final WasmFunction freeFn;
+  final WasmFunction? initFn;
+  final WasmFunction? decryptFn;
+  final WasmFunction? freeFn;
+  final WasmFunction? segmentInitFn;
+  final WasmFunction? segmentHeaderPtrFn;
+  final WasmFunction? segmentHeaderLenFn;
+  final WasmFunction? segmentTablePtrFn;
+  final WasmFunction? segmentTableLenFn;
+  final WasmFunction? segmentDecryptFn;
+  final WasmFunction? segmentOutputPtrFn;
+  final WasmFunction? segmentFreeFn;
   final WasmFunction? lastErrorPtrFn;
   final WasmFunction? lastErrorLenFn;
+
+  bool get supportsStreamCipher =>
+      initFn != null && decryptFn != null && freeFn != null;
+
+  bool get supportsSegmentTransform =>
+      segmentInitFn != null &&
+      segmentHeaderPtrFn != null &&
+      segmentHeaderLenFn != null &&
+      segmentTablePtrFn != null &&
+      segmentTableLenFn != null &&
+      segmentDecryptFn != null &&
+      segmentOutputPtrFn != null &&
+      segmentFreeFn != null;
 
   int _scratchPtr = 0;
   int _scratchSize = 0;
@@ -197,6 +226,8 @@ class WasmCipherEngine {
   final Map<String, Future<_PooledWasmCipherModule>> _loadingModules = {};
   final Map<int, _PooledWasmCipherModule> _streamOwners = {};
   final Map<int, int> _streamNativeHandles = {};
+  final Map<int, _PooledWasmCipherModule> _segmentOwners = {};
+  final Map<int, int> _segmentNativeHandles = {};
   int _nextStreamId = 1;
   bool _disposed = false;
 
@@ -260,17 +291,35 @@ class WasmCipherEngine {
     final initFn = instance.getFunction('cipher_init');
     final decryptFn = instance.getFunction('cipher_decrypt');
     final freeFn = instance.getFunction('cipher_free');
+    final segmentInitFn = instance.getFunction('segment_init');
+    final segmentHeaderPtrFn = instance.getFunction('segment_header_ptr');
+    final segmentHeaderLenFn = instance.getFunction('segment_header_len');
+    final segmentTablePtrFn = instance.getFunction('segment_table_ptr');
+    final segmentTableLenFn = instance.getFunction('segment_table_len');
+    final segmentDecryptFn = instance.getFunction('segment_decrypt');
+    final segmentOutputPtrFn = instance.getFunction('segment_output_ptr');
+    final segmentFreeFn = instance.getFunction('segment_free');
+
+    final hasStreamCipher =
+        initFn != null && decryptFn != null && freeFn != null;
+    final hasSegmentTransform =
+        segmentInitFn != null &&
+        segmentHeaderPtrFn != null &&
+        segmentHeaderLenFn != null &&
+        segmentTablePtrFn != null &&
+        segmentTableLenFn != null &&
+        segmentDecryptFn != null &&
+        segmentOutputPtrFn != null &&
+        segmentFreeFn != null;
 
     if (memory == null ||
         allocFn == null ||
         deallocFn == null ||
-        initFn == null ||
-        decryptFn == null ||
-        freeFn == null) {
+        (!hasStreamCipher && !hasSegmentTransform)) {
       instance.dispose();
       instance.module.dispose();
       throw StateError(
-        'WASM module $canonicalWasmPath is missing required cipher ABI exports',
+        'WASM module $canonicalWasmPath is missing required cipher/segment ABI exports',
       );
     }
 
@@ -282,6 +331,14 @@ class WasmCipherEngine {
       initFn: initFn,
       decryptFn: decryptFn,
       freeFn: freeFn,
+      segmentInitFn: segmentInitFn,
+      segmentHeaderPtrFn: segmentHeaderPtrFn,
+      segmentHeaderLenFn: segmentHeaderLenFn,
+      segmentTablePtrFn: segmentTablePtrFn,
+      segmentTableLenFn: segmentTableLenFn,
+      segmentDecryptFn: segmentDecryptFn,
+      segmentOutputPtrFn: segmentOutputPtrFn,
+      segmentFreeFn: segmentFreeFn,
       lastErrorPtrFn: instance.getFunction('cipher_last_error_ptr'),
       lastErrorLenFn: instance.getFunction('cipher_last_error_len'),
     );
@@ -296,11 +353,16 @@ class WasmCipherEngine {
     required Uint8List configBytes,
   }) async {
     final mod = await _loadModule(canonicalWasmPath);
+    if (!mod.supportsStreamCipher) {
+      throw StateError(
+        'WASM module $canonicalWasmPath does not export stream cipher ABI',
+      );
+    }
     final configPtr = mod.ensureScratch(configBytes.length);
     if (configBytes.isNotEmpty) {
       mod.memory.view.setRange(configPtr, configPtr + configBytes.length, configBytes);
     }
-    final nativeHandle = _asInt(mod.initFn([configPtr, configBytes.length]).first);
+    final nativeHandle = _asInt(mod.initFn!([configPtr, configBytes.length]).first);
     if (nativeHandle <= 0) {
       throw StateError(
         mod.readLastError('WASM cipher_init failed with status $nativeHandle'),
@@ -310,6 +372,172 @@ class WasmCipherEngine {
     _streamOwners[streamId] = mod;
     _streamNativeHandles[streamId] = nativeHandle;
     return streamId;
+  }
+
+  /// Opens a segmented-transform session on the pooled module at
+  /// [canonicalWasmPath], returning the parsed stream header and segment table.
+  Future<
+    ({
+      int streamId,
+      Uint8List header,
+      List<({int byteLength, int sampleCount})> table,
+    })
+  >
+  openSegmentStream({
+    required String canonicalWasmPath,
+    required Uint8List configBytes,
+    required Uint8List initSegmentBytes,
+  }) async {
+    final mod = await _loadModule(canonicalWasmPath);
+    if (!mod.supportsSegmentTransform) {
+      throw StateError(
+        'WASM module $canonicalWasmPath does not export wasm-segment ABI',
+      );
+    }
+    final totalScratch = configBytes.length + initSegmentBytes.length;
+    final ptr = mod.ensureScratch(totalScratch);
+    final configPtr = ptr;
+    final initPtr = ptr + configBytes.length;
+    if (configBytes.isNotEmpty) {
+      mod.memory.view.setRange(
+        configPtr,
+        configPtr + configBytes.length,
+        configBytes,
+      );
+    }
+    if (initSegmentBytes.isNotEmpty) {
+      mod.memory.view.setRange(
+        initPtr,
+        initPtr + initSegmentBytes.length,
+        initSegmentBytes,
+      );
+    }
+    final nativeHandle = _asInt(
+      mod.segmentInitFn!([
+        configPtr,
+        configBytes.length,
+        initPtr,
+        initSegmentBytes.length,
+      ]).first,
+    );
+    if (nativeHandle <= 0) {
+      throw StateError(
+        mod.readLastError('WASM segment_init failed with status $nativeHandle'),
+      );
+    }
+
+    final headerLen = _asInt(mod.segmentHeaderLenFn!([nativeHandle]).first);
+    final headerPtr = headerLen > 0
+        ? _asInt(mod.segmentHeaderPtrFn!([nativeHandle]).first)
+        : 0;
+    final header = headerLen > 0
+        ? Uint8List.fromList(
+            Uint8List.sublistView(mod.memory.view, headerPtr, headerPtr + headerLen),
+          )
+        : Uint8List(0);
+
+    final tableLen = _asInt(mod.segmentTableLenFn!([nativeHandle]).first);
+    final tablePtr = tableLen > 0
+        ? _asInt(mod.segmentTablePtrFn!([nativeHandle]).first)
+        : 0;
+    final table = <({int byteLength, int sampleCount})>[];
+    if (tableLen >= 8) {
+      final view = ByteData.sublistView(
+        mod.memory.view,
+        tablePtr,
+        tablePtr + tableLen,
+      );
+      for (var off = 0; off + 8 <= tableLen; off += 8) {
+        table.add((
+          byteLength: view.getUint32(off, Endian.little),
+          sampleCount: view.getUint32(off + 4, Endian.little),
+        ));
+      }
+    }
+
+    final streamId = _nextStreamId++;
+    _segmentOwners[streamId] = mod;
+    _segmentNativeHandles[streamId] = nativeHandle;
+    return (streamId: streamId, header: header, table: table);
+  }
+
+  (_PooledWasmCipherModule, int, int) _decryptSegmentInPlace(
+    int streamId,
+    int segIndex,
+    Uint8List segmentBytes,
+  ) {
+    final mod = _segmentOwners[streamId];
+    final nativeHandle = _segmentNativeHandles[streamId];
+    if (mod == null || nativeHandle == null) {
+      throw StateError('Invalid WASM segment stream id: $streamId');
+    }
+    final ptr = mod.ensureScratch(segmentBytes.length);
+    if (segmentBytes.isNotEmpty) {
+      mod.memory.view.setRange(ptr, ptr + segmentBytes.length, segmentBytes);
+    }
+    final outLen = _asInt(
+      mod.segmentDecryptFn!([
+        nativeHandle,
+        segIndex,
+        ptr,
+        segmentBytes.length,
+      ]).first,
+    );
+    if (outLen < 0) {
+      throw StateError(
+        mod.readLastError('WASM segment_decrypt failed with status $outLen'),
+      );
+    }
+    final outPtr = outLen > 0
+        ? _asInt(mod.segmentOutputPtrFn!([nativeHandle]).first)
+        : 0;
+    return (mod, outPtr, outLen);
+  }
+
+  /// Decrypts/transforms a discrete segment and copies the output bytes.
+  Uint8List decryptSegment(
+    int streamId,
+    int segIndex,
+    Uint8List segmentBytes,
+  ) {
+    final (mod, outPtr, outLen) = _decryptSegmentInPlace(
+      streamId,
+      segIndex,
+      segmentBytes,
+    );
+    if (outLen == 0) return Uint8List(0);
+    return Uint8List.fromList(
+      Uint8List.sublistView(mod.memory.view, outPtr, outPtr + outLen),
+    );
+  }
+
+  /// Decrypts/transforms a discrete segment into a [TransferableTypedData].
+  TransferableTypedData decryptSegmentToTransferable(
+    int streamId,
+    int segIndex,
+    Uint8List segmentBytes,
+  ) {
+    final (mod, outPtr, outLen) = _decryptSegmentInPlace(
+      streamId,
+      segIndex,
+      segmentBytes,
+    );
+    if (outLen == 0) {
+      return TransferableTypedData.fromList([Uint8List(0)]);
+    }
+    final view = Uint8List.sublistView(mod.memory.view, outPtr, outPtr + outLen);
+    return TransferableTypedData.fromList([view]);
+  }
+
+  /// Closes a single segment stream handle without unloading its pooled module.
+  void closeSegmentStream(int streamId) {
+    final mod = _segmentOwners.remove(streamId);
+    final nativeHandle = _segmentNativeHandles.remove(streamId);
+    if (mod != null && nativeHandle != null) {
+      try {
+        mod.segmentFreeFn?.call([nativeHandle]);
+      } catch (_) {}
+    }
   }
 
   (_PooledWasmCipherModule, int) _decryptInPlace(
@@ -326,7 +554,7 @@ class WasmCipherEngine {
     // Re-read view after ensureScratch in case linear memory grew.
     mod.memory.view.setRange(ptr, ptr + chunk.length, chunk);
     final status = _asInt(
-      mod.decryptFn([nativeHandle, offset, ptr, chunk.length]).first,
+      mod.decryptFn!([nativeHandle, offset, ptr, chunk.length]).first,
     );
     if (status != 0) {
       throw StateError(
@@ -366,7 +594,7 @@ class WasmCipherEngine {
     final nativeHandle = _streamNativeHandles.remove(streamId);
     if (mod != null && nativeHandle != null) {
       try {
-        mod.freeFn([nativeHandle]);
+        mod.freeFn?.call([nativeHandle]);
       } catch (_) {}
     }
   }
@@ -382,6 +610,13 @@ class WasmCipherEngine {
     for (final id in staleIds) {
       closeStream(id);
     }
+    final staleSegIds = _segmentOwners.entries
+        .where((e) => identical(e.value, mod))
+        .map((e) => e.key)
+        .toList();
+    for (final id in staleSegIds) {
+      closeSegmentStream(id);
+    }
     mod.dispose();
   }
 
@@ -396,6 +631,9 @@ class WasmCipherEngine {
     _loadingModules.clear();
     for (final id in _streamOwners.keys.toList()) {
       closeStream(id);
+    }
+    for (final id in _segmentOwners.keys.toList()) {
+      closeSegmentStream(id);
     }
     final mods = _modules.values.toList(growable: false);
     _modules.clear();

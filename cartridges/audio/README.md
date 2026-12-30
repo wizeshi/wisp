@@ -146,13 +146,17 @@ globalThis.getStreamUrl = async function(mediaId, options) {
     },
     format: data.format || 'mp3',
     bitrate: data.bitrate || 320000,
-    // Optional encrypted stream configuration (e.g. for Spotify AES-128-CTR Ogg Vorbis streams)
+    // Optional encrypted stream configuration (generic cartridge-shipped WASM cipher)
     customData: {
       cipher: {
-        algorithm: 'aes-128-ctr',
-        keyHex: '...',
-        ivHex: '72e067fbddcbcf77ebe8bc643f630d93',
-        skipBytes: 167
+        algorithm: 'wasm-cipher',
+        wasmModule: 'cipher.wasm',
+        configHex: '...',
+        format: 'ogg',
+        alignMod: 16,
+        alignRem: 8,
+        skipBytes: 167,
+        validateAudioMagic: true
       }
     }
   };

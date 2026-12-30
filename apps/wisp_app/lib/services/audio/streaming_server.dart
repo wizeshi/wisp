@@ -1,7 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
-import 'dart:collection' show Queue;
+import 'dart:collection' show LinkedHashMap, Queue;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
-import 'package:pointycastle/export.dart';
 import 'package:wisp/core/network/app_http_client.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
@@ -19,6 +18,20 @@ import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/cartridges/jumo_crypto_utils.dart';
 import 'package:wisp/data/sources/youtube/youtube_audio.dart';
 import 'package:wisp/services/audio/wasm_cipher_runtime.dart';
+
+class _ParsedHttpRange {
+  final int start;
+  final int end;
+  final bool isUnsatisfiable;
+
+  const _ParsedHttpRange({
+    required this.start,
+    required this.end,
+    this.isUnsatisfiable = false,
+  });
+
+  int get length => end - start + 1;
+}
 
 /// Local loopback streaming proxy that feeds MediaKit while simultaneously
 /// spooling audio chunks into the local cache.
@@ -29,10 +42,159 @@ class AudioStreamingProxy {
   static final AudioStreamingProxy instance = AudioStreamingProxy._();
   AudioStreamingProxy._();
 
+  static const int _maxRangeMetaCacheEntries = 64;
+  static final RegExp _contentRangeTotalRegex = RegExp(
+    r'^bytes\s+\d+-\d+/(\d+)$',
+    caseSensitive: false,
+  );
+
   HttpServer? _server;
   int _port = 0;
   Future<bool>? _ensureRunningFuture;
   final Map<String, Future<void>> _inFlightSpools = {};
+  final LinkedHashMap<String, ({int effectiveSkip, int? rawTotalLength})>
+      _wasmStreamMeta = LinkedHashMap();
+  final LinkedHashMap<
+    String,
+    ({
+      Uint8List header,
+      List<({int byteLength, int sampleCount})> table,
+      Uint8List? initBytes,
+    })
+  >
+      _segmentedStreamMeta = LinkedHashMap();
+
+  void _cacheWasmMeta(
+    String key, {
+    required int effectiveSkip,
+    int? rawTotalLength,
+  }) {
+    _wasmStreamMeta.remove(key);
+    _wasmStreamMeta[key] = (
+      effectiveSkip: effectiveSkip,
+      rawTotalLength: rawTotalLength,
+    );
+    while (_wasmStreamMeta.length > _maxRangeMetaCacheEntries) {
+      _wasmStreamMeta.remove(_wasmStreamMeta.keys.first);
+    }
+  }
+
+  void _cacheSegmentedMeta(
+    String key, {
+    required Uint8List header,
+    required List<({int byteLength, int sampleCount})> table,
+    Uint8List? initBytes,
+  }) {
+    _segmentedStreamMeta.remove(key);
+    _segmentedStreamMeta[key] = (
+      header: header,
+      table: table,
+      initBytes: initBytes,
+    );
+    while (_segmentedStreamMeta.length > _maxRangeMetaCacheEntries) {
+      _segmentedStreamMeta.remove(_segmentedStreamMeta.keys.first);
+    }
+  }
+
+  static bool _hasNonZeroOrBoundedRangeRequest(String? rangeHeader) {
+    if (rangeHeader == null) return false;
+    final trimmed = rangeHeader.trim().toLowerCase();
+    if (!trimmed.startsWith('bytes=')) return false;
+    return trimmed != 'bytes=0-' && trimmed != 'bytes=0';
+  }
+
+  static _ParsedHttpRange? _parseHttpRangeHeader(
+    String? rangeHeader,
+    int totalLength,
+  ) {
+    if (rangeHeader == null) return null;
+    final trimmed = rangeHeader.trim();
+    if (trimmed.length < 6 ||
+        trimmed.substring(0, 6).toLowerCase() != 'bytes=') {
+      return null;
+    }
+    final spec = trimmed.substring(6).split(',').first.trim();
+    final parts = spec.split('-');
+    if (parts.isEmpty) return null;
+    if (totalLength <= 0) {
+      return const _ParsedHttpRange(start: 0, end: 0, isUnsatisfiable: true);
+    }
+
+    final startStr = parts[0].trim();
+    final endStr = parts.length > 1 ? parts[1].trim() : '';
+
+    int start;
+    int end;
+    if (startStr.isNotEmpty && endStr.isNotEmpty) {
+      final parsedStart = int.tryParse(startStr);
+      final parsedEnd = int.tryParse(endStr);
+      if (parsedStart == null || parsedEnd == null) return null;
+      start = parsedStart;
+      end = parsedEnd;
+    } else if (startStr.isNotEmpty && endStr.isEmpty) {
+      final parsedStart = int.tryParse(startStr);
+      if (parsedStart == null) return null;
+      start = parsedStart;
+      end = totalLength - 1;
+    } else if (startStr.isEmpty && endStr.isNotEmpty) {
+      final suffix = int.tryParse(endStr);
+      if (suffix == null) return null;
+      if (suffix <= 0) {
+        return const _ParsedHttpRange(start: 0, end: 0, isUnsatisfiable: true);
+      }
+      start = (totalLength - suffix).clamp(0, totalLength - 1);
+      end = totalLength - 1;
+    } else {
+      return null;
+    }
+
+    if (start < 0 || start >= totalLength || end < start) {
+      return const _ParsedHttpRange(start: 0, end: 0, isUnsatisfiable: true);
+    }
+
+    end = end.clamp(start, totalLength - 1);
+    return _ParsedHttpRange(start: start, end: end);
+  }
+
+  static int? _parseUpstreamTotalLength(
+    http.StreamedResponse response,
+    int requestedFromOffset,
+  ) {
+    if (response.statusCode == 206) {
+      final contentRange = response.headers.entries
+          .where((e) => e.key.toLowerCase() == 'content-range')
+          .map((e) => e.value.trim())
+          .firstOrNull;
+      if (contentRange != null) {
+        final match = _contentRangeTotalRegex.firstMatch(contentRange);
+        if (match != null) {
+          final total = int.tryParse(match.group(1)!);
+          if (total != null && total > 0) return total;
+        }
+      }
+      return null;
+    }
+    if (response.statusCode == 200 && requestedFromOffset == 0) {
+      final cl = response.contentLength;
+      if (cl != null && cl > 0) return cl;
+      final headerVal = response.headers.entries
+          .where((e) => e.key.toLowerCase() == 'content-length')
+          .map((e) => int.tryParse(e.value.trim()))
+          .firstOrNull;
+      if (headerVal != null && headerVal > 0) return headerVal;
+    }
+    return null;
+  }
+
+  static shelf.Response _rangeNotSatisfiableResponse(int totalLength) {
+    return shelf.Response(
+      416,
+      headers: {
+        'content-range': 'bytes */$totalLength',
+        'accept-ranges': 'bytes',
+      },
+    );
+  }
 
   int get port => _port;
   bool get isRunning => _server != null;
@@ -206,17 +368,13 @@ class AudioStreamingProxy {
 
   /// Stop the proxy server.
   Future<void> stop() async {
+    _wasmStreamMeta.clear();
+    _segmentedStreamMeta.clear();
     await disposeWasmWorkers();
-    await disposeCipherWorkers();
     await _server?.close(force: true);
     _server = null;
     _port = 0;
     logger.i('[AudioStreamingProxy] Stopped');
-  }
-
-  /// Releases pooled stream/segment cipher worker state.
-  Future<void> disposeCipherWorkers() async {
-    await _SharedCipherWorkerPool.dispose();
   }
 
   /// Releases pooled WASM cipher worker state and module instances.
@@ -399,6 +557,7 @@ class AudioStreamingProxy {
           videoId: videoId,
           trackTitle: trackTitle,
           artistName: artistName,
+          cartridgeId: cartridgeId,
           descriptor: descriptor,
           qualityInfo: qualityInfo,
         );
@@ -410,7 +569,7 @@ class AudioStreamingProxy {
     final spoolParam = request.url.queryParameters['spool'];
     final allowSpool = spoolParam != '0' && spoolParam != 'false';
 
-    // Generic cipher streaming decryption (protocol-driven, provider agnostic)
+    // Generic cipher streaming decryption (protocol-driven, cartridge-shipped WASM)
     if (customData != null && customData['cipher'] is Map) {
       final cipherMap = (customData['cipher'] as Map).cast<String, dynamic>();
       final algorithm = cipherMap['algorithm']?.toString().toLowerCase();
@@ -429,36 +588,9 @@ class AudioStreamingProxy {
           qualityInfo: qualityInfo,
         );
       }
-      if (algorithm == 'aes-128-ctr' || algorithm == 'aes-ctr') {
-        return await _handleAesCtrStream(
-          request: request,
-          trackId: trackId,
-          videoId: videoId,
-          trackTitle: trackTitle,
-          artistName: artistName,
-          targetUrl: targetUrl,
-          headers: _decodeRequestHeaders(rawHeadersParam),
-          cipherMap: cipherMap,
-          allowSpool: allowSpool,
-          qualityInfo: qualityInfo,
-        );
-      }
-      if (algorithm == 'deezer-blowfish' ||
-          algorithm == 'bf-cbc-stripe' ||
-          algorithm == 'blowfish-cbc') {
-        return await _handleDeezerBlowfishStream(
-          request: request,
-          trackId: trackId,
-          videoId: videoId,
-          trackTitle: trackTitle,
-          artistName: artistName,
-          targetUrl: targetUrl,
-          headers: _decodeRequestHeaders(rawHeadersParam),
-          cipherMap: cipherMap,
-          allowSpool: allowSpool,
-          qualityInfo: qualityInfo,
-        );
-      }
+      return shelf.Response.badRequest(
+        body: 'Unsupported stream cipher algorithm: ${algorithm ?? 'unknown'}',
+      );
     }
 
     final isHls = customData?['protocol']?.toString().toLowerCase() == 'hls' ||
@@ -730,30 +862,61 @@ class AudioStreamingProxy {
     }
   }
 
-  /// Concurrently downloads, decrypts, and streams segmented audio seamlessly.
+  /// Concurrently downloads, transforms via cartridge-shipped `wasm-segment`,
+  /// and streams segmented audio with RFC 7233 HTTP `Range` support.
   Future<shelf.Response> _handleSegmentedStream({
     required shelf.Request request,
     required String trackId,
     required String videoId,
     required String trackTitle,
     required String artistName,
+    required String cartridgeId,
     required SegmentedAudioDescriptor descriptor,
     ActiveTrackQualityInfo? qualityInfo,
   }) async {
+    _WasmCipherWorker? wasmWorker;
+    int? segmentStreamId;
+    var wasmStreamClosed = false;
+    var wasmOpened = false;
+
+    Future<void> closeWasmSegment() async {
+      if (wasmStreamClosed) return;
+      wasmStreamClosed = true;
+      final worker = wasmWorker;
+      final sid = segmentStreamId;
+      segmentStreamId = null;
+      if (worker != null && sid != null) {
+        try {
+          await worker.closeSegmentStream(sid);
+        } catch (_) {}
+      }
+      if (wasmOpened) {
+        wasmOpened = false;
+        _onWasmStreamClosed();
+      }
+    }
+
     try {
       final storage = AudioStorageService.instance;
       final cacheDir = storage.cacheDirectory;
       final container = descriptor.container;
+      final contentType = container == 'flac' ? 'audio/flac' : 'audio/mp4';
       final cipherConfig = descriptor.cipher;
-      final contentKey = cipherConfig != null && cipherConfig.keyHex.isNotEmpty
-          ? JumoCryptoUtils.hexToBytes(cipherConfig.keyHex)
-          : Uint8List(0);
+      final rawClientRange = request.headers['range'];
+      final isBoundedOrNonZeroRange =
+          _hasNonZeroOrBoundedRangeRequest(rawClientRange);
+      final isHeadRequest = request.method.toUpperCase() == 'HEAD';
+      final normalizedTrackId = storage.normalizeTrackId(trackId);
+      final spoolKey = normalizedTrackId;
+      final allowSpool =
+          request.url.queryParameters['spool'] != '0' &&
+          request.url.queryParameters['spool'] != 'false';
 
-      // Check if file was already fully assembled & cached locally
+      // Check if file was already fully assembled & cached locally.
       final cachedPath = storage.getCachedPath(trackId) ??
           (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
           (cacheDir != null
-              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(trackId, videoId, extension: container)}'
+              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: container)}'
               : null);
       if (cachedPath != null) {
         final cachedFile = File(cachedPath);
@@ -761,33 +924,344 @@ class AudioStreamingProxy {
           return await _serveLocalFile(
             file: cachedFile,
             request: request,
-            contentType: container == 'flac' ? 'audio/flac' : 'audio/mp4',
+            contentType: contentType,
           );
+        }
+      }
+
+      // Fast-path HEAD when segment table metadata is already cached.
+      final cachedMeta = _segmentedStreamMeta[spoolKey];
+      if (isHeadRequest && !isBoundedOrNonZeroRange && cachedMeta != null) {
+        final totalLen = cachedMeta.header.length +
+            cachedMeta.table.fold<int>(0, (sum, e) => sum + e.byteLength);
+        return shelf.Response.ok(
+          null,
+          headers: {
+            'content-type': contentType,
+            if (totalLen > 0 && cachedMeta.table.isNotEmpty) ...{
+              'accept-ranges': 'bytes',
+              'content-length': totalLen.toString(),
+            } else
+              'accept-ranges': 'none',
+          },
+        );
+      }
+
+      // Only wait for an in-flight spool on start-of-stream requests.
+      if (!isBoundedOrNonZeroRange && _inFlightSpools.containsKey(spoolKey)) {
+        try {
+          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
+          if (cachedPath != null) {
+            final cachedFile = File(cachedPath);
+            if (await cachedFile.exists()) {
+              return await _serveLocalFile(
+                file: cachedFile,
+                request: request,
+                contentType: contentType,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Resolve cartridge WASM module when a segment transform cipher is declared.
+      String? canonicalWasmPath;
+      Uint8List configBytes = Uint8List(0);
+      if (cipherConfig != null) {
+        final alg = cipherConfig.algorithm.toLowerCase();
+        final wasmModule = cipherConfig.wasmModule?.trim() ?? '';
+        if (alg != 'wasm-segment' || wasmModule.isEmpty) {
+          return shelf.Response.badRequest(
+            body: 'Unsupported segmented cipher algorithm: $alg (expected wasm-segment with wasmModule)',
+          );
+        }
+        final cartridgeDir =
+            AudioSourceManager.instance.getCartridgeDirectory(cartridgeId);
+        if (cartridgeDir == null || cartridgeDir.isEmpty) {
+          return shelf.Response.forbidden(
+            'Cartridge directory not registered for "$cartridgeId"',
+          );
+        }
+        try {
+          canonicalWasmPath = await resolveCartridgeWasmPath(
+            cartridgeDir: cartridgeDir,
+            wasmModule: wasmModule,
+          );
+        } on ArgumentError catch (e) {
+          return shelf.Response.forbidden(
+            'Invalid WASM segment module path: ${e.message}',
+          );
+        } on FileSystemException catch (e) {
+          return shelf.Response.notFound(
+            'WASM segment module missing: ${e.message}',
+          );
+        }
+
+        final cfgHex = cipherConfig.configHex?.trim() ?? '';
+        if (cfgHex.isNotEmpty) {
+          configBytes = JumoCryptoUtils.hexToBytes(cfgHex);
+        } else if (cipherConfig.keyHex.isNotEmpty) {
+          final keyBytes = JumoCryptoUtils.hexToBytes(cipherConfig.keyHex);
+          final initUuidHex =
+              (cipherConfig.initUuidHex != null &&
+                      cipherConfig.initUuidHex!.trim().isNotEmpty)
+                  ? cipherConfig.initUuidHex!.trim()
+                  : 'c7c75df0fdd951e98fc22971e4acf8d2';
+          final segUuidHex =
+              (cipherConfig.segmentUuidHex != null &&
+                      cipherConfig.segmentUuidHex!.trim().isNotEmpty)
+                  ? cipherConfig.segmentUuidHex!.trim()
+                  : '3b42129256f35f75923663b69a1f52b2';
+          configBytes = Uint8List.fromList([
+            ...keyBytes,
+            ...JumoCryptoUtils.hexToBytes(initUuidHex),
+            ...JumoCryptoUtils.hexToBytes(segUuidHex),
+          ]);
         }
       }
 
       final cancelToken = HttpCancelToken();
 
-      // 1. Fetch initialization segment (Metadata & segment table)
-      final initBytes = await AppHttpClient.instance.getBytes(
-        descriptor.initSegmentUrl,
-        cancelToken: cancelToken,
-        timeout: const Duration(seconds: 30),
-      );
-      if (initBytes.isEmpty) {
-        throw Exception('Failed to download audio initialization segment');
+      // 1. Obtain initialization segment bytes (reusing cached initBytes if available).
+      Uint8List initBytes;
+      if (cachedMeta?.initBytes != null && cachedMeta!.initBytes!.isNotEmpty) {
+        initBytes = cachedMeta.initBytes!;
+      } else {
+        initBytes = await AppHttpClient.instance.getBytes(
+          descriptor.initSegmentUrl,
+          cancelToken: cancelToken,
+          timeout: const Duration(seconds: 30),
+        );
+        if (initBytes.isEmpty) {
+          throw Exception('Failed to download audio initialization segment');
+        }
       }
-      final initUuidHex = cipherConfig?.initUuidHex;
-      final seg0Info = await _SharedCipherWorkerPool.parseSegment0(
-        initBytes,
-        initUuidHex: initUuidHex,
-      );
-      final numSegments = seg0Info.table.isNotEmpty ? seg0Info.table.length : descriptor.segmentCount;
 
-      // Spooling setup to cache track as it plays
-      final normalizedTrackId = storage.normalizeTrackId(trackId);
-      final spoolKey = normalizedTrackId;
-      final shouldSpool = AudioCacheManager.instance.autoCacheEnabled &&
+      // 2. Open WASM segment session (or passthrough when no cipher is configured).
+      Uint8List headerBytes;
+      List<({int byteLength, int sampleCount})> table;
+      if (canonicalWasmPath != null) {
+        _onWasmStreamOpened();
+        wasmOpened = true;
+        final worker = await _ensureWasmWorker();
+        wasmWorker = worker;
+        final opened = await worker.openSegmentStream(
+          canonicalWasmPath: canonicalWasmPath,
+          configBytes: configBytes,
+          initSegmentBytes: initBytes,
+        );
+        segmentStreamId = opened.streamId;
+        headerBytes = opened.header;
+        table = opened.table;
+      } else {
+        headerBytes = initBytes;
+        table = const [];
+      }
+
+      if (table.isNotEmpty) {
+        _cacheSegmentedMeta(
+          spoolKey,
+          header: headerBytes,
+          table: table,
+          initBytes: initBytes,
+        );
+      }
+
+      final numSegments = table.isNotEmpty ? table.length : descriptor.segmentCount;
+      final totalLength = table.isNotEmpty
+          ? headerBytes.length +
+              table.fold<int>(0, (sum, e) => sum + e.byteLength)
+          : null;
+
+      if (isHeadRequest) {
+        await closeWasmSegment();
+        if (isBoundedOrNonZeroRange && totalLength != null) {
+          final parsed = _parseHttpRangeHeader(rawClientRange, totalLength);
+          if (parsed == null || parsed.isUnsatisfiable) {
+            return _rangeNotSatisfiableResponse(totalLength);
+          }
+          return shelf.Response(
+            206,
+            headers: {
+              'content-type': contentType,
+              'content-range': 'bytes ${parsed.start}-${parsed.end}/$totalLength',
+              'content-length': parsed.length.toString(),
+              'accept-ranges': 'bytes',
+            },
+          );
+        }
+        return shelf.Response.ok(
+          null,
+          headers: {
+            'content-type': contentType,
+            if (totalLength != null && totalLength > 0) ...{
+              'accept-ranges': 'bytes',
+              'content-length': totalLenOrEmpty(totalLength),
+            } else
+              'accept-ranges': 'none',
+          },
+        );
+      }
+
+      // 3. Random-access HTTP Range path using the segment byte-length table.
+      if (isBoundedOrNonZeroRange && table.isNotEmpty && totalLength != null) {
+        final parsedRange = _parseHttpRangeHeader(rawClientRange, totalLength);
+        if (parsedRange == null) {
+          await closeWasmSegment();
+          return shelf.Response.badRequest(body: 'Invalid Range header');
+        }
+        if (parsedRange.isUnsatisfiable) {
+          await closeWasmSegment();
+          return _rangeNotSatisfiableResponse(totalLength);
+        }
+
+        // Precompute each segment's starting byte offset (1-indexed segments at table[s - 1]).
+        final segOffsets = List<int>.filled(table.length, 0);
+        var runningOffset = headerBytes.length;
+        for (var i = 0; i < table.length; i++) {
+          segOffsets[i] = runningOffset;
+          runningOffset += table[i].byteLength;
+        }
+
+        var aborted = false;
+        Completer<void>? resumeCompleter;
+        late final StreamController<List<int>> rangeController;
+        rangeController = StreamController<List<int>>(
+          onListen: () {
+            final c = resumeCompleter;
+            resumeCompleter = null;
+            if (c != null && !c.isCompleted) c.complete();
+          },
+          onPause: () {
+            resumeCompleter ??= Completer<void>();
+          },
+          onResume: () {
+            final c = resumeCompleter;
+            resumeCompleter = null;
+            if (c != null && !c.isCompleted) c.complete();
+          },
+          onCancel: () async {
+            aborted = true;
+            if (!cancelToken.isCancelled) {
+              cancelToken.cancel('Client disconnected');
+            }
+            final c = resumeCompleter;
+            resumeCompleter = null;
+            if (c != null && !c.isCompleted) c.complete();
+            await closeWasmSegment();
+          },
+        );
+
+        unawaited(() async {
+          try {
+            var cursor = parsedRange.start;
+            var remaining = parsedRange.length;
+
+            // Emit requested slice of the FLAC/MP4 header if range starts inside it.
+            if (cursor < headerBytes.length && remaining > 0) {
+              final available = headerBytes.length - cursor;
+              final take = remaining < available ? remaining : available;
+              rangeController.add(
+                Uint8List.sublistView(headerBytes, cursor, cursor + take),
+              );
+              cursor += take;
+              remaining -= take;
+            }
+
+            // Locate first segment containing `cursor` and fetch only needed segments.
+            if (remaining > 0) {
+              var firstIdx = 0;
+              while (firstIdx < table.length &&
+                  segOffsets[firstIdx] + table[firstIdx].byteLength <= cursor) {
+                firstIdx++;
+              }
+
+              for (var idx = firstIdx;
+                  idx < table.length && remaining > 0;
+                  idx++) {
+                if (aborted || rangeController.isClosed) break;
+                while (rangeController.isPaused &&
+                    !aborted &&
+                    !rangeController.isClosed) {
+                  resumeCompleter ??= Completer<void>();
+                  await resumeCompleter!.future;
+                }
+                if (aborted || rangeController.isClosed) break;
+
+                final segNum = idx + 1;
+                final segStart = segOffsets[idx];
+                final segUrl = descriptor.segmentUrlTemplate.replaceAll(
+                  r'$SEGMENT$',
+                  segNum.toString(),
+                );
+                final rawSegmentBytes = await AppHttpClient.instance.getBytes(
+                  segUrl,
+                  cancelToken: cancelToken,
+                  timeout: const Duration(seconds: 30),
+                );
+                if (aborted || rangeController.isClosed) break;
+                if (rawSegmentBytes.isEmpty) {
+                  throw Exception('Segment $segNum download failed');
+                }
+
+                final audioBytes =
+                    (wasmWorker != null && segmentStreamId != null)
+                        ? await wasmWorker.decryptSegment(
+                            streamId: segmentStreamId!,
+                            segIndex: segNum,
+                            segmentBytes: rawSegmentBytes,
+                          )
+                        : rawSegmentBytes;
+                if (aborted || rangeController.isClosed) break;
+
+                final localStart = (cursor - segStart).clamp(0, audioBytes.length);
+                final available = audioBytes.length - localStart;
+                if (available > 0) {
+                  final take = remaining < available ? remaining : available;
+                  rangeController.add(
+                    Uint8List.sublistView(
+                      audioBytes,
+                      localStart,
+                      localStart + take,
+                    ),
+                  );
+                  cursor += take;
+                  remaining -= take;
+                }
+              }
+            }
+
+            if (!aborted && !rangeController.isClosed) {
+              await rangeController.close();
+            }
+          } catch (e, st) {
+            if (!aborted && !rangeController.isClosed) {
+              rangeController.addError(e, st);
+              await rangeController.close();
+            }
+          } finally {
+            await closeWasmSegment();
+          }
+        }());
+
+        return shelf.Response(
+          206,
+          body: rangeController.stream,
+          headers: {
+            'content-type': contentType,
+            'content-range': 'bytes ${parsedRange.start}-${parsedRange.end}/$totalLength',
+            'content-length': parsedRange.length.toString(),
+            'accept-ranges': 'bytes',
+          },
+          context: const {'shelf.io.buffer_output': false},
+        );
+      }
+
+      // 4. Start-of-stream path with optional spooling to local cache.
+      final shouldSpool =
+          allowSpool &&
+          !isBoundedOrNonZeroRange &&
+          AudioCacheManager.instance.autoCacheEnabled &&
           !storage.isStorageFull &&
           !storage.isTrackCached(normalizedTrackId) &&
           !_inFlightSpools.containsKey(spoolKey);
@@ -800,7 +1274,11 @@ class AudioStreamingProxy {
       var spoolReleased = false;
 
       if (shouldSpool && cacheDir != null) {
-        final fileName = storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: container);
+        final fileName = storage.buildSafeCacheFileName(
+          normalizedTrackId,
+          videoId,
+          extension: container,
+        );
         finalFilePath = '${cacheDir.path}/$fileName';
         tempPartPath = '$finalFilePath.part';
         partFile = File(tempPartPath);
@@ -821,6 +1299,7 @@ class AudioStreamingProxy {
 
       var isCancelled = false;
       var sinkClosed = false;
+      var streamCompleted = false;
       Completer<void>? resumeCompleter;
 
       Future<void> cleanupPartialFile() async {
@@ -842,6 +1321,11 @@ class AudioStreamingProxy {
 
       late final StreamController<List<int>> streamController;
       streamController = StreamController<List<int>>(
+        onListen: () {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        },
         onPause: () {
           resumeCompleter ??= Completer<void>();
         },
@@ -851,6 +1335,7 @@ class AudioStreamingProxy {
           if (c != null && !c.isCompleted) c.complete();
         },
         onCancel: () async {
+          if (streamCompleted) return;
           isCancelled = true;
           if (!cancelToken.isCancelled) {
             cancelToken.cancel('Client disconnected');
@@ -858,16 +1343,15 @@ class AudioStreamingProxy {
           final c = resumeCompleter;
           resumeCompleter = null;
           if (c != null && !c.isCompleted) c.complete();
+          await closeWasmSegment();
           await cleanupPartialFile();
         },
       );
 
-      // Write header first
-      final headerBytes = seg0Info.header;
+      // Write header first.
       fileSink?.add(headerBytes);
       streamController.add(headerBytes);
 
-      // Stream segments in background sequentially as they are downloaded
       unawaited(() async {
         try {
           for (var s = 1; s <= numSegments; s++) {
@@ -881,7 +1365,10 @@ class AudioStreamingProxy {
             }
             if (isCancelled || streamController.isClosed) break;
 
-            final segUrl = descriptor.segmentUrlTemplate.replaceAll(r'$SEGMENT$', s.toString());
+            final segUrl = descriptor.segmentUrlTemplate.replaceAll(
+              r'$SEGMENT$',
+              s.toString(),
+            );
             final rawSegmentBytes = await AppHttpClient.instance.getBytes(
               segUrl,
               cancelToken: cancelToken,
@@ -893,14 +1380,14 @@ class AudioStreamingProxy {
               throw Exception('Segment $s download failed');
             }
 
-            final segmentUuidHex = cipherConfig?.segmentUuidHex;
-            final audioBytes = contentKey.isNotEmpty
-                ? await _SharedCipherWorkerPool.decryptSegmentAudio(
-                    segmentBytes: rawSegmentBytes,
-                    contentKey: contentKey,
-                    segmentUuidHex: segmentUuidHex,
-                  )
-                : rawSegmentBytes;
+            final audioBytes =
+                (wasmWorker != null && segmentStreamId != null)
+                    ? await wasmWorker.decryptSegment(
+                        streamId: segmentStreamId!,
+                        segIndex: s,
+                        segmentBytes: rawSegmentBytes,
+                      )
+                    : rawSegmentBytes;
 
             if (isCancelled || streamController.isClosed) break;
             if (!sinkClosed) {
@@ -919,6 +1406,7 @@ class AudioStreamingProxy {
             return;
           }
 
+          streamCompleted = true;
           if (!streamController.isClosed) {
             await streamController.close();
           }
@@ -929,7 +1417,9 @@ class AudioStreamingProxy {
             await localSink.flush();
             await localSink.close();
 
-            if (localPartFile != null && await localPartFile.exists() && await localPartFile.length() > 0) {
+            if (localPartFile != null &&
+                await localPartFile.exists() &&
+                await localPartFile.length() > 0) {
               await storage.registerCompletedDownload(
                 trackId: trackId,
                 videoId: videoId,
@@ -941,340 +1431,64 @@ class AudioStreamingProxy {
                 qualityInfo: qualityInfo,
               );
               AudioCacheManager.instance.coordinator.setCompleted(trackId);
-              logger.i('[AudioStreamingProxy] Segmented track assembled and cached: $trackTitle');
+              logger.i(
+                '[AudioStreamingProxy] Segmented track assembled and cached: $trackTitle',
+              );
             }
           }
           releaseSpoolLock();
         } catch (e, st) {
           if (isCancelled || e is HttpCancelledException) {
-            logger.d('[AudioStreamingProxy] Segmented stream cancelled: $trackTitle');
+            logger.d(
+              '[AudioStreamingProxy] Segmented stream cancelled: $trackTitle',
+            );
             await cleanupPartialFile();
             if (!streamController.isClosed) {
               await streamController.close();
             }
           } else {
-            logger.e('[AudioStreamingProxy] Error assembling segmented stream: $e', error: e, stackTrace: st);
+            logger.e(
+              '[AudioStreamingProxy] Error assembling segmented stream: $e',
+              error: e,
+              stackTrace: st,
+            );
             if (!streamController.isClosed) {
               streamController.addError(e, st);
               await streamController.close();
             }
             await cleanupPartialFile();
           }
-        }
-      }());
-
-      final headers = {
-        'content-type': container == 'flac' ? 'audio/flac' : 'audio/mp4',
-        'accept-ranges': 'none',
-      };
-
-      return shelf.Response.ok(
-        streamController.stream,
-        headers: headers,
-        context: const {'shelf.io.buffer_output': false},
-      );
-    } catch (e, stack) {
-      logger.e('[AudioStreamingProxy] Segmented stream initialization error: $e', error: e, stackTrace: stack);
-      return shelf.Response.internalServerError(body: 'Segmented stream error: $e');
-    }
-  }
-
-  /// Concurrently downloads, decrypts AES-CTR chunks, and streams audio seamlessly.
-  Future<shelf.Response> _handleAesCtrStream({
-    required shelf.Request request,
-    required String trackId,
-    required String videoId,
-    required String trackTitle,
-    required String artistName,
-    required String targetUrl,
-    required Map<String, String> headers,
-    required Map<String, dynamic> cipherMap,
-    bool allowSpool = true,
-    ActiveTrackQualityInfo? qualityInfo,
-  }) async {
-    Future<void> Function()? cleanupOnError;
-    try {
-      final storage = AudioStorageService.instance;
-      final cacheDir = storage.cacheDirectory;
-      final format = cipherMap['format']?.toString() ?? 'ogg';
-      final keyHex = cipherMap['keyHex']?.toString().trim() ?? '';
-      final ivHex = cipherMap['ivHex']?.toString().trim() ?? '';
-      if (keyHex.isEmpty || ivHex.isEmpty) {
-        return shelf.Response.badRequest(
-          body: 'Missing AES-CTR keyHex or ivHex',
-        );
-      }
-      final skipBytes = (cipherMap['skipBytes'] as num?)?.toInt() ?? 0;
-
-      final normalizedTrackId = storage.normalizeTrackId(trackId);
-      final spoolKey = '$normalizedTrackId|$videoId';
-
-      // 1. Check if cached file already exists locally
-      final cachedPath = storage.getCachedPath(trackId) ??
-          (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
-          (cacheDir != null
-              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: format)}'
-              : null);
-
-      if (cachedPath != null) {
-        final cachedFile = File(cachedPath);
-        if (await cachedFile.exists()) {
-          logger.i('[AudioStreamingProxy] Serving cached decrypted audio: $trackTitle');
-          return await _serveLocalFile(
-            file: cachedFile,
-            request: request,
-            contentType: _contentTypeForFormat(format),
-          );
-        }
-      }
-
-      // 2. If a background download/spool is currently in flight for this track, wait for it
-      if (_inFlightSpools.containsKey(spoolKey)) {
-        try {
-          logger.d('[AudioStreamingProxy] Awaiting in-flight spool for $trackTitle');
-          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
-          if (cachedPath != null) {
-            final cachedFile = File(cachedPath);
-            if (await cachedFile.exists()) {
-              return await _serveLocalFile(
-                file: cachedFile,
-                request: request,
-                contentType: _contentTypeForFormat(format),
-              );
-            }
-          }
-        } catch (_) {}
-      }
-
-      final keyBytes = JumoCryptoUtils.hexToBytes(keyHex);
-      final ivBytes = JumoCryptoUtils.hexToBytes(ivHex);
-
-      final cancelToken = HttpCancelToken();
-      final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
-        ..headers.addAll(headers);
-
-      final response = await AppHttpClient.instance.send(
-        upstreamRequest,
-        cancelToken: cancelToken,
-        timeout: const Duration(seconds: 30),
-      );
-
-      final statusCode = response.statusCode;
-      if (statusCode >= 500) {
-        unawaited(response.stream.listen(null).cancel());
-        return shelf.Response.internalServerError(
-          body: 'Upstream error: HTTP $statusCode',
-        );
-      }
-      if (statusCode < 200 || statusCode >= 300) {
-        unawaited(response.stream.listen(null).cancel());
-        return shelf.Response(
-          statusCode,
-          body: 'Upstream error: HTTP $statusCode',
-        );
-      }
-      final upstreamStream = response.stream;
-
-      final isStartOfStream = request.headers['range'] == null ||
-          request.headers['range'] == 'bytes=0-' ||
-          request.headers['range'] == 'bytes=0';
-      final shouldSpool = allowSpool &&
-          isStartOfStream &&
-          AudioCacheManager.instance.autoCacheEnabled &&
-          !storage.isStorageFull &&
-          !storage.isTrackCached(normalizedTrackId) &&
-          !AudioCacheManager.instance.isDownloading(trackId) &&
-          !_inFlightSpools.containsKey(spoolKey);
-
-      String? tempPartPath;
-      String? finalFilePath;
-      IOSink? fileSink;
-      File? partFile;
-      Completer<void>? spoolCompleter;
-
-      if (shouldSpool && cacheDir != null) {
-        final fileName = storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: format);
-        finalFilePath = '${cacheDir.path}/$fileName';
-        tempPartPath = '$finalFilePath.part';
-        partFile = File(tempPartPath);
-        fileSink = partFile.openWrite();
-        spoolCompleter = Completer<void>();
-        spoolCompleter.future.ignore();
-        _inFlightSpools[spoolKey] = spoolCompleter.future;
-      }
-
-      _StreamCipherIsolate? cipherWorker;
-      final upstreamIterator = StreamIterator<List<int>>(upstreamStream);
-      Completer<void>? resumeCompleter;
-      var finalizedOrAborted = false;
-      var spoolReleased = false;
-      var skipRemaining = skipBytes;
-
-      void releaseSpoolLock() {
-        if (spoolReleased) return;
-        spoolReleased = true;
-        _inFlightSpools.remove(spoolKey);
-        if (spoolCompleter != null && !spoolCompleter.isCompleted) {
-          spoolCompleter.complete();
-        }
-      }
-
-      cleanupOnError = () async {
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('AES-CTR stream initialization failed');
-        }
-        try {
-          await upstreamIterator.cancel();
-        } catch (_) {}
-        await cipherWorker?.close();
-        try {
-          await fileSink?.close();
-        } catch (_) {}
-        final localPartFile = partFile;
-        try {
-          if (localPartFile != null && await localPartFile.exists()) {
-            await localPartFile.delete();
-          }
-        } catch (_) {}
-        releaseSpoolLock();
-      };
-
-      Future<void> abortAesStream() async {
-        if (finalizedOrAborted) return;
-        finalizedOrAborted = true;
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('Client disconnected');
-        }
-        final c = resumeCompleter;
-        resumeCompleter = null;
-        if (c != null && !c.isCompleted) c.complete();
-        try {
-          await upstreamIterator.cancel();
-        } catch (_) {}
-        await cipherWorker?.close();
-        try {
-          await fileSink?.close();
-        } catch (_) {}
-        final localPartFile = partFile;
-        try {
-          if (localPartFile != null && await localPartFile.exists()) {
-            await localPartFile.delete();
-          }
-        } catch (_) {}
-        releaseSpoolLock();
-      }
-
-      late final StreamController<List<int>> streamController;
-      streamController = StreamController<List<int>>(
-        onPause: () {
-          resumeCompleter ??= Completer<void>();
-        },
-        onResume: () {
-          final c = resumeCompleter;
-          resumeCompleter = null;
-          if (c != null && !c.isCompleted) c.complete();
-        },
-        onCancel: abortAesStream,
-      );
-
-      cipherWorker = await _StreamCipherIsolate.startAesCtr(
-        keyBytes: keyBytes,
-        ivBytes: ivBytes,
-      );
-
-      unawaited(() async {
-        try {
-          while (await upstreamIterator.moveNext()) {
-            if (finalizedOrAborted || streamController.isClosed) break;
-            while (streamController.isPaused &&
-                !finalizedOrAborted &&
-                !streamController.isClosed) {
-              resumeCompleter ??= Completer<void>();
-              await resumeCompleter!.future;
-            }
-            if (finalizedOrAborted || streamController.isClosed) break;
-
-            final chunk = upstreamIterator.current;
-            final chunkBytes =
-                chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-            final decrypted = await cipherWorker!.processChunk(chunkBytes);
-            if (finalizedOrAborted || streamController.isClosed) break;
-
-            if (skipRemaining > 0) {
-              if (decrypted.length <= skipRemaining) {
-                skipRemaining -= decrypted.length;
-                continue;
-              } else {
-                final valid = Uint8List.sublistView(decrypted, skipRemaining);
-                skipRemaining = 0;
-                try {
-                  fileSink?.add(valid);
-                } catch (_) {}
-                streamController.add(valid);
-              }
-            } else {
-              try {
-                fileSink?.add(decrypted);
-              } catch (_) {}
-              streamController.add(decrypted);
-            }
-          }
-
-          if (finalizedOrAborted) return;
-          finalizedOrAborted = true;
-          if (!streamController.isClosed) {
-            await streamController.close();
-          }
-          final localSink = fileSink;
-          final localPart = partFile;
-          if (localSink != null && localPart != null) {
-            try {
-              await localSink.flush();
-              await localSink.close();
-              if (await localPart.exists() && await localPart.length() > 0) {
-                await storage.registerCompletedDownload(
-                  trackId: normalizedTrackId,
-                  videoId: videoId,
-                  tempPartPath: tempPartPath!,
-                  finalFilePath: finalFilePath!,
-                  trackTitle: trackTitle,
-                  artistName: artistName,
-                  isUserDownload: false,
-                  qualityInfo: qualityInfo,
-                );
-                AudioCacheManager.instance.coordinator.setCompleted(trackId);
-                logger.i('[AudioStreamingProxy] Decrypted track cached: $trackTitle');
-              }
-            } catch (e) {
-              logger.w('[AudioStreamingProxy] Failed to finalize cached decrypted audio: $e');
-              try {
-                if (await localPart.exists()) await localPart.delete();
-              } catch (_) {}
-            } finally {
-              releaseSpoolLock();
-            }
-          } else {
-            releaseSpoolLock();
-          }
-        } catch (e, st) {
-          final wasAborted = finalizedOrAborted;
-          await abortAesStream();
-          if (!wasAborted && !streamController.isClosed) {
-            streamController.addError(e, st);
-            await streamController.close();
-          }
         } finally {
-          await cipherWorker?.close();
+          await closeWasmSegment();
         }
       }());
 
-      // For live unseekable AES-CTR streaming, advertise 'accept-ranges': 'none' and omit
-      // static 'content-length' so media players (MediaKit/mpv) treat the stream as chunked
-      // sequential audio rather than attempting backwards seeks for container trailers.
-      final responseHeaders = <String, String>{
-        'content-type': _contentTypeForFormat(format),
-        'accept-ranges': 'none',
-      };
+      final int statusCode;
+      final Map<String, String> responseHeaders;
+      if (totalLength != null && totalLength > 0 && table.isNotEmpty) {
+        if (rawClientRange != null && !isBoundedOrNonZeroRange) {
+          statusCode = 206;
+          responseHeaders = {
+            'content-type': contentType,
+            'accept-ranges': 'bytes',
+            'content-range': 'bytes 0-${totalLength - 1}/$totalLength',
+            'content-length': totalLength.toString(),
+          };
+        } else {
+          statusCode = 200;
+          responseHeaders = {
+            'content-type': contentType,
+            'accept-ranges': 'bytes',
+            'content-length': totalLength.toString(),
+          };
+        }
+      } else {
+        statusCode = 200;
+        responseHeaders = {
+          'content-type': contentType,
+          'accept-ranges': 'none',
+        };
+      }
 
       return shelf.Response(
         statusCode,
@@ -1283,13 +1497,19 @@ class AudioStreamingProxy {
         context: const {'shelf.io.buffer_output': false},
       );
     } catch (e, stack) {
-      if (cleanupOnError != null) {
-        await cleanupOnError();
-      }
-      logger.e('[AudioStreamingProxy] AES-CTR stream error: $e', error: e, stackTrace: stack);
-      return shelf.Response.internalServerError(body: 'AES-CTR stream error: $e');
+      await closeWasmSegment();
+      logger.e(
+        '[AudioStreamingProxy] Segmented stream initialization error: $e',
+        error: e,
+        stackTrace: stack,
+      );
+      return shelf.Response.internalServerError(
+        body: 'Segmented stream error: $e',
+      );
     }
   }
+
+  static String totalLenOrEmpty(int length) => length.toString();
 
   /// Spotify Ogg Vorbis streams (formats 0/1/2) prepend a custom 167-byte
   /// (`0xA7`) pseudo-Ogg header page before the genuine Vorbis BOS page.
@@ -1480,8 +1700,31 @@ class AudioStreamingProxy {
         }
       }
 
-      // 2. Await in-flight spool if another request is already downloading this track.
-      if (_inFlightSpools.containsKey(spoolKey)) {
+      final rawClientRange = request.headers['range'];
+      final isBoundedOrNonZeroRange = _hasNonZeroOrBoundedRangeRequest(rawClientRange);
+      final isHeadRequest = request.method.toUpperCase() == 'HEAD';
+
+      // Fast-path HEAD when metadata is already cached for this stream.
+      if (isHeadRequest && !isBoundedOrNonZeroRange) {
+        final cachedMeta = _wasmStreamMeta[spoolKey];
+        if (cachedMeta != null &&
+            cachedMeta.rawTotalLength != null &&
+            cachedMeta.rawTotalLength! > cachedMeta.effectiveSkip) {
+          final plainLen = cachedMeta.rawTotalLength! - cachedMeta.effectiveSkip;
+          return shelf.Response.ok(
+            null,
+            headers: {
+              'content-type': _contentTypeForFormat(format),
+              'accept-ranges': 'bytes',
+              'content-length': plainLen.toString(),
+            },
+          );
+        }
+      }
+
+      // 2. Await in-flight spool if another request is already downloading this track
+      //    (only for start-of-stream requests; non-zero/bounded Range seeks must not block).
+      if (!isBoundedOrNonZeroRange && _inFlightSpools.containsKey(spoolKey)) {
         try {
           await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
           if (cachedPath != null) {
@@ -1514,9 +1757,7 @@ class AudioStreamingProxy {
         rethrow;
       }
 
-      final isStartOfStream = request.headers['range'] == null ||
-          request.headers['range'] == 'bytes=0-' ||
-          request.headers['range'] == 'bytes=0';
+      final isStartOfStream = !isBoundedOrNonZeroRange;
       final shouldSpool = allowSpool &&
           isStartOfStream &&
           AudioCacheManager.instance.autoCacheEnabled &&
@@ -1658,80 +1899,427 @@ class AudioStreamingProxy {
         return decrypted;
       }
 
-      // Prime the first upstream response, strip any leading header (explicit
-      // skipBytes or legacy unstripped Spotify 167-byte Ogg header), and
-      // validate magic bytes BEFORE sending HTTP 200 or creating a cache .part file.
-      // NOTE: decryptedOffset remains strictly aligned to the raw upstream cipher
-      // byte stream so subsequent chunks stay aligned with alignMod/alignRem.
-      var activeResponse = await openNextUpstream(0);
-      initialStatusCode = activeResponse.statusCode;
-      var activeIterator = StreamIterator<List<int>>(activeResponse.stream);
-      var primedEof = false;
-
-      final int minPrimedBytes;
-      if (skipBytes > 0) {
-        minPrimedBytes = skipBytes +
-            (validateAudioMagic ? (isOggFormat ? 40 : 4) : 0);
-      } else if (isOggFormat && validateAudioMagic) {
-        minPrimedBytes = spotifyOggHeaderBytes + 40;
-      } else if (validateAudioMagic) {
-        minPrimedBytes = 4;
-      } else {
-        minPrimedBytes = 0;
+      int computeAlignedStart(int targetRawOffset) {
+        if (alignMod <= 0 || targetRawOffset <= 0) return targetRawOffset;
+        final normalizedRem = alignRem % alignMod;
+        if (targetRawOffset < normalizedRem) return 0;
+        return ((targetRawOffset - normalizedRem) ~/ alignMod) * alignMod + normalizedRem;
       }
 
-      if (minPrimedBytes > 0) {
-        final primed = BytesBuilder(copy: false);
-        while (primed.length < minPrimedBytes && !primedEof) {
-          if (await activeIterator.moveNext()) {
-            final chunk = activeIterator.current;
-            if (chunk.isNotEmpty) {
-              upstreamOffset += chunk.length;
-              waiting.add(chunk);
-              final decrypted = await decryptReady(ended: false);
-              if (decrypted != null && decrypted.isNotEmpty) {
-                primed.add(decrypted);
+      Future<({
+        http.StreamedResponse response,
+        StreamIterator<List<int>> iterator,
+        bool eof,
+        int effectiveSkip,
+        int? rawTotalLength,
+        Uint8List? firstChunk,
+        bool failedMagic,
+      })> primeFromStart() async {
+        final resp = await openNextUpstream(0);
+        final iter = StreamIterator<List<int>>(resp.stream);
+        var eof = false;
+        final rawTotal = _parseUpstreamTotalLength(resp, 0);
+
+        final int minPrimedBytes;
+        if (skipBytes > 0) {
+          minPrimedBytes = skipBytes +
+              (validateAudioMagic ? (isOggFormat ? 40 : 4) : 0);
+        } else if (isOggFormat && validateAudioMagic) {
+          minPrimedBytes = spotifyOggHeaderBytes + 40;
+        } else if (validateAudioMagic) {
+          minPrimedBytes = 4;
+        } else {
+          minPrimedBytes = 0;
+        }
+
+        Uint8List? firstChunk;
+        var effectiveSkip = 0;
+        var failedMagic = false;
+
+        if (minPrimedBytes > 0) {
+          final primed = BytesBuilder(copy: false);
+          while (primed.length < minPrimedBytes && !eof) {
+            if (await iter.moveNext()) {
+              final chunk = iter.current;
+              if (chunk.isNotEmpty) {
+                upstreamOffset += chunk.length;
+                waiting.add(chunk);
+                final decrypted = await decryptReady(ended: false);
+                if (decrypted != null && decrypted.isNotEmpty) {
+                  primed.add(decrypted);
+                }
+              }
+            } else {
+              eof = true;
+              final tail = await decryptReady(ended: true);
+              if (tail != null && tail.isNotEmpty) {
+                primed.add(tail);
               }
             }
-          } else {
-            primedEof = true;
-            final tail = await decryptReady(ended: true);
-            if (tail != null && tail.isNotEmpty) {
-              primed.add(tail);
+          }
+          final rawPrimed = primed.takeBytes();
+          if (skipBytes > 0) {
+            if (_hasAudioMagicAt(rawPrimed, skipBytes)) {
+              effectiveSkip = skipBytes;
+            } else if (isOggFormat && _isStandardOggBosPageAt(rawPrimed, 0)) {
+              effectiveSkip = 0;
+            } else {
+              effectiveSkip = skipBytes;
             }
-          }
-        }
-        final rawPrimed = primed.takeBytes();
-        final int effectiveSkip;
-        if (skipBytes > 0) {
-          if (_hasAudioMagicAt(rawPrimed, skipBytes)) {
-            effectiveSkip = skipBytes;
-          } else if (isOggFormat && _isStandardOggBosPageAt(rawPrimed, 0)) {
-            effectiveSkip = 0;
+          } else if (isOggFormat && hasLeadingSpotifyOggHeader(rawPrimed)) {
+            effectiveSkip = spotifyOggHeaderBytes;
           } else {
-            effectiveSkip = skipBytes;
+            effectiveSkip = 0;
           }
-        } else if (isOggFormat && hasLeadingSpotifyOggHeader(rawPrimed)) {
-          effectiveSkip = spotifyOggHeaderBytes;
-        } else {
-          effectiveSkip = 0;
+          firstChunk = effectiveSkip >= rawPrimed.length
+              ? Uint8List(0)
+              : Uint8List.fromList(Uint8List.sublistView(rawPrimed, effectiveSkip));
+          if (validateAudioMagic &&
+              (firstChunk.isEmpty || !_hasValidAudioMagic(firstChunk))) {
+            logger.e(
+              '[AudioStreamingProxy] Decrypted WASM stream failed audio magic check for '
+              '$trackTitle (format=$format, skipBytes=$skipBytes, effectiveSkip=$effectiveSkip, '
+              'primedLen=${rawPrimed.length})',
+            );
+            failedMagic = true;
+          }
         }
-        firstOutputChunk = effectiveSkip >= rawPrimed.length
-            ? Uint8List(0)
-            : Uint8List.fromList(Uint8List.sublistView(rawPrimed, effectiveSkip));
-        if (validateAudioMagic &&
-            (firstOutputChunk.isEmpty || !_hasValidAudioMagic(firstOutputChunk))) {
-          logger.e(
-            '[AudioStreamingProxy] Decrypted WASM stream failed audio magic check for '
-            '$trackTitle (format=$format, skipBytes=$skipBytes, effectiveSkip=$effectiveSkip, '
-            'primedLen=${rawPrimed.length})',
+
+        return (
+          response: resp,
+          iterator: iter,
+          eof: eof,
+          effectiveSkip: effectiveSkip,
+          rawTotalLength: rawTotal,
+          firstChunk: firstChunk,
+          failedMagic: failedMagic,
+        );
+      }
+
+      // Path B: Non-zero or bounded HTTP Range request (random-access WASM seek).
+      late http.StreamedResponse activeResponse;
+      late StreamIterator<List<int>> activeIterator;
+      var hasOpenProbeIterator = false;
+      var primedEof = false;
+      var effectiveSkip = 0;
+      int? rawTotalLength;
+
+      if (isBoundedOrNonZeroRange) {
+        var meta = _wasmStreamMeta[spoolKey];
+        if (meta == null) {
+          final probed = await primeFromStart();
+          if (probed.failedMagic) {
+            await probed.iterator.cancel();
+            await abortWasmStream();
+            return shelf.Response.internalServerError(
+              body: 'Decrypted stream failed audio magic check',
+            );
+          }
+          effectiveSkip = probed.effectiveSkip;
+          rawTotalLength = probed.rawTotalLength;
+          _cacheWasmMeta(
+            spoolKey,
+            effectiveSkip: effectiveSkip,
+            rawTotalLength: rawTotalLength,
           );
-          await activeIterator.cancel();
+          meta = (effectiveSkip: effectiveSkip, rawTotalLength: rawTotalLength);
+          activeResponse = probed.response;
+          activeIterator = probed.iterator;
+          hasOpenProbeIterator = true;
+          primedEof = probed.eof;
+          initialStatusCode = probed.response.statusCode;
+          firstOutputChunk = probed.firstChunk;
+        } else {
+          effectiveSkip = meta.effectiveSkip;
+          rawTotalLength = meta.rawTotalLength;
+        }
+
+        if (rawTotalLength != null && rawTotalLength > effectiveSkip) {
+          final plainTotalLength = rawTotalLength - effectiveSkip;
+          final parsedRange = _parseHttpRangeHeader(rawClientRange, plainTotalLength);
+          if (parsedRange != null) {
+            if (parsedRange.isUnsatisfiable) {
+              if (hasOpenProbeIterator) {
+                try {
+                  await activeIterator.cancel();
+                } catch (_) {}
+              }
+              await abortWasmStream();
+              return _rangeNotSatisfiableResponse(plainTotalLength);
+            }
+
+            if (isHeadRequest) {
+              if (hasOpenProbeIterator) {
+                try {
+                  await activeIterator.cancel();
+                } catch (_) {}
+              }
+              await abortWasmStream();
+              return shelf.Response(
+                206,
+                headers: {
+                  'content-type': _contentTypeForFormat(format),
+                  'content-range': 'bytes ${parsedRange.start}-${parsedRange.end}/$plainTotalLength',
+                  'content-length': parsedRange.length.toString(),
+                  'accept-ranges': 'bytes',
+                },
+              );
+            }
+
+            // If we probed from offset 0 above, cancel the probe stream before seeking.
+            if (hasOpenProbeIterator) {
+              try {
+                await activeIterator.cancel();
+              } catch (_) {}
+            }
+            waiting.takeBytes();
+            attemptIndex = 0;
+            final rawStart = parsedRange.start + effectiveSkip;
+            final alignedStart = computeAlignedStart(rawStart);
+            final leadingTrim = rawStart - alignedStart;
+            upstreamOffset = alignedStart;
+            decryptedOffset = alignedStart;
+
+            var rangeResponse = await openNextUpstream(alignedStart);
+            var rangeIterator = StreamIterator<List<int>>(rangeResponse.stream);
+            Completer<void>? rangeResumeCompleter;
+            late final StreamController<List<int>> rangeController;
+            rangeController = StreamController<List<int>>(
+              onListen: () {
+                final c = rangeResumeCompleter;
+                rangeResumeCompleter = null;
+                if (c != null && !c.isCompleted) c.complete();
+              },
+              onPause: () {
+                rangeResumeCompleter ??= Completer<void>();
+              },
+              onResume: () {
+                final c = rangeResumeCompleter;
+                rangeResumeCompleter = null;
+                if (c != null && !c.isCompleted) c.complete();
+              },
+              onCancel: () async {
+                final c = rangeResumeCompleter;
+                rangeResumeCompleter = null;
+                if (c != null && !c.isCompleted) c.complete();
+                await abortWasmStream();
+                try {
+                  await rangeIterator.cancel();
+                } catch (_) {}
+              },
+            );
+
+            unawaited(() async {
+              var trimRemaining = leadingTrim;
+              var remainingToEmit = parsedRange.length;
+
+              void emitTrimmed(Uint8List chunk) {
+                if (chunk.isEmpty || remainingToEmit <= 0) return;
+                var view = chunk;
+                if (trimRemaining > 0) {
+                  if (view.length <= trimRemaining) {
+                    trimRemaining -= view.length;
+                    return;
+                  }
+                  view = Uint8List.sublistView(view, trimRemaining);
+                  trimRemaining = 0;
+                }
+                if (view.length > remainingToEmit) {
+                  view = Uint8List.sublistView(view, 0, remainingToEmit);
+                }
+                if (view.isNotEmpty) {
+                  rangeController.add(view);
+                  remainingToEmit -= view.length;
+                }
+              }
+
+              try {
+                while (remainingToEmit > 0 &&
+                    !finalizedOrAborted &&
+                    !rangeController.isClosed) {
+                  bool hasNext;
+                  try {
+                    hasNext = await rangeIterator.moveNext();
+                  } catch (e) {
+                    try {
+                      await rangeIterator.cancel();
+                    } catch (_) {}
+                    if (finalizedOrAborted || rangeController.isClosed) break;
+                    logger.w(
+                      '[AudioStreamingProxy] WASM range upstream interrupted at offset $upstreamOffset, retrying: $e',
+                    );
+                    rangeResponse = await openNextUpstream(upstreamOffset);
+                    rangeIterator = StreamIterator<List<int>>(rangeResponse.stream);
+                    continue;
+                  }
+
+                  if (!hasNext) {
+                    final tail = await decryptReady(ended: true);
+                    if (tail != null && tail.isNotEmpty) {
+                      emitTrimmed(tail);
+                    }
+                    break;
+                  }
+
+                  while (rangeController.isPaused &&
+                      !finalizedOrAborted &&
+                      !rangeController.isClosed) {
+                    rangeResumeCompleter ??= Completer<void>();
+                    await rangeResumeCompleter!.future;
+                  }
+                  if (finalizedOrAborted || rangeController.isClosed) break;
+
+                  final chunk = rangeIterator.current;
+                  if (chunk.isEmpty) continue;
+                  upstreamOffset += chunk.length;
+                  waiting.add(chunk);
+
+                  final decrypted = await decryptReady(ended: false);
+                  if (finalizedOrAborted || rangeController.isClosed) break;
+                  if (decrypted != null && decrypted.isNotEmpty) {
+                    emitTrimmed(decrypted);
+                  }
+                }
+
+                if (finalizedOrAborted) return;
+                finalizedOrAborted = true;
+                if (!cancelToken.isCancelled) {
+                  cancelToken.cancel('Range satisfied');
+                }
+                try {
+                  await rangeIterator.cancel();
+                } catch (_) {}
+                if (!rangeController.isClosed) {
+                  await rangeController.close();
+                }
+                releaseSpoolLock();
+              } catch (e, st) {
+                final wasAborted = finalizedOrAborted;
+                try {
+                  await rangeIterator.cancel();
+                } catch (_) {}
+                await abortWasmStream();
+                if (!wasAborted && !rangeController.isClosed) {
+                  rangeController.addError(e, st);
+                  await rangeController.close();
+                }
+              } finally {
+                await closeCipherStream();
+              }
+            }());
+
+            return shelf.Response(
+              206,
+              body: rangeController.stream,
+              headers: {
+                'content-type': _contentTypeForFormat(format),
+                'content-range': 'bytes ${parsedRange.start}-${parsedRange.end}/$plainTotalLength',
+                'content-length': parsedRange.length.toString(),
+                'accept-ranges': 'bytes',
+              },
+              context: const {'shelf.io.buffer_output': false},
+            );
+          }
+        }
+        // If total length is unknown or range couldn't be parsed, fall through to Path A.
+        if (firstOutputChunk == null) {
+          final probed = await primeFromStart();
+          if (probed.failedMagic) {
+            await probed.iterator.cancel();
+            await abortWasmStream();
+            return shelf.Response.internalServerError(
+              body: 'Decrypted stream failed audio magic check',
+            );
+          }
+          activeResponse = probed.response;
+          activeIterator = probed.iterator;
+          primedEof = probed.eof;
+          initialStatusCode = probed.response.statusCode;
+          effectiveSkip = probed.effectiveSkip;
+          rawTotalLength = probed.rawTotalLength;
+          firstOutputChunk = probed.firstChunk;
+          _cacheWasmMeta(
+            spoolKey,
+            effectiveSkip: effectiveSkip,
+            rawTotalLength: rawTotalLength,
+          );
+        }
+      } else {
+        // Path A: Prime the first upstream response, strip any leading header
+        // (explicit skipBytes or legacy unstripped Spotify 167-byte Ogg header),
+        // and validate magic bytes BEFORE sending HTTP 200 or creating a cache .part file.
+        // NOTE: decryptedOffset remains strictly aligned to the raw upstream cipher
+        // byte stream so subsequent chunks stay aligned with alignMod/alignRem.
+        final probed = await primeFromStart();
+        if (probed.failedMagic) {
+          await probed.iterator.cancel();
           await abortWasmStream();
           return shelf.Response.internalServerError(
             body: 'Decrypted stream failed audio magic check',
           );
         }
+        activeResponse = probed.response;
+        activeIterator = probed.iterator;
+        primedEof = probed.eof;
+        initialStatusCode = probed.response.statusCode;
+        effectiveSkip = probed.effectiveSkip;
+        rawTotalLength = probed.rawTotalLength;
+        firstOutputChunk = probed.firstChunk;
+        _cacheWasmMeta(
+          spoolKey,
+          effectiveSkip: effectiveSkip,
+          rawTotalLength: rawTotalLength,
+        );
+      }
+
+      final plainTotalLength =
+          (rawTotalLength != null && rawTotalLength > effectiveSkip)
+              ? (rawTotalLength - effectiveSkip)
+              : null;
+
+      if (isHeadRequest) {
+        try {
+          await activeIterator.cancel();
+        } catch (_) {}
+        await abortWasmStream();
+        return shelf.Response.ok(
+          null,
+          headers: {
+            'content-type': _contentTypeForFormat(format),
+            if (plainTotalLength != null) ...{
+              'accept-ranges': 'bytes',
+              'content-length': plainTotalLength.toString(),
+            } else
+              'accept-ranges': 'none',
+          },
+        );
+      }
+
+      final int pathAStatusCode;
+      final Map<String, String> pathAHeaders;
+      if (plainTotalLength != null) {
+        if (rawClientRange != null && !isBoundedOrNonZeroRange) {
+          pathAStatusCode = 206;
+          pathAHeaders = <String, String>{
+            'content-type': _contentTypeForFormat(format),
+            'accept-ranges': 'bytes',
+            'content-range': 'bytes 0-${plainTotalLength - 1}/$plainTotalLength',
+            'content-length': plainTotalLength.toString(),
+          };
+        } else {
+          pathAStatusCode = 200;
+          pathAHeaders = <String, String>{
+            'content-type': _contentTypeForFormat(format),
+            'accept-ranges': 'bytes',
+            'content-length': plainTotalLength.toString(),
+          };
+        }
+      } else {
+        pathAStatusCode = initialStatusCode == 206 ? 200 : initialStatusCode;
+        pathAHeaders = <String, String>{
+          'content-type': _contentTypeForFormat(format),
+          'accept-ranges': 'none',
+        };
       }
 
       if (shouldSpool && cacheDir != null) {
@@ -2127,12 +2715,9 @@ class AudioStreamingProxy {
         }());
 
         return shelf.Response(
-          initialStatusCode == 206 ? 200 : initialStatusCode,
+          pathAStatusCode,
           body: streamController.stream,
-          headers: <String, String>{
-            'content-type': _contentTypeForFormat(format),
-            'accept-ranges': 'none',
-          },
+          headers: pathAHeaders,
           context: const {'shelf.io.buffer_output': false},
         );
       }
@@ -2141,6 +2726,11 @@ class AudioStreamingProxy {
       Completer<void>? resumeCompleter;
       late final StreamController<List<int>> streamController;
       streamController = StreamController<List<int>>(
+        onListen: () {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
+        },
         onPause: () {
           resumeCompleter ??= Completer<void>();
         },
@@ -2150,6 +2740,9 @@ class AudioStreamingProxy {
           if (c != null && !c.isCompleted) c.complete();
         },
         onCancel: () async {
+          final c = resumeCompleter;
+          resumeCompleter = null;
+          if (c != null && !c.isCompleted) c.complete();
           await abortWasmStream();
           try {
             await activeIterator.cancel();
@@ -2233,12 +2826,9 @@ class AudioStreamingProxy {
       }());
 
       return shelf.Response(
-        initialStatusCode == 206 ? 200 : initialStatusCode,
+        pathAStatusCode,
         body: streamController.stream,
-        headers: <String, String>{
-          'content-type': _contentTypeForFormat(format),
-          'accept-ranges': 'none',
-        },
+        headers: pathAHeaders,
         context: const {'shelf.io.buffer_output': false},
       );
     } catch (e, stack) {
@@ -2247,320 +2837,6 @@ class AudioStreamingProxy {
       }
       logger.e('[AudioStreamingProxy] WASM cipher stream error: $e', error: e, stackTrace: stack);
       return shelf.Response.internalServerError(body: 'WASM cipher stream error: $e');
-    }
-  }
-
-  /// Downloads, decrypts Deezer `BF_CBC_STRIPE` chunks, and streams audio.
-  Future<shelf.Response> _handleDeezerBlowfishStream({
-    required shelf.Request request,
-    required String trackId,
-    required String videoId,
-    required String trackTitle,
-    required String artistName,
-    required String targetUrl,
-    required Map<String, String> headers,
-    required Map<String, dynamic> cipherMap,
-    bool allowSpool = true,
-    ActiveTrackQualityInfo? qualityInfo,
-  }) async {
-    Future<void> Function()? cleanupOnError;
-    try {
-      final storage = AudioStorageService.instance;
-      final cacheDir = storage.cacheDirectory;
-      final format = cipherMap['format']?.toString() ?? 'mp3';
-      final keyHex = cipherMap['keyHex']?.toString().trim() ?? '';
-      final ivHex = cipherMap['ivHex']?.toString().trim() ?? '0001020304050607';
-      final stripeSize = (cipherMap['stripeSize'] as num?)?.toInt() ?? 2048;
-      final stripeInterval = (cipherMap['stripeInterval'] as num?)?.toInt() ?? 3;
-
-      if (keyHex.isEmpty) {
-        return shelf.Response.badRequest(body: 'Missing Deezer Blowfish keyHex');
-      }
-
-      final keyBytes = JumoCryptoUtils.hexToBytes(keyHex);
-      final ivBytes = JumoCryptoUtils.hexToBytes(ivHex);
-      if (keyBytes.length != 16 || ivBytes.length != 8) {
-        return shelf.Response.badRequest(
-          body: 'Invalid Deezer Blowfish key or IV length',
-        );
-      }
-
-      final contentType = _contentTypeForFormat(format);
-      final normalizedTrackId = storage.normalizeTrackId(trackId);
-      final spoolKey = '$normalizedTrackId|$videoId';
-
-      final cachedPath = storage.getCachedPath(trackId) ??
-          (videoId.isNotEmpty ? storage.getCachedPath(videoId) : null) ??
-          (cacheDir != null
-              ? '${cacheDir.path}/${storage.buildSafeCacheFileName(normalizedTrackId, videoId, extension: format)}'
-              : null);
-
-      if (cachedPath != null) {
-        final cachedFile = File(cachedPath);
-        if (await cachedFile.exists()) {
-          logger.i('[AudioStreamingProxy] Serving cached Deezer audio: $trackTitle');
-          return await _serveLocalFile(
-            file: cachedFile,
-            request: request,
-            contentType: contentType,
-          );
-        }
-      }
-
-      if (_inFlightSpools.containsKey(spoolKey)) {
-        try {
-          await _inFlightSpools[spoolKey]?.timeout(const Duration(seconds: 15));
-          if (cachedPath != null) {
-            final cachedFile = File(cachedPath);
-            if (await cachedFile.exists()) {
-              return await _serveLocalFile(
-                file: cachedFile,
-                request: request,
-                contentType: contentType,
-              );
-            }
-          }
-        } catch (_) {}
-      }
-
-      final cancelToken = HttpCancelToken();
-      final upstreamRequest = http.Request('GET', Uri.parse(targetUrl))
-        ..headers.addAll(headers);
-
-      final response = await AppHttpClient.instance.send(
-        upstreamRequest,
-        cancelToken: cancelToken,
-        timeout: const Duration(seconds: 30),
-      );
-
-      final statusCode = response.statusCode;
-      if (statusCode >= 500) {
-        unawaited(response.stream.listen(null).cancel());
-        return shelf.Response.internalServerError(
-          body: 'Upstream error: HTTP $statusCode',
-        );
-      }
-      if (statusCode < 200 || statusCode >= 300) {
-        unawaited(response.stream.listen(null).cancel());
-        return shelf.Response(statusCode, body: 'Upstream error: HTTP $statusCode');
-      }
-
-      final upstreamStream = response.stream;
-      final isStartOfStream = request.headers['range'] == null ||
-          request.headers['range'] == 'bytes=0-' ||
-          request.headers['range'] == 'bytes=0';
-      final shouldSpool = allowSpool &&
-          isStartOfStream &&
-          AudioCacheManager.instance.autoCacheEnabled &&
-          !storage.isStorageFull &&
-          !storage.isTrackCached(normalizedTrackId) &&
-          !AudioCacheManager.instance.isDownloading(trackId) &&
-          !_inFlightSpools.containsKey(spoolKey);
-
-      String? tempPartPath;
-      String? finalFilePath;
-      IOSink? fileSink;
-      File? partFile;
-      Completer<void>? spoolCompleter;
-
-      if (shouldSpool && cacheDir != null) {
-        final fileName = storage.buildSafeCacheFileName(
-          normalizedTrackId,
-          videoId,
-          extension: format,
-        );
-        finalFilePath = '${cacheDir.path}/$fileName';
-        tempPartPath = '$finalFilePath.part';
-        partFile = File(tempPartPath);
-        fileSink = partFile.openWrite();
-        spoolCompleter = Completer<void>();
-        spoolCompleter.future.ignore();
-        _inFlightSpools[spoolKey] = spoolCompleter.future;
-      }
-
-      _StreamCipherIsolate? cipherWorker;
-      final upstreamIterator = StreamIterator<List<int>>(upstreamStream);
-      Completer<void>? resumeCompleter;
-      var finalizedOrAborted = false;
-      var spoolReleased = false;
-
-      void releaseSpoolLock() {
-        if (spoolReleased) return;
-        spoolReleased = true;
-        _inFlightSpools.remove(spoolKey);
-        if (spoolCompleter != null && !spoolCompleter.isCompleted) {
-          spoolCompleter.complete();
-        }
-      }
-
-      cleanupOnError = () async {
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('Deezer Blowfish stream initialization failed');
-        }
-        try {
-          await upstreamIterator.cancel();
-        } catch (_) {}
-        await cipherWorker?.close();
-        try {
-          await fileSink?.close();
-        } catch (_) {}
-        final localPartFile = partFile;
-        try {
-          if (localPartFile != null && await localPartFile.exists()) {
-            await localPartFile.delete();
-          }
-        } catch (_) {}
-        releaseSpoolLock();
-      };
-
-      Future<void> abortStream() async {
-        if (finalizedOrAborted) return;
-        finalizedOrAborted = true;
-        if (!cancelToken.isCancelled) {
-          cancelToken.cancel('Client disconnected');
-        }
-        final c = resumeCompleter;
-        resumeCompleter = null;
-        if (c != null && !c.isCompleted) c.complete();
-        try {
-          await upstreamIterator.cancel();
-        } catch (_) {}
-        await cipherWorker?.close();
-        try {
-          await fileSink?.close();
-        } catch (_) {}
-        final localPartFile = partFile;
-        try {
-          if (localPartFile != null && await localPartFile.exists()) {
-            await localPartFile.delete();
-          }
-        } catch (_) {}
-        releaseSpoolLock();
-      }
-
-      late final StreamController<List<int>> streamController;
-      streamController = StreamController<List<int>>(
-        onPause: () {
-          resumeCompleter ??= Completer<void>();
-        },
-        onResume: () {
-          final c = resumeCompleter;
-          resumeCompleter = null;
-          if (c != null && !c.isCompleted) c.complete();
-        },
-        onCancel: abortStream,
-      );
-
-      cipherWorker = await _StreamCipherIsolate.startDeezerBlowfish(
-        keyBytes: keyBytes,
-        ivBytes: ivBytes,
-        stripeSize: stripeSize,
-        stripeInterval: stripeInterval,
-      );
-
-      unawaited(() async {
-        try {
-          while (await upstreamIterator.moveNext()) {
-            if (finalizedOrAborted || streamController.isClosed) break;
-            while (streamController.isPaused &&
-                !finalizedOrAborted &&
-                !streamController.isClosed) {
-              resumeCompleter ??= Completer<void>();
-              await resumeCompleter!.future;
-            }
-            if (finalizedOrAborted || streamController.isClosed) break;
-
-            final chunk = upstreamIterator.current;
-            final chunkBytes =
-                chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-            final out = await cipherWorker!.processChunk(chunkBytes);
-            if (finalizedOrAborted || streamController.isClosed) break;
-            if (out.isEmpty) continue;
-            try {
-              fileSink?.add(out);
-            } catch (_) {}
-            streamController.add(out);
-          }
-
-          if (finalizedOrAborted) return;
-          final trailing = await cipherWorker!.flush();
-          if (finalizedOrAborted) return;
-          finalizedOrAborted = true;
-          if (trailing.isNotEmpty && !streamController.isClosed) {
-            try {
-              fileSink?.add(trailing);
-            } catch (_) {}
-            streamController.add(trailing);
-          }
-          if (!streamController.isClosed) {
-            await streamController.close();
-          }
-          final localSink = fileSink;
-          final localPart = partFile;
-          if (localSink != null && localPart != null) {
-            try {
-              await localSink.flush();
-              await localSink.close();
-              if (await localPart.exists() && await localPart.length() > 0) {
-                await storage.registerCompletedDownload(
-                  trackId: normalizedTrackId,
-                  videoId: videoId,
-                  tempPartPath: tempPartPath!,
-                  finalFilePath: finalFilePath!,
-                  trackTitle: trackTitle,
-                  artistName: artistName,
-                  isUserDownload: false,
-                  qualityInfo: qualityInfo,
-                );
-                AudioCacheManager.instance.coordinator.setCompleted(trackId);
-                logger.i('[AudioStreamingProxy] Decrypted Deezer track cached: $trackTitle');
-              }
-            } catch (e) {
-              logger.w('[AudioStreamingProxy] Failed to finalize cached Deezer audio: $e');
-              try {
-                if (await localPart.exists()) await localPart.delete();
-              } catch (_) {}
-            } finally {
-              releaseSpoolLock();
-            }
-          } else {
-            releaseSpoolLock();
-          }
-        } catch (e, st) {
-          final wasAborted = finalizedOrAborted;
-          await abortStream();
-          if (!wasAborted && !streamController.isClosed) {
-            streamController.addError(e, st);
-            await streamController.close();
-          }
-        } finally {
-          await cipherWorker?.close();
-        }
-      }());
-
-      final responseHeaders = <String, String>{
-        'content-type': contentType,
-        'accept-ranges': 'none',
-      };
-
-      return shelf.Response(
-        statusCode,
-        body: streamController.stream,
-        headers: responseHeaders,
-        context: const {'shelf.io.buffer_output': false},
-      );
-    } catch (e, stack) {
-      if (cleanupOnError != null) {
-        await cleanupOnError();
-      }
-      logger.e(
-        '[AudioStreamingProxy] Deezer Blowfish stream error: $e',
-        error: e,
-        stackTrace: stack,
-      );
-      return shelf.Response.internalServerError(
-        body: 'Deezer Blowfish stream error: $e',
-      );
     }
   }
 
@@ -2907,513 +3183,6 @@ class AudioStreamingProxy {
   }
 }
 
-/// Stateful stripe decryptor for Deezer `BF_CBC_STRIPE` audio streams.
-///
-/// Every [stripeInterval]-th complete [stripeSize]-byte stripe (index 0, 3, 6, ...)
-/// is encrypted with Blowfish-CBC using [keyBytes] and a reset [ivBytes].
-/// Trailing partial bytes (< [stripeSize]) are always unencrypted.
-@visibleForTesting
-class DeezerBlowfishStripeDecryptor {
-  DeezerBlowfishStripeDecryptor({
-    required Uint8List keyBytes,
-    required Uint8List ivBytes,
-    this.stripeSize = 2048,
-    this.stripeInterval = 3,
-  }) : _params = ParametersWithIV<KeyParameter>(
-         KeyParameter(keyBytes),
-         ivBytes,
-       ),
-       _stripeBuf = Uint8List(stripeSize);
-
-  final int stripeSize;
-  final int stripeInterval;
-  final ParametersWithIV<KeyParameter> _params;
-  final CBCBlockCipher _cbc = CBCBlockCipher(BlowfishEngine());
-  final Uint8List _stripeBuf;
-  int _stripeFill = 0;
-  int _stripeIndex = 0;
-
-  Uint8List processChunk(Uint8List chunk) {
-    if (chunk.isEmpty) return Uint8List(0);
-    final total = _stripeFill + chunk.length;
-    final fullStripes = total ~/ stripeSize;
-    if (fullStripes == 0) {
-      _stripeBuf.setRange(_stripeFill, total, chunk);
-      _stripeFill = total;
-      return Uint8List(0);
-    }
-
-    final out = Uint8List(fullStripes * stripeSize);
-    var offset = 0;
-    var outOffset = 0;
-
-    while (offset < chunk.length) {
-      final needed = stripeSize - _stripeFill;
-      final remaining = chunk.length - offset;
-      final toCopy = remaining < needed ? remaining : needed;
-
-      _stripeBuf.setRange(_stripeFill, _stripeFill + toCopy, chunk, offset);
-      _stripeFill += toCopy;
-      offset += toCopy;
-
-      if (_stripeFill == stripeSize) {
-        if (_stripeIndex % stripeInterval == 0) {
-          _cbc.init(false, _params);
-          for (var blockOff = 0; blockOff + 8 <= stripeSize; blockOff += 8) {
-            _cbc.processBlock(_stripeBuf, blockOff, out, outOffset + blockOff);
-          }
-        } else {
-          out.setRange(outOffset, outOffset + stripeSize, _stripeBuf);
-        }
-        outOffset += stripeSize;
-        _stripeFill = 0;
-        _stripeIndex++;
-      }
-    }
-
-    return out;
-  }
-
-  Uint8List flush() {
-    if (_stripeFill == 0) return Uint8List(0);
-    final trailing = Uint8List.fromList(_stripeBuf.sublist(0, _stripeFill));
-    _stripeFill = 0;
-    return trailing;
-  }
-}
-
-void _sharedCipherWorkerMain(SendPort mainPort) {
-  final workerPort = ReceivePort();
-  mainPort.send(workerPort.sendPort);
-
-  final aesSessions = <int, CTRStreamCipher>{};
-  final blowfishSessions = <int, DeezerBlowfishStripeDecryptor>{};
-
-  workerPort.listen((message) {
-    if (message == 'close') {
-      aesSessions.clear();
-      blowfishSessions.clear();
-      workerPort.close();
-      return;
-    }
-    final args = message as List<Object?>;
-    final reqId = args[0] as int;
-    final op = args[1] as String;
-    try {
-      switch (op) {
-        case 'openAesCtr':
-          final sessionId = args[2] as int;
-          final keyBytes =
-              (args[3] as TransferableTypedData).materialize().asUint8List();
-          final ivBytes =
-              (args[4] as TransferableTypedData).materialize().asUint8List();
-          aesSessions[sessionId] = CTRStreamCipher(AESEngine())
-            ..init(
-              false,
-              ParametersWithIV<KeyParameter>(KeyParameter(keyBytes), ivBytes),
-            );
-          mainPort.send((reqId, true, null));
-        case 'openDeezerBlowfish':
-          final sessionId = args[2] as int;
-          final keyBytes =
-              (args[3] as TransferableTypedData).materialize().asUint8List();
-          final ivBytes =
-              (args[4] as TransferableTypedData).materialize().asUint8List();
-          final stripeSize = args[5] as int;
-          final stripeInterval = args[6] as int;
-          blowfishSessions[sessionId] = DeezerBlowfishStripeDecryptor(
-            keyBytes: keyBytes,
-            ivBytes: ivBytes,
-            stripeSize: stripeSize,
-            stripeInterval: stripeInterval,
-          );
-          mainPort.send((reqId, true, null));
-        case 'process':
-          final sessionId = args[2] as int;
-          final chunk =
-              (args[3] as TransferableTypedData).materialize().asUint8List();
-          final aes = aesSessions[sessionId];
-          final bf = blowfishSessions[sessionId];
-          if (aes == null && bf == null) {
-            throw StateError('Unknown cipher session $sessionId');
-          }
-          final out = aes != null ? aes.process(chunk) : bf!.processChunk(chunk);
-          mainPort.send((reqId, true, TransferableTypedData.fromList([out])));
-        case 'flush':
-          final sessionId = args[2] as int;
-          final out = blowfishSessions[sessionId]?.flush() ?? Uint8List(0);
-          mainPort.send((reqId, true, TransferableTypedData.fromList([out])));
-        case 'closeSession':
-          final sessionId = args[2] as int;
-          aesSessions.remove(sessionId);
-          blowfishSessions.remove(sessionId);
-          mainPort.send((reqId, true, null));
-        case 'parseSegment0':
-          final seg0Bytes =
-              (args[2] as TransferableTypedData).materialize().asUint8List();
-          final initUuidHex = args[3] as String?;
-          final info = JumoCryptoUtils.parseSegment0(
-            seg0Bytes,
-            initUuidHex: initUuidHex,
-          );
-          final tableFlat = <int>[];
-          for (final entry in info.table) {
-            tableFlat
-              ..add(entry.byteLength)
-              ..add(entry.sampleCount);
-          }
-          mainPort.send((
-            reqId,
-            true,
-            (
-              info.kind,
-              TransferableTypedData.fromList([info.header]),
-              tableFlat,
-            ),
-          ));
-        case 'decryptSegmentAudio':
-          final segmentBytes =
-              (args[2] as TransferableTypedData).materialize().asUint8List();
-          final contentKey =
-              (args[3] as TransferableTypedData).materialize().asUint8List();
-          final segmentUuidHex = args[4] as String?;
-          final out = JumoCryptoUtils.decryptSegmentAudio(
-            segmentBytes: segmentBytes,
-            contentKey: contentKey,
-            segmentUuidHex: segmentUuidHex,
-          );
-          mainPort.send((reqId, true, TransferableTypedData.fromList([out])));
-        default:
-          mainPort.send((reqId, false, 'Unknown shared cipher op: $op'));
-      }
-    } catch (e) {
-      mainPort.send((reqId, false, e.toString()));
-    }
-  });
-}
-
-class _SharedCipherWorker {
-  _SharedCipherWorker._(
-    this._isolate,
-    this._receivePort,
-    this._errorPort,
-    this._exitPort,
-    this._workerPort,
-  );
-
-  final Isolate _isolate;
-  final ReceivePort _receivePort;
-  final ReceivePort _errorPort;
-  final ReceivePort _exitPort;
-  final SendPort _workerPort;
-  final Map<int, Completer<Object?>> _pending = {};
-  int _nextReqId = 0;
-  int _nextSessionId = 1;
-  bool _closed = false;
-
-  bool get isClosed => _closed;
-
-  static Future<_SharedCipherWorker> start() async {
-    final receivePort = ReceivePort();
-    final errorPort = ReceivePort();
-    final exitPort = ReceivePort();
-    final ready = Completer<SendPort>();
-
-    final isolate = await Isolate.spawn(
-      _sharedCipherWorkerMain,
-      receivePort.sendPort,
-      onError: errorPort.sendPort,
-      onExit: exitPort.sendPort,
-      debugName: 'wisp-shared-cipher-worker',
-    );
-
-    _SharedCipherWorker? instance;
-    receivePort.listen((message) {
-      if (message is SendPort) {
-        if (!ready.isCompleted) ready.complete(message);
-        return;
-      }
-      if (message is (int, bool, Object?)) {
-        final (reqId, ok, payload) = message;
-        final c = instance?._pending.remove(reqId);
-        if (c == null || c.isCompleted) return;
-        if (ok) {
-          c.complete(payload);
-        } else {
-          c.completeError(
-            StateError('Stream cipher worker failed: $payload'),
-          );
-        }
-      }
-    });
-
-    errorPort.listen((message) {
-      final err = StateError('Stream cipher isolate error: $message');
-      if (!ready.isCompleted) ready.completeError(err);
-      instance?._failAllPending(err);
-      instance?._closed = true;
-    });
-
-    exitPort.listen((_) {
-      final err = StateError('Stream cipher isolate exited unexpectedly');
-      if (!ready.isCompleted) ready.completeError(err);
-      instance?._failAllPending(err);
-      instance?._closed = true;
-    });
-
-    final workerPort = await ready.future;
-    instance = _SharedCipherWorker._(
-      isolate,
-      receivePort,
-      errorPort,
-      exitPort,
-      workerPort,
-    );
-    return instance;
-  }
-
-  int allocateSessionId() => _nextSessionId++;
-
-  Future<Object?> send(String op, List<Object?> args) {
-    if (_closed) {
-      return Future.error(StateError('Stream cipher worker is closed'));
-    }
-    final reqId = _nextReqId++;
-    final completer = Completer<Object?>();
-    _pending[reqId] = completer;
-    _workerPort.send([reqId, op, ...args]);
-    return completer.future;
-  }
-
-  void _failAllPending(Object error) {
-    if (_pending.isEmpty) return;
-    final entries = _pending.values.toList();
-    _pending.clear();
-    for (final c in entries) {
-      if (!c.isCompleted) c.completeError(error);
-    }
-  }
-
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    _failAllPending(StateError('Stream cipher worker closed'));
-    try {
-      _workerPort.send('close');
-    } catch (_) {}
-    _receivePort.close();
-    _errorPort.close();
-    _exitPort.close();
-    _isolate.kill(priority: Isolate.beforeNextEvent);
-  }
-}
-
-class _SharedCipherWorkerPool {
-  static const Duration _idleTimeout = Duration(seconds: 90);
-
-  static _SharedCipherWorker? _worker;
-  static Future<_SharedCipherWorker>? _starting;
-  static int _activeSessions = 0;
-  static int _pendingOps = 0;
-  static Timer? _idleTimer;
-
-  static void _cancelIdleTimer() {
-    _idleTimer?.cancel();
-    _idleTimer = null;
-  }
-
-  static void _scheduleIdleTeardownIfIdle() {
-    if (_activeSessions > 0 || _pendingOps > 0) return;
-    if (_worker == null || _worker!.isClosed) return;
-    _cancelIdleTimer();
-    _idleTimer = Timer(_idleTimeout, () {
-      _idleTimer = null;
-      if (_activeSessions == 0 && _pendingOps == 0) {
-        unawaited(dispose());
-      }
-    });
-  }
-
-  static Future<_SharedCipherWorker> ensureWorker() async {
-    _cancelIdleTimer();
-    final existing = _worker;
-    if (existing != null && !existing.isClosed) return existing;
-    final pending = _starting;
-    if (pending != null) return pending;
-    final future = _SharedCipherWorker.start();
-    _starting = future;
-    try {
-      final started = await future;
-      _worker = started;
-      return started;
-    } finally {
-      if (identical(_starting, future)) {
-        _starting = null;
-      }
-    }
-  }
-
-  static void onSessionOpened() {
-    _cancelIdleTimer();
-    _activeSessions++;
-  }
-
-  static void onSessionClosed() {
-    if (_activeSessions > 0) _activeSessions--;
-    _scheduleIdleTeardownIfIdle();
-  }
-
-  static Future<QobuzSegment0Info> parseSegment0(
-    Uint8List seg0Bytes, {
-    String? initUuidHex,
-  }) async {
-    _cancelIdleTimer();
-    _pendingOps++;
-    try {
-      final worker = await ensureWorker();
-      final res = await worker.send('parseSegment0', [
-        TransferableTypedData.fromList([seg0Bytes]),
-        initUuidHex,
-      ]);
-      final (kind, headerData, tableFlat) =
-          res as (String, TransferableTypedData, List<int>);
-      final table = <QobuzSegmentTableEntry>[];
-      for (var i = 0; i + 1 < tableFlat.length; i += 2) {
-        table.add(
-          QobuzSegmentTableEntry(
-            byteLength: tableFlat[i],
-            sampleCount: tableFlat[i + 1],
-          ),
-        );
-      }
-      return QobuzSegment0Info(
-        kind: kind,
-        header: headerData.materialize().asUint8List(),
-        table: table,
-      );
-    } finally {
-      if (_pendingOps > 0) _pendingOps--;
-      _scheduleIdleTeardownIfIdle();
-    }
-  }
-
-  static Future<Uint8List> decryptSegmentAudio({
-    required Uint8List segmentBytes,
-    required Uint8List contentKey,
-    String? segmentUuidHex,
-  }) async {
-    _cancelIdleTimer();
-    _pendingOps++;
-    try {
-      final worker = await ensureWorker();
-      final res = await worker.send('decryptSegmentAudio', [
-        TransferableTypedData.fromList([segmentBytes]),
-        TransferableTypedData.fromList([contentKey]),
-        segmentUuidHex,
-      ]);
-      return (res as TransferableTypedData).materialize().asUint8List();
-    } finally {
-      if (_pendingOps > 0) _pendingOps--;
-      _scheduleIdleTeardownIfIdle();
-    }
-  }
-
-  static Future<void> dispose() async {
-    _cancelIdleTimer();
-    _activeSessions = 0;
-    _pendingOps = 0;
-    final w = _worker;
-    _worker = null;
-    await w?.close();
-  }
-}
-
-/// Session handle backed by the pooled [_SharedCipherWorkerPool] isolate so
-/// AES-CTR and Blowfish tracks reuse one warm worker instead of spawning per track.
-class _StreamCipherIsolate {
-  _StreamCipherIsolate._(this._worker, this._sessionId);
-
-  final _SharedCipherWorker _worker;
-  final int _sessionId;
-  bool _closed = false;
-
-  static Future<_StreamCipherIsolate> startAesCtr({
-    required Uint8List keyBytes,
-    required Uint8List ivBytes,
-  }) async {
-    _SharedCipherWorkerPool.onSessionOpened();
-    try {
-      final worker = await _SharedCipherWorkerPool.ensureWorker();
-      final sessionId = worker.allocateSessionId();
-      await worker.send('openAesCtr', [
-        sessionId,
-        TransferableTypedData.fromList([keyBytes]),
-        TransferableTypedData.fromList([ivBytes]),
-      ]);
-      return _StreamCipherIsolate._(worker, sessionId);
-    } catch (_) {
-      _SharedCipherWorkerPool.onSessionClosed();
-      rethrow;
-    }
-  }
-
-  static Future<_StreamCipherIsolate> startDeezerBlowfish({
-    required Uint8List keyBytes,
-    required Uint8List ivBytes,
-    required int stripeSize,
-    required int stripeInterval,
-  }) async {
-    _SharedCipherWorkerPool.onSessionOpened();
-    try {
-      final worker = await _SharedCipherWorkerPool.ensureWorker();
-      final sessionId = worker.allocateSessionId();
-      await worker.send('openDeezerBlowfish', [
-        sessionId,
-        TransferableTypedData.fromList([keyBytes]),
-        TransferableTypedData.fromList([ivBytes]),
-        stripeSize,
-        stripeInterval,
-      ]);
-      return _StreamCipherIsolate._(worker, sessionId);
-    } catch (_) {
-      _SharedCipherWorkerPool.onSessionClosed();
-      rethrow;
-    }
-  }
-
-  Future<Uint8List> processChunk(Uint8List chunk) async {
-    if (_closed) {
-      throw StateError('Stream cipher session is closed');
-    }
-    final res = await _worker.send('process', [
-      _sessionId,
-      TransferableTypedData.fromList([chunk]),
-    ]);
-    return (res as TransferableTypedData).materialize().asUint8List();
-  }
-
-  Future<Uint8List> flush() async {
-    if (_closed) {
-      throw StateError('Stream cipher session is closed');
-    }
-    final res = await _worker.send('flush', [_sessionId]);
-    return (res as TransferableTypedData).materialize().asUint8List();
-  }
-
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    try {
-      if (!_worker.isClosed) {
-        await _worker.send('closeSession', [_sessionId]);
-      }
-    } catch (_) {
-    } finally {
-      _SharedCipherWorkerPool.onSessionClosed();
-    }
-  }
-}
-
 /// Reusable background isolate that owns a pooled [WasmCipherEngine] so heavy
 /// cartridge `.wasm` modules decompress once and stay warm across tracks.
 class _WasmCipherWorker {
@@ -3530,6 +3299,50 @@ class _WasmCipherWorker {
             final streamId = message[2] as int;
             engine.closeStream(streamId);
             replyPort.send((id, true, null));
+          case 'openSegment':
+            final path = message[2] as String;
+            final config = (message[3] as TransferableTypedData)
+                .materialize()
+                .asUint8List();
+            final initSeg = (message[4] as TransferableTypedData)
+                .materialize()
+                .asUint8List();
+            final res = await engine.openSegmentStream(
+              canonicalWasmPath: path,
+              configBytes: config,
+              initSegmentBytes: initSeg,
+            );
+            final tableFlat = <int>[];
+            for (final entry in res.table) {
+              tableFlat
+                ..add(entry.byteLength)
+                ..add(entry.sampleCount);
+            }
+            replyPort.send((
+              id,
+              true,
+              (
+                res.streamId,
+                TransferableTypedData.fromList([res.header]),
+                tableFlat,
+              ),
+            ));
+          case 'decryptSegment':
+            final streamId = message[2] as int;
+            final segIndex = message[3] as int;
+            final segBytes = (message[4] as TransferableTypedData)
+                .materialize()
+                .asUint8List();
+            final out = engine.decryptSegmentToTransferable(
+              streamId,
+              segIndex,
+              segBytes,
+            );
+            replyPort.send((id, true, out));
+          case 'closeSegment':
+            final streamId = message[2] as int;
+            engine.closeSegmentStream(streamId);
+            replyPort.send((id, true, null));
           case 'close':
             await engine.disposeAsync();
             replyPort.send((id, true, null));
@@ -3572,6 +3385,56 @@ class _WasmCipherWorker {
   Future<void> closeStream(int streamId) async {
     if (_closed) return;
     await _send(['closeStream', streamId]);
+  }
+
+  Future<
+    ({
+      int streamId,
+      Uint8List header,
+      List<({int byteLength, int sampleCount})> table,
+    })
+  >
+  openSegmentStream({
+    required String canonicalWasmPath,
+    required Uint8List configBytes,
+    required Uint8List initSegmentBytes,
+  }) async {
+    final res = await _send([
+      'openSegment',
+      canonicalWasmPath,
+      TransferableTypedData.fromList([configBytes]),
+      TransferableTypedData.fromList([initSegmentBytes]),
+    ]);
+    final (streamId, headerData, tableFlat) =
+        res as (int, TransferableTypedData, List<int>);
+    final table = <({int byteLength, int sampleCount})>[];
+    for (var i = 0; i + 1 < tableFlat.length; i += 2) {
+      table.add((byteLength: tableFlat[i], sampleCount: tableFlat[i + 1]));
+    }
+    return (
+      streamId: streamId,
+      header: headerData.materialize().asUint8List(),
+      table: table,
+    );
+  }
+
+  Future<Uint8List> decryptSegment({
+    required int streamId,
+    required int segIndex,
+    required Uint8List segmentBytes,
+  }) async {
+    final res = await _send([
+      'decryptSegment',
+      streamId,
+      segIndex,
+      TransferableTypedData.fromList([segmentBytes]),
+    ]);
+    return (res as TransferableTypedData).materialize().asUint8List();
+  }
+
+  Future<void> closeSegmentStream(int streamId) async {
+    if (_closed) return;
+    await _send(['closeSegment', streamId]);
   }
 
   Future<Object?> _send(List<Object?> args) {

@@ -285,12 +285,14 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
           await _maybeDisposeStandbyPlayer();
         }
         await _applyBufferForSource(_active, source);
-        await _active.open(_media(source), play: false);
+        await _active.open(
+          _media(source, start: position > Duration.zero ? position : null),
+          play: false,
+        );
         await _active.setVolume(_volume * 100);
         if (_playbackRate != 1.0) {
           await _active.setRate(_playbackRate);
         }
-        if (position > Duration.zero) await _active.seek(position);
         if (play) {
           _cancelStandbyIdleTimer();
           await _active.play();
@@ -786,9 +788,10 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
     } catch (_) {}
   }
 
-  Media _media(PlaybackSource source) => Media(
+  Media _media(PlaybackSource source, {Duration? start}) => Media(
     source.uri.isScheme('file') ? source.uri.toFilePath() : source.uri.toString(),
     httpHeaders: source.headers.isEmpty ? null : source.headers,
+    start: start,
   );
 
   void _attachPlayerListeners(Player player) {

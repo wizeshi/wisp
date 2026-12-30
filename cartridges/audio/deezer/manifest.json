@@ -1,7 +1,7 @@
 {
   "id": "deezer",
   "name": "Deezer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "audio",
   "entry": "index.js",
   "author": "wizeshi",
@@ -20,5 +20,11 @@
   "minAppVersion": "26.12.1",
   "permissions": [
     "network"
+  ],
+  "files": [
+    "icon.svg",
+    "index.js",
+    "manifest.json",
+    "deezer.wasm"
   ]
 }
