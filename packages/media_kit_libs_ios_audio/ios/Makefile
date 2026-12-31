@@ -21,6 +21,15 @@ Frameworks/*.xcframework: .cache/xcframeworks/libmpv-xcframeworks-ios-universal.
 	mkdir -p Frameworks
 	rm -rf Frameworks/*.xcframework
 	tar -xvf .cache/xcframeworks/libmpv-xcframeworks-ios-universal.tar.gz --strip-components 1 -C Frameworks
+	for fw in Avcodec Avfilter Avformat Avutil Swresample Swscale; do \
+		for bin in Frameworks/$${fw}.xcframework/*/$${fw}.framework/$${fw}; do \
+			install_name_tool -change \
+				@rpath/SwiftCoreMedia.framework/SwiftCoreMedia \
+				/System/Library/Frameworks/CoreMedia.framework/CoreMedia \
+				"$$bin"; \
+			codesign --force --sign - "$$bin"; \
+		done; \
+	done
 	touch Frameworks/*.xcframework
 
 Frameworks/.symlinks: Frameworks/*.xcframework
