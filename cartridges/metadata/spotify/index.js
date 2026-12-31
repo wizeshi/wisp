@@ -3,8 +3,8 @@
 // Provides catalog search, tracks, albums, artists, playlists, user library, canvas, and mutations.
 
 const SPOTIFY_BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
-const APP_VERSION = '1.2.96.238.g5c95ebca';
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.108 Spotify/1.3.14.3042 Safari/537.36';
+const APP_VERSION = '1.3.14.3042';
 const SPOTIFY_DJ_PLAYLIST_ID = '37i9dQZF1EYkqdzj48dyYq';
 
 // ---------------------------------------------------------------------------
@@ -43,20 +43,20 @@ function getLocaleInfo() {
 }
 
 function getAcceptLanguage(explicitLang) {
-  if (typeof explicitLang === 'string' && explicitLang.trim().length > 0) {
-    return explicitLang.trim();
-  }
+  const primaryTag = (raw) =>
+    typeof raw === 'string' ? raw.split(/[,;]/)[0].trim() : '';
+  const explicit = primaryTag(explicitLang);
+  if (explicit) return explicit;
   const market = getEffectiveMarket();
   if (market && MARKET_TO_LOCALE[market]) {
-    const tag = MARKET_TO_LOCALE[market];
-    const short = tag.split('-')[0].toLowerCase();
-    return short === 'en'
-      ? tag + ',' + short + ';q=0.9'
-      : tag + ',' + short + ';q=0.9,en;q=0.8';
+    return MARKET_TO_LOCALE[market];
   }
-  const al = getLocaleInfo().acceptLanguage;
-  if (typeof al === 'string' && al.trim().length > 0) return al.trim();
-  return 'en-US,en;q=0.9';
+  const loc = getLocaleInfo();
+  const tag = primaryTag(loc.tag);
+  if (tag) return tag;
+  const al = primaryTag(loc.acceptLanguage);
+  if (al) return al;
+  return 'en-US';
 }
 
 function getSpotifyLocale(explicitLang) {
@@ -225,14 +225,14 @@ async function queryGraphQL(operationName, sha256Hash, variables = {}) {
   const url = 'https://api-partner.spotify.com/pathfinder/v2/query';
   const buildHeaders = (t) => ({
     'Authorization': 'Bearer ' + t.accessToken,
-    'client-token': t.clientToken || '',
-    'Content-Type': 'application/json',
+    'Client-Token': t.clientToken || '',
+    'Content-Type': 'application/json;charset=UTF-8',
     'Accept': 'application/json',
     'User-Agent': USER_AGENT,
-    'Origin': 'https://open.spotify.com',
-    'Referer': 'https://open.spotify.com/',
-    'app-platform': 'WebPlayer',
-    'spotify-app-version': APP_VERSION,
+    'Origin': 'https://xpui.app.spotify.com',
+    'Referer': 'https://xpui.app.spotify.com/',
+    'App-Platform': 'Win32_x86_64',
+    'Spotify-App-Version': APP_VERSION,
     'Accept-Language': getAcceptLanguage()
   });
 
@@ -289,13 +289,13 @@ async function fetchSpClient(endpoint, options = {}) {
   const url = endpoint.startsWith('http') ? endpoint : ('https://spclient.wg.spotify.com' + endpoint);
   const buildHeaders = (t) => Object.assign({
     'Authorization': 'Bearer ' + t.accessToken,
-    'client-token': t.clientToken || '',
+    'Client-Token': t.clientToken || '',
     'Accept': 'application/json',
     'User-Agent': USER_AGENT,
-    'Origin': 'https://open.spotify.com',
-    'Referer': 'https://open.spotify.com/',
-    'app-platform': 'WebPlayer',
-    'spotify-app-version': APP_VERSION,
+    'Origin': 'https://xpui.app.spotify.com',
+    'Referer': 'https://xpui.app.spotify.com/',
+    'App-Platform': 'Win32_x86_64',
+    'Spotify-App-Version': APP_VERSION,
     'Accept-Language': getAcceptLanguage()
   }, options.headers || {});
 
@@ -1658,7 +1658,6 @@ async function getUserProfile() {
 
 async function getUserHome(options = {}) {
   const timezone = getClientTimeZone(options && options.timezone);
-  const locale = getSpotifyLocale();
   const desktopVars = {
     includeHomeChapterVideoCards: false,
     homeEndUserIntegration: 'INTEGRATION_DESKTOP',
@@ -1666,9 +1665,8 @@ async function getUserHome(options = {}) {
     sp_t: '',
     facet: '',
     sectionItemsLimit: 10,
-    includeEpisodeContentRatingsV2: false
+    includeEpisodeContentRatingsV2: true
   };
-  if (locale) desktopVars.locale = locale;
 
   let data;
   try {
@@ -1679,6 +1677,7 @@ async function getUserHome(options = {}) {
     );
   } catch (e) {
     console.warn('[Spotify/Metadata] Desktop home query failed, falling back to web player hash: ' + e);
+    const locale = getSpotifyLocale();
     const webVars = {
       homeEndUserIntegration: 'INTEGRATION_WEB_PLAYER',
       timeZone: timezone,

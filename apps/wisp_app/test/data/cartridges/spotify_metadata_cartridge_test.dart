@@ -195,7 +195,10 @@ void main() {
         content.contains('b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b'),
         isTrue,
       );
-      expect(content.contains('desktopVars.locale = locale'), isTrue);
+      expect(content.contains('includeEpisodeContentRatingsV2: true'), isTrue);
+      expect(content.contains('https://xpui.app.spotify.com'), isTrue);
+      expect(content.contains("'App-Platform': 'Win32_x86_64'"), isTrue);
+      expect(content.contains('1.3.14.3042'), isTrue);
       expect(content.contains('getSpotifyLocale()'), isTrue);
       expect(content.contains("getEffectiveMarket() || 'from_token'"), isTrue);
     });

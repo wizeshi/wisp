@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-30T21:04:39.852Z",
+  "updatedAt": "2026-12-30T23:12:00.000Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -323,7 +323,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "description": "Spotify catalog, search, albums, artists, playlists, user library, permissions, social, credits, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",
