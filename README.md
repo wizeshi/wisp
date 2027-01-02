@@ -5,7 +5,7 @@ wisp is a Flutter-based music player, with modular support for multiple music se
 ## Features
 
 * Easy to use UI, with styles to ensure you feel right at home, no matter the service you're coming from. 
-* Great, almost-native, performance
+* Great, essentially native, performance
 * Multiple self-updating YouTube audio extractors, if you can't use another service. They are: Metrolist's InnerTubeX, NewPipeExtractor, YT-DLP, YouTubeKit and YoutubeExplodeDart. 
 * Modular source support. Currently, you can build cartridges using JS for Authentication, and Lyrics and Metadata extraction. These here are official and have direct developer support:
     * Deezer - Audio
@@ -47,18 +47,25 @@ It's not fully ready yet, but a lot of it is already there. You can already use 
 There's a lot of free software out there which I was inspired by or used as reference when developing wisp. Here's a couple of them:
 YT-DLP, librespot, Spotube, Meld, NewPipeExtractor, YouTube.js
 
-Special thanks to Rustify for their incredible work on Spotify's DRM!
+Special thanks to SpotiRip-Lossless for their incredible work on Spotify's DRM, and Rustify for their API reverse engineering work!
 
 ## Contributing
 
 Want to make your own cartridge? Check out the spec [here](https://github.com/wizeshi/wisp/blob/main/cartridges/README.md)
 
-If you wanna contribute to the app itself, check [this](https://github.com/wizeshi/wisp/blob/main/docs/en/CONTRIBUTING.md) out
+If you wanna contribute to the app itself, check [this](https://github.com/wizeshi/wisp/blob/main/docs/en/CONTRIBUTE.md) out
 
 ## License
 
 The wisp repository contains a mix of code and resources, some of which do not pertain to wisp itself. 
-The current version of wisp, its installer and originally-made packages, are licensed under the GPLv3 license, which makes it Free Software.
+In this repository, the main app, the installer and all packages named "wisp_*" are licensed under the GPLv3-or-later license, which makes them Free Software.
+All other code and resources are licensed under their respective licenses, which should be accessible in each folder's `LICENSE`, `LICENSE.md`, or `NOTICE.md` file:
+- Branding, CA certificates, fonts, and third-party asset notices: [packages/wisp_assets/NOTICE.md](packages/wisp_assets/NOTICE.md)
+- Bundled Android Node.js runtime notices: [packages/wisp_ytdlp_manager/NOTICE.md](packages/wisp_ytdlp_manager/NOTICE.md)
+- Spotify PlayPlay clean-room notices: [cartridges/audio/spotify/NOTICE.md](cartridges/audio/spotify/NOTICE.md) and [tools/wasm/playplay/src/playplay/data/NOTICE.md](tools/wasm/playplay/src/playplay/data/NOTICE.md)
+
 You may study, redistribute and modify the software itself, as long as you comply with the license terms. 
 You cannot reuse and/or redistribute the official "wisp" branding and assets. 
-This may change at a later date, but it is not retroactive. For more information, see [LICENSE.md](LICENSE.md)
+Third-party service names, logos, and icons are trademarks of their respective owners and do not imply endorsement or affiliation with wisp.
+If you need to use any part of the wisp codebase in your project, and the licenses are incompatible, don't hesitate to reach out to me by opening an issue.
+Lastly, license changes are not retroactive. For more information, see [LICENSE.md](LICENSE.md)

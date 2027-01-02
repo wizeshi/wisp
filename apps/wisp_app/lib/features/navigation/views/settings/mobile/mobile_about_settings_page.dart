@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/features/navigation/views/settings/shared/open_source_licenses_page.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -139,6 +140,17 @@ class _MobileAboutSettingsPageState extends State<MobileAboutSettingsPage> {
           subtitle: 'github.com/wizeshi/wisp',
           showChevron: true,
           onTap: () => launchExternalSettingsUrl(WispInfo.github),
+        ),
+        MobileSettingsActionTile(
+          leading: Icon(
+            Icons.gavel_rounded,
+            color: colors.textSecondary,
+            size: 22,
+          ),
+          title: context.l10n.settingsLicensesTitle,
+          subtitle: context.l10n.settingsLicensesSubtitle,
+          showChevron: true,
+          onTap: () => OpenSourceLicensesPage.open(context),
         ),
       ],
     );

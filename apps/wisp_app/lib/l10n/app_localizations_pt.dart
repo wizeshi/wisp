@@ -4394,6 +4394,40 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shortcutZoomReset => 'Default size';
+
+  @override
+  String get settingsLicensesTitle => 'Open-source licenses';
+
+  @override
+  String get settingsLicensesSubtitle =>
+      'GPL-3.0-or-later & third-party notices';
+
+  @override
+  String get settingsLicensesSearchHint => 'Search packages...';
+
+  @override
+  String get settingsLicensesNoResults => 'No matching packages';
+
+  @override
+  String settingsLicensesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count licenses',
+      one: '1 license',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsLicensesGplNoticeTitle => 'wisp — GNU GPL v3.0 or later';
+
+  @override
+  String get settingsLicensesGplNoticeBody =>
+      'Copyright © 2026 wizeshi. This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute and modify it under the terms of the GNU General Public License v3.0 or later.';
+
+  @override
+  String get settingsLicensesViewFullGpl => 'View full license on GitHub';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).
@@ -8832,4 +8866,39 @@ class AppLocalizationsPtPt extends AppLocalizationsPt {
 
   @override
   String get shortcutZoomReset => 'Tamanho predefinido';
+
+  @override
+  String get settingsLicensesTitle => 'Licenças de código aberto';
+
+  @override
+  String get settingsLicensesSubtitle =>
+      'GPL-3.0-or-later e avisos de terceiros';
+
+  @override
+  String get settingsLicensesSearchHint => 'Pesquisar pacotes...';
+
+  @override
+  String get settingsLicensesNoResults => 'Nenhum pacote encontrado';
+
+  @override
+  String settingsLicensesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count licenças',
+      one: '1 licença',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsLicensesGplNoticeTitle =>
+      'wisp — GNU GPL v3.0 ou posterior';
+
+  @override
+  String get settingsLicensesGplNoticeBody =>
+      'Copyright © 2026 wizeshi. Este programa NÃO TEM QUALQUER GARANTIA. É software livre, podendo redistribuí-lo e modificá-lo nos termos da GNU General Public License v3.0 ou posterior.';
+
+  @override
+  String get settingsLicensesViewFullGpl => 'Ver licença completa no GitHub';
 }

@@ -280,3 +280,15 @@ node dist/cli.js test ../cartridges/metadata/spotify search --auth ../cartridges
 # Generate cartridges.json catalog index for a repository
 node dist/cli.js index ./cartridges --name "My Cartridges" --author "you"
 ```
+
+---
+
+## 9. Licensing
+
+Official cartridges in this repository are licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`) unless otherwise specified inside the cartridge directory's own `NOTICE.md` or `LICENSE` file.
+
+Notably:
+- **`cartridges/audio/spotify`**: Incorporates PlayPlay clean-room resources and WASM ports from `SpotiRip-Lossless` under **CC BY-NC-SA 4.0** (see `cartridges/audio/spotify/NOTICE.md`).
+- Cartridges that adapt third-party MIT-licensed code (such as `auth/spotify`, `handoff/spotify`, `metadata/spotify`, and `scrobbling/spotify`) include their required upstream notices in a `NOTICE.md` file inside each cartridge directory.
+
+Third-party service icons (`icon.svg` / `icon.png`) and brand names remain the trademarks of their respective owners and do not imply endorsement or affiliation with wisp.

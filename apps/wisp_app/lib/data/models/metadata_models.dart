@@ -1971,7 +1971,6 @@ class GenericEpisode {
     this.finished = false,
   });
 
-  /// Converts this episode into a playable [GenericSong] mirroring rustify's `Episode::as_track()`.
   GenericSong toSong() {
     final effectiveDurationSecs =
         durationSecs > 0 ? durationSecs : (durationMs ~/ 1000);

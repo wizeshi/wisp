@@ -4394,4 +4394,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shortcutZoomReset => 'Default size';
+
+  @override
+  String get settingsLicensesTitle => 'Open-source licenses';
+
+  @override
+  String get settingsLicensesSubtitle =>
+      'GPL-3.0-or-later & third-party notices';
+
+  @override
+  String get settingsLicensesSearchHint => 'Search packages...';
+
+  @override
+  String get settingsLicensesNoResults => 'No matching packages';
+
+  @override
+  String settingsLicensesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count licenses',
+      one: '1 license',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get settingsLicensesGplNoticeTitle => 'wisp — GNU GPL v3.0 or later';
+
+  @override
+  String get settingsLicensesGplNoticeBody =>
+      'Copyright © 2026 wizeshi. This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute and modify it under the terms of the GNU General Public License v3.0 or later.';
+
+  @override
+  String get settingsLicensesViewFullGpl => 'View full license on GitHub';
 }

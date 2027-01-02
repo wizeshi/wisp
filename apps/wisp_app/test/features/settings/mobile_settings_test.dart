@@ -429,7 +429,25 @@ void main() {
       expect(find.text('wisp'), findsOneWidget);
       expect(find.text('made with <3 by wizeshi'), findsOneWidget);
       expect(find.text('GitHub'), findsOneWidget);
+      expect(find.text('Open-source licenses'), findsOneWidget);
       expect(find.textContaining('Update available'), findsOneWidget);
+
+      await tester.tap(find.text('Open-source licenses'));
+      await tester.pumpAndSettle();
+      expect(find.text('wisp — GNU GPL v3.0 or later'), findsOneWidget);
+      expect(find.text('Google Sans'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'librespot');
+      await tester.pumpAndSettle();
+      expect(find.text('librespot (shannon-0.2.0)'), findsOneWidget);
+      expect(find.text('Google Sans'), findsNothing);
+
+      await tester.tap(find.text('librespot (shannon-0.2.0)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Copyright (c) librespot contributors'),
+        findsOneWidget,
+      );
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/navigation/views/settings/settings_category.dart';
+import 'package:wisp/features/navigation/views/settings/shared/open_source_licenses_page.dart';
 import 'package:wisp/features/navigation/views/settings/shared/settings_actions.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
@@ -220,6 +221,17 @@ class _DesktopAboutSectionState extends State<DesktopAboutSection> {
                 size: 16,
               ),
               onTap: () => launchExternalSettingsUrl(WispInfo.github),
+            ),
+            DesktopSettingsActionRow(
+              leading: Icon(
+                Icons.gavel_rounded,
+                color: colors.textSecondary,
+                size: 20,
+              ),
+              title: l10n.settingsLicensesTitle,
+              subtitle: l10n.settingsLicensesSubtitle,
+              showChevron: true,
+              onTap: () => OpenSourceLicensesPage.open(context),
             ),
           ],
         ),

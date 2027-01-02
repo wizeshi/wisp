@@ -1272,5 +1272,13 @@
   "shortcutZoomIn": "Aumentar zoom",
   "shortcutZoomOut": "Diminuir zoom",
   "shortcutZoomReset": "Tamanho predefinido",
-  "commonClear": "Limpar"
+  "commonClear": "Limpar",
+  "settingsLicensesTitle": "Licenças de código aberto",
+  "settingsLicensesSubtitle": "GPL-3.0-or-later e avisos de terceiros",
+  "settingsLicensesSearchHint": "Pesquisar pacotes...",
+  "settingsLicensesNoResults": "Nenhum pacote encontrado",
+  "settingsLicensesCount": "{count, plural, =1{1 licença} other{{count} licenças}}",
+  "settingsLicensesGplNoticeTitle": "wisp — GNU GPL v3.0 ou posterior",
+  "settingsLicensesGplNoticeBody": "Copyright © 2026 wizeshi. Este programa NÃO TEM QUALQUER GARANTIA. É software livre, podendo redistribuí-lo e modificá-lo nos termos da GNU General Public License v3.0 ou posterior.",
+  "settingsLicensesViewFullGpl": "Ver licença completa no GitHub"
 }

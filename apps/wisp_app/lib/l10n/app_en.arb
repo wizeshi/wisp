@@ -3246,5 +3246,20 @@
   "shortcutZoomIn": "Zoom in",
   "shortcutZoomOut": "Zoom out",
   "shortcutZoomReset": "Default size",
-  "commonClear": "Clear"
+  "commonClear": "Clear",
+  "settingsLicensesTitle": "Open-source licenses",
+  "settingsLicensesSubtitle": "GPL-3.0-or-later & third-party notices",
+  "settingsLicensesSearchHint": "Search packages...",
+  "settingsLicensesNoResults": "No matching packages",
+  "settingsLicensesCount": "{count, plural, =1{1 license} other{{count} licenses}}",
+  "@settingsLicensesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsLicensesGplNoticeTitle": "wisp — GNU GPL v3.0 or later",
+  "settingsLicensesGplNoticeBody": "Copyright © 2026 wizeshi. This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute and modify it under the terms of the GNU General Public License v3.0 or later.",
+  "settingsLicensesViewFullGpl": "View full license on GitHub"
 }

@@ -44,6 +44,7 @@ import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/dj/services/dj_session_controller.dart';
 import 'package:wisp/core/l10n/l10n.dart';
+import 'package:wisp/core/legal/wisp_licenses.dart';
 import 'package:wisp/core/theme/cover_art_palette_provider.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
@@ -79,6 +80,7 @@ void main() async {
   debugRepaintRainbowEnabled = false;
 
   final binding = WispScaledWidgetsBinding.ensureInitialized();
+  registerWispThirdPartyLicenses();
 
   // Initialize resolved UI locale, content region/market, and IANA timezone
   // before cartridges or views begin issuing localized requests.

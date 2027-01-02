@@ -72,4 +72,8 @@ Now let's get to the more technical ones:
 4. On the same train, prefer properly labeling the logs you add. For example for a file called example.dart, in the cartridges/metadata folder, the logs should look like "[Metadata/Example]" or "[Cartridges/Metadata/Example]". Try to keep it two layers (so the former), unless there is already a decently unrelated log on another file. For reference, try searching the codebase for "[Metadata/", since it should show you some examples.
 5. Try to reuse code, but also not too much. For example, if you're implementing a screen that uses song rows, prefer using existing song row widgets instead of remaking your own. But if you're implementing a screen that uses a very specific layout of song rows, and there is no existing widget that has that layout, then it's better to make a new one instead of trying to reuse an existing one and shoehorning it into the new layout.
 
-That's all for now!
+### Contributor License Grant
+
+By submitting a pull request or other contribution to wisp, you represent that you have the right to submit the contribution and you grant the project maintainer (`wizeshi`) a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, copy, modify, redistribute, and relicense your contribution under any license (including GPL-3.0-or-later, MIT, or another license chosen in the future). You retain copyright in your own contribution.
+
+P.S.: deeply sorry for the legalese, but I gotta cover my ass.

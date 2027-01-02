@@ -170,6 +170,27 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(find.text('Open-source licenses'), findsOneWidget);
+
+        await tester.tap(find.text('Open-source licenses'));
+        await tester.pumpAndSettle();
+        expect(find.text('wisp — GNU GPL v3.0 or later'), findsOneWidget);
+        expect(find.text('Google Sans'), findsOneWidget);
+
+        await tester.enterText(find.byType(TextField), 'Rustify');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Rustify (pre-relicense MIT portions)'),
+          findsOneWidget,
+        );
+        expect(find.text('Google Sans'), findsNothing);
+
+        await tester.tap(find.text('Rustify (pre-relicense MIT portions)'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Copyright (c) Davidonchik and Rustify contributors'),
+          findsOneWidget,
+        );
       },
     );
 

@@ -188,6 +188,7 @@
       "entry": "index.js",
       "path": "auth/spotify",
       "files": [
+        "NOTICE.md",
         "icon.svg",
         "index.js",
         "manifest.json"
@@ -220,6 +221,7 @@
       "entry": "index.js",
       "path": "handoff/spotify",
       "files": [
+        "NOTICE.md",
         "icon.svg",
         "index.js",
         "manifest.json"
@@ -353,6 +355,7 @@
       "entry": "index.js",
       "path": "metadata/spotify",
       "files": [
+        "NOTICE.md",
         "icon.svg",
         "index.js",
         "manifest.json"
@@ -409,6 +412,7 @@
       "entry": "index.js",
       "path": "scrobbling/spotify",
       "files": [
+        "NOTICE.md",
         "icon.svg",
         "index.js",
         "manifest.json"

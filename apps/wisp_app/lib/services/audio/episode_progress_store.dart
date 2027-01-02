@@ -61,10 +61,6 @@ class EpisodeProgressEntry {
   }
 }
 
-/// LRU-bounded local episode playback progress store modeled on rustify's `Heard`.
-///
-/// Tracks playback offset and completion state per episode, reconciles server
-/// `playedState` without clobbering newer local updates, and debounces writes.
 class EpisodeProgressStore extends ChangeNotifier {
   static final EpisodeProgressStore instance = EpisodeProgressStore._();
 

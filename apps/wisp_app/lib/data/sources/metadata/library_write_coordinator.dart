@@ -42,9 +42,6 @@ class LibraryMutationResult {
       LibraryMutationResult(success: false, message: message, error: error);
 }
 
-/// Sealed command hierarchy for every library/social/playlist mutation.
-/// Modeled on rustify's `Change` + `Undo` pipeline so all writes share one
-/// serialized queue, one 3-check permission gate, and consistent rollback.
 sealed class LibraryMutation {
   const LibraryMutation();
   String get successMessage;

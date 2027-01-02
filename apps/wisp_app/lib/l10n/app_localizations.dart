@@ -7613,6 +7613,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Default size'**
   String get shortcutZoomReset;
+
+  /// No description provided for @settingsLicensesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licenses'**
+  String get settingsLicensesTitle;
+
+  /// No description provided for @settingsLicensesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'GPL-3.0-or-later & third-party notices'**
+  String get settingsLicensesSubtitle;
+
+  /// No description provided for @settingsLicensesSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search packages...'**
+  String get settingsLicensesSearchHint;
+
+  /// No description provided for @settingsLicensesNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching packages'**
+  String get settingsLicensesNoResults;
+
+  /// No description provided for @settingsLicensesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 license} other{{count} licenses}}'**
+  String settingsLicensesCount(int count);
+
+  /// No description provided for @settingsLicensesGplNoticeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'wisp — GNU GPL v3.0 or later'**
+  String get settingsLicensesGplNoticeTitle;
+
+  /// No description provided for @settingsLicensesGplNoticeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Copyright © 2026 wizeshi. This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute and modify it under the terms of the GNU General Public License v3.0 or later.'**
+  String get settingsLicensesGplNoticeBody;
+
+  /// No description provided for @settingsLicensesViewFullGpl.
+  ///
+  /// In en, this message translates to:
+  /// **'View full license on GitHub'**
+  String get settingsLicensesViewFullGpl;
 }
 
 class _AppLocalizationsDelegate
