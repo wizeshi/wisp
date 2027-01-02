@@ -1,8 +1,32 @@
 // Copyright © 2026 wizeshi
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_source.dart';
+import 'package:wisp/data/sources/lyrics/lyrics_source_manager.dart';
+
+class _FakePathProviderPlatform extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  final Directory tempDir;
+  _FakePathProviderPlatform(this.tempDir);
+
+  @override
+  Future<String?> getApplicationCachePath() async => tempDir.path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => tempDir.path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => tempDir.path;
+}
 
 class MockLyricsSource extends LyricsSource {
   @override
@@ -560,6 +584,263 @@ void main() {
       );
       expect(wordSyncedResult.isSynced, isTrue);
       expect(wordSyncedResult.isWordSynced, isTrue);
+    });
+  });
+
+  group('LyricsCartridge metadata hydration handling', () {
+    late Directory tempDir;
+
+    setUpAll(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      tempDir = Directory.systemTemp.createTempSync('wisp_lyrics_hydration_');
+      PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir);
+    });
+
+    tearDown(() {
+      LyricsSourceManager.instance.resetForTesting();
+    });
+
+    tearDownAll(() {
+      try {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      } catch (_) {}
+    });
+
+    GenericSong makeTrack({
+      required String id,
+      required String title,
+      String artistName = 'Unknown Artist',
+      String artistId = '',
+      int durationSecs = 0,
+    }) {
+      return GenericSong(
+        id: id,
+        title: title,
+        artists: [
+          GenericSimpleArtist(
+            id: artistId,
+            name: artistName,
+            source: 'spotify',
+            thumbnailUrl: '',
+          ),
+        ],
+        source: 'spotify',
+        thumbnailUrl: '',
+        durationSecs: durationSecs,
+        explicit: false,
+      );
+    }
+
+    test('isMetadataPlaceholder flags raw-ID/empty titles and preserves real titles', () {
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(makeTrack(id: 'trk_1', title: 'trk_1')),
+        isTrue,
+      );
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(makeTrack(id: 'trk_1', title: '   ')),
+        isTrue,
+      );
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(makeTrack(id: 'trk_1', title: 'Unknown Track')),
+        isTrue,
+      );
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(makeTrack(id: 'trk_1', title: 'Unknown Title')),
+        isTrue,
+      );
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(
+          makeTrack(id: 'trk_1', title: 'Real Title', artistName: 'Unknown Artist'),
+        ),
+        isFalse,
+      );
+      expect(
+        LyricsCartridge.isMetadataPlaceholder(
+          makeTrack(
+            id: 'trk_1',
+            title: 'Real Title',
+            artistName: 'Real Artist',
+            artistId: 'a1',
+            durationSecs: 213,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('defers remote fetch for placeholder tracks until hydrated metadata arrives', () async {
+      final fetchedTitles = <String>[];
+      LyricsSourceManager.instance.registerSourceForTesting(
+        MockLyricsSource(
+          id: 'mock_word',
+          name: 'Mock Word',
+          priority: 100,
+          supportedSyncModes: {LyricsSyncMode.word, LyricsSyncMode.line},
+          onGetLyrics: (song, mode) async {
+            fetchedTitles.add(song.title);
+            if (song.title == song.id) return null;
+            return const LyricsResult(
+              cartridge: 'custom',
+              customCartridgeName: 'Mock Word',
+              syncMode: LyricsSyncMode.word,
+              lines: [
+                LyricsLine(
+                  content: 'Hello world',
+                  startTimeMs: 1000,
+                  words: [
+                    LyricsWord(content: 'Hello', startTimeMs: 1000, endTimeMs: 1500),
+                    LyricsWord(content: 'world', startTimeMs: 1500, endTimeMs: 2000),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      final cartridge = LyricsCartridge();
+      final placeholder = makeTrack(id: 'trk_defer', title: 'trk_defer');
+
+      final initialState = cartridge.getState(placeholder, LyricsSyncMode.word);
+      expect(initialState.isLoading, isTrue);
+      expect(initialState.hasFetched, isFalse);
+
+      await cartridge.ensureLyrics(placeholder, LyricsSyncMode.word);
+      expect(fetchedTitles, isEmpty);
+
+      final hydrated = makeTrack(
+        id: 'trk_defer',
+        title: 'Hydrated Song',
+        artistName: 'Real Artist',
+        artistId: 'art_1',
+        durationSecs: 213,
+      );
+      expect(cartridge.getState(hydrated, LyricsSyncMode.word).isLoading, isFalse);
+      await cartridge.ensureLyrics(hydrated, LyricsSyncMode.word);
+
+      expect(fetchedTitles, contains('Hydrated Song'));
+      final resolved = cartridge.getState(hydrated, LyricsSyncMode.word);
+      expect(resolved.lyrics, isNotNull);
+      expect(resolved.lyrics!.lines.single.content, equals('Hello world'));
+
+      cartridge.dispose();
+    });
+
+    test('invalidates cached partial-metadata error/miss when richer metadata arrives', () async {
+      var attempts = 0;
+      LyricsSourceManager.instance.registerSourceForTesting(
+        MockLyricsSource(
+          id: 'mock_partial',
+          name: 'Mock Partial',
+          priority: 100,
+          supportedSyncModes: {LyricsSyncMode.line},
+          onGetLyrics: (song, mode) async {
+            attempts++;
+            if (song.artists.first.name == 'Unknown Artist') {
+              throw Exception('Artist missing');
+            }
+            return const LyricsResult(
+              cartridge: 'custom',
+              customCartridgeName: 'Mock Partial',
+              syncMode: LyricsSyncMode.line,
+              lines: [LyricsLine(content: 'Found line', startTimeMs: 1000)],
+            );
+          },
+        ),
+      );
+
+      final cartridge = LyricsCartridge();
+      final partial = makeTrack(
+        id: 'trk_partial',
+        title: 'Partial Title',
+        artistName: 'Unknown Artist',
+        durationSecs: 0,
+      );
+
+      await cartridge.ensureLyrics(partial, LyricsSyncMode.line);
+      expect(attempts, equals(1));
+      expect(cartridge.getState(partial, LyricsSyncMode.line).lyrics, isNull);
+
+      final enriched = makeTrack(
+        id: 'trk_partial',
+        title: 'Partial Title',
+        artistName: 'Rick Astley',
+        artistId: 'art_1',
+        durationSecs: 213,
+      );
+      // Stale miss/error is hidden as idle so callers re-fetch immediately.
+      final preFetchState = cartridge.getState(enriched, LyricsSyncMode.line);
+      expect(preFetchState.hasFetched, isFalse);
+      expect(preFetchState.error, isNull);
+
+      await cartridge.ensureLyrics(enriched, LyricsSyncMode.line);
+      expect(attempts, equals(2));
+      expect(
+        cartridge.getState(enriched, LyricsSyncMode.line).lyrics?.lines.single.content,
+        equals('Found line'),
+      );
+
+      cartridge.dispose();
+    });
+
+    test('queues refetch when hydrated metadata arrives during an in-flight partial fetch', () async {
+      final firstFetchCompleter = Completer<LyricsResult?>();
+      var callCount = 0;
+      LyricsSourceManager.instance.registerSourceForTesting(
+        MockLyricsSource(
+          id: 'mock_race',
+          name: 'Mock Race',
+          priority: 100,
+          supportedSyncModes: {LyricsSyncMode.line},
+          onGetLyrics: (song, mode) async {
+            callCount++;
+            if (callCount == 1) {
+              return firstFetchCompleter.future;
+            }
+            return const LyricsResult(
+              cartridge: 'custom',
+              customCartridgeName: 'Mock Race',
+              syncMode: LyricsSyncMode.line,
+              lines: [LyricsLine(content: 'Race resolved', startTimeMs: 1200)],
+            );
+          },
+        ),
+      );
+
+      final cartridge = LyricsCartridge();
+      final partial = makeTrack(
+        id: 'trk_race',
+        title: 'Race Title',
+        artistName: 'Unknown Artist',
+        durationSecs: 0,
+      );
+      final enriched = makeTrack(
+        id: 'trk_race',
+        title: 'Race Title',
+        artistName: 'Real Artist',
+        artistId: 'art_1',
+        durationSecs: 200,
+      );
+
+      final firstFuture = cartridge.ensureLyrics(partial, LyricsSyncMode.line);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Arrives while partial fetch is still in flight
+      await cartridge.ensureLyrics(enriched, LyricsSyncMode.line);
+
+      firstFetchCompleter.complete(null);
+      await firstFuture;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(callCount, equals(2));
+      expect(
+        cartridge.getState(enriched, LyricsSyncMode.line).lyrics?.lines.single.content,
+        equals('Race resolved'),
+      );
+
+      cartridge.dispose();
     });
   });
 }

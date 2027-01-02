@@ -3,6 +3,7 @@
 /// Lyrics cartridge facade with caching and fallback
 library;
 
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/models/metadata_models.dart';
@@ -58,7 +59,14 @@ class LyricsCartridge extends ChangeNotifier {
 
   void _onSourcesChanged() {
     // When cartridges reload or change, clear cached empty results so tracks can be re-queried
-    _cache.removeWhere((key, state) => state.lyrics == null);
+    final emptyKeys = _cache.entries
+        .where((e) => e.value.lyrics == null)
+        .map((e) => e.key)
+        .toList();
+    for (final k in emptyKeys) {
+      _cache.remove(k);
+      _cacheMetadataKey.remove(k);
+    }
     _lastErrorAt.clear();
     notifyListeners();
   }
@@ -67,10 +75,41 @@ class LyricsCartridge extends ChangeNotifier {
   static const int _maxDelayCacheEntries = 100;
 
   final Map<String, LyricsFetchState> _cache = {};
+  final Map<String, String> _cacheMetadataKey = {};
   final Map<String, DateTime> _lastErrorAt = {};
   final Set<String> _lyricsInFlight = {};
+  final Map<String, String> _inFlightMetadataKey = {};
+  final Map<String, GenericSong> _pendingRefetchAfterInFlight = {};
   final Map<String, double> _delayCache = {};
   final Set<String> _delayLoading = {};
+
+  /// Returns true when [track] looks like an unhydrated placeholder whose
+  /// title/artist metadata is not ready for remote lyrics lookup yet.
+  static bool isMetadataPlaceholder(GenericSong track) {
+    final title = track.title.trim();
+    if (title.isEmpty) return true;
+    final id = track.id.trim();
+    if (id.isNotEmpty && title == id) return true;
+    final lowerTitle = title.toLowerCase();
+    if (lowerTitle == 'unknown track' || lowerTitle == 'unknown title') {
+      final hasRealArtist = track.artists.any((a) {
+        final name = a.name.trim().toLowerCase();
+        return name.isNotEmpty && name != 'unknown artist';
+      });
+      if (!hasRealArtist) return true;
+    }
+    return false;
+  }
+
+  static String _metadataFingerprint(GenericSong track) {
+    final title = track.title.trim().toLowerCase();
+    final artists = track.artists
+        .map((a) => a.name.trim().toLowerCase())
+        .where((n) => n.isNotEmpty)
+        .join(',');
+    final album = track.album?.title.trim().toLowerCase() ?? '';
+    return '$title|$artists|$album|${track.durationSecs}';
+  }
 
   LyricsFetchState? _getFromCache(String key) {
     final value = _cache.remove(key);
@@ -80,11 +119,18 @@ class LyricsCartridge extends ChangeNotifier {
     return value;
   }
 
-  void _putInCache(String key, LyricsFetchState state) {
+  void _putInCache(String key, LyricsFetchState state, {String? metadataKey}) {
     _cache.remove(key);
     _cache[key] = state;
+    if (metadataKey != null) {
+      _cacheMetadataKey[key] = metadataKey;
+    } else {
+      _cacheMetadataKey.remove(key);
+    }
     while (_cache.length > _maxCacheEntries) {
-      _cache.remove(_cache.keys.first);
+      final evicted = _cache.keys.first;
+      _cache.remove(evicted);
+      _cacheMetadataKey.remove(evicted);
     }
   }
 
@@ -103,11 +149,24 @@ class LyricsCartridge extends ChangeNotifier {
     if (track.isNarration || track.isEpisode) {
       return const LyricsFetchState(isLoading: false, hasFetched: true);
     }
-    final direct = _getFromCache(_key(track.id, mode));
+    final key = _key(track.id, mode);
+    final direct = _getFromCache(key);
     if (direct != null && direct.lyrics != null) return direct;
     if (mode == LyricsSyncMode.line) {
       final word = _getFromCache(_key(track.id, LyricsSyncMode.word));
       if (word != null && word.lyrics != null) return word;
+    }
+    if (isMetadataPlaceholder(track)) {
+      if (_sourceManager.isInitialized && _sourceManager.allSources.isEmpty) {
+        return const LyricsFetchState(isLoading: false, hasFetched: true);
+      }
+      return const LyricsFetchState(isLoading: true, hasFetched: false);
+    }
+    if (direct != null &&
+        direct.lyrics == null &&
+        !direct.isLoading &&
+        _cacheMetadataKey[key] != _metadataFingerprint(track)) {
+      return const LyricsFetchState.idle();
     }
     return direct ?? const LyricsFetchState.idle();
   }
@@ -119,15 +178,35 @@ class LyricsCartridge extends ChangeNotifier {
   Future<void> ensureLyrics(GenericSong track, LyricsSyncMode mode) async {
     if (track.isNarration || track.isEpisode) return;
     final key = _key(track.id, mode);
-    final current = _getFromCache(key);
-    if (current?.isLoading == true || _lyricsInFlight.contains(key)) {
+    final metadataKey = _metadataFingerprint(track);
+    final isPlaceholder = isMetadataPlaceholder(track);
+    if (_lyricsInFlight.contains(key)) {
+      if (!isPlaceholder && _inFlightMetadataKey[key] != metadataKey) {
+        _pendingRefetchAfterInFlight[key] = track;
+      }
       logger.d('[LyricsCartridge] Lyrics request in-flight for $key');
       return;
     }
 
-    if (current != null && current.hasFetched && current.error == null) {
+    final current = _getFromCache(key);
+    if (current?.isLoading == true) {
+      logger.d('[LyricsCartridge] Lyrics request in-flight for $key');
       return;
     }
+
+    final isStaleMiss =
+        current != null &&
+        current.lyrics == null &&
+        !isPlaceholder &&
+        _cacheMetadataKey[key] != metadataKey;
+    if (isStaleMiss) {
+      _cache.remove(key);
+      _cacheMetadataKey.remove(key);
+      _lastErrorAt.remove(key);
+    } else if (current != null && current.hasFetched && current.error == null) {
+      return;
+    }
+    final effectiveCurrent = isStaleMiss ? null : current;
 
     // Ensure lyrics sources are fully loaded before processing request
     if (!_sourceManager.isInitialized) {
@@ -141,6 +220,7 @@ class LyricsCartridge extends ChangeNotifier {
       _putInCache(
         key,
         const LyricsFetchState(isLoading: false, hasFetched: true),
+        metadataKey: metadataKey,
       );
       notifyListeners();
       return;
@@ -151,6 +231,7 @@ class LyricsCartridge extends ChangeNotifier {
     );
 
     _lyricsInFlight.add(key);
+    _inFlightMetadataKey[key] = metadataKey;
 
     try {
       // 0. Check custom locally imported lyrics (highest priority)
@@ -164,7 +245,7 @@ class LyricsCartridge extends ChangeNotifier {
           lyrics: _normalizeResult(customLyrics, mode),
           hasFetched: true,
         );
-        _putInCache(key, state);
+        _putInCache(key, state, metadataKey: metadataKey);
         _putInCache(
           _key(track.id, LyricsSyncMode.word),
           LyricsFetchState(
@@ -172,6 +253,7 @@ class LyricsCartridge extends ChangeNotifier {
             lyrics: _normalizeResult(customLyrics, LyricsSyncMode.word),
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         _putInCache(
           _key(track.id, LyricsSyncMode.line),
@@ -180,6 +262,7 @@ class LyricsCartridge extends ChangeNotifier {
             lyrics: _normalizeResult(customLyrics, LyricsSyncMode.line),
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         _putInCache(
           _key(track.id, LyricsSyncMode.unsynced),
@@ -188,6 +271,7 @@ class LyricsCartridge extends ChangeNotifier {
             lyrics: _normalizeResult(customLyrics, LyricsSyncMode.unsynced),
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         notifyListeners();
         return;
@@ -216,20 +300,29 @@ class LyricsCartridge extends ChangeNotifier {
             lyrics: cached.lyrics,
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         notifyListeners();
         if (!cached.isExpired) return;
       }
 
-      if (current?.lyrics != null && cached == null) return;
+      if (effectiveCurrent?.lyrics != null && cached == null) return;
+
+      if (isPlaceholder) {
+        logger.d(
+          '[LyricsCartridge] Deferring remote lyrics fetch for unhydrated placeholder track ${track.id}',
+        );
+        return;
+      }
 
       _putInCache(
         key,
         LyricsFetchState(
           isLoading: true,
-          lyrics: current?.lyrics,
-          hasFetched: current?.hasFetched ?? false,
+          lyrics: effectiveCurrent?.lyrics,
+          hasFetched: effectiveCurrent?.hasFetched ?? false,
         ),
+        metadataKey: metadataKey,
       );
       notifyListeners();
 
@@ -242,6 +335,7 @@ class LyricsCartridge extends ChangeNotifier {
             lyrics: result,
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         _lastErrorAt.remove(key);
         if (result != null) {
@@ -256,15 +350,27 @@ class LyricsCartridge extends ChangeNotifier {
               lyrics: result,
               hasFetched: true,
             );
-            _putInCache(_key(track.id, LyricsSyncMode.word), wordState);
-            _putInCache(_key(track.id, LyricsSyncMode.line), wordState);
+            _putInCache(
+              _key(track.id, LyricsSyncMode.word),
+              wordState,
+              metadataKey: metadataKey,
+            );
+            _putInCache(
+              _key(track.id, LyricsSyncMode.line),
+              wordState,
+              metadataKey: metadataKey,
+            );
           } else if (result.isLineSynced) {
             final lineState = LyricsFetchState(
               isLoading: false,
               lyrics: result,
               hasFetched: true,
             );
-            _putInCache(_key(track.id, LyricsSyncMode.line), lineState);
+            _putInCache(
+              _key(track.id, LyricsSyncMode.line),
+              lineState,
+              metadataKey: metadataKey,
+            );
           }
         } else {
           logger.w(
@@ -284,6 +390,7 @@ class LyricsCartridge extends ChangeNotifier {
             error: e.toString(),
             hasFetched: true,
           ),
+          metadataKey: metadataKey,
         );
         _lastErrorAt.remove(key);
         _lastErrorAt[key] = DateTime.now();
@@ -295,6 +402,11 @@ class LyricsCartridge extends ChangeNotifier {
       notifyListeners();
     } finally {
       _lyricsInFlight.remove(key);
+      _inFlightMetadataKey.remove(key);
+      final pendingTrack = _pendingRefetchAfterInFlight.remove(key);
+      if (pendingTrack != null && _cache[key]?.lyrics == null) {
+        unawaited(ensureLyrics(pendingTrack, mode));
+      }
     }
   }
 
@@ -365,8 +477,10 @@ class LyricsCartridge extends ChangeNotifier {
   Future<void> removeCustomLyrics(GenericSong track) async {
     await _customLyricsStorage.removeCustomLyrics(track);
     for (final m in LyricsSyncMode.values) {
-      _cache.remove(_key(track.id, m));
-      _lastErrorAt.remove(_key(track.id, m));
+      final k = _key(track.id, m);
+      _cache.remove(k);
+      _cacheMetadataKey.remove(k);
+      _lastErrorAt.remove(k);
     }
     notifyListeners();
     await ensureLyrics(track, LyricsSyncMode.word);
@@ -661,8 +775,11 @@ class LyricsCartridge extends ChangeNotifier {
 
   Future<void> clearCache() async {
     _cache.clear();
+    _cacheMetadataKey.clear();
     _lastErrorAt.clear();
     _lyricsInFlight.clear();
+    _inFlightMetadataKey.clear();
+    _pendingRefetchAfterInFlight.clear();
     _delayCache.clear();
     _delayLoading.clear();
     notifyListeners();
