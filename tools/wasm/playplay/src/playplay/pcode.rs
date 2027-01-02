@@ -603,6 +603,18 @@ fn parse_program(bytes: &[u8]) -> Result<Program, String> {
             let idx = runs.partition_point(|r| r.0 <= node.offset);
             let run = runs[idx - 1];
             node.compact_offset = run.2 + (node.offset - run.0) as u32;
+        } else if node.space == SPACE_RAM {
+            // Pre-resolve direct jump/call targets into the unused compact_offset slot.
+            node.compact_offset = u32::try_from(node.offset.wrapping_sub(base_address))
+                .ok()
+                .filter(|_| node.offset >= base_address)
+                .and_then(|rel| {
+                    instructions
+                        .binary_search_by_key(&rel, |instruction| instruction.rel_address)
+                        .ok()
+                })
+                .map(|idx| idx as u32)
+                .unwrap_or(u32::MAX);
         }
     }
 
@@ -624,10 +636,12 @@ fn program() -> Result<Arc<Program>, String> {
         .clone()
 }
 
-/// Parse the operation tables once if they are not cached yet.
-#[allow(dead_code)]
-pub(crate) fn preload() {
-    let _ = program();
+/// Parse the operation tables and base memory image once if not cached yet.
+pub(crate) fn preload() -> Result<(), String> {
+    let _ = program()?;
+    let _ = base_memory()?;
+    let _ = imports();
+    Ok(())
 }
 
 #[test]
@@ -925,7 +939,72 @@ impl Memory {
         self.read_tlb.clear();
         self.write_tlb.clear();
         self.dirty_pages.clear();
-        self.dirty_pages.shrink_to_fit();
+    }
+
+    #[inline(always)]
+    pub(crate) fn read_u64_le(&self, address: u64, size: usize) -> Result<u64, String> {
+        if size == 0 {
+            return Ok(0);
+        }
+        let within = (address & (K_PAGE - 1)) as usize;
+        if within + size <= K_PAGE as usize {
+            let page_addr = address & !(K_PAGE - 1);
+            let slot = Self::tlb_slot(page_addr);
+            let (cached_addr, cached_ptr) = self.read_tlb.0[slot].get();
+            let ptr = if cached_addr == page_addr {
+                cached_ptr
+            } else {
+                let p = if let Some(page) = self.dirty_pages.get(&page_addr) {
+                    page.as_ptr()
+                } else if let Some(page_src) = self.base.find_page(page_addr) {
+                    unsafe { self.base.data.as_ptr().add(page_src) }
+                } else if self.in_zero_range(page_addr) {
+                    ZERO_PAGE.as_ptr()
+                } else {
+                    return Err(format!(
+                        "invalid memory access at {address:#x} ({size} bytes)"
+                    ));
+                };
+                self.read_tlb.0[slot].set((page_addr, p));
+                p
+            };
+            let mut buf = [0u8; 8];
+            unsafe {
+                std::ptr::copy_nonoverlapping(ptr.add(within), buf.as_mut_ptr(), size);
+            }
+            return Ok(u64::from_le_bytes(buf));
+        }
+        let mut buf = [0u8; 8];
+        self.read_slow(address, &mut buf[..size])?;
+        Ok(u64::from_le_bytes(buf))
+    }
+
+    #[inline(always)]
+    pub(crate) fn write_u64_le(&mut self, address: u64, size: usize, value: u64) -> Result<(), String> {
+        if size == 0 {
+            return Ok(());
+        }
+        let within = (address & (K_PAGE - 1)) as usize;
+        if within + size <= K_PAGE as usize {
+            let page_addr = address & !(K_PAGE - 1);
+            let slot = Self::tlb_slot(page_addr);
+            let (cached_addr, cached_ptr) = self.write_tlb.0[slot];
+            let ptr = if cached_addr == page_addr {
+                cached_ptr
+            } else {
+                let p = self.ensure_dirty_page_ptr(page_addr, address, size)?;
+                self.write_tlb.0[slot] = (page_addr, p);
+                self.read_tlb.0[slot].set((page_addr, p as *const u8));
+                p
+            };
+            let buf = value.to_le_bytes();
+            unsafe {
+                std::ptr::copy_nonoverlapping(buf.as_ptr(), ptr.add(within), size);
+            }
+            return Ok(());
+        }
+        let buf = value.to_le_bytes();
+        self.write_slow(address, &buf[..size])
     }
 
     #[inline]
@@ -1129,8 +1208,9 @@ pub(crate) struct PcodeRuntime {
     pc: u64,
     entropy_offset: usize,
     entropy_override: Vec<u8>,
-    registers: Vec<u8>,
+    registers: Box<[u8; 0x1400]>,
     temporaries: Vec<u8>,
+    pc_cache: Vec<(u32, u32)>,
     memory: Memory,
     imports: &'static [(u64, &'static str)],
 }
@@ -1150,8 +1230,9 @@ impl PcodeRuntime {
             pc: 0,
             entropy_offset: 0,
             entropy_override: Vec::new(),
-            registers: vec![0u8; 0x1400],
+            registers: Box::new([0u8; 0x1400]),
             temporaries: vec![0u8; prog.unique_size],
+            pc_cache: vec![(u32::MAX, 0u32); PC_CACHE_SIZE],
             memory: Memory::from_base(base_mem),
             imports: imports(),
         })
@@ -1395,11 +1476,7 @@ impl PcodeRuntime {
         let value = match node.space {
             SPACE_NONE => 0,
             SPACE_CONSTANT => node.offset,
-            SPACE_RAM => {
-                let mut buf = [0u8; 8];
-                self.memory.read(node.offset, &mut buf[..node.size as usize])?;
-                u64::from_le_bytes(buf)
-            }
+            SPACE_RAM => self.memory.read_u64_le(node.offset, node.size as usize)?,
             SPACE_REG => {
                 let o = node.offset as usize;
                 let s = node.size as usize;
@@ -1454,8 +1531,7 @@ impl PcodeRuntime {
             SPACE_NONE => {}
             SPACE_CONSTANT => return Err("write to constant".into()),
             SPACE_RAM => {
-                let buf = value.to_le_bytes();
-                self.memory.write(node.offset, &buf[..node.size as usize])?;
+                self.memory.write_u64_le(node.offset, node.size as usize, value)?;
             }
             SPACE_REG => {
                 let o = node.offset as usize;
@@ -1793,8 +1869,9 @@ impl PcodeRuntime {
     }
 
     #[inline]
-    fn execute(&mut self, prog: &Program, instruction: Instruction) -> Result<(), String> {
+    fn execute(&mut self, prog: &Program, instruction: Instruction) -> Result<Option<usize>, String> {
         let mut next = self.pc.wrapping_add(instruction.size as u64);
+        let mut hint_idx: Option<usize> = None;
         let ops_start = instruction.ops_start as usize;
         let ops_count = instruction.ops_count as usize;
         let operations = &prog.operations;
@@ -1822,8 +1899,7 @@ impl PcodeRuntime {
             if opcode == 2 {
                 let addr = self.get_u64(n2)?;
                 let value = self.get_u64(n0)?;
-                let buf = value.to_le_bytes();
-                self.memory.write(addr, &buf[..n0.size as usize])?;
+                self.memory.write_u64_le(addr, n0.size as usize, value)?;
                 index += 1;
                 continue;
             }
@@ -1845,12 +1921,7 @@ impl PcodeRuntime {
             match opcode {
                 0 => result = a,
                 1 => {
-                    let mut buf = [0u8; 8];
-                    let s = size as usize;
-                    if s > 0 {
-                        self.memory.read(b, &mut buf[..s])?;
-                    }
-                    result = u64::from_le_bytes(buf);
+                    result = self.memory.read_u64_le(b, size as usize)?;
                 }
                 3 | 4 => {
                     let take = opcode == 3 || b != 0;
@@ -1860,6 +1931,9 @@ impl PcodeRuntime {
                             next_index = (index as i64 + offset).max(0) as usize;
                         } else {
                             next = a;
+                            if direct_control && n1.compact_offset != u32::MAX {
+                                hint_idx = Some(n1.compact_offset as usize);
+                            }
                             next_index = ops_count;
                         }
                     }
@@ -1875,6 +1949,9 @@ impl PcodeRuntime {
                 }
                 6 | 7 | 8 => {
                     next = a;
+                    if direct_control && n1.compact_offset != u32::MAX {
+                        hint_idx = Some(n1.compact_offset as usize);
+                    }
                     next_index = ops_count;
                 }
                 9 => result = (a == b) as u64,
@@ -2007,7 +2084,7 @@ impl PcodeRuntime {
             index = next_index;
         }
         self.pc = next;
-        Ok(())
+        Ok(hint_idx)
     }
 
     fn run(&mut self, start: u64) -> Result<[u8; 28], String> {
@@ -2018,7 +2095,7 @@ impl PcodeRuntime {
         let instrs = &prog.instructions;
         let base_addr = prog.base_address;
         let mut cur_idx: usize = usize::MAX;
-        let mut pc_cache = vec![(u32::MAX, 0u32); PC_CACHE_SIZE];
+        let mut hint_idx: Option<usize> = None;
         for _step in 0..K_INSTRUCTION_LIMIT {
             if self.pc == K_STOP {
                 return Err("PlayPlay derive stopped without returning a result".into());
@@ -2036,13 +2113,17 @@ impl PcodeRuntime {
             }
             if self.pc == K_FIND_OBJECT {
                 self.emulate_find_object()?;
+                hint_idx = None;
                 continue;
             }
             if (K_STUB..K_STOP).contains(&self.pc) {
                 self.run_external()?;
+                hint_idx = None;
                 continue;
             }
-            let idx = if cur_idx != usize::MAX {
+            let idx = if let Some(h) = hint_idx.take() {
+                h
+            } else if cur_idx != usize::MAX {
                 let next_idx = cur_idx + 1;
                 if next_idx < instrs.len()
                     && base_addr + instrs[next_idx].rel_address as u64 == self.pc
@@ -2050,7 +2131,7 @@ impl PcodeRuntime {
                     next_idx
                 } else if let Some(rel) = self.pc.checked_sub(base_addr).and_then(|d| u32::try_from(d).ok()) {
                     let slot = ((rel >> 1) ^ (rel >> 13)) as usize & PC_CACHE_MASK;
-                    let (cached_rel, cached_idx) = pc_cache[slot];
+                    let (cached_rel, cached_idx) = self.pc_cache[slot];
                     if cached_rel == rel {
                         cached_idx as usize
                     } else {
@@ -2061,7 +2142,7 @@ impl PcodeRuntime {
                                 self.pc.wrapping_sub(self.base)
                             )
                         })?;
-                        pc_cache[slot] = (rel, found as u32);
+                        self.pc_cache[slot] = (rel, found as u32);
                         found
                     }
                 } else {
@@ -2081,13 +2162,13 @@ impl PcodeRuntime {
                 })?;
                 if let Some(rel) = self.pc.checked_sub(base_addr).and_then(|d| u32::try_from(d).ok()) {
                     let slot = ((rel >> 1) ^ (rel >> 13)) as usize & PC_CACHE_MASK;
-                    pc_cache[slot] = (rel, found as u32);
+                    self.pc_cache[slot] = (rel, found as u32);
                 }
                 found
             };
             cur_idx = idx;
             let instruction = instrs[idx];
-            self.execute(prog, instruction)?;
+            hint_idx = self.execute(prog, instruction)?;
         }
         Err("instruction limit reached".into())
     }

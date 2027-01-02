@@ -20,20 +20,97 @@ const SPOTIFY_BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST
 const CLIENT_TOKEN_TTL_MS = 6 * 3600 * 1000;
 const REFUSAL_TTL_MS = 3600 * 1000;
 const LICENSE_COOLDOWN_MS = 60 * 1000;
+const FORMAT_ACCESS_STORAGE_PREFIX = 'spotify_format_access_';
 
 let _cachedDesktopClientToken = '';
 let _cachedDesktopClientTokenAt = 0;
 let _bypassSessionClientToken = false;
 let _licenseCooldownUntilMs = 0;
 
-// Remembers 403-refused formats per session (1h TTL) so Free accounts do not
-// waste round trips asking for FLAC / 320 kbps on every track.
+function formatAccessAccountKey(session) {
+  const raw = String((session && (session.username || session.deviceId)) || 'default')
+    .trim()
+    .toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+// Remembers 403-refused formats per account (1h TTL, persisted in wisp.storage)
+// so Free accounts do not waste round trips asking for FLAC / 320 kbps on every track.
 const _formatAccess = {
+  _loadedKey: '',
   granted: {},
   refused: {},
+  _storageKey: function(accountKey) {
+    return FORMAT_ACCESS_STORAGE_PREFIX + accountKey;
+  },
+  ensureLoaded: async function(session) {
+    const key = formatAccessAccountKey(session);
+    if (this._loadedKey === key) return;
+    this._loadedKey = key;
+    this.granted = {};
+    this.refused = {};
+    if (!wisp.storage || typeof wisp.storage.get !== 'function') return;
+    try {
+      const raw = await wisp.storage.get(this._storageKey(key));
+      if (!raw) return;
+      const saved = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!saved || typeof saved !== 'object') return;
+      const now = Date.now();
+      if (Array.isArray(saved.granted)) {
+        for (let i = 0; i < saved.granted.length; i++) {
+          const fmt = Number(saved.granted[i]);
+          if (isFinite(fmt) && fmt >= 0 && fmt <= 32) {
+            this.granted[fmt] = true;
+          }
+        }
+      }
+      if (Array.isArray(saved.refused)) {
+        for (let i = 0; i < saved.refused.length; i++) {
+          const entry = saved.refused[i];
+          if (!Array.isArray(entry) || entry.length < 2) continue;
+          const fmt = Number(entry[0]);
+          const until = Number(entry[1]);
+          if (isFinite(fmt) && fmt >= 0 && fmt <= 32 && isFinite(until) && until > now) {
+            // Clamp in case the system clock changed since this entry was saved.
+            this.refused[fmt] = Math.min(until, now + REFUSAL_TTL_MS);
+          }
+        }
+      }
+    } catch (_) {}
+  },
+  persist: function() {
+    if (!this._loadedKey || !wisp.storage || typeof wisp.storage.set !== 'function') return;
+    try {
+      const now = Date.now();
+      const granted = Object.keys(this.granted).map(Number).filter(function(f) {
+        return isFinite(f) && f >= 0 && f <= 32;
+      });
+      const refused = [];
+      const keys = Object.keys(this.refused);
+      for (let i = 0; i < keys.length; i++) {
+        const fmt = Number(keys[i]);
+        const until = Number(this.refused[keys[i]]);
+        if (isFinite(fmt) && fmt >= 0 && fmt <= 32 && isFinite(until) && until > now) {
+          refused.push([fmt, until]);
+        }
+      }
+      const result = wisp.storage.set(
+        this._storageKey(this._loadedKey),
+        JSON.stringify({ granted: granted, refused: refused })
+      );
+      if (result && typeof result.catch === 'function') {
+        result.catch(function() {});
+      }
+    } catch (_) {}
+  },
   isRefused: function(format) {
-    const at = this.refused[format];
-    return at !== undefined && (Date.now() - at) < REFUSAL_TTL_MS;
+    const until = this.refused[format];
+    return until !== undefined && Date.now() < until;
   },
   order: function(quality, files) {
     const ranks = qualityRankList(quality);
@@ -52,14 +129,15 @@ const _formatAccess = {
     return available.map(function(x) { return x.entry; });
   },
   learn: function(grantedFormat, refusedFormats) {
-    const now = Date.now();
+    const until = Date.now() + REFUSAL_TTL_MS;
     for (let i = 0; i < refusedFormats.length; i++) {
       const fmt = refusedFormats[i];
       delete this.granted[fmt];
-      this.refused[fmt] = now;
+      this.refused[fmt] = until;
     }
     this.granted[grantedFormat] = true;
     delete this.refused[grantedFormat];
+    this.persist();
   }
 };
 
@@ -812,6 +890,7 @@ async function resolveRelease(trackUri, preferredQuality, sessionRef) {
     throw err;
   }
 
+  await _formatAccess.ensureLoaded(sessionRef.current);
   const files = await fetchAudioFilesKind5(trackUri);
   const candidates = _formatAccess.order(preferredQuality, files);
   if (candidates.length === 0) {
@@ -982,8 +1061,6 @@ async function getStreamUrl(mediaId, options = {}) {
           wasmModule: 'playplay.wasm',
           configHex: resolved.licenseHex,
           format: container,
-          alignMod: 16,
-          alignRem: 8,
           skipBytes: isFlac ? 0 : 167,
           validateAudioMagic: true,
           fallbackUrls: cdnUrls.slice(1)

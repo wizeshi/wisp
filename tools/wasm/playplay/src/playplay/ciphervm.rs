@@ -7,10 +7,11 @@ use flate2::read::GzDecoder;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
-const VM_TLB_SIZE: usize = 4;
+const VM_TLB_SIZE: usize = 16;
 const VM_TLB_MASK: usize = VM_TLB_SIZE - 1;
+const VM_MAX_RECYCLED_PAGES: usize = 64;
 static VM_ZERO_PAGE: [u8; 4096] = [0u8; 4096];
 
 const INIT_PROGRAM_GZ: &[u8] = include_bytes!("data/ciphervm-init-program.bin.gz");
@@ -76,18 +77,54 @@ struct VmProgram {
     input_kind: u32,
 }
 
-struct VmMemory<'a> {
-    base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+struct VmScratch {
     dirty: HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+    free_pages: Vec<Box<[u8; 4096]>>,
+    copy_buf: Vec<u8>,
+}
+
+impl VmScratch {
+    fn new() -> Self {
+        Self {
+            dirty: HashMap::with_hasher(FxBuildHasher),
+            free_pages: Vec::new(),
+            copy_buf: Vec::new(),
+        }
+    }
+
+    fn recycle(&mut self) {
+        for (_, page) in self.dirty.drain() {
+            if self.free_pages.len() < VM_MAX_RECYCLED_PAGES {
+                self.free_pages.push(page);
+            }
+        }
+    }
+}
+
+fn vm_scratch() -> &'static Mutex<VmScratch> {
+    static SCRATCH: OnceLock<Mutex<VmScratch>> = OnceLock::new();
+    SCRATCH.get_or_init(|| Mutex::new(VmScratch::new()))
+}
+
+struct VmMemory<'a, 's> {
+    base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+    dirty: &'s mut HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+    free_pages: &'s mut Vec<Box<[u8; 4096]>>,
     read_tlb: [Cell<(u64, *const u8)>; VM_TLB_SIZE],
     write_tlb: [(u64, *mut u8); VM_TLB_SIZE],
 }
 
-impl<'a> VmMemory<'a> {
-    fn new(base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>) -> Self {
+impl<'a, 's> VmMemory<'a, 's> {
+    fn new(
+        base: &'a HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+        dirty: &'s mut HashMap<u64, Box<[u8; 4096]>, FxBuildHasher>,
+        free_pages: &'s mut Vec<Box<[u8; 4096]>>,
+    ) -> Self {
+        dirty.clear();
         Self {
             base,
-            dirty: HashMap::with_hasher(FxBuildHasher),
+            dirty,
+            free_pages,
             read_tlb: std::array::from_fn(|_| Cell::new((u64::MAX, std::ptr::null()))),
             write_tlb: [(u64::MAX, std::ptr::null_mut()); VM_TLB_SIZE],
         }
@@ -119,17 +156,73 @@ impl<'a> VmMemory<'a> {
             return cached_ptr;
         }
         let base = self.base;
+        let free_pages = &mut self.free_pages;
         let ptr = self
             .dirty
             .entry(key)
-            .or_insert_with(|| match base.get(&key) {
-                Some(p) => p.clone(),
-                None => Box::new([0u8; 4096]),
+            .or_insert_with(|| {
+                let mut page = free_pages
+                    .pop()
+                    .unwrap_or_else(|| Box::new([0u8; 4096]));
+                if let Some(src) = base.get(&key) {
+                    page.copy_from_slice(&src[..]);
+                } else {
+                    page.fill(0);
+                }
+                page
             })
             .as_mut_ptr();
         self.write_tlb[slot] = (key, ptr);
         self.read_tlb[slot].set((key, ptr as *const u8));
         ptr
+    }
+
+    #[inline]
+    fn read_slice(&self, address: u64, dst: &mut [u8]) {
+        let mut cur = address;
+        let mut done = 0usize;
+        while done < dst.len() {
+            let off = (cur & 0xfff) as usize;
+            let chunk = (4096 - off).min(dst.len() - done);
+            let ptr = self.resolve_read_page(cur >> 12);
+            unsafe {
+                std::ptr::copy_nonoverlapping(ptr.add(off), dst.as_mut_ptr().add(done), chunk);
+            }
+            done += chunk;
+            cur = cur.wrapping_add(chunk as u64);
+        }
+    }
+
+    #[inline]
+    fn write_slice(&mut self, address: u64, src: &[u8]) {
+        let mut cur = address;
+        let mut done = 0usize;
+        while done < src.len() {
+            let off = (cur & 0xfff) as usize;
+            let chunk = (4096 - off).min(src.len() - done);
+            let ptr = self.resolve_write_page(cur >> 12);
+            unsafe {
+                std::ptr::copy_nonoverlapping(src.as_ptr().add(done), ptr.add(off), chunk);
+            }
+            done += chunk;
+            cur = cur.wrapping_add(chunk as u64);
+        }
+    }
+
+    #[inline]
+    fn fill_zero(&mut self, address: u64, len: usize) {
+        let mut cur = address;
+        let mut done = 0usize;
+        while done < len {
+            let off = (cur & 0xfff) as usize;
+            let chunk = (4096 - off).min(len - done);
+            let ptr = self.resolve_write_page(cur >> 12);
+            unsafe {
+                std::ptr::write_bytes(ptr.add(off), 0, chunk);
+            }
+            done += chunk;
+            cur = cur.wrapping_add(chunk as u64);
+        }
     }
 
     #[inline]
@@ -161,32 +254,28 @@ impl<'a> VmMemory<'a> {
             }
             return u64::from_le_bytes(buf);
         }
-        let mut value = 0u64;
-        for i in 0..size {
-            value |= (self.read8(address.wrapping_add(i as u64)) as u64) << (8 * i);
-        }
-        value
+        let mut buf = [0u8; 8];
+        self.read_slice(address, &mut buf[..size]);
+        u64::from_le_bytes(buf)
     }
 
     #[inline]
     fn write(&mut self, address: u64, size: usize, value: u64) {
         let off = (address & 0xfff) as usize;
+        let buf = value.to_le_bytes();
         if off + size <= 4096 {
             let ptr = self.resolve_write_page(address >> 12);
-            let buf = value.to_le_bytes();
             unsafe {
                 std::ptr::copy_nonoverlapping(buf.as_ptr(), ptr.add(off), size);
             }
             return;
         }
-        for i in 0..size {
-            self.write8(address.wrapping_add(i as u64), (value >> (8 * i)) as u8);
-        }
+        self.write_slice(address, &buf[..size]);
     }
 }
 
-struct VmMachine<'a, 'b> {
-    memory: &'b mut VmMemory<'a>,
+struct VmMachine<'a, 's, 'b> {
+    memory: &'b mut VmMemory<'a, 's>,
     base: u64,
     c8: u64,
     c10: u32,
@@ -194,7 +283,7 @@ struct VmMachine<'a, 'b> {
     operands: &'b [u8],
 }
 
-impl<'a, 'b> VmMachine<'a, 'b> {
+impl<'a, 's, 'b> VmMachine<'a, 's, 'b> {
     #[inline]
     fn cell(&self, index: i64) -> u64 {
         self.base.wrapping_add((index.wrapping_mul(4)) as u64)
@@ -539,7 +628,7 @@ impl<'a, 'b> VmMachine<'a, 'b> {
     }
 }
 
-impl<'a> VmMemory<'a> {
+impl<'a, 's> VmMemory<'a, 's> {
     fn evaluate_model(&self, entry: &VmModel, key_pointer: u64) -> u64 {
         match entry.kind {
             1 => {
@@ -801,8 +890,7 @@ fn decode_program(data: &[u8]) -> Result<VmProgram, String> {
 }
 
 impl VmProgram {
-    fn run(&self, memory: &mut VmMemory<'_>, key_pointer: u64) {
-        let mut copy_buf = Vec::new();
+    fn run(&self, memory: &mut VmMemory<'_, '_>, copy_buf: &mut Vec<u8>, key_pointer: u64) {
         for step in &self.steps {
             match step.kind {
                 1 => {
@@ -829,18 +917,11 @@ impl VmProgram {
                 4 => {
                     let len = step.length as usize;
                     copy_buf.resize(len, 0);
-                    for i in 0..len {
-                        copy_buf[i] = memory.read8(step.value.wrapping_add(i as u64));
-                    }
-                    for i in 0..len {
-                        memory.write8(step.address.wrapping_add(i as u64), copy_buf[i]);
-                    }
+                    memory.read_slice(step.value, &mut copy_buf[..len]);
+                    memory.write_slice(step.address, &copy_buf[..len]);
                 }
                 5 => {
-                    let len = step.length as usize;
-                    for i in 0..len {
-                        memory.write8(step.address.wrapping_add(i as u64), 0);
-                    }
+                    memory.fill_zero(step.address, step.length as usize);
                 }
                 _ => {}
             }
@@ -965,18 +1046,31 @@ fn transform_data() -> Result<&'static CipherTransform, String> {
     }
 }
 
+/// Warm the reduced cipher VMs and extended transform tables.
+pub(crate) fn preload() -> Result<(), String> {
+    let _ = init_vm()?;
+    let _ = seek_vm()?;
+    let _ = transform_data()?;
+    Ok(())
+}
+
 /// Derive the 744-byte cipher state from the 28-byte PlayPlay key.
 pub(crate) fn derive_cipher_state(key: &[u8; 28]) -> Result<[u8; VM_STATE_SIZE], String> {
     let vm = init_vm()?;
-    let mut memory = VmMemory::new(&vm.base_pages);
-    for (i, &b) in key.iter().enumerate() {
-        memory.write8(vm.program.input_address.wrapping_add(i as u64), b);
-    }
-    vm.program.run(&mut memory, vm.program.input_address);
+    let mut scratch = vm_scratch().lock().unwrap_or_else(|e| e.into_inner());
+    let VmScratch {
+        dirty,
+        free_pages,
+        copy_buf,
+    } = &mut *scratch;
     let mut state = [0u8; VM_STATE_SIZE];
-    for (i, b) in state.iter_mut().enumerate() {
-        *b = memory.read8(vm.program.output_address.wrapping_add(i as u64));
+    {
+        let mut memory = VmMemory::new(&vm.base_pages, dirty, free_pages);
+        memory.write_slice(vm.program.input_address, key);
+        vm.program.run(&mut memory, copy_buf, vm.program.input_address);
+        memory.read_slice(vm.program.output_address, &mut state);
     }
+    scratch.recycle();
     Ok(state)
 }
 
@@ -985,17 +1079,25 @@ pub(crate) fn seek_cipher_state(
     state: &[u8; VM_STATE_SIZE],
     block: u64,
 ) -> Result<[u8; VM_STATE_SIZE], String> {
+    if block > u32::MAX as u64 {
+        return Err("PlayPlay block index is out of range".into());
+    }
     let vm = seek_vm()?;
-    let mut memory = VmMemory::new(&vm.base_pages);
-    for (i, &b) in state.iter().enumerate() {
-        memory.write8(vm.program.input_address.wrapping_add(i as u64), b);
-    }
-    memory.write(vm.program.second_address, 4, block);
-    vm.program.run(&mut memory, vm.program.input_address);
+    let mut scratch = vm_scratch().lock().unwrap_or_else(|e| e.into_inner());
+    let VmScratch {
+        dirty,
+        free_pages,
+        copy_buf,
+    } = &mut *scratch;
     let mut result = [0u8; VM_STATE_SIZE];
-    for (i, b) in result.iter_mut().enumerate() {
-        *b = memory.read8(vm.program.output_address.wrapping_add(i as u64));
+    {
+        let mut memory = VmMemory::new(&vm.base_pages, dirty, free_pages);
+        memory.write_slice(vm.program.input_address, state);
+        memory.write(vm.program.second_address, 4, block);
+        vm.program.run(&mut memory, copy_buf, vm.program.input_address);
+        memory.read_slice(vm.program.output_address, &mut result);
     }
+    scratch.recycle();
     Ok(result)
 }
 

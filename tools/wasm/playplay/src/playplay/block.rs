@@ -1,9 +1,32 @@
 //! Whitebox block transform (port of SpotiRip-Lossless block.go, derived from Spotify 1.3.12.2781).
 #![allow(non_snake_case, unused_assignments)]
 
-use super::tables::table;
+use super::tables::t;
+
+pub fn round_keys(state: &[u8; 744]) -> [u32; 52] {
+    let mut keys = [0u32; 52];
+    for (i, key) in keys.iter_mut().enumerate() {
+        *key = state_word(state, 4 + i);
+    }
+    keys
+}
 
 pub fn block_transform(state: &[u8; 744], out: &mut [u8; 16]) {
+    let keys = round_keys(state);
+    block_transform_cached(state, &keys, out);
+}
+
+#[inline(always)]
+pub fn block_transform_cached(state: &[u8; 744], keys: &[u32; 52], out: &mut [u8; 16]) {
+    let words = block_transform_words(state, keys);
+    set_word(out, 0, words[0]);
+    set_word(out, 1, words[1]);
+    set_word(out, 2, words[2]);
+    set_word(out, 3, words[3]);
+}
+
+#[inline(always)]
+pub fn block_transform_words(state: &[u8; 744], keys: &[u32; 52]) -> [u32; 4] {
     let mut uVar1: u32 = 0;
     let mut uVar10: u32 = 0;
     let mut uVar11: u32 = 0;
@@ -25,281 +48,281 @@ pub fn block_transform(state: &[u8; 744], out: &mut [u8; 16]) {
     uVar11 = state_word(state, 3);
     uVar7 = state_word(state, 2);
     uVar13 = state_word(state, 0);
-    uVar9 = table(0x5d8570, uVar7 >> 8 & 0xff)
-        ^ table(0x5d8170, uVar7 & 0xff)
-        ^ table(0x5d8970, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5d8d70, uVar7 >> 0x18)
-        ^ state_word(state, 6);
-    uVar7 = table(0x5d6570, uVar13 >> 8 & 0xff)
-        ^ table(0x5d6170, uVar13 & 0xff)
-        ^ table(0x5d6970, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5d6d70, uVar13 >> 0x18)
-        ^ state_word(state, 5);
-    uVar10 = table(0x5d7570, uVar10 >> 8 & 0xff)
-        ^ table(0x5d7170, uVar10 & 0xff)
-        ^ table(0x5d7970, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5d7d70, uVar10 >> 0x18)
-        ^ state_word(state, 7);
-    uVar11 = table(0x5d9570, uVar11 >> 8 & 0xff)
-        ^ table(0x5d9170, uVar11 & 0xff)
-        ^ table(0x5d9970, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5d9d70, uVar11 >> 0x18)
-        ^ state_word(state, 4);
-    uVar16 = table(0x5da570, uVar7 & 0xff)
-        ^ table(0x5da170, uVar7 >> 0x18)
-        ^ table(0x5da970, uVar7 >> 8 & 0xff)
-        ^ table(0x5dad70, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 10);
-    uVar13 = table(0x5db570, uVar10 & 0xff)
-        ^ table(0x5db170, uVar10 >> 0x18)
-        ^ table(0x5db970, uVar10 >> 8 & 0xff)
-        ^ table(0x5dbd70, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 8);
-    uVar10 = table(0x5dd570, uVar11 & 0xff)
-        ^ table(0x5dd170, uVar11 >> 0x18)
-        ^ table(0x5dd970, uVar11 >> 8 & 0xff)
-        ^ table(0x5ddd70, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0xb);
-    uVar11 = table(0x5dc570, uVar9 & 0xff)
-        ^ table(0x5dc170, uVar9 >> 0x18)
-        ^ table(0x5dc970, uVar9 >> 8 & 0xff)
-        ^ table(0x5dcd70, (uVar9 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 9);
-    uVar14 = table(0x5de570, uVar13 >> 8 & 0xff)
-        ^ table(0x5de170, uVar16 >> 0x18)
-        ^ table(0x5de970, uVar11 >> 0x18)
-        ^ table(0x5ded70, uVar10 >> 0x18)
-        ^ state_word(state, 0xc);
-    uVar12 = table(0x5df570, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5df170, uVar13 & 0xff)
-        ^ table(0x5df970, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5dfd70, (uVar16 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0xd);
-    uVar7 = table(0x5e1570, uVar16 & 0xff)
-        ^ table(0x5e1170, uVar10 & 0xff)
-        ^ table(0x5e1970, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e1d70, uVar11 & 0xff)
-        ^ state_word(state, 0xf);
-    uVar10 = table(0x5e0570, uVar10 >> 8 & 0xff)
-        ^ table(0x5e0170, uVar11 >> 8 & 0xff)
-        ^ table(0x5e0970, uVar16 >> 8 & 0xff)
-        ^ table(0x5e0d70, uVar13 >> 0x18)
-        ^ state_word(state, 0xe);
-    uVar13 = table(0x5e3570, uVar10 >> 0x18)
-        ^ table(0x5e3170, uVar12 >> 8 & 0xff)
-        ^ table(0x5e3970, uVar7 & 0xff)
-        ^ table(0x5e3d70, uVar14 & 0xff)
-        ^ state_word(state, 0x10);
-    uVar9 = table(0x5e2570, (uVar12 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e2170, uVar14 >> 8 & 0xff)
-        ^ table(0x5e2970, uVar10 & 0xff)
-        ^ table(0x5e2d70, uVar7 >> 8 & 0xff)
-        ^ state_word(state, 0x12);
-    uVar11 = table(0x5e4570, uVar7 >> 0x18)
-        ^ table(0x5e4170, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e4970, uVar14 >> 0x18)
-        ^ table(0x5e4d70, uVar12 & 0xff)
-        ^ state_word(state, 0x13);
-    uVar7 = table(0x5e5570, (uVar14 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5170, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5970, uVar12 >> 0x18)
-        ^ table(0x5e5d70, uVar10 >> 8 & 0xff)
-        ^ state_word(state, 0x11);
-    uVar12 = table(0x5e8570, uVar7 >> 8 & 0xff)
-        ^ table(0x5e8170, uVar11 >> 8 & 0xff)
-        ^ table(0x5e8970, uVar9 >> 8 & 0xff)
-        ^ table(0x5e8d70, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x15);
-    uVar14 = table(0x5e9570, uVar9 & 0xff)
-        ^ table(0x5e9170, uVar7 & 0xff)
-        ^ table(0x5e9970, uVar13 >> 8 & 0xff)
-        ^ table(0x5e9d70, uVar11 & 0xff)
-        ^ state_word(state, 0x17);
-    uVar10 = table(0x5e6570, uVar13 & 0xff)
-        ^ table(0x5e6170, uVar9 >> 0x18)
-        ^ table(0x5e6970, uVar11 >> 0x18)
-        ^ table(0x5e6d70, uVar7 >> 0x18)
-        ^ state_word(state, 0x16);
-    uVar11 = table(0x5e7570, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7170, uVar13 >> 0x18)
-        ^ table(0x5e7970, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7d70, (uVar9 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x14);
-    uVar13 = table(0x5e1570, uVar10 & 0xff)
-        ^ table(0x5e1170, uVar14 >> 8 & 0xff)
-        ^ table(0x5e1970, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e1d70, uVar12 >> 8 & 0xff)
-        ^ state_word(state, 0x1a);
-    uVar9 = table(0x5de570, uVar11 >> 8 & 0xff)
-        ^ table(0x5de170, uVar10 >> 0x18)
-        ^ table(0x5de970, uVar12 & 0xff)
-        ^ table(0x5ded70, uVar14 & 0xff)
-        ^ state_word(state, 0x1b);
-    uVar7 = table(0x5df570, uVar12 >> 0x18)
-        ^ table(0x5df170, uVar11 & 0xff)
-        ^ table(0x5df970, uVar14 >> 0x18)
-        ^ table(0x5dfd70, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x18);
-    uVar11 = table(0x5e0570, (uVar14 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e0170, (uVar12 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e0970, uVar10 >> 8 & 0xff)
-        ^ table(0x5e0d70, uVar11 >> 0x18)
-        ^ state_word(state, 0x19);
-    uVar14 = table(0x5e5570, (uVar9 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5170, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5970, uVar7 >> 0x18)
-        ^ table(0x5e5d70, uVar11 >> 8 & 0xff)
-        ^ state_word(state, 0x1c);
-    uVar10 = table(0x5e3570, uVar11 >> 0x18)
-        ^ table(0x5e3170, uVar7 >> 8 & 0xff)
-        ^ table(0x5e3970, uVar13 & 0xff)
-        ^ table(0x5e3d70, uVar9 & 0xff)
-        ^ state_word(state, 0x1d);
-    uVar12 = table(0x5e4570, uVar13 >> 0x18)
-        ^ table(0x5e4170, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e4970, uVar9 >> 0x18)
-        ^ table(0x5e4d70, uVar7 & 0xff)
-        ^ state_word(state, 0x1e);
-    uVar13 = table(0x5e2570, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e2170, uVar9 >> 8 & 0xff)
-        ^ table(0x5e2970, uVar11 & 0xff)
-        ^ table(0x5e2d70, uVar13 >> 8 & 0xff)
-        ^ state_word(state, 0x1f);
+    uVar9 = t(9, (uVar7 >> 8) as u8)
+        ^ t(8, uVar7 as u8)
+        ^ t(10, (uVar7 >> 16) as u8)
+        ^ t(11, (uVar7 >> 24) as u8)
+        ^ keys[2];
+    uVar7 = t(1, (uVar13 >> 8) as u8)
+        ^ t(0, uVar13 as u8)
+        ^ t(2, (uVar13 >> 16) as u8)
+        ^ t(3, (uVar13 >> 24) as u8)
+        ^ keys[1];
+    uVar10 = t(5, (uVar10 >> 8) as u8)
+        ^ t(4, uVar10 as u8)
+        ^ t(6, (uVar10 >> 16) as u8)
+        ^ t(7, (uVar10 >> 24) as u8)
+        ^ keys[3];
+    uVar11 = t(13, (uVar11 >> 8) as u8)
+        ^ t(12, uVar11 as u8)
+        ^ t(14, (uVar11 >> 16) as u8)
+        ^ t(15, (uVar11 >> 24) as u8)
+        ^ keys[0];
+    uVar16 = t(17, uVar7 as u8)
+        ^ t(16, (uVar7 >> 24) as u8)
+        ^ t(18, (uVar7 >> 8) as u8)
+        ^ t(19, (uVar7 >> 16) as u8)
+        ^ keys[6];
+    uVar13 = t(21, uVar10 as u8)
+        ^ t(20, (uVar10 >> 24) as u8)
+        ^ t(22, (uVar10 >> 8) as u8)
+        ^ t(23, (uVar10 >> 16) as u8)
+        ^ keys[4];
+    uVar10 = t(29, uVar11 as u8)
+        ^ t(28, (uVar11 >> 24) as u8)
+        ^ t(30, (uVar11 >> 8) as u8)
+        ^ t(31, (uVar11 >> 16) as u8)
+        ^ keys[7];
+    uVar11 = t(25, uVar9 as u8)
+        ^ t(24, (uVar9 >> 24) as u8)
+        ^ t(26, (uVar9 >> 8) as u8)
+        ^ t(27, (uVar9 >> 16) as u8)
+        ^ keys[5];
+    uVar14 = t(33, (uVar13 >> 8) as u8)
+        ^ t(32, (uVar16 >> 24) as u8)
+        ^ t(34, (uVar11 >> 24) as u8)
+        ^ t(35, (uVar10 >> 24) as u8)
+        ^ keys[8];
+    uVar12 = t(37, (uVar11 >> 16) as u8)
+        ^ t(36, uVar13 as u8)
+        ^ t(38, (uVar10 >> 16) as u8)
+        ^ t(39, (uVar16 >> 16) as u8)
+        ^ keys[9];
+    uVar7 = t(45, uVar16 as u8)
+        ^ t(44, uVar10 as u8)
+        ^ t(46, (uVar13 >> 16) as u8)
+        ^ t(47, uVar11 as u8)
+        ^ keys[11];
+    uVar10 = t(41, (uVar10 >> 8) as u8)
+        ^ t(40, (uVar11 >> 8) as u8)
+        ^ t(42, (uVar16 >> 8) as u8)
+        ^ t(43, (uVar13 >> 24) as u8)
+        ^ keys[10];
+    uVar13 = t(53, (uVar10 >> 24) as u8)
+        ^ t(52, (uVar12 >> 8) as u8)
+        ^ t(54, uVar7 as u8)
+        ^ t(55, uVar14 as u8)
+        ^ keys[12];
+    uVar9 = t(49, (uVar12 >> 16) as u8)
+        ^ t(48, (uVar14 >> 8) as u8)
+        ^ t(50, uVar10 as u8)
+        ^ t(51, (uVar7 >> 8) as u8)
+        ^ keys[14];
+    uVar11 = t(57, (uVar7 >> 24) as u8)
+        ^ t(56, (uVar10 >> 16) as u8)
+        ^ t(58, (uVar14 >> 24) as u8)
+        ^ t(59, uVar12 as u8)
+        ^ keys[15];
+    uVar7 = t(61, (uVar14 >> 16) as u8)
+        ^ t(60, (uVar7 >> 16) as u8)
+        ^ t(62, (uVar12 >> 24) as u8)
+        ^ t(63, (uVar10 >> 8) as u8)
+        ^ keys[13];
+    uVar12 = t(73, (uVar7 >> 8) as u8)
+        ^ t(72, (uVar11 >> 8) as u8)
+        ^ t(74, (uVar9 >> 8) as u8)
+        ^ t(75, (uVar13 >> 16) as u8)
+        ^ keys[17];
+    uVar14 = t(77, uVar9 as u8)
+        ^ t(76, uVar7 as u8)
+        ^ t(78, (uVar13 >> 8) as u8)
+        ^ t(79, uVar11 as u8)
+        ^ keys[19];
+    uVar10 = t(65, uVar13 as u8)
+        ^ t(64, (uVar9 >> 24) as u8)
+        ^ t(66, (uVar11 >> 24) as u8)
+        ^ t(67, (uVar7 >> 24) as u8)
+        ^ keys[18];
+    uVar11 = t(69, (uVar11 >> 16) as u8)
+        ^ t(68, (uVar13 >> 24) as u8)
+        ^ t(70, (uVar7 >> 16) as u8)
+        ^ t(71, (uVar9 >> 16) as u8)
+        ^ keys[16];
+    uVar13 = t(45, uVar10 as u8)
+        ^ t(44, (uVar14 >> 8) as u8)
+        ^ t(46, (uVar11 >> 16) as u8)
+        ^ t(47, (uVar12 >> 8) as u8)
+        ^ keys[22];
+    uVar9 = t(33, (uVar11 >> 8) as u8)
+        ^ t(32, (uVar10 >> 24) as u8)
+        ^ t(34, uVar12 as u8)
+        ^ t(35, uVar14 as u8)
+        ^ keys[23];
+    uVar7 = t(37, (uVar12 >> 24) as u8)
+        ^ t(36, uVar11 as u8)
+        ^ t(38, (uVar14 >> 24) as u8)
+        ^ t(39, (uVar10 >> 16) as u8)
+        ^ keys[20];
+    uVar11 = t(41, (uVar14 >> 16) as u8)
+        ^ t(40, (uVar12 >> 16) as u8)
+        ^ t(42, (uVar10 >> 8) as u8)
+        ^ t(43, (uVar11 >> 24) as u8)
+        ^ keys[21];
+    uVar14 = t(61, (uVar9 >> 16) as u8)
+        ^ t(60, (uVar13 >> 16) as u8)
+        ^ t(62, (uVar7 >> 24) as u8)
+        ^ t(63, (uVar11 >> 8) as u8)
+        ^ keys[24];
+    uVar10 = t(53, (uVar11 >> 24) as u8)
+        ^ t(52, (uVar7 >> 8) as u8)
+        ^ t(54, uVar13 as u8)
+        ^ t(55, uVar9 as u8)
+        ^ keys[25];
+    uVar12 = t(57, (uVar13 >> 24) as u8)
+        ^ t(56, (uVar11 >> 16) as u8)
+        ^ t(58, (uVar9 >> 24) as u8)
+        ^ t(59, uVar7 as u8)
+        ^ keys[26];
+    uVar13 = t(49, (uVar7 >> 16) as u8)
+        ^ t(48, (uVar9 >> 8) as u8)
+        ^ t(50, uVar11 as u8)
+        ^ t(51, (uVar13 >> 8) as u8)
+        ^ keys[27];
     local_68 = uVar14 as u8;
-    uVar11 = table(0x5e9570, uVar13 & 0xff)
-        ^ table(0x5e9170, local_68 as u32)
-        ^ table(0x5e9970, uVar10 >> 8 & 0xff)
-        ^ table(0x5e9d70, uVar12 & 0xff)
-        ^ state_word(state, 0x22);
-    uVar9 = table(0x5e8570, uVar14 >> 8 & 0xff)
-        ^ table(0x5e8170, uVar12 >> 8 & 0xff)
-        ^ table(0x5e8970, uVar13 >> 8 & 0xff)
-        ^ table(0x5e8d70, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x21);
-    uVar7 = table(0x5e6570, uVar10 & 0xff)
-        ^ table(0x5e6170, uVar13 >> 0x18)
-        ^ table(0x5e6970, uVar12 >> 0x18)
-        ^ table(0x5e6d70, uVar14 >> 0x18)
-        ^ state_word(state, 0x20);
-    uVar10 = table(0x5e7570, (uVar12 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7170, uVar10 >> 0x18)
-        ^ table(0x5e7970, (uVar14 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7d70, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x23);
-    uVar14 = table(0x5de570, uVar10 >> 8 & 0xff)
-        ^ table(0x5de170, uVar7 >> 0x18)
-        ^ table(0x5de970, uVar9 & 0xff)
-        ^ table(0x5ded70, uVar11 & 0xff)
-        ^ state_word(state, 0x24);
-    uVar13 = table(0x5e1570, uVar7 & 0xff)
-        ^ table(0x5e1170, uVar11 >> 8 & 0xff)
-        ^ table(0x5e1970, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e1d70, uVar9 >> 8 & 0xff)
-        ^ state_word(state, 0x26);
-    uVar12 = table(0x5df570, uVar9 >> 0x18)
-        ^ table(0x5df170, uVar10 & 0xff)
-        ^ table(0x5df970, uVar11 >> 0x18)
-        ^ table(0x5dfd70, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x27);
-    uVar10 = table(0x5e0570, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e0170, (uVar9 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e0970, uVar7 >> 8 & 0xff)
-        ^ table(0x5e0d70, uVar10 >> 0x18)
-        ^ state_word(state, 0x25);
-    uVar7 = table(0x5e4570, uVar13 >> 0x18)
-        ^ table(0x5e4170, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e4970, uVar14 >> 0x18)
-        ^ table(0x5e4d70, uVar12 & 0xff)
-        ^ state_word(state, 0x29);
-    uVar9 = table(0x5e2570, (uVar12 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e2170, uVar14 >> 8 & 0xff)
-        ^ table(0x5e2970, uVar10 & 0xff)
-        ^ table(0x5e2d70, uVar13 >> 8 & 0xff)
-        ^ state_word(state, 0x2a);
-    uVar11 = table(0x5e3570, uVar10 >> 0x18)
-        ^ table(0x5e3170, uVar12 >> 8 & 0xff)
-        ^ table(0x5e3970, uVar13 & 0xff)
-        ^ table(0x5e3d70, uVar14 & 0xff)
-        ^ state_word(state, 0x28);
-    uVar10 = table(0x5e5570, (uVar14 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5170, (uVar13 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e5970, uVar12 >> 0x18)
-        ^ table(0x5e5d70, uVar10 >> 8 & 0xff)
-        ^ state_word(state, 0x2b);
-    uVar17 = table(0x5e6570, uVar11 & 0xff)
-        ^ table(0x5e6170, uVar9 >> 0x18)
-        ^ table(0x5e6970, uVar7 >> 0x18)
-        ^ table(0x5e6d70, uVar10 >> 0x18)
-        ^ state_word(state, 0x2c);
-    uVar8 = table(0x5e9570, uVar9 & 0xff)
-        ^ table(0x5e9170, uVar10 & 0xff)
-        ^ table(0x5e9970, uVar11 >> 8 & 0xff)
-        ^ table(0x5e9d70, uVar7 & 0xff)
-        ^ state_word(state, 0x2f);
-    uVar5 = table(0x5e7570, (uVar7 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7170, uVar11 >> 0x18)
-        ^ table(0x5e7970, (uVar10 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5e7d70, (uVar9 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x2e);
-    uVar15 = table(0x5e8570, uVar10 >> 8 & 0xff)
-        ^ table(0x5e8170, uVar7 >> 8 & 0xff)
-        ^ table(0x5e8970, uVar9 >> 8 & 0xff)
-        ^ table(0x5e8d70, (uVar11 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x2d);
-    uVar6 = table(0x5ea570, uVar5 >> 8 & 0xff)
-        ^ table(0x5ea170, uVar17 >> 0x18)
-        ^ table(0x5ea970, uVar15 & 0xff)
-        ^ table(0x5ead70, uVar8 & 0xff)
-        ^ state_word(state, 0x30);
-    uVar13 = table(0x5eb570, uVar15 >> 0x18)
-        ^ table(0x5eb170, uVar5 & 0xff)
-        ^ table(0x5eb970, uVar8 >> 0x18)
-        ^ table(0x5ebd70, (uVar17 >> 0xe & 0x3fc) / 4)
-        ^ state_word(state, 0x31);
-    uVar10 = table(0x5ef570, uVar13 & 0xff);
-    uVar11 = table(0x5ef170, uVar13 >> 0x18);
-    uVar7 = table(0x5ef970, uVar13 >> 8 & 0xff);
-    uVar13 = table(0x5efd70, (uVar13 >> 0xe & 0x3fc) / 4);
-    uVar16 = table(0x5ec570, (uVar8 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5ec170, (uVar15 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5ec970, uVar17 >> 8 & 0xff)
-        ^ table(0x5ecd70, uVar5 >> 0x18)
-        ^ state_word(state, 0x32);
-    uVar9 = table(0x5f0570, uVar16 & 0xff);
-    uVar12 = table(0x5f0170, uVar16 >> 0x18);
-    uVar14 = table(0x5f0970, uVar16 >> 8 & 0xff);
-    uVar16 = table(0x5f0d70, (uVar16 >> 0xe & 0x3fc) / 4);
-    uVar17 = table(0x5ed570, uVar17 & 0xff)
-        ^ table(0x5ed170, uVar8 >> 8 & 0xff)
-        ^ table(0x5ed970, (uVar5 >> 0xe & 0x3fc) / 4)
-        ^ table(0x5edd70, uVar15 >> 8 & 0xff)
-        ^ state_word(state, 0x33);
-    uVar5 = table(0x5f1570, uVar17 & 0xff);
-    uVar8 = table(0x5f1170, uVar17 >> 0x18);
-    uVar15 = table(0x5f1970, uVar17 >> 8 & 0xff);
-    uVar17 = table(0x5f1d70, (uVar17 >> 0xe & 0x3fc) / 4);
-    uVar1 = state_word(state, 0x35);
-    uVar2 = state_word(state, 0x36);
-    uVar3 = state_word(state, 0x37);
-    set_word(
-        out,
-        0,
-        table(0x5ee570, uVar6 >> 8 & 0xff)
-            ^ table(0x5ee170, uVar6 & 0xff)
-            ^ table(0x5ee970, (uVar6 >> 0xe & 0x3fc) / 4)
-            ^ table(0x5eed70, uVar6 >> 0x18)
-            ^ state_word(state, 0x34),
-    );
-    set_word(out, 1, uVar10 ^ uVar11 ^ uVar7 ^ uVar13 ^ uVar1);
-    set_word(out, 2, uVar9 ^ uVar12 ^ uVar14 ^ uVar16 ^ uVar2);
-    set_word(out, 3, uVar5 ^ uVar8 ^ uVar15 ^ uVar17 ^ uVar3);
+    uVar11 = t(77, uVar13 as u8)
+        ^ t(76, local_68)
+        ^ t(78, (uVar10 >> 8) as u8)
+        ^ t(79, uVar12 as u8)
+        ^ keys[30];
+    uVar9 = t(73, (uVar14 >> 8) as u8)
+        ^ t(72, (uVar12 >> 8) as u8)
+        ^ t(74, (uVar13 >> 8) as u8)
+        ^ t(75, (uVar10 >> 16) as u8)
+        ^ keys[29];
+    uVar7 = t(65, uVar10 as u8)
+        ^ t(64, (uVar13 >> 24) as u8)
+        ^ t(66, (uVar12 >> 24) as u8)
+        ^ t(67, (uVar14 >> 24) as u8)
+        ^ keys[28];
+    uVar10 = t(69, (uVar12 >> 16) as u8)
+        ^ t(68, (uVar10 >> 24) as u8)
+        ^ t(70, (uVar14 >> 16) as u8)
+        ^ t(71, (uVar13 >> 16) as u8)
+        ^ keys[31];
+    uVar14 = t(33, (uVar10 >> 8) as u8)
+        ^ t(32, (uVar7 >> 24) as u8)
+        ^ t(34, uVar9 as u8)
+        ^ t(35, uVar11 as u8)
+        ^ keys[32];
+    uVar13 = t(45, uVar7 as u8)
+        ^ t(44, (uVar11 >> 8) as u8)
+        ^ t(46, (uVar10 >> 16) as u8)
+        ^ t(47, (uVar9 >> 8) as u8)
+        ^ keys[34];
+    uVar12 = t(37, (uVar9 >> 24) as u8)
+        ^ t(36, uVar10 as u8)
+        ^ t(38, (uVar11 >> 24) as u8)
+        ^ t(39, (uVar7 >> 16) as u8)
+        ^ keys[35];
+    uVar10 = t(41, (uVar11 >> 16) as u8)
+        ^ t(40, (uVar9 >> 16) as u8)
+        ^ t(42, (uVar7 >> 8) as u8)
+        ^ t(43, (uVar10 >> 24) as u8)
+        ^ keys[33];
+    uVar7 = t(57, (uVar13 >> 24) as u8)
+        ^ t(56, (uVar10 >> 16) as u8)
+        ^ t(58, (uVar14 >> 24) as u8)
+        ^ t(59, uVar12 as u8)
+        ^ keys[37];
+    uVar9 = t(49, (uVar12 >> 16) as u8)
+        ^ t(48, (uVar14 >> 8) as u8)
+        ^ t(50, uVar10 as u8)
+        ^ t(51, (uVar13 >> 8) as u8)
+        ^ keys[38];
+    uVar11 = t(53, (uVar10 >> 24) as u8)
+        ^ t(52, (uVar12 >> 8) as u8)
+        ^ t(54, uVar13 as u8)
+        ^ t(55, uVar14 as u8)
+        ^ keys[36];
+    uVar10 = t(61, (uVar14 >> 16) as u8)
+        ^ t(60, (uVar13 >> 16) as u8)
+        ^ t(62, (uVar12 >> 24) as u8)
+        ^ t(63, (uVar10 >> 8) as u8)
+        ^ keys[39];
+    uVar17 = t(65, uVar11 as u8)
+        ^ t(64, (uVar9 >> 24) as u8)
+        ^ t(66, (uVar7 >> 24) as u8)
+        ^ t(67, (uVar10 >> 24) as u8)
+        ^ keys[40];
+    uVar8 = t(77, uVar9 as u8)
+        ^ t(76, uVar10 as u8)
+        ^ t(78, (uVar11 >> 8) as u8)
+        ^ t(79, uVar7 as u8)
+        ^ keys[43];
+    uVar5 = t(69, (uVar7 >> 16) as u8)
+        ^ t(68, (uVar11 >> 24) as u8)
+        ^ t(70, (uVar10 >> 16) as u8)
+        ^ t(71, (uVar9 >> 16) as u8)
+        ^ keys[42];
+    uVar15 = t(73, (uVar10 >> 8) as u8)
+        ^ t(72, (uVar7 >> 8) as u8)
+        ^ t(74, (uVar9 >> 8) as u8)
+        ^ t(75, (uVar11 >> 16) as u8)
+        ^ keys[41];
+    uVar6 = t(81, (uVar5 >> 8) as u8)
+        ^ t(80, (uVar17 >> 24) as u8)
+        ^ t(82, uVar15 as u8)
+        ^ t(83, uVar8 as u8)
+        ^ keys[44];
+    uVar13 = t(85, (uVar15 >> 24) as u8)
+        ^ t(84, uVar5 as u8)
+        ^ t(86, (uVar8 >> 24) as u8)
+        ^ t(87, (uVar17 >> 16) as u8)
+        ^ keys[45];
+    uVar10 = t(101, uVar13 as u8);
+    uVar11 = t(100, (uVar13 >> 24) as u8);
+    uVar7 = t(102, (uVar13 >> 8) as u8);
+    uVar13 = t(103, (uVar13 >> 16) as u8);
+    uVar16 = t(89, (uVar8 >> 16) as u8)
+        ^ t(88, (uVar15 >> 16) as u8)
+        ^ t(90, (uVar17 >> 8) as u8)
+        ^ t(91, (uVar5 >> 24) as u8)
+        ^ keys[46];
+    uVar9 = t(105, uVar16 as u8);
+    uVar12 = t(104, (uVar16 >> 24) as u8);
+    uVar14 = t(106, (uVar16 >> 8) as u8);
+    uVar16 = t(107, (uVar16 >> 16) as u8);
+    uVar17 = t(93, uVar17 as u8)
+        ^ t(92, (uVar8 >> 8) as u8)
+        ^ t(94, (uVar5 >> 16) as u8)
+        ^ t(95, (uVar15 >> 8) as u8)
+        ^ keys[47];
+    uVar5 = t(109, uVar17 as u8);
+    uVar8 = t(108, (uVar17 >> 24) as u8);
+    uVar15 = t(110, (uVar17 >> 8) as u8);
+    uVar17 = t(111, (uVar17 >> 16) as u8);
+    uVar1 = keys[49];
+    uVar2 = keys[50];
+    uVar3 = keys[51];
+    [
+        t(97, (uVar6 >> 8) as u8)
+            ^ t(96, uVar6 as u8)
+            ^ t(98, (uVar6 >> 16) as u8)
+            ^ t(99, (uVar6 >> 24) as u8)
+            ^ keys[48],
+        uVar10 ^ uVar11 ^ uVar7 ^ uVar13 ^ uVar1,
+        uVar9 ^ uVar12 ^ uVar14 ^ uVar16 ^ uVar2,
+        uVar5 ^ uVar8 ^ uVar15 ^ uVar17 ^ uVar3,
+    ]
 }
 
+#[inline(always)]
 fn state_word(state: &[u8; 744], index: usize) -> u32 {
     let o = index * 4;
     u32::from_le_bytes([state[o], state[o + 1], state[o + 2], state[o + 3]])
 }
 
+#[inline(always)]
 fn set_word(out: &mut [u8; 16], index: usize, value: u32) {
     out[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
 }

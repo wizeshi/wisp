@@ -8238,7 +8238,7 @@ class AppLocalizationsPtPt extends AppLocalizationsPt {
       'Abre a vista do episódio para ler a transcrição.';
 
   @override
-  String get lyricsSyncLabel => 'Sincronização';
+  String get lyricsSyncLabel => 'Sincronizar';
 
   @override
   String get lyricsDelayPrefix => 'Atraso:';

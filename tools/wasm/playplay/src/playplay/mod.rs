@@ -16,6 +16,49 @@ pub(crate) use cipher::Cipher;
 pub(crate) use pcode::PcodeRuntime;
 use std::fmt;
 
+/// Validate the 24-byte PlayPlay protobuf license payload (`field 1` 16 bytes, `field 2` 4 bytes).
+pub(crate) fn validate_license(response: &[u8]) -> Result<(), String> {
+    if response.len() != 24 {
+        return Err(format!(
+            "playplay license must be exactly 24 bytes, got {}",
+            response.len()
+        ));
+    }
+    let mut has_field1 = false;
+    let mut has_field2 = false;
+    let mut pos = 0usize;
+    while pos < response.len() {
+        let tag = response[pos];
+        pos += 1;
+        let field = tag >> 3;
+        let wire = tag & 7;
+        if wire != 2 {
+            return Err("invalid PlayPlay response field".into());
+        }
+        let len = *response
+            .get(pos)
+            .ok_or_else(|| "truncated PlayPlay response".to_string())? as usize;
+        pos += 1;
+        let end = pos
+            .checked_add(len)
+            .filter(|&end| end <= response.len())
+            .ok_or_else(|| "truncated PlayPlay response".to_string())?;
+        match field {
+            1 if len == 16 && !has_field1 => has_field1 = true,
+            2 if len == 4 && !has_field2 => has_field2 = true,
+            _ => return Err("invalid PlayPlay response field".into()),
+        }
+        pos = end;
+    }
+    if !has_field1 {
+        return Err("missing PlayPlay key field".into());
+    }
+    if !has_field2 {
+        return Err("missing PlayPlay token field".into());
+    }
+    Ok(())
+}
+
 /// PlayPlay protocol constants accepted by the live backend.
 #[allow(dead_code)]
 pub const PLAYPLAY_VERSION: i32 = 5;
@@ -48,10 +91,11 @@ pub struct PlayPlayEngine {
     cipher: Option<Cipher>,
 }
 
-/// Parse the operation tables in the background before a fetch needs them.
-#[allow(dead_code)]
-pub(crate) fn preload() {
-    pcode::preload();
+/// Parse the operation tables and cipher VM resources ahead of the first track fetch.
+pub(crate) fn preload() -> Result<(), String> {
+    pcode::preload()?;
+    ciphervm::preload()?;
+    Ok(())
 }
 
 #[allow(dead_code)]
@@ -66,6 +110,7 @@ impl PlayPlayEngine {
 
     /// Derive the 28-byte PlayPlay key record from the 24-byte license response.
     pub fn derive(&mut self, response: &[u8]) -> Result<[u8; 28], PlayPlayError> {
+        validate_license(response).map_err(PlayPlayError)?;
         self.runtime.derive(response).map_err(PlayPlayError)
     }
 
@@ -240,7 +285,7 @@ mod tests {
             .map(|(a, b)| a ^ b)
             .collect();
         assert_eq!(data, expected);
-        assert_eq!(c.current_block, 5);
+        assert_eq!(c.current_block, 4);
     }
 
     #[test]
@@ -249,11 +294,96 @@ mod tests {
         let counter: [u8; 16] = cipher_hex(&LIVE_KEYSTREAM[..32]).try_into().unwrap();
         let mut c = Cipher::from_state(state, counter);
         let mut scratch = [0u8; 16];
-        for step in 0..62061u64 {
+        for step in 0..=62061u64 {
             c.decrypt(step * 16, &mut scratch).unwrap();
         }
         let seeked = ciphervm::seek_cipher_state(&state, 62061).unwrap();
         assert_eq!(c.state, seeked);
         assert_eq!(c.state[13], 0x92);
+    }
+
+    #[test]
+    fn aligned_chunks_match_whole() {
+        let response = cipher_hex(REFERENCE_RESPONSE);
+        let mut engine = PlayPlayEngine::new().unwrap();
+        let key = engine.derive(&response).unwrap();
+        let original: Vec<u8> = (0..512).map(|i| ((i * 37 + 11) & 0xff) as u8).collect();
+
+        let mut whole_cipher = Cipher::from_key(&key).unwrap();
+        let mut whole = original.clone();
+        whole_cipher.decrypt(0, &mut whole).unwrap();
+
+        let mut chunk_cipher = Cipher::from_key(&key).unwrap();
+        let mut chunks = original.clone();
+        for offset in (0..chunks.len()).step_by(16) {
+            chunk_cipher
+                .decrypt(offset as u64, &mut chunks[offset..offset + 16])
+                .unwrap();
+        }
+        assert_eq!(chunks, whole);
+    }
+
+    #[test]
+    fn small_forward_skips_and_bounds_checks() {
+        let response = cipher_hex(REFERENCE_RESPONSE);
+        let mut engine = PlayPlayEngine::new().unwrap();
+        let key = engine.derive(&response).unwrap();
+        let total = 20_000usize;
+        let original: Vec<u8> = (0..total).map(|i| ((i * 19 + 5) & 0xff) as u8).collect();
+
+        let mut seq = Cipher::from_key(&key).unwrap();
+        let mut whole = original.clone();
+        seq.decrypt(0, &mut whole).unwrap();
+
+        // Forward skips by 1, 10, 100, and 1000 blocks from offset 0.
+        for delta in [1u64, 10, 100, 1000] {
+            let mut c = Cipher::from_key(&key).unwrap();
+            let start = (delta * 16) as usize;
+            let end = start + 48;
+            let mut buf = original[start..end].to_vec();
+            c.decrypt(start as u64, &mut buf).unwrap();
+            assert_eq!(buf, whole[start..end], "forward skip delta={delta}");
+        }
+
+        // Backward seek matches whole.
+        let mut c = Cipher::from_key(&key).unwrap();
+        let mut tail = original[16_000..16_064].to_vec();
+        c.decrypt(16_000, &mut tail).unwrap();
+        let mut back = original[16..80].to_vec();
+        c.decrypt(16, &mut back).unwrap();
+        assert_eq!(back, whole[16..80]);
+
+        // Forward skip crossing the 62,061 rollover boundary matches seek_cipher_state.
+        let state: [u8; 744] = cipher_hex(LIVE_STATE).try_into().unwrap();
+        let counter: [u8; 16] = cipher_hex(&LIVE_KEYSTREAM[..32]).try_into().unwrap();
+        let mut cross = Cipher::from_state(state, counter);
+        let mut tmp = [0u8; 16];
+        cross.decrypt(62_000 * 16, &mut tmp).unwrap();
+        cross.decrypt(62_065 * 16, &mut tmp).unwrap();
+        let seeked = ciphervm::seek_cipher_state(&state, 62_065).unwrap();
+        assert_eq!(cross.state, seeked);
+        assert_eq!(cross.state[13], 0x92);
+
+        // Offset beyond 32-bit block index is rejected.
+        assert!(c.decrypt((1u64 << 32) * 16, &mut tmp).is_err());
+        assert!(ciphervm::seek_cipher_state(&state, 1u64 << 32).is_err());
+    }
+
+    #[test]
+    fn validate_license_variants() {
+        let normal = cipher_hex("0a1014f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f");
+        let swapped = cipher_hex("1204b8c1648f0a1014f2da22259bec7c2bd1aa4e3d70c501");
+        assert!(validate_license(&normal).is_ok());
+        assert!(validate_license(&swapped).is_ok());
+        for bad in [
+            vec![0u8; 23],
+            vec![0u8; 24],
+            cipher_hex("0a0f14f2da22259bec7c2bd1aa4e3d70c5011204b8c1648f"),
+            cipher_hex("0a1014f2da22259bec7c2bd1aa4e3d70c5011205b8c1648ff"),
+            cipher_hex("0a1014f2da22259bec7c2bd1aa4e3d70c5010a1014f2da22259bec7c2bd1aa4e"),
+            cipher_hex("080000000000000000000000000000000000000000000000"),
+        ] {
+            assert!(validate_license(&bad).is_err(), "expected error for {bad:?}");
+        }
     }
 }

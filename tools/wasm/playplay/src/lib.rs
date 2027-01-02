@@ -79,6 +79,28 @@ pub extern "C" fn cipher_last_error_len() -> usize {
 }
 
 #[no_mangle]
+pub extern "C" fn cipher_preload() -> i32 {
+    clear_error();
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    if guard.runtime.is_none() {
+        match PcodeRuntime::new() {
+            Ok(rt) => {
+                guard.runtime = Some(rt);
+            }
+            Err(e) => {
+                set_error(e);
+                return -1;
+            }
+        }
+    }
+    if let Err(e) = playplay::preload() {
+        set_error(e);
+        return -1;
+    }
+    0
+}
+
+#[no_mangle]
 pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
     clear_error();
     if config_ptr.is_null() || config_len != 24 {
@@ -88,6 +110,10 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
         return -1;
     }
     let license = unsafe { slice::from_raw_parts(config_ptr, 24) };
+    if let Err(e) = playplay::validate_license(license) {
+        set_error(e);
+        return -1;
+    }
     let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
     let rt = match guard.runtime.as_mut() {
         Some(rt) => rt,
@@ -99,16 +125,17 @@ pub extern "C" fn cipher_init(config_ptr: *const u8, config_len: usize) -> i32 {
             }
         },
     };
-    rt.reset();
     let key = match rt.derive(license) {
-        Ok(k) => k,
+        Ok(k) => {
+            rt.reset();
+            k
+        }
         Err(e) => {
             rt.reset();
             set_error(e);
             return -3;
         }
     };
-    rt.reset();
     let cipher = match Cipher::from_key(&key) {
         Ok(c) => c,
         Err(e) => {
@@ -228,9 +255,14 @@ mod tests {
     }
 
     #[test]
-    fn abi_rejects_bad_license_length() {
+    fn abi_preload_and_rejects_bad_license() {
+        assert_eq!(cipher_preload(), 0);
         let short = [0u8; 10];
         let handle = cipher_init(short.as_ptr(), short.len());
+        assert!(handle < 0);
+        assert!(cipher_last_error_len() > 0);
+        let zeros = [0u8; 24];
+        let handle = cipher_init(zeros.as_ptr(), zeros.len());
         assert!(handle < 0);
         assert!(cipher_last_error_len() > 0);
     }

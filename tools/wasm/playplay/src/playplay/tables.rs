@@ -1,24 +1,34 @@
 //! Static whitebox tables used by the PlayPlay Ogg block transform.
 
-const fn load_tables() -> [u32; 28672] {
+pub(crate) const TABLE_COUNT: usize = 112;
+pub(crate) const TABLE_SIZE: usize = 256;
+
+pub(crate) type Tables = [[u32; TABLE_SIZE]; TABLE_COUNT];
+
+const fn load_tables() -> Tables {
     let bytes = include_bytes!("data/tables.bin");
-    let mut out = [0u32; 28672];
-    let mut i = 0;
-    while i < out.len() {
-        out[i] = u32::from_le_bytes([
-            bytes[i * 4],
-            bytes[i * 4 + 1],
-            bytes[i * 4 + 2],
-            bytes[i * 4 + 3],
-        ]);
-        i += 1;
+    let mut out = [[0u32; TABLE_SIZE]; TABLE_COUNT];
+    let mut tbl = 0;
+    while tbl < TABLE_COUNT {
+        let mut idx = 0;
+        while idx < TABLE_SIZE {
+            let p = (tbl * TABLE_SIZE + idx) * 4;
+            out[tbl][idx] = u32::from_le_bytes([
+                bytes[p],
+                bytes[p + 1],
+                bytes[p + 2],
+                bytes[p + 3],
+            ]);
+            idx += 1;
+        }
+        tbl += 1;
     }
     out
 }
 
-static TABLES: [u32; 28672] = load_tables();
+static TABLES: Tables = load_tables();
 
-#[inline]
-pub fn table(address: u32, index: u32) -> u32 {
-    TABLES[((address - 0x5d6170) >> 2) as usize + (index & 0xff) as usize]
+#[inline(always)]
+pub fn t(idx: usize, byte: u8) -> u32 {
+    TABLES[idx][byte as usize]
 }

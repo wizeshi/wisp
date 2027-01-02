@@ -93,6 +93,7 @@ class _PooledWasmCipherModule {
     this.initFn,
     this.decryptFn,
     this.freeFn,
+    this.preloadFn,
     this.segmentInitFn,
     this.segmentHeaderPtrFn,
     this.segmentHeaderLenFn,
@@ -112,6 +113,7 @@ class _PooledWasmCipherModule {
   final WasmFunction? initFn;
   final WasmFunction? decryptFn;
   final WasmFunction? freeFn;
+  final WasmFunction? preloadFn;
   final WasmFunction? segmentInitFn;
   final WasmFunction? segmentHeaderPtrFn;
   final WasmFunction? segmentHeaderLenFn;
@@ -331,6 +333,7 @@ class WasmCipherEngine {
       initFn: initFn,
       decryptFn: decryptFn,
       freeFn: freeFn,
+      preloadFn: instance.getFunction('cipher_preload'),
       segmentInitFn: segmentInitFn,
       segmentHeaderPtrFn: segmentHeaderPtrFn,
       segmentHeaderLenFn: segmentHeaderLenFn,
@@ -344,6 +347,20 @@ class WasmCipherEngine {
     );
     _modules[canonicalWasmPath] = pooled;
     return pooled;
+  }
+
+  /// Loads the pooled module at [canonicalWasmPath] and invokes its optional
+  /// `cipher_preload()` export to warm heavy decompression tables ahead of use.
+  Future<void> preloadModule(String canonicalWasmPath) async {
+    final mod = await _loadModule(canonicalWasmPath);
+    final preloadFn = mod.preloadFn;
+    if (preloadFn == null) return;
+    final status = _asInt(preloadFn([]).first);
+    if (status != 0) {
+      throw StateError(
+        mod.readLastError('WASM cipher_preload failed with status $status'),
+      );
+    }
   }
 
   /// Opens a stream handle on the pooled module at [canonicalWasmPath] using

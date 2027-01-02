@@ -1095,7 +1095,7 @@
   "lyricsUnavailableDj": "A letra não está disponível durante os comentários do DJ",
   "lyricsTranscriptInEpisode": "As transcrições estão disponíveis na vista do episódio.",
   "lyricsOpenEpisodeTranscript": "Abre a vista do episódio para ler a transcrição.",
-  "lyricsSyncLabel": "Sincronização",
+  "lyricsSyncLabel": "Sincronizar",
   "lyricsDelayPrefix": "Atraso:",
   "lyricsReplaceTtml": "Substituir letra TTML",
   "lyricsImportTtml": "Importar letra TTML",
