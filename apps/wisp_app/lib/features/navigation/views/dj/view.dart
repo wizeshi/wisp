@@ -515,6 +515,7 @@ class _DJViewState extends State<DJView> {
                               label,
                               maxLines: 1,
                               softWrap: false,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           );
                         },

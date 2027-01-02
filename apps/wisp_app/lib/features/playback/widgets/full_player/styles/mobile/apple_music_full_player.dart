@@ -2219,36 +2219,34 @@ class _AppleMobileProgressScrubberState
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: GenericSlider(
-            padding: EdgeInsets.zero,
-            value: displayedProgress,
-            secondaryTrackValue: widget.bufferedProgress,
-            trackHeight: 4,
-            thumbShape: const RoundSliderThumbShape(
-              enabledThumbRadius: 3,
-            ),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
-            activeTrackColor: Colors.grey[300],
-            secondaryActiveTrackColor: Colors.white.withValues(
-              alpha: 0.45,
-            ),
-            inactiveTrackColor: Colors.grey[400],
-            thumbColor: Colors.white,
-            overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-            onChanged: (value) {
-              setState(() => _dragProgress = value);
-            },
-            onChangeEnd: (value) {
-              setState(() => _dragProgress = null);
-              widget.onSeekCommit(
-                Duration(
-                  milliseconds: (value * widget.duration.inMilliseconds).toInt(),
-                ),
-              );
-            },
+        GenericSlider(
+          padding: EdgeInsets.zero,
+          minInteractiveHeight: 44,
+          value: displayedProgress,
+          secondaryTrackValue: widget.bufferedProgress,
+          trackHeight: 4,
+          thumbShape: const RoundSliderThumbShape(
+            enabledThumbRadius: 3,
           ),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 2),
+          activeTrackColor: Colors.grey[300],
+          secondaryActiveTrackColor: Colors.white.withValues(
+            alpha: 0.45,
+          ),
+          inactiveTrackColor: Colors.grey[400],
+          thumbColor: Colors.white,
+          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+          onChanged: (value) {
+            setState(() => _dragProgress = value);
+          },
+          onChangeEnd: (value) {
+            setState(() => _dragProgress = null);
+            widget.onSeekCommit(
+              Duration(
+                milliseconds: (value * widget.duration.inMilliseconds).toInt(),
+              ),
+            );
+          },
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 0),
@@ -2433,7 +2431,7 @@ class _AppleSingleLineLyricsGateState
                   positionMs: effectivePosition,
                   isActive: effectivePosition >= line.startTimeMs,
                   maxLines: 2,
-                  overflow: TextOverflow.clip,
+                  overflow: TextOverflow.ellipsis,
                   textAlign:
                       line.isRightSpeaker ? TextAlign.right : TextAlign.left,
                   textStyle: const TextStyle(

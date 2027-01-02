@@ -375,7 +375,7 @@ class _QualityInfoBubble extends StatelessWidget {
 
               // Source Stream Section
               Text(
-                'Source Stream ($cartridgeName)',
+                context.l10n.playerSourceStream(cartridgeName),
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 12,
@@ -607,7 +607,7 @@ class QualityInfoSheet extends StatelessWidget {
                         Icon(Icons.graphic_eq, size: 16, color: primaryColor),
                         const SizedBox(width: 8),
                         Text(
-                          'AUDIO FIDELITY',
+                          context.l10n.playerAudioFidelity,
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12,
@@ -639,7 +639,7 @@ class QualityInfoSheet extends StatelessWidget {
 
                 // Source Stream Section
                 Text(
-                  'Source Stream ($cartridgeName)',
+                  context.l10n.playerSourceStream(cartridgeName),
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 13,
@@ -677,7 +677,7 @@ class QualityInfoSheet extends StatelessWidget {
 
                 // Playback Engine Output Section
                 Text(
-                  'Playback Engine Output',
+                  context.l10n.playerPlaybackEngineOutput,
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 13,
@@ -692,7 +692,7 @@ class QualityInfoSheet extends StatelessWidget {
 
                 if (engineKbps == null && engineKHz == null)
                   Text(
-                    'Engine telemetry syncing...',
+                    context.l10n.playerEngineTelemetrySyncing,
                     style: TextStyle(
                       color: colors.textMuted,
                       fontSize: 12,

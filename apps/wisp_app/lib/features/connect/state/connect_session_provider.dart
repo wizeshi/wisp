@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
+import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/handoff_models.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/handoff/handoff_source.dart';
@@ -34,9 +35,26 @@ import 'package:wisp_audio_output_info/models/types.dart';
 // Add new codes here as needed.
 enum ConnectErrorCode { generic, securityLevelTooLow }
 
+class RemoteVolumeFeedbackEvent {
+  final String deviceName;
+  final HandoffDeviceType handoffType;
+  final HandoffRemoteDeviceKind? cartridgeDeviceKind;
+  final double volume01;
+
+  const RemoteVolumeFeedbackEvent({
+    required this.deviceName,
+    required this.handoffType,
+    this.cartridgeDeviceKind,
+    required this.volume01,
+  });
+}
+
 class ConnectSessionProvider extends ChangeNotifier
     with WidgetsBindingObserver
     implements PlaybackTransport {
+  static const MethodChannel _remoteVolumeChannel = MethodChannel(
+    'dev.wizeshi.wisp/remote_volume',
+  );
   static const String _keyLocalDeviceId = 'connect_local_device_id';
   static const String _keyPreferredModesByDevice =
       'connect_preferred_modes_by_device';
@@ -48,6 +66,7 @@ class ConnectSessionProvider extends ChangeNotifier
   static const String _cmdToggleShuffle = 'toggle_shuffle';
   static const String _cmdToggleRepeat = 'toggle_repeat';
   static const String _cmdSetPlaybackSpeed = 'set_playback_speed';
+  static const String _cmdSetVolume = 'set_volume';
   static const String _cmdPlayQueueIndex = 'play_queue_index';
   static const String _cmdRemoveFromQueue = 'remove_from_queue';
   static const String _cmdClearQueue = 'clear_queue';
@@ -257,6 +276,14 @@ class ConnectSessionProvider extends ChangeNotifier
   String? get activeHandoffCartridgeId => _activeHandoffCartridgeId;
   bool get isCartridgeHandoffActive => _activeHandoffCartridgeId != null;
 
+  String? get activeHandoffCartridgeName {
+    final cartridgeId = _activeHandoffCartridgeId;
+    if (cartridgeId == null) return null;
+    final name = _handoffManager?.getSource(cartridgeId)?.name.trim();
+    if (name == null || name.isEmpty) return null;
+    return name;
+  }
+
   final Map<String, HandoffSource> _startedHandoffCartridges = {};
   final List<StreamSubscription<dynamic>> _handoffSubs = [];
   Timer? _outboundPublishDebounce;
@@ -264,9 +291,38 @@ class ConnectSessionProvider extends ChangeNotifier
   Timer? _remoteVolumeThrottleTimer;
   double? _pendingRemoteVolume;
   double? _activeRemoteVolume;
+  double? _lastNonZeroRemoteVolume;
   double? get activeRemoteVolume => _activeRemoteVolume;
 
-  List<HandoffRemoteDevice> get cartridgeDevices {
+  ConnectDevice? findMatchingLanPeerForCartridgeDevice(
+    HandoffRemoteDevice remote,
+  ) {
+    final remoteCartridgeId = remote.cartridgeId.trim().toLowerCase();
+    final remoteNameRaw = remote.name.trim();
+    final remoteNameLower = remoteNameRaw.toLowerCase();
+    final hasWispPrefix = remoteNameLower.startsWith('wisp | ');
+    final strippedWispName =
+        hasWispPrefix ? remoteNameLower.substring(7).trim() : '';
+    final remoteDeviceType = remote.kind.toHandoffDeviceType();
+
+    for (final peer in _discoveredById.values) {
+      final advertisedId = peer.cartridgeDeviceIds[remoteCartridgeId];
+      if (advertisedId != null &&
+          advertisedId.isNotEmpty &&
+          advertisedId == remote.id) {
+        return peer;
+      }
+      if (hasWispPrefix &&
+          strippedWispName.isNotEmpty &&
+          peer.name.trim().toLowerCase() == strippedWispName &&
+          remoteDeviceType == HandoffDeviceTypeUi.fromPlatform(peer.platform)) {
+        return peer;
+      }
+    }
+    return null;
+  }
+
+  List<HandoffRemoteDevice> get allCartridgeDevices {
     final manager = _handoffManager;
     if (manager == null) return const [];
     final out = <HandoffRemoteDevice>[];
@@ -280,6 +336,19 @@ class ConnectSessionProvider extends ChangeNotifier
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return out;
+  }
+
+  List<HandoffRemoteDevice> get cartridgeDevices {
+    final all = allCartridgeDevices;
+    if (_discoveredById.isEmpty) return all;
+    return all.where((d) {
+      final isActivelyLinked =
+          isCartridgeHandoffActive &&
+          _activeHandoffCartridgeId == d.cartridgeId &&
+          _linkedDeviceId == d.id;
+      if (isActivelyLinked) return true;
+      return findMatchingLanPeerForCartridgeDevice(d) == null;
+    }).toList(growable: false);
   }
 
   Map<String, HandoffConnectionStatus> get cartridgeStatuses =>
@@ -466,6 +535,7 @@ class ConnectSessionProvider extends ChangeNotifier
     } else {
       _stopOutboundKeepaliveTimer();
     }
+    _syncLocalCartridgeDeviceIdsToTransport();
     notifyListeners();
   }
 
@@ -699,10 +769,12 @@ class ConnectSessionProvider extends ChangeNotifier
             unawaited(source.refresh());
           }
         }
+        _syncPlatformRemoteVolumeControl();
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
         _isAppForegrounded = false;
+        _syncPlatformRemoteVolumeControl();
         if (!isLinked &&
             _phase != ConnectPhase.pairing &&
             (_discoveryStarted || _discoveryStartFuture != null)) {
@@ -819,18 +891,158 @@ class ConnectSessionProvider extends ChangeNotifier
   bool get isTarget => _role == ConnectRole.target;
   String get localPlatform => Platform.operatingSystem;
 
+  final StreamController<RemoteVolumeFeedbackEvent>
+  _remoteVolumeFeedbackController =
+      StreamController<RemoteVolumeFeedbackEvent>.broadcast();
+  Stream<RemoteVolumeFeedbackEvent> get remoteVolumeFeedbackStream =>
+      _remoteVolumeFeedbackController.stream;
+  bool _remoteVolumeInterceptorEnabled = false;
+  bool _remoteVolumeChannelBound = false;
+  String? _suppressedAutoLinkCartridgeId;
+  String? _suppressedAutoLinkDeviceId;
+  bool _lastLocalIsPlaying = false;
+  final Map<String, GenericSong> _remoteHydratedTracks =
+      <String, GenericSong>{};
+  final Set<String> _remoteHydratingKeys = <String>{};
+  final Map<String, DateTime> _remoteHydrateFailedAt = <String, DateTime>{};
+  final Map<String, String> _remoteContextTitles = <String, String>{};
+  final Set<String> _remoteContextTitleFetching = <String>{};
+  DateTime? _lastRemoteHydrateAt;
+  Timer? _remoteHydrateRetryTimer;
+  HandoffRemotePlayerState? _lastMirroredRemoteState;
+
+  void _ensureRemoteVolumeChannelBound() {
+    if ((!Platform.isIOS && !Platform.isAndroid) || _remoteVolumeChannelBound) {
+      return;
+    }
+    _remoteVolumeChannelBound = true;
+    _remoteVolumeChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onHardwareVolumeDelta') {
+        final args = call.arguments;
+        final delta = args is Map ? (args['delta'] as num?)?.toDouble() : null;
+        if (delta == null || !delta.isFinite) return;
+        _adjustRemoteVolumeByDelta(delta > 0 ? 0.05 : -0.05);
+      }
+    });
+  }
+
+  bool get canControlRemoteVolume {
+    if (!isHost || !isLinked) return false;
+    if (isCartridgeHandoffActive) {
+      return activeCartridgeDevice?.supportsVolume ?? false;
+    }
+    return true;
+  }
+
+  bool get _canControlRemoteVolume => canControlRemoteVolume;
+
+  double get effectiveRemoteVolume =>
+      (_activeRemoteVolume ?? activeCartridgeDevice?.volume ?? 0.5)
+          .clamp(0.0, 1.0)
+          .toDouble();
+
+  void _emitRemoteVolumeFeedback(double volume01) {
+    if (_disposed || _remoteVolumeFeedbackController.isClosed) return;
+    final name =
+        activeOutputDeviceName ??
+        activeCartridgeDevice?.name ??
+        _linkedPeerName ??
+        'Remote Device';
+    _remoteVolumeFeedbackController.add(
+      RemoteVolumeFeedbackEvent(
+        deviceName: name,
+        handoffType: _linkedDeviceType ?? HandoffDeviceType.desktop,
+        cartridgeDeviceKind: isCartridgeHandoffActive
+            ? activeCartridgeDevice?.kind
+            : null,
+        volume01: volume01.clamp(0.0, 1.0).toDouble(),
+      ),
+    );
+  }
+
+  void adjustRemoteVolume(double delta, {bool showHud = false}) {
+    if (!canControlRemoteVolume) return;
+    setRemoteVolume(
+      (effectiveRemoteVolume + delta).clamp(0.0, 1.0).toDouble(),
+      showHud: showHud,
+    );
+  }
+
+  void _adjustRemoteVolumeByDelta(double delta) =>
+      adjustRemoteVolume(delta, showHud: true);
+
+  void toggleRemoteMute({bool showHud = false}) {
+    if (!canControlRemoteVolume) return;
+    final current = effectiveRemoteVolume;
+    if (current > 0.001) {
+      _lastNonZeroRemoteVolume = current;
+      setRemoteVolume(0.0, showHud: showHud);
+    } else {
+      final restored =
+          (_lastNonZeroRemoteVolume != null &&
+              _lastNonZeroRemoteVolume! > 0.001)
+          ? _lastNonZeroRemoteVolume!
+          : 0.5;
+      setRemoteVolume(restored, showHud: showHud);
+    }
+  }
+
+  void _syncPlatformRemoteVolumeControl() {
+    if (!isMobilePlatform) return;
+    final active = _canControlRemoteVolume;
+    final volume = (_activeRemoteVolume ?? activeCartridgeDevice?.volume ?? 0.5)
+        .clamp(0.0, 1.0)
+        .toDouble();
+
+    if (Platform.isAndroid) {
+      _audioHandler?.syncRemoteAndroidPlaybackInfo(
+        active: active,
+        volume01: volume,
+      );
+    }
+    if (Platform.isIOS || Platform.isAndroid) {
+      _ensureRemoteVolumeChannelBound();
+      final shouldEnable = active && _isAppForegrounded;
+      if (shouldEnable != _remoteVolumeInterceptorEnabled) {
+        _remoteVolumeInterceptorEnabled = shouldEnable;
+        unawaited(
+          _remoteVolumeChannel
+              .invokeMethod<bool>(shouldEnable ? 'enable' : 'disable')
+              .catchError((_) => false),
+        );
+      }
+    }
+  }
+
   void bindAudioHandler(WispAudioHandler audioHandler) {
     if (identical(_audioHandler, audioHandler)) return;
     _audioHandler?.removeListener(_onAudioHandlerChanged);
     _audioHandler = audioHandler;
     audioHandler.addListener(_onAudioHandlerChanged);
-    // _startOutputRouteMonitoring() (called from _initialize()) almost
-    // certainly ran before this binding existed, and the handler's own
-    // activeOutputDevice/outputDevices may still be resolving asynchronously
-    // at this point — reconcile now with whatever it already has, and stay
-    // subscribed via _onAudioHandlerChanged so we pick up whatever it
-    // resolves next, instead of only refreshing once here.
+    audioHandler.bindRemoteVolumeHandlers(
+      onSet: (volume01) {
+        if (!_canControlRemoteVolume) return;
+        setRemoteVolume(volume01, showHud: true);
+      },
+      onAdjust: (direction) {
+        if (!_canControlRemoteVolume) return;
+        double delta = 0.0;
+        if (direction == audio_service.AndroidVolumeDirection.raise) {
+          delta = 0.05;
+        } else if (direction == audio_service.AndroidVolumeDirection.lower) {
+          delta = -0.05;
+        }
+        if (delta == 0.0) {
+          _emitRemoteVolumeFeedback(
+            _activeRemoteVolume ?? activeCartridgeDevice?.volume ?? 0.5,
+          );
+          return;
+        }
+        _adjustRemoteVolumeByDelta(delta);
+      },
+    );
     _onAudioHandlerChanged();
+    _syncPlatformRemoteVolumeControl();
   }
 
   /// Fires on every WispAudioHandler.notifyListeners() call (playback
@@ -844,6 +1056,14 @@ class ConnectSessionProvider extends ChangeNotifier
   void _onAudioHandlerChanged() {
     final audio = _audioHandler;
     if (audio == null) return;
+    final playing = audio.isPlaying;
+    if (!isHost && playing != _lastLocalIsPlaying) {
+      _lastLocalIsPlaying = playing;
+      _suppressedAutoLinkCartridgeId = null;
+      _suppressedAutoLinkDeviceId = null;
+    } else {
+      _lastLocalIsPlaying = playing;
+    }
     if (!isHost && _startedHandoffCartridges.isNotEmpty) {
       _scheduleOutboundPublish();
     }
@@ -1169,6 +1389,8 @@ class ConnectSessionProvider extends ChangeNotifier
       }
     }
 
+    _suppressedAutoLinkCartridgeId = null;
+    _suppressedAutoLinkDeviceId = null;
     _activeHandoffCartridgeId = cartridgeId;
     _linkedDeviceId = targetDeviceId;
     _linkedPeerName = targetDevice?.name ?? targetDeviceId;
@@ -1178,6 +1400,10 @@ class ConnectSessionProvider extends ChangeNotifier
     _role = ConnectRole.host;
     _activeLinkMode = ConnectLinkMode.controlOnly;
     _activeRemoteVolume = targetDevice?.volume;
+    _lastNonZeroRemoteVolume =
+        (targetDevice?.volume != null && targetDevice!.volume! > 0.001)
+        ? targetDevice.volume
+        : null;
     _audioHandler?.setIsHandoffHost(true);
     _setPhase(ConnectPhase.linkedSyncing);
 
@@ -1191,6 +1417,7 @@ class ConnectSessionProvider extends ChangeNotifier
         position: _audioHandler?.position ?? Duration.zero,
       );
     }
+    _syncPlatformRemoteVolumeControl();
     notifyListeners();
   }
 
@@ -1244,11 +1471,12 @@ class ConnectSessionProvider extends ChangeNotifier
         break;
       case _cmdToggleRepeat:
         final current = _audioHandler?.repeatMode ?? RepeatMode.off;
-        final next = switch (current) {
-          RepeatMode.off => 'context',
-          RepeatMode.all => 'track',
-          RepeatMode.one => 'off',
+        final (next, nextLocal) = switch (current) {
+          RepeatMode.off => ('context', RepeatMode.all),
+          RepeatMode.all => ('track', RepeatMode.one),
+          RepeatMode.one => ('off', RepeatMode.off),
         };
+        _audioHandler?.setPassiveRepeatMode(nextLocal);
         action = 'set_repeat';
         mappedPayload = {'mode': next};
         break;
@@ -1303,33 +1531,108 @@ class ConnectSessionProvider extends ChangeNotifier
     }
   }
 
-  void setRemoteVolume(double volume01) {
+  void setRemoteVolume(double volume01, {bool showHud = false}) {
     final cartridgeId = _activeHandoffCartridgeId;
     final targetDeviceId = _linkedDeviceId;
-    if (cartridgeId == null || targetDeviceId == null) return;
+    final isLanHost =
+        cartridgeId == null && isHost && isLinked && targetDeviceId != null;
+    if ((cartridgeId == null || targetDeviceId == null) && !isLanHost) {
+      return;
+    }
+
     final clamped = volume01.clamp(0.0, 1.0).toDouble();
+    if (clamped > 0.001) {
+      _lastNonZeroRemoteVolume = clamped;
+    }
     _activeRemoteVolume = clamped;
     _pendingRemoteVolume = clamped;
+    _syncPlatformRemoteVolumeControl();
+    if (showHud) {
+      _emitRemoteVolumeFeedback(clamped);
+    }
     notifyListeners();
 
     _remoteVolumeThrottleTimer ??= Timer(const Duration(milliseconds: 150), () {
       _remoteVolumeThrottleTimer = null;
       final vol = _pendingRemoteVolume;
       _pendingRemoteVolume = null;
+      if (vol == null) return;
       final cid = _activeHandoffCartridgeId;
       final tid = _linkedDeviceId;
-      if (vol == null || cid == null || tid == null) return;
-      final src = _handoffManager?.getSource(cid);
-      if (src == null) return;
-      unawaited(src.setVolume(tid, vol));
+      if (cid != null && tid != null) {
+        final src = _handoffManager?.getSource(cid);
+        if (src == null) return;
+        unawaited(src.setVolume(tid, vol));
+      } else if (isHost && isLinked) {
+        unawaited(sendSetVolumeCommand(vol));
+      }
     });
   }
 
+  void _syncLocalCartridgeDeviceIdsToTransport() {
+    final manager = _handoffManager;
+    final ids = <String, String>{};
+    if (manager != null) {
+      for (final entry in manager.latestStatuses.entries) {
+        final localId = entry.value.localDeviceId?.trim();
+        if (localId != null && localId.isNotEmpty) {
+          ids[entry.key.trim().toLowerCase()] = localId;
+        }
+      }
+      for (final entry in manager.latestClusters.entries) {
+        final localId = entry.value.localDeviceId?.trim();
+        if (localId != null && localId.isNotEmpty) {
+          ids[entry.key.trim().toLowerCase()] = localId;
+        }
+      }
+    }
+    _transport.setLocalCartridgeDeviceIds(ids);
+  }
+
   void _onCartridgeStatus(HandoffConnectionStatus status) {
+    _syncLocalCartridgeDeviceIdsToTransport();
     notifyListeners();
   }
 
+  @visibleForTesting
+  void handleCartridgeClusterForTesting(HandoffClusterSnapshot cluster) {
+    _onCartridgeCluster(cluster);
+  }
+
+  void _attachCartridgeRemoteSession(
+    HandoffClusterSnapshot cluster,
+    HandoffRemoteDevice activeDevice,
+  ) {
+    _manualAudioOutputDevice = null;
+    _clearError();
+    _activeHandoffCartridgeId = cluster.cartridgeId;
+    _linkedDeviceId = activeDevice.id;
+    _linkedPeerName = activeDevice.name;
+    _linkedDeviceType = activeDevice.kind.toHandoffDeviceType();
+    _activeConnectionKind = ConnectionKind.handoff;
+    _role = ConnectRole.host;
+    _activeLinkMode = ConnectLinkMode.controlOnly;
+    _activeRemoteVolume = activeDevice.volume;
+    _lastNonZeroRemoteVolume =
+        (activeDevice.volume != null && activeDevice.volume! > 0.001)
+        ? activeDevice.volume
+        : null;
+    _audioHandler?.setIsHandoffHost(true);
+    _setPhase(ConnectPhase.linkedSyncing);
+
+    unawaited(_pauseLocalPlaybackAsHost());
+
+    if (cluster.remotePlayer != null) {
+      _mirrorRemotePlayerState(cluster.remotePlayer!);
+    }
+    _syncPlatformRemoteVolumeControl();
+    logger.i(
+      '[Handoff] Auto-linked to active remote device "${activeDevice.name}" on "${cluster.cartridgeId}".',
+    );
+  }
+
   void _onCartridgeCluster(HandoffClusterSnapshot cluster) {
+    _syncLocalCartridgeDeviceIdsToTransport();
     if (isCartridgeHandoffActive &&
         _activeHandoffCartridgeId == cluster.cartridgeId) {
       final activeId = cluster.activeDeviceId;
@@ -1346,32 +1649,530 @@ class ConnectSessionProvider extends ChangeNotifier
       }
 
       final active = cluster.activeDevice;
-      if (active != null) {
-        _linkedPeerName = active.name;
-        _linkedDeviceType = active.kind.toHandoffDeviceType();
-        if (active.volume != null && _pendingRemoteVolume == null) {
-          _activeRemoteVolume = active.volume;
-        }
+      if (activeId == null || activeId.isEmpty || active == null) {
+        logger.i(
+          '[Handoff] Remote active device disappeared for "${cluster.cartridgeId}"; detaching locally.',
+        );
+        unlink(localResumed: true, notifyPeer: false, resumePlaying: false);
+        return;
+      }
+      _linkedPeerName = active.name;
+      _linkedDeviceType = active.kind.toHandoffDeviceType();
+      if (active.volume != null && _pendingRemoteVolume == null) {
+        _activeRemoteVolume = active.volume;
       }
       if (cluster.remotePlayer != null) {
         _mirrorRemotePlayerState(cluster.remotePlayer!);
+      }
+      _syncPlatformRemoteVolumeControl();
+    } else if (!isLinked) {
+      final activeId = cluster.activeDeviceId;
+      final localId = cluster.localDeviceId;
+      if (_suppressedAutoLinkCartridgeId == cluster.cartridgeId &&
+          _suppressedAutoLinkDeviceId != activeId) {
+        _suppressedAutoLinkCartridgeId = null;
+        _suppressedAutoLinkDeviceId = null;
+      }
+
+      final active = cluster.activeDevice;
+      final rp = cluster.remotePlayer;
+      final localBusy =
+          (_audioHandler?.isPlaying ?? false) ||
+          (_audioHandler?.isLoading ?? false);
+      final isSuppressed =
+          _suppressedAutoLinkCartridgeId == cluster.cartridgeId &&
+          _suppressedAutoLinkDeviceId == activeId;
+      final reachableViaLan =
+          active != null && findMatchingLanPeerForCartridgeDevice(active) != null;
+
+      if (activeId != null &&
+          activeId.isNotEmpty &&
+          activeId != localId &&
+          active != null &&
+          !active.isLocal &&
+          active.canControl &&
+          rp != null &&
+          rp.isPlaying &&
+          !rp.isPaused &&
+          !localBusy &&
+          !isSuppressed &&
+          !reachableViaLan) {
+        _attachCartridgeRemoteSession(cluster, active);
       }
     }
     notifyListeners();
   }
 
-  void _mirrorRemotePlayerState(HandoffRemotePlayerState state) {
-    final audio = _audioHandler;
-    if (audio != null) {
-      final queueSongs = <GenericSong>[];
-      if (state.track != null) {
-        queueSongs.add(state.track!.toFallbackSong());
+  String _remoteTrackCacheKey(HandoffRemoteTrack t) {
+    final rawUri = (t.uri ?? '').trim();
+    if (rawUri.isNotEmpty) return rawUri.toLowerCase();
+    final source = t.source.trim().toLowerCase();
+    return '$source:track:${t.id.trim()}';
+  }
+
+  bool _needsMetadataHydration(HandoffRemoteTrack t) {
+    final id = t.id.trim();
+    if (id.isEmpty) return false;
+    final title = t.title.trim();
+    if (title.isEmpty || title == id) return true;
+    if (t.artists.isEmpty) return true;
+    if (t.thumbnailUrl == null || t.thumbnailUrl!.trim().isEmpty) return true;
+    return false;
+  }
+
+  void _scheduleRemoteTrackHydration(List<HandoffRemoteTrack> items) {
+    if (_disposed || _metadataManager == null || items.isEmpty) return;
+    final now = DateTime.now();
+    final pending = <HandoffRemoteTrack>[];
+    final seen = <String>{};
+    for (final item in items) {
+      final key = _remoteTrackCacheKey(item);
+      if (!seen.add(key)) continue;
+      if (_remoteHydratedTracks.containsKey(key)) continue;
+      if (_remoteHydratingKeys.contains(key)) continue;
+      final failedAt = _remoteHydrateFailedAt[key];
+      if (failedAt != null && now.difference(failedAt).inSeconds < 15) {
+        continue;
       }
-      for (final q in state.queue) {
-        if (q.id != state.track?.id || queueSongs.isEmpty) {
-          queueSongs.add(q.toFallbackSong());
+      pending.add(item);
+    }
+    if (pending.isEmpty) return;
+
+    final lastAt = _lastRemoteHydrateAt;
+    if (lastAt != null) {
+      final elapsed = now.difference(lastAt);
+      const minInterval = Duration(milliseconds: 800);
+      if (elapsed < minInterval) {
+        _remoteHydrateRetryTimer?.cancel();
+        _remoteHydrateRetryTimer = Timer(minInterval - elapsed, () {
+          if (_disposed || !isCartridgeHandoffActive) return;
+          final state = _lastMirroredRemoteState;
+          if (state != null) {
+            _mirrorRemotePlayerState(state);
+          }
+        });
+        return;
+      }
+    }
+
+    _lastRemoteHydrateAt = now;
+    final batchKeys = <String>[];
+    for (final item in pending) {
+      final key = _remoteTrackCacheKey(item);
+      _remoteHydratingKeys.add(key);
+      batchKeys.add(key);
+    }
+    unawaited(_hydrateRemoteTracks(pending, batchKeys));
+  }
+
+  bool _isPlayableRemoteTrack(HandoffRemoteTrack t) {
+    final uri = (t.uri ?? '').trim().toLowerCase();
+    if (uri.isEmpty) return t.id.trim().isNotEmpty;
+    if (uri == 'spotify:delimiter' ||
+        uri.startsWith('spotify:ad:') ||
+        uri.startsWith('spotify:local:') ||
+        uri.startsWith('spotify:meta:')) {
+      return false;
+    }
+    return t.id.trim().isNotEmpty;
+  }
+
+  Future<void> _hydrateRemoteTracks(
+    List<HandoffRemoteTrack> pending,
+    List<String> batchKeys,
+  ) async {
+    final metadata = _metadataManager;
+    try {
+      if (metadata == null) return;
+      final tracksBySource = <String, List<HandoffRemoteTrack>>{};
+      final episodes = <HandoffRemoteTrack>[];
+      for (final item in pending) {
+        final uri = (item.uri ?? '').toLowerCase();
+        if (uri.contains(':episode:')) {
+          episodes.add(item);
+        } else {
+          final src = item.source.trim().toLowerCase();
+          tracksBySource.putIfAbsent(src, () => <HandoffRemoteTrack>[]).add(item);
         }
       }
+
+      void emitProgressiveUpdate() {
+        if (isCartridgeHandoffActive &&
+            !_disposed &&
+            _lastMirroredRemoteState != null) {
+          _mirrorRemotePlayerState(_lastMirroredRemoteState!);
+        }
+      }
+
+      const chunkSize = 6;
+      for (final entry in tracksBySource.entries) {
+        final source = entry.key.isEmpty ? null : entry.key;
+        final allItems = entry.value;
+        for (var i = 0; i < allItems.length; i += chunkSize) {
+          if (_disposed || !isCartridgeHandoffActive) return;
+          final end = (i + chunkSize) > allItems.length
+              ? allItems.length
+              : (i + chunkSize);
+          final chunk = allItems.sublist(i, end);
+          final ids = chunk.map((e) => e.id).toList(growable: false);
+          final resolvedById = <String, GenericSong>{};
+          try {
+            final songs = await metadata
+                .getTracks(ids, source: source)
+                .timeout(const Duration(seconds: 10));
+            for (final song in songs) {
+              final cleanId = song.id.contains(':')
+                  ? song.id.split(':').last
+                  : song.id;
+              resolvedById[cleanId] = song;
+            }
+          } catch (e) {
+            logger.d('[Handoff] Chunk getTracks hydration fallback: $e');
+          }
+
+          final missingItems = chunk
+              .where((item) => !resolvedById.containsKey(item.id))
+              .toList(growable: false);
+          for (var j = 0; j < missingItems.length; j += 3) {
+            final subEnd = (j + 3) > missingItems.length
+                ? missingItems.length
+                : (j + 3);
+            final sub = missingItems.sublist(j, subEnd);
+            await Future.wait(
+              sub.map((item) async {
+                try {
+                  final song = await metadata
+                      .getTrackInfo(item.id, source: source)
+                      .timeout(const Duration(seconds: 6));
+                  resolvedById[item.id] = song;
+                } catch (_) {}
+              }),
+            );
+          }
+
+          var chunkResolvedAny = false;
+          for (final item in chunk) {
+            final key = _remoteTrackCacheKey(item);
+            var resolved = resolvedById[item.id];
+            if (resolved != null && resolved.thumbnailUrl.trim().isEmpty) {
+              var fallbackCover =
+                  (resolved.album?.thumbnailUrl.trim().isNotEmpty == true)
+                      ? resolved.album!.thumbnailUrl.trim()
+                      : (item.thumbnailUrl?.trim() ?? '');
+              if (fallbackCover.isEmpty) {
+                try {
+                  final refreshed = await metadata
+                      .getTrackInfo(
+                        item.id,
+                        source: source,
+                        policy: MetadataFetchPolicy.refreshAlways,
+                      )
+                      .timeout(const Duration(seconds: 6));
+                  if (refreshed.thumbnailUrl.trim().isNotEmpty) {
+                    resolved = refreshed;
+                    fallbackCover = refreshed.thumbnailUrl.trim();
+                  } else if (refreshed.album?.thumbnailUrl.trim().isNotEmpty ==
+                      true) {
+                    fallbackCover = refreshed.album!.thumbnailUrl.trim();
+                  }
+                } catch (_) {}
+              }
+              if (resolved != null &&
+                  fallbackCover.isNotEmpty &&
+                  resolved.thumbnailUrl.trim().isEmpty) {
+                resolved = GenericSong(
+                  id: resolved.id,
+                  source: resolved.source,
+                  title: resolved.title,
+                  artists: resolved.artists,
+                  thumbnailUrl: fallbackCover,
+                  explicit: resolved.explicit,
+                  album: resolved.album,
+                  durationSecs: resolved.durationSecs,
+                  languages: resolved.languages,
+                );
+              }
+            }
+            if (resolved != null) {
+              _remoteHydratedTracks[key] = resolved;
+              _remoteHydrateFailedAt.remove(key);
+              chunkResolvedAny = true;
+            } else {
+              _remoteHydrateFailedAt[key] = DateTime.now();
+            }
+          }
+          if (chunkResolvedAny) {
+            emitProgressiveUpdate();
+          }
+        }
+      }
+
+      var episodeResolvedAny = false;
+      for (final ep in episodes) {
+        if (_disposed || !isCartridgeHandoffActive) return;
+        final key = _remoteTrackCacheKey(ep);
+        final source = ep.source.trim().isEmpty
+            ? null
+            : ep.source.trim().toLowerCase();
+        try {
+          final resolved = await metadata
+              .getEpisodeInfo(ep.id, source: source)
+              .timeout(const Duration(seconds: 6));
+          _remoteHydratedTracks[key] = resolved.toSong();
+          _remoteHydrateFailedAt.remove(key);
+          episodeResolvedAny = true;
+        } catch (_) {
+          _remoteHydrateFailedAt[key] = DateTime.now();
+        }
+      }
+      if (episodeResolvedAny) {
+        emitProgressiveUpdate();
+      }
+    } finally {
+      for (final key in batchKeys) {
+        _remoteHydratingKeys.remove(key);
+      }
+    }
+  }
+
+  PlaybackContext? _buildPlaybackContextFromRemote(
+    HandoffRemotePlayerState state,
+  ) {
+    final rawUri = (state.contextUri ?? '').trim();
+    if (rawUri.isEmpty) return null;
+    final lower = rawUri.toLowerCase();
+    final fallbackSource = (_activeHandoffCartridgeId ??
+            state.track?.source ??
+            'spotify')
+        .toLowerCase();
+
+    PlaybackContextType? type;
+    String? id;
+    String source = fallbackSource;
+
+    final parts = rawUri.split(':');
+    if (parts.length >= 3) {
+      source = parts[0].toLowerCase();
+    }
+    if (lower.endsWith(':collection') && lower.contains(':user:')) {
+      type = PlaybackContextType.playlist;
+      id = likedSongsPlaylistId;
+    } else if (parts.length >= 3) {
+      switch (parts[1].toLowerCase()) {
+        case 'playlist':
+          type = PlaybackContextType.playlist;
+          id = parts.last;
+        case 'album':
+          type = PlaybackContextType.album;
+          id = parts.last;
+        case 'artist':
+          type = PlaybackContextType.artist;
+          id = parts.last;
+        case 'show':
+          type = PlaybackContextType.show;
+          id = parts.last;
+      }
+    }
+    if (type == null || id == null || id.isEmpty) return null;
+
+    final inlineTitle = (state.contextTitle ?? '').trim();
+    final cachedTitle = _remoteContextTitles[rawUri] ?? '';
+    final name = inlineTitle.isNotEmpty
+        ? inlineTitle
+        : (cachedTitle.isNotEmpty
+              ? cachedTitle
+              : (id == likedSongsPlaylistId ? likedSongsTitle : ''));
+    if (inlineTitle.isNotEmpty) {
+      _remoteContextTitles[rawUri] = inlineTitle;
+    }
+    final ctx = PlaybackContext(type: type, id: id, name: name, source: source);
+    if (name.isEmpty) {
+      unawaited(_hydrateRemoteContextTitle(ctx, rawUri));
+    }
+    return ctx;
+  }
+
+  Future<void> _hydrateRemoteContextTitle(
+    PlaybackContext ctx,
+    String rawUri,
+  ) async {
+    final metadata = _metadataManager;
+    if (_disposed ||
+        metadata == null ||
+        _remoteContextTitleFetching.contains(rawUri)) {
+      return;
+    }
+    _remoteContextTitleFetching.add(rawUri);
+    try {
+      String? resolvedName;
+      switch (ctx.type) {
+        case PlaybackContextType.playlist:
+          if (isLikedSongsPlaylistId(ctx.id)) {
+            resolvedName = likedSongsTitle;
+          } else {
+            final pl = await metadata
+                .getPlaylistInfo(ctx.id, source: ctx.source, limit: 1)
+                .timeout(const Duration(seconds: 6));
+            resolvedName = pl.title.trim();
+          }
+        case PlaybackContextType.album:
+          final alb = await metadata
+              .getAlbumInfo(ctx.id, source: ctx.source)
+              .timeout(const Duration(seconds: 6));
+          resolvedName = alb.title.trim();
+        case PlaybackContextType.artist:
+          final art = await metadata
+              .getArtistInfo(ctx.id, source: ctx.source)
+              .timeout(const Duration(seconds: 6));
+          resolvedName = art.name.trim();
+        case PlaybackContextType.show:
+          final showPage = await metadata
+              .getShowInfo(ctx.id, source: ctx.source, limit: 1)
+              .timeout(const Duration(seconds: 6));
+          resolvedName = showPage.show.title.trim();
+        default:
+          break;
+      }
+      if (resolvedName != null && resolvedName.isNotEmpty) {
+        _remoteContextTitles[rawUri] = resolvedName;
+        if (isCartridgeHandoffActive &&
+            !_disposed &&
+            _lastMirroredRemoteState != null) {
+          _mirrorRemotePlayerState(_lastMirroredRemoteState!);
+        }
+      }
+    } catch (e) {
+      logger.d('[Handoff] Failed to resolve remote context title for $rawUri: $e');
+    } finally {
+      _remoteContextTitleFetching.remove(rawUri);
+    }
+  }
+
+  Future<void> _expandLocalQueueFromContext(
+    PlaybackContext ctx,
+    GenericSong anchorTrack,
+  ) async {
+    final metadata = _metadataManager;
+    final audio = _audioHandler;
+    if (_disposed || metadata == null || audio == null) return;
+    if (ctx.id.isEmpty) return;
+
+    GenericSong playlistItemToSong(PlaylistItem item) => GenericSong(
+      id: item.id,
+      source: item.source,
+      title: item.title,
+      artists: item.artists,
+      thumbnailUrl: item.thumbnailUrl,
+      explicit: item.explicit,
+      album: item.album,
+      durationSecs: item.durationSecs,
+    );
+
+    try {
+      final songs = <GenericSong>[];
+      switch (ctx.type) {
+        case PlaybackContextType.playlist:
+          if (isLikedSongsPlaylistId(ctx.id)) {
+            final items = await metadata
+                .getUserSavedTracks(limit: 200, source: ctx.source)
+                .timeout(const Duration(seconds: 10));
+            for (final item in items) {
+              songs.add(playlistItemToSong(item));
+            }
+          } else {
+            final firstPage = await metadata
+                .getPlaylistInfo(ctx.id, source: ctx.source, limit: 100, offset: 0)
+                .timeout(const Duration(seconds: 10));
+            for (final item in firstPage.songs ?? const <PlaylistItem>[]) {
+              songs.add(playlistItemToSong(item));
+            }
+            if (firstPage.hasMore == true && songs.length < 200) {
+              final nextPage = await metadata
+                  .getPlaylistInfo(
+                    ctx.id,
+                    source: ctx.source,
+                    limit: 100,
+                    offset: songs.length,
+                  )
+                  .timeout(const Duration(seconds: 10));
+              for (final item in nextPage.songs ?? const <PlaylistItem>[]) {
+                songs.add(playlistItemToSong(item));
+              }
+            }
+          }
+        case PlaybackContextType.album:
+          final album = await metadata
+              .getAlbumInfo(ctx.id, source: ctx.source)
+              .timeout(const Duration(seconds: 10));
+          songs.addAll(album.songs ?? const <GenericSong>[]);
+        case PlaybackContextType.artist:
+          final artist = await metadata
+              .getArtistInfo(ctx.id, source: ctx.source)
+              .timeout(const Duration(seconds: 10));
+          songs.addAll(artist.topSongs);
+        case PlaybackContextType.show:
+          final showPage = await metadata
+              .getShowInfo(ctx.id, source: ctx.source, limit: 100)
+              .timeout(const Duration(seconds: 10));
+          for (final ep in showPage.episodes) {
+            songs.add(ep.toSong());
+          }
+        default:
+          break;
+      }
+      if (songs.isNotEmpty) {
+        audio.appendRemainingContextTracks(
+          songs,
+          anchorTrackId: anchorTrack.id,
+          expectedContext: ctx,
+        );
+      }
+    } catch (e) {
+      logger.d('[Handoff] Failed to expand local queue from context ${ctx.id}: $e');
+    }
+  }
+
+  void _mirrorRemotePlayerState(HandoffRemotePlayerState state) {
+    _lastMirroredRemoteState = state;
+    final audio = _audioHandler;
+    final nearKeys = <String>{};
+    final toHydrate = <HandoffRemoteTrack>[];
+
+    GenericSong resolveSongFor(HandoffRemoteTrack t) {
+      final key = _remoteTrackCacheKey(t);
+      nearKeys.add(key);
+      final cached = _remoteHydratedTracks[key];
+      if (cached != null) return cached;
+      if (_needsMetadataHydration(t)) {
+        toHydrate.add(t);
+        return t.toFallbackSong();
+      }
+      final inline = t.toFallbackSong();
+      _remoteHydratedTracks[key] = inline;
+      return inline;
+    }
+
+    final queueSongs = <GenericSong>[];
+    final current = state.track;
+    if (current != null && _isPlayableRemoteTrack(current)) {
+      queueSongs.add(resolveSongFor(current));
+    }
+    var added = 0;
+    for (final q in state.queue) {
+      if (added >= 24) break;
+      if (!_isPlayableRemoteTrack(q)) continue;
+      if (q.id != current?.id || queueSongs.isEmpty) {
+        queueSongs.add(resolveSongFor(q));
+        added++;
+      }
+    }
+
+    _remoteHydratedTracks.removeWhere((k, _) => !nearKeys.contains(k));
+    if (toHydrate.isNotEmpty) {
+      _scheduleRemoteTrackHydration(toHydrate);
+    }
+
+    if (audio != null) {
       final repeatStr = switch (state.repeatMode) {
         'track' => RepeatMode.one.toJson(),
         'context' => RepeatMode.all.toJson(),
@@ -1387,6 +2188,7 @@ class ConnectSessionProvider extends ChangeNotifier
         isPlaying: state.isPlaying && !state.isPaused,
         shuffleEnabled: state.shuffle,
         repeatMode: repeatStr,
+        playbackContext: _buildPlaybackContextFromRemote(state),
         volume: state.volume ?? _activeRemoteVolume,
         resolvedYoutubeIds: const {},
       );
@@ -1956,6 +2758,15 @@ class ConnectSessionProvider extends ChangeNotifier
     );
   }
 
+  @override
+  Future<void> sendSetVolumeCommand(double volume01) {
+    final clamped = volume01.clamp(0.0, 1.0).toDouble();
+    return _sendLinkedCommand(
+      _cmdSetVolume,
+      payload: {'volume': clamped},
+    );
+  }
+
   Future<void> requestSetPlaybackSpeed(double speed) async {
     final clamped = speed.clamp(0.5, 2.0).toDouble();
     final coordinator = _playbackCoordinator;
@@ -2199,6 +3010,7 @@ class ConnectSessionProvider extends ChangeNotifier
   }
 
   void startDiscovery() {
+    _syncLocalCartridgeDeviceIdsToTransport();
     unawaited(_startDiscoveryInternal());
   }
 
@@ -2514,11 +3326,38 @@ class ConnectSessionProvider extends ChangeNotifier
     final peerAddress = _linkedPeerAddress ?? _pairingTargetAddress;
     final peerDeviceId = _linkedDeviceId;
     final activeCartridgeId = _activeHandoffCartridgeId;
+    final lastContext = _audioHandler?.playbackContext;
+    final lastTrack = _audioHandler?.currentTrack;
     _activeHandoffCartridgeId = null;
     _activeRemoteVolume = null;
+    _lastNonZeroRemoteVolume = null;
     _pendingRemoteVolume = null;
     _remoteVolumeThrottleTimer?.cancel();
     _remoteVolumeThrottleTimer = null;
+    if (activeCartridgeId != null &&
+        peerDeviceId != null &&
+        (notifyPeer || !localResumed)) {
+      _suppressedAutoLinkCartridgeId = activeCartridgeId;
+      _suppressedAutoLinkDeviceId = peerDeviceId;
+    }
+    _remoteHydratedTracks.clear();
+    _remoteHydratingKeys.clear();
+    _remoteHydrateFailedAt.clear();
+    _remoteContextTitles.clear();
+    _remoteContextTitleFetching.clear();
+    _remoteHydrateRetryTimer?.cancel();
+    _remoteHydrateRetryTimer = null;
+    _lastMirroredRemoteState = null;
+    _audioHandler?.syncRemoteAndroidPlaybackInfo(active: false);
+    if ((Platform.isIOS || Platform.isAndroid) &&
+        _remoteVolumeInterceptorEnabled) {
+      _remoteVolumeInterceptorEnabled = false;
+      unawaited(
+        _remoteVolumeChannel
+            .invokeMethod<bool>('disable')
+            .catchError((_) => false),
+      );
+    }
 
     if (activeCartridgeId != null) {
       if (notifyPeer && localResumed) {
@@ -2571,6 +3410,12 @@ class ConnectSessionProvider extends ChangeNotifier
       // A physical output device may already be attached; re-detect it now
       // that the handoff link is no longer claiming the "active" slot.
       unawaited(_refreshOutputDevicesInternal());
+    }
+    if (activeCartridgeId != null &&
+        localResumed &&
+        lastContext != null &&
+        lastTrack != null) {
+      unawaited(_expandLocalQueueFromContext(lastContext, lastTrack));
     }
     _lastAppliedSequence = -1;
     _lastAckedSequence = -1;
@@ -3334,10 +4179,14 @@ class ConnectSessionProvider extends ChangeNotifier
           .clamp(0.5, 2.0)
           .toDouble();
     }
+    if (sync.snapshot.volume != null && _pendingRemoteVolume == null) {
+      _activeRemoteVolume = sync.snapshot.volume!.clamp(0.0, 1.0).toDouble();
+    }
     markLinkedPlaying(
       isPlaying: sync.snapshot.isPlaying,
       position: Duration(milliseconds: sync.snapshot.positionMs),
     );
+    _syncPlatformRemoteVolumeControl();
     unawaited(_pauseLocalPlaybackAsHost());
   }
 
@@ -3405,6 +4254,11 @@ class ConnectSessionProvider extends ChangeNotifier
       resolvedYoutubeIds: base.resolvedYoutubeIds,
     );
     audio.applyPassiveConnectSnapshot(merged);
+    if (delta.volume != null && _pendingRemoteVolume == null) {
+      _activeRemoteVolume = delta.volume!.clamp(0.0, 1.0).toDouble();
+      _syncPlatformRemoteVolumeControl();
+      notifyListeners();
+    }
   }
 
   void _ensureTargetPulseTimer() {
@@ -3862,6 +4716,7 @@ class ConnectSessionProvider extends ChangeNotifier
   void dispose() {
     _disposed = true;
     _linkedPositionNotifier.dispose();
+    _remoteVolumeFeedbackController.close();
     unawaited(shutdown());
     super.dispose();
   }
@@ -3878,6 +4733,11 @@ class ConnectSessionProvider extends ChangeNotifier
     _outboundPublishDebounce?.cancel();
     _outboundKeepaliveTimer?.cancel();
     _remoteVolumeThrottleTimer?.cancel();
+    _remoteHydrateRetryTimer?.cancel();
+    _remoteHydratedTracks.clear();
+    _remoteHydratingKeys.clear();
+    _remoteHydrateFailedAt.clear();
+    _lastMirroredRemoteState = null;
     await _stopAllHandoffCartridges(detachActive: false);
     _detachHandoffManager();
     _pruneTimer?.cancel();

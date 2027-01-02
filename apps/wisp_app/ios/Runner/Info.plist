@@ -70,7 +70,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>wisp uses the local network to discover and connect with your other devices via wisp Connect.</string>
+	<string>wisp uses the local network to discover and connect with your other devices via wisp Handoff.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>wisp accesses your photo library so you can choose custom cover artwork for playlists and folders.</string>
 	<key>UIBackgroundModes</key>

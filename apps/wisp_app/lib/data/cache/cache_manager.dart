@@ -111,6 +111,7 @@ class AudioCacheManager extends ChangeNotifier {
   final Map<String, DateTime> _retryAfter = {};
   final Map<String, _PendingDownload> _pendingDownloads = {};
   bool _initialized = false;
+  Future<void>? _initFuture;
 
   // Connectivity
   StreamSubscription<bool>? _connectivitySubscription;
@@ -195,7 +196,23 @@ class AudioCacheManager extends ChangeNotifier {
   /// Initialize the cache manager and storage service
   Future<void> initialize() async {
     if (_initialized) return;
+    if (_initFuture != null) {
+      await _initFuture;
+      return;
+    }
 
+    final future = _initializeInternal();
+    _initFuture = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    }
+  }
+
+  Future<void> _initializeInternal() async {
     try {
       await _storage.initialize();
       await _loadSettings();

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
+import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
@@ -45,6 +46,25 @@ Future<void> openLyricsShareDialog(
   }
 
   final effectiveAttribution = lyrics.attribution ?? cleaned.attribution;
+  final useFullScreenModal =
+      isMobilePlatform || MediaQuery.sizeOf(context).width < 760;
+
+  if (useFullScreenModal) {
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => LyricsShareDialog(
+          track: track,
+          lines: cleaned.lines,
+          attribution: effectiveAttribution,
+          initialLineIndex: initialLineIndex,
+          fullScreenMobile: true,
+        ),
+      ),
+    );
+    return;
+  }
+
   await showDialog<void>(
     context: context,
     builder: (_) => LyricsShareDialog(
@@ -142,6 +162,7 @@ class LyricsShareDialog extends StatefulWidget {
   final List<LyricsLine> lines;
   final String? attribution;
   final int? initialLineIndex;
+  final bool fullScreenMobile;
 
   const LyricsShareDialog({
     super.key,
@@ -149,6 +170,7 @@ class LyricsShareDialog extends StatefulWidget {
     required this.lines,
     this.attribution,
     this.initialLineIndex,
+    this.fullScreenMobile = false,
   });
 
   @override
@@ -286,7 +308,11 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final screen = MediaQuery.sizeOf(context);
-    final isWide = screen.width >= 760;
+    final isWide = !widget.fullScreenMobile && screen.width >= 760;
+
+    if (widget.fullScreenMobile) {
+      return _buildMobileFullScreen(context);
+    }
 
     return Dialog(
       backgroundColor: colors.surfaceElevated,
@@ -320,7 +346,10 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
                           ),
                         ),
                         Text(
-                          'Select up to $_maxSelectedLines contiguous lines (${_endIndex - _startIndex + 1} selected)',
+                          context.l10n.lyricsShareSelectionHint(
+                            _maxSelectedLines,
+                            _endIndex - _startIndex + 1,
+                          ),
                           style: TextStyle(
                             fontSize: 12,
                             color: colors.textSecondary,
@@ -389,8 +418,250 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
     );
   }
 
-  Widget _buildLinePicker(BuildContext context, {required bool isWide}) {
+  Widget _buildMobileFullScreen(BuildContext context) {
     final colors = context.colors;
+    final selectedCount = _endIndex - _startIndex + 1;
+    final isPreviewStep = _mobileStep == 1;
+
+    return Scaffold(
+      backgroundColor: colors.surfaceElevated,
+      appBar: AppBar(
+        backgroundColor: colors.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        leading: isPreviewStep
+            ? IconButton(
+                tooltip: context.l10n.commonBack,
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: () => setState(() => _mobileStep = 0),
+              )
+            : IconButton(
+                tooltip: context.l10n.commonClose,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              context.l10n.lyricsShareTitle,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+            ),
+            Text(
+              context.l10n.lyricsShareSelectionHint(
+                _maxSelectedLines,
+                selectedCount,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (isPreviewStep)
+            IconButton(
+              tooltip: context.l10n.commonClose,
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Divider(height: 1, color: colors.borderSubtle),
+            Expanded(
+              child: isPreviewStep
+                  ? _buildMobilePreviewPane(context)
+                  : _buildLinePicker(context, isWide: false, edgeToEdge: true),
+            ),
+            Divider(height: 1, color: colors.borderSubtle),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: isPreviewStep
+                  ? _buildMobilePreviewActions(context)
+                  : SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: FilledButton.icon(
+                        onPressed: () => setState(() => _mobileStep = 1),
+                        icon: const Icon(Icons.preview_rounded, size: 19),
+                        label: Text(context.l10n.lyricsSharePreviewCard),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobilePreviewPane(BuildContext context) {
+    final colors = context.colors;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: RepaintBoundary(
+                  key: _cardBoundaryKey,
+                  child: LyricsShareCard(
+                    track: widget.track,
+                    selectedLines: _selectedLines,
+                    attribution: widget.attribution,
+                    backgroundStyle: _bgStyle,
+                    aspect: _aspect,
+                    includeBackgroundVocals: _includeBgVocals,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final bg in LyricsShareBackgroundStyle.values) ...[
+                  ChoiceChip(
+                    label: Text(
+                      bg == LyricsShareBackgroundStyle.blurredCover
+                          ? context.l10n.lyricsShareStyleBlurred
+                          : context.l10n.lyricsShareStyleGradient,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    selected: _bgStyle == bg,
+                    onSelected: (_) => setState(() => _bgStyle = bg),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                FilterChip(
+                  label: Text(
+                    context.l10n.lyricsShareBackingVocals,
+                    style: TextStyle(fontSize: 12, color: colors.textPrimary),
+                  ),
+                  selected: _includeBgVocals,
+                  onSelected: (v) => setState(() => _includeBgVocals = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final aspect in LyricsShareAspect.values) ...[
+                  ChoiceChip(
+                    label: Text(
+                      aspect == LyricsShareAspect.auto
+                          ? context.l10n.settingsLocaleRegionAutoShort
+                          : aspect.label,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    selected: _aspect == aspect,
+                    onSelected: (_) => setState(() => _aspect = aspect),
+                  ),
+                  if (aspect != LyricsShareAspect.values.last)
+                    const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobilePreviewActions(BuildContext context) {
+    return Row(
+      children: [
+        if (_isExporting)
+          const Padding(
+            padding: EdgeInsets.only(right: 10),
+            child: WispSpinner(size: 18, strokeWidth: 2),
+          ),
+        Expanded(
+          child: SizedBox(
+            height: 46,
+            child: FilledButton.icon(
+              key: _shareButtonKey,
+              onPressed: _isExporting ? null : _handleShare,
+              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              label: Text(
+                context.l10n.commonShare,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.outlined(
+          tooltip: context.l10n.lyricsShareSavePng,
+          onPressed: _isExporting ? null : _handleSavePng,
+          icon: const Icon(Icons.download_rounded, size: 20),
+          style: IconButton.styleFrom(fixedSize: const Size(46, 46)),
+        ),
+        const SizedBox(width: 8),
+        IconButton.outlined(
+          tooltip: context.l10n.lyricsShareCopyImage,
+          onPressed: _isExporting ? null : _handleCopyImage,
+          icon: const Icon(Icons.copy_rounded, size: 19),
+          style: IconButton.styleFrom(fixedSize: const Size(46, 46)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLinePicker(
+    BuildContext context, {
+    required bool isWide,
+    bool edgeToEdge = false,
+  }) {
+    final colors = context.colors;
+    final list = WispSmoothScroll(
+      controller: _lineScrollController,
+      builder: (context, controller, physics) => ListView.separated(
+        controller: controller,
+        physics: physics,
+        padding: EdgeInsets.symmetric(
+          horizontal: edgeToEdge ? 12 : 14,
+          vertical: edgeToEdge ? 12 : 14,
+        ),
+        itemCount: widget.lines.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 4),
+        itemBuilder: (context, index) {
+          final line = widget.lines[index];
+          final selected = index >= _startIndex && index <= _endIndex;
+          return _SelectableLyricLine(
+            line: line,
+            selected: selected,
+            isWide: isWide,
+            includeBackgroundVocals: _includeBgVocals,
+            onTap: () => _toggleLine(index),
+          );
+        },
+      ),
+    );
+
+    if (edgeToEdge) {
+      return ColoredBox(color: colors.surface, child: list);
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -398,27 +669,7 @@ class _LyricsShareDialogState extends State<LyricsShareDialog> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: colors.borderSubtle),
       ),
-      child: WispSmoothScroll(
-        controller: _lineScrollController,
-        builder: (context, controller, physics) => ListView.separated(
-          controller: controller,
-          physics: physics,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          itemCount: widget.lines.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 4),
-          itemBuilder: (context, index) {
-            final line = widget.lines[index];
-            final selected = index >= _startIndex && index <= _endIndex;
-            return _SelectableLyricLine(
-              line: line,
-              selected: selected,
-              isWide: isWide,
-              includeBackgroundVocals: _includeBgVocals,
-              onTap: () => _toggleLine(index),
-            );
-          },
-        ),
-      ),
+      child: list,
     );
   }
 

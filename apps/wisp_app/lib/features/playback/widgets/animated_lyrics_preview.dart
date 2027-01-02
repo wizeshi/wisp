@@ -594,7 +594,7 @@ class _PreviewLineItemState extends State<_PreviewLineItem> {
     final softWrap = widget.maxLines == null ? true : widget.maxLines! > 1;
     final effectiveOverflow = widget.maxLines == null
         ? widget.overflow
-        : TextOverflow.clip;
+        : TextOverflow.ellipsis;
 
     final Widget leadContent;
     if (widget.enableWordFill && widget.isActive && !widget.isRemoving) {

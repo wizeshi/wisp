@@ -37,6 +37,17 @@ class MarketplaceView extends StatefulWidget {
   State<MarketplaceView> createState() => _MarketplaceViewState();
 }
 
+String _localizedCartridgeType(AppLocalizations l10n, String type) =>
+    switch (type.toLowerCase()) {
+      'metadata' => l10n.marketplaceFilterMetadata,
+      'audio' => l10n.marketplaceFilterAudio,
+      'lyrics' => l10n.marketplaceFilterLyrics,
+      'auth' => l10n.marketplaceFilterAuth,
+      'scrobbling' => l10n.marketplaceFilterScrobbling,
+      'handoff' => l10n.marketplaceFilterHandoff,
+      _ => type,
+    };
+
 class _MarketplaceViewState extends State<MarketplaceView> {
   final CartridgesRepositoryService _repoService =
       CartridgesRepositoryService.instance;
@@ -108,7 +119,7 @@ class _MarketplaceViewState extends State<MarketplaceView> {
       context.showErrorAlert(
         context.l10n.marketplaceRequiresVersion(
           pkg.name,
-          pkg.minAppVersion ?? 'newer',
+          pkg.minAppVersion ?? context.l10n.marketplaceNewerVersion,
         ),
       );
       return;
@@ -344,7 +355,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 ? ctx.l10n.marketplaceUninstallDepsBody(
                     pkg.name,
                     activeDependents
-                        .map((d) => '• ${d.name} (${d.type})')
+                        .map(
+                        (d) =>
+                            '• ${d.name} (${_localizedCartridgeType(context.l10n, d.type)})',
+                      )
                         .join('\n'),
                   )
                 : ctx.l10n.marketplaceUninstallConfirmBody(pkg.name),
@@ -929,7 +943,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 ctx.l10n.marketplaceDisableDepsBody(
                   pkg.name,
                   activeDependents
-                      .map((d) => '• ${d.name} (${d.type})')
+                      .map(
+                        (d) =>
+                            '• ${d.name} (${_localizedCartridgeType(context.l10n, d.type)})',
+                      )
                       .join('\n'),
                 ),
                 style: TextStyle(color: dialogColors.textSecondary),
@@ -1329,7 +1346,10 @@ class _MarketplaceViewState extends State<MarketplaceView> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _buildBadge(pkg.type.toUpperCase(), Colors.blueGrey),
+              _buildBadge(
+                _localizedCartridgeType(context.l10n, pkg.type).toUpperCase(),
+                Colors.blueGrey,
+              ),
               _buildBadge(
                 context.l10n.marketplacePriorityBadge(pkg.priority),
                 Colors.deepPurple,
@@ -1350,7 +1370,12 @@ class _MarketplaceViewState extends State<MarketplaceView> {
                 ),
               ...pkg.supportedSyncModes.map(
                 (mode) => _buildBadge(
-                  mode,
+                  switch (mode) {
+                    'word' => context.l10n.lyricsWordSyncedShort,
+                    'line' => context.l10n.lyricsLineSyncedShort,
+                    'unsynced' => context.l10n.lyricsSyncUnsynced,
+                    _ => mode,
+                  },
                   mode == 'word'
                       ? Colors.teal
                       : mode == 'line'
@@ -1646,7 +1671,12 @@ class _InstallReviewDialogState extends State<_InstallReviewDialog> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Text(
-                      '• ${dep.name} (${dep.packageKey} v${dep.version}) — from ${dep.repoName}',
+                      context.l10n.marketplaceDepFromRepo(
+                        dep.name,
+                        dep.packageKey,
+                        dep.version,
+                        dep.repoName,
+                      ),
                       style: TextStyle(
                         fontSize: 12,
                         color: colors.textSecondary,
@@ -2229,7 +2259,9 @@ class _CartridgePriorityDialogState extends State<_CartridgePriorityDialog>
     if (items.isEmpty) {
       return Center(
         child: Text(
-          context.l10n.marketplaceNoInstalledOfType(type),
+          context.l10n.marketplaceNoInstalledOfType(
+            _localizedCartridgeType(context.l10n, type),
+          ),
           style: TextStyle(color: context.colors.textSecondary),
         ),
       );

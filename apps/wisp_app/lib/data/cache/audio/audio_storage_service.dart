@@ -47,7 +47,9 @@ class AudioStorageService extends ChangeNotifier {
     _autoCacheSizeBytes = 0;
     _cachedIndexSizeBytes = 0;
     _rebasedPathsDuringLoad = false;
+    _loadedCleanly = true;
     _initialized = false;
+    _initFuture = null;
   }
 
   static const String _legacyPrefsKeyCacheEntries = 'cache_entries';
@@ -63,6 +65,8 @@ class AudioStorageService extends ChangeNotifier {
   Timer? _saveDebounceTimer;
   int _maxCacheSizeBytes = _defaultMaxCacheSize;
   bool _initialized = false;
+  Future<void>? _initFuture;
+  bool _loadedCleanly = true;
 
   int _userDownloadsSizeBytes = 0;
   int _autoCacheSizeBytes = 0;
@@ -149,12 +153,39 @@ class AudioStorageService extends ChangeNotifier {
   Future<void> initialize({
     Directory? supportDirectory,
     Directory? cacheDirectory,
+    @visibleForTesting Directory? legacyCacheDirectory,
   }) async {
     if (_initialized) return;
+    if (_initFuture != null) {
+      await _initFuture;
+      return;
+    }
 
+    final future = _initializeInternal(
+      supportDirectory: supportDirectory,
+      cacheDirectory: cacheDirectory,
+      legacyCacheDirectory: legacyCacheDirectory,
+    );
+    _initFuture = future;
     try {
+      await future;
+    } finally {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    }
+  }
+
+  Future<void> _initializeInternal({
+    Directory? supportDirectory,
+    Directory? cacheDirectory,
+    Directory? legacyCacheDirectory,
+  }) async {
+    try {
+      final useSupportDir =
+          cacheDirectory == null && (Platform.isIOS || Platform.isAndroid);
       final appDir = cacheDirectory ??
-          (Platform.isIOS
+          (useSupportDir
               ? await getApplicationSupportDirectory()
               : await getApplicationCacheDirectory());
       _cacheDirectory = Directory('${appDir.path}/audio_cache');
@@ -172,6 +203,22 @@ class AudioStorageService extends ChangeNotifier {
         }
       }
 
+      if (legacyCacheDirectory != null) {
+        await _migrateLegacyCacheDirectory(legacyCacheDirectory);
+      } else if (useSupportDir) {
+        try {
+          final legacyAppCacheDir = await getApplicationCacheDirectory();
+          await _migrateLegacyCacheDirectory(
+            Directory('${legacyAppCacheDir.path}/audio_cache'),
+          );
+        } catch (e) {
+          logger.w(
+            '[AudioStorageService] Legacy cache directory lookup failed',
+            error: e,
+          );
+        }
+      }
+
       await _loadSettings();
       await _loadCacheEntries(supportDir: supportDirectory);
       await _reconcileDiskAndOrphans();
@@ -185,6 +232,59 @@ class AudioStorageService extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       logger.e('[AudioStorageService] Initialization error', error: e);
+    }
+  }
+
+  /// Idempotently moves cached audio files from a legacy cache directory
+  /// (e.g. `Library/Caches/audio_cache` on iOS or `context.cacheDir/audio_cache`
+  /// on Android) into [_cacheDirectory] before orphan reconciliation runs.
+  Future<void> _migrateLegacyCacheDirectory(Directory legacyDir) async {
+    final destDir = _cacheDirectory;
+    if (destDir == null) return;
+    if (_normalizeDiskPath(legacyDir.path) == _normalizeDiskPath(destDir.path)) {
+      return;
+    }
+    if (!await legacyDir.exists()) return;
+
+    var movedCount = 0;
+    try {
+      await for (final entity in legacyDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        final destFile = File(p.join(destDir.path, name));
+        if (await destFile.exists()) {
+          // Keep the newer file if both exist.
+          final legacyStat = await entity.stat();
+          final destStat = await destFile.stat();
+          if (!legacyStat.modified.isAfter(destStat.modified)) {
+            continue;
+          }
+          await destFile.delete();
+        }
+        try {
+          await entity.rename(destFile.path);
+        } on FileSystemException {
+          await entity.copy(destFile.path);
+          await entity.delete();
+        }
+        movedCount++;
+      }
+
+      // Remove the legacy folder only when completely empty.
+      final remaining = await legacyDir.list(followLinks: false).isEmpty;
+      if (remaining) {
+        await legacyDir.delete();
+      }
+      if (movedCount > 0) {
+        logger.i(
+          '[AudioStorageService] Migrated $movedCount audio file(s) from legacy cache directory',
+        );
+      }
+    } catch (e) {
+      logger.w(
+        '[AudioStorageService] Error migrating legacy cache directory',
+        error: e,
+      );
     }
   }
 
@@ -641,12 +741,14 @@ class AudioStorageService extends ChangeNotifier {
 
   Future<void> _loadCacheEntries({Directory? supportDir}) async {
     _rebasedPathsDuringLoad = false;
+    _loadedCleanly = true;
     try {
       final dir = supportDir ?? await getApplicationSupportDirectory();
       _indexFile = File('${dir.path}/audio_cache_index.json');
       _backupIndexFile = File('${dir.path}/audio_cache_index.json.bak');
 
       bool loadedFromFile = false;
+      bool sawExistingIndexError = false;
 
       // 1. Try reading primary index file
       if (await _indexFile!.exists()) {
@@ -660,9 +762,12 @@ class AudioStorageService extends ChangeNotifier {
               logger.i(
                 '[AudioStorageService] Loaded ${_cacheEntries.length} entries from audio_cache_index.json',
               );
+            } else {
+              sawExistingIndexError = true;
             }
           }
         } catch (e) {
+          sawExistingIndexError = true;
           logger.e(
             '[AudioStorageService] Failed reading primary audio_cache_index.json, trying backup',
             error: e,
@@ -681,9 +786,12 @@ class AudioStorageService extends ChangeNotifier {
               logger.w(
                 '[AudioStorageService] Restored ${_cacheEntries.length} entries from audio_cache_index.json.bak',
               );
+            } else {
+              sawExistingIndexError = true;
             }
           }
         } catch (e) {
+          sawExistingIndexError = true;
           logger.e(
             '[AudioStorageService] Failed reading backup audio_cache_index.json.bak',
             error: e,
@@ -691,9 +799,14 @@ class AudioStorageService extends ChangeNotifier {
         }
       }
 
+      if (!loadedFromFile && sawExistingIndexError) {
+        _loadedCleanly = false;
+      }
+
       // 3. One-time migration from legacy SharedPreferences
       await _migrateFromLegacyPrefs();
     } catch (e) {
+      _loadedCleanly = false;
       logger.e('[AudioStorageService] Error loading cache entries', error: e);
     }
   }
@@ -822,8 +935,21 @@ class AudioStorageService extends ChangeNotifier {
             itemCountHint: entriesMap.length,
           );
 
-          // 1. If primary index exists and has content, back it up
-          if (await _indexFile!.exists()) {
+          // 1. Refuse to clobber a potentially valid backup with an empty map
+          // after a transient load failure.
+          final shouldSkipEmptyOverwrite =
+              !_loadedCleanly && entriesMap.isEmpty;
+          if (shouldSkipEmptyOverwrite) {
+            logger.w(
+              '[AudioStorageService] Skipping empty index flush because previous load did not complete cleanly',
+            );
+            continue;
+          }
+
+          // 2. Back up the current valid primary index before replacing it.
+          if (_loadedCleanly &&
+              await _indexFile!.exists() &&
+              await _indexFile!.length() > 0) {
             try {
               if (_backupIndexFile != null) {
                 await _indexFile!.copy(_backupIndexFile!.path);
@@ -831,9 +957,20 @@ class AudioStorageService extends ChangeNotifier {
             } catch (_) {}
           }
 
-          // 2. Write directly with flush: true
-          await _indexFile!.writeAsString(jsonString, flush: true);
+          // 3. Atomic write via temp file + rename so crashes never truncate the index.
+          final tmpFile = File('${_indexFile!.path}.tmp');
+          await tmpFile.writeAsString(jsonString, flush: true);
+          try {
+            await tmpFile.rename(_indexFile!.path);
+          } on FileSystemException {
+            // Windows / cross-device fallback if target exists.
+            await tmpFile.copy(_indexFile!.path);
+            await tmpFile.delete();
+          }
           _cachedIndexSizeBytes = await _indexFile!.length();
+          if (entriesMap.isNotEmpty) {
+            _loadedCleanly = true;
+          }
         } catch (e) {
           logger.e(
             '[AudioStorageService] Error saving cache entries to disk',

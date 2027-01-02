@@ -70,6 +70,7 @@ extension DesktopAppleMusicLibraryStyle on LibraryTabViewState {
                         ),
                       ),
                     ),
+                    buildLibraryCartridgeSelector(context),
                     buildReactiveSortMenuButton(isMobile: false),
                     buildReactiveRefreshButton(),
                     buildCreateMenuButton(isMobile: false),

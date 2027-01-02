@@ -46,7 +46,7 @@ class DesktopConnectionsSection extends StatelessWidget {
     final l10n = context.l10n;
     final trustedSubtitle = state.trustedCount == 0
         ? l10n.settingsNoTrustedDevices
-        : '${state.trustedCount} trusted ${state.trustedCount == 1 ? 'device' : 'devices'}';
+        : l10n.settingsDeviceCount(state.trustedCount);
     final hasDiscord = maybeReadProvider<DiscordService>(context) != null;
 
     return Column(
@@ -177,16 +177,24 @@ class _DesktopHandoffCartridgesGroup extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([?manager]),
       builder: (context, _) {
+        final l10n = context.l10n;
         final active = manager == null
             ? const <String>[]
             : manager
                 .getEnabledSources(prefs)
                 .map((s) {
-                  final st = manager.latestStatuses[s.id]?.state ?? 'disconnected';
-                  return '${s.name} ($st)';
+                  final raw =
+                      manager.latestStatuses[s.id]?.state ?? 'disconnected';
+                  final localized = switch (raw) {
+                    'connected' => l10n.handoffStateConnected,
+                    'connecting' => l10n.handoffStateConnecting,
+                    'reconnecting' => l10n.handoffStateReconnecting,
+                    'error' => l10n.handoffStateError,
+                    _ => l10n.handoffStateDisconnected,
+                  };
+                  return '${s.name} ($localized)';
                 })
                 .toList(growable: false);
-        final l10n = context.l10n;
         final statusSubtitle = active.isEmpty
             ? l10n.settingsNoHandoffCartridges
             : active.join(' · ');
@@ -244,8 +252,12 @@ class _DesktopScrobblingGroup extends StatelessWidget {
         final l10n = context.l10n;
         final statusSubtitle = activeNames.isEmpty
             ? l10n.settingsNoScrobblingCartridges
-            : 'Active: ${activeNames.join(', ')}'
-                  '${pendingCount > 0 ? ' · $pendingCount queued' : ''}';
+            : (pendingCount > 0
+                  ? l10n.settingsScrobblingActiveQueued(
+                      activeNames.join(', '),
+                      pendingCount,
+                    )
+                  : l10n.settingsScrobblingActive(activeNames.join(', ')));
 
         return DesktopSettingsGroup(
           title: l10n.settingsScrobblingGroup,

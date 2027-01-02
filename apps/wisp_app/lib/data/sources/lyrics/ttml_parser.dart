@@ -186,6 +186,9 @@ class TtmlParser {
         isPartOfWord = isPartOfWordAttr.toLowerCase() == 'true';
       } else if (cleanWord.endsWith('-')) {
         isPartOfWord = true;
+      } else if (i < leadLeafSpans.length - 1 &&
+          _isAdjacentWithoutWhitespace(span, leadLeafSpans[i + 1])) {
+        isPartOfWord = true;
       } else {
         isPartOfWord = false;
       }
@@ -244,6 +247,45 @@ class TtmlParser {
     );
   }
 
+  /// Returns `true` when [span] and [nextSpan] are immediately adjacent in
+  /// the XML document with no whitespace between them (neither trailing
+  /// whitespace inside [span], leading whitespace inside [nextSpan], nor an
+  /// intervening whitespace `XmlText` node inside their shared container).
+  static bool _isAdjacentWithoutWhitespace(
+    XmlElement span,
+    XmlElement nextSpan,
+  ) {
+    final currentText = span.innerText;
+    final nextText = nextSpan.innerText;
+    if (currentText.isNotEmpty &&
+        RegExp(r'\s$').hasMatch(currentText)) {
+      return false;
+    }
+    if (nextText.isNotEmpty &&
+        RegExp(r'^\s').hasMatch(nextText)) {
+      return false;
+    }
+    if (!identical(span.parent, nextSpan.parent)) {
+      return false;
+    }
+    final parent = span.parent;
+    if (parent == null) return false;
+    final siblings = parent.children;
+    final startIdx = siblings.indexOf(span);
+    final endIdx = siblings.indexOf(nextSpan);
+    if (startIdx < 0 || endIdx <= startIdx) return false;
+    for (var i = startIdx + 1; i < endIdx; i++) {
+      final node = siblings[i];
+      if (node is XmlText && node.value.contains(RegExp(r'\s'))) {
+        return false;
+      }
+      if (node is XmlElement) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static BackgroundVocalLine? _parseBackgroundVocalLine(
     XmlElement bgSpan,
     int fallbackStartMs,
@@ -272,7 +314,8 @@ class TtmlParser {
     }).toList();
 
     final bgWords = <LyricsWord>[];
-    for (final s in leafSpans) {
+    for (var i = 0; i < leafSpans.length; i++) {
+      final s = leafSpans[i];
       final rawText = s.innerText;
       final cleanWord = _cleanWhitespace(rawText);
       if (cleanWord.isEmpty) continue;
@@ -293,6 +336,9 @@ class TtmlParser {
       if (isPartOfWordAttr != null) {
         isPartOfWord = isPartOfWordAttr.toLowerCase() == 'true';
       } else if (cleanWord.endsWith('-')) {
+        isPartOfWord = true;
+      } else if (i < leafSpans.length - 1 &&
+          _isAdjacentWithoutWhitespace(s, leafSpans[i + 1])) {
         isPartOfWord = true;
       } else {
         isPartOfWord = false;

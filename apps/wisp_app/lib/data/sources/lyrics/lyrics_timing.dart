@@ -234,10 +234,14 @@ List<TextSelection> resolveWordRanges(
     // Expand end to include trailing punctuation before whitespace or next word
     if (i == words.length - 1) {
       end = lineContent.length;
-    } else {
+    } else if (!word.partOfWord) {
+      final nextContent = words[i + 1].content;
       while (end < lineContent.length &&
           lineContent[end] != ' ' &&
           !_wordCharRegex.hasMatch(lineContent[end])) {
+        if (nextContent.isNotEmpty && lineContent.startsWith(nextContent, end)) {
+          break;
+        }
         end++;
       }
     }

@@ -42,6 +42,9 @@ class _StubLibraryState extends ChangeNotifier implements LibraryState {
   List<GenericSimpleArtist> get artists => const [];
 
   @override
+  String get selectedCartridgeId => '';
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

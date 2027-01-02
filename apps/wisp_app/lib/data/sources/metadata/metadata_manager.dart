@@ -28,6 +28,7 @@ class WriteDisabledException implements Exception {
 /// across multiple built-in and dynamic metadata cartridges.
 class MetadataManager extends ChangeNotifier {
   final Map<String, MetadataCartridge> _cartridges = {};
+  final Map<String, VoidCallback> _cartridgeListeners = {};
   final EntityPermissionsCache permissionsCache = EntityPermissionsCache();
   List<MetadataCartridge>? _cachedAllCartridges;
   List<MetadataCartridge>? _cachedAvailableCartridges;
@@ -87,21 +88,44 @@ class MetadataManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _attachCartridgeListener(String key, MetadataCartridge cartridge) {
+    _detachCartridgeListener(key);
+    void listener() => notifyListeners();
+    _cartridgeListeners[key] = listener;
+    cartridge.addListener(listener);
+  }
+
+  void _detachCartridgeListener(String key) {
+    final listener = _cartridgeListeners.remove(key);
+    final cartridge = _cartridges[key];
+    if (listener != null && cartridge != null) {
+      cartridge.removeListener(listener);
+    }
+  }
+
   void _syncFromSourceManager() {
     final activeSources = MetadataSourceManager.instance.sources;
     for (final entry in activeSources.entries) {
       final key = entry.key.toLowerCase();
       if (!_cartridges.containsKey(key) || _cartridges[key] is JsMetadataSource) {
-        _cartridges[key] = entry.value;
+        if (!identical(_cartridges[key], entry.value)) {
+          _detachCartridgeListener(key);
+          _cartridges[key] = entry.value;
+          _attachCartridgeListener(key, entry.value);
+        }
       }
     }
-    _cartridges.removeWhere((key, cartridge) {
+    final toRemove = <String>[];
+    _cartridges.forEach((key, cartridge) {
       if (cartridge is JsMetadataSource && !activeSources.containsKey(key)) {
-        logger.i('[MetadataManager] Pruned uninstalled cartridge: $key');
-        return true;
+        toRemove.add(key);
       }
-      return false;
     });
+    for (final key in toRemove) {
+      _detachCartridgeListener(key);
+      _cartridges.remove(key);
+      logger.i('[MetadataManager] Pruned uninstalled cartridge: $key');
+    }
     _cachedAllCartridges = null;
     _cachedAvailableCartridges = null;
   }
@@ -112,7 +136,9 @@ class MetadataManager extends ChangeNotifier {
     if (!override && _cartridges.containsKey(key)) {
       return;
     }
+    _detachCartridgeListener(key);
     _cartridges[key] = cartridge;
+    _attachCartridgeListener(key, cartridge);
     _cachedAllCartridges = null;
     _cachedAvailableCartridges = null;
     logger.i('[MetadataManager] Registered cartridge: $key (${cartridge.displayName})');
@@ -122,6 +148,7 @@ class MetadataManager extends ChangeNotifier {
   /// Unregister a metadata cartridge by ID.
   void unregisterCartridge(String cartridgeId) {
     final key = cartridgeId.toLowerCase();
+    _detachCartridgeListener(key);
     if (_cartridges.remove(key) != null) {
       _cachedAllCartridges = null;
       _cachedAvailableCartridges = null;
@@ -245,6 +272,11 @@ class MetadataManager extends ChangeNotifier {
     return cartridge?.supports(capability) ?? false;
   }
 
+  /// Whether ANY enabled metadata cartridge supports a capability.
+  bool hasAnyCapability(MetadataCapability capability) {
+    return getCartridgesWithCapability(capability).isNotEmpty;
+  }
+
   /// All enabled cartridges that support a specific capability.
   List<MetadataCartridge> getCartridgesWithCapability(MetadataCapability capability) {
     return availableCartridges.where((p) => p.supports(capability)).toList();
@@ -365,8 +397,15 @@ class MetadataManager extends ChangeNotifier {
     return cartridge?.hasLoadedLikedTracks ?? true;
   }
 
-  void setLikedTracksFromItems(List<PlaylistItem> items) {
-    activeCatalogCartridge?.setLikedTracksFromItems(items);
+  void setLikedTracksFromItems(
+    List<PlaylistItem> items, {
+    String? cartridgeId,
+    bool replace = true,
+  }) {
+    final cartridge = cartridgeId != null && cartridgeId.trim().isNotEmpty
+        ? getCartridge(cartridgeId)
+        : activeCatalogCartridge;
+    cartridge?.setLikedTracksFromItems(items, replace: replace);
   }
 
   Future<void> ensureLikedTracksLoaded({String? cartridgeId, String? source}) async {
@@ -374,8 +413,32 @@ class MetadataManager extends ChangeNotifier {
     await cartridge.ensureLikedTracksLoaded();
   }
 
-  Future<void> checkAuthState() async {
-    await activeCatalogCartridge?.fetchUserProfile();
+  String? userDisplayNameFor(String? cartridgeId) {
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      return getCartridge(cartridgeId)?.userDisplayName;
+    }
+    return userDisplayName;
+  }
+
+  String? userIdFor(String? cartridgeId) {
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      return getCartridge(cartridgeId)?.userId;
+    }
+    return userId;
+  }
+
+  int? likedTracksTotalCountFor(String? cartridgeId) {
+    if (cartridgeId != null && cartridgeId.trim().isNotEmpty) {
+      return getCartridge(cartridgeId)?.likedTracksTotalCount;
+    }
+    return likedTracksTotalCount;
+  }
+
+  Future<void> checkAuthState({String? cartridgeId}) async {
+    final cartridge = cartridgeId != null && cartridgeId.trim().isNotEmpty
+        ? getCartridge(cartridgeId)
+        : activeCatalogCartridge;
+    await cartridge?.fetchUserProfile();
   }
 
   Future<void> login(BuildContext context) async {
@@ -2715,6 +2778,9 @@ class MetadataManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final key in _cartridgeListeners.keys.toList(growable: false)) {
+      _detachCartridgeListener(key);
+    }
     _preferences?.removeListener(_onPreferencesChanged);
     MetadataSourceManager.instance.removeListener(_onSourceManagerChanged);
     super.dispose();

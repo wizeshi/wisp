@@ -21,7 +21,7 @@ class HandoffTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DebugSectionCard(
-            title: 'Handoff / Connect State',
+            title: 'Handoff State',
             children: [
               DebugMetricGrid(
                 minTileWidth: 170,

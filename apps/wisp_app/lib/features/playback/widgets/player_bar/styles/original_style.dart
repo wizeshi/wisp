@@ -117,7 +117,7 @@ class _OriginalDesktopPlayerBar extends StatelessWidget {
     final colors = context.colors;
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     final barContent = Container(
@@ -548,23 +548,6 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                 final segments = <Widget Function(BorderRadius radius)>[];
 
                 if (!isFullScreenOpen) {
-                  // DJ segment (hidden here when DJ mode is active because it replaces Queue)
-                  if (!isDJMode) {
-                    segments.add(
-                      (radius) => _buildSegmentItem(
-                        icon: Symbols.headphones,
-                        tooltip: context.l10n.playerDjLabel,
-                        isActive: false,
-                        primaryColor: primaryColor,
-                        onPrimaryColor: onPrimaryColor,
-                        inactiveColor: inactiveColor,
-                        colors: colors,
-                        borderRadius: radius,
-                        onPressed: openOrToggleDJ,
-                      ),
-                    );
-                  }
-
                   // Sidebar segment
                   segments.add(
                     (radius) => _buildSegmentItem(
@@ -826,11 +809,18 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                     const SizedBox(width: 8),
 
                     // Volume Pill Container with lighter background
-                    Selector<global_audio_player.WispAudioHandler, double>(
-                      selector: (context, player) => player.userVolume,
-                      builder: (context, volume, child) {
+                    Selector2<
+                      global_audio_player.WispAudioHandler,
+                      ConnectSessionProvider,
+                      _VolumeControlState
+                    >(
+                      selector: (context, player, connect) =>
+                          _VolumeControlState.from(player, connect),
+                      builder: (context, volState, child) {
                         final player = context
                             .read<global_audio_player.WispAudioHandler>();
+                        final connect = context.read<ConnectSessionProvider>();
+                        final volume = volState.volume;
                         if (!showVolumeSlider) {
                           return Container(
                             height: 38,
@@ -850,6 +840,10 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                           );
                         }
 
+                        final iconColor = volState.enabled
+                            ? inactiveColor
+                            : inactiveColor.withValues(alpha: 0.4);
+
                         return Container(
                           height: 38,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -866,18 +860,26 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                             children: [
                               GenericIconButton(
                                 style: AppStyle.Original,
-                                mouseCursor: SystemMouseCursors.click,
+                                mouseCursor: volState.enabled
+                                    ? SystemMouseCursors.click
+                                    : SystemMouseCursors.basic,
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(),
-                                tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
-                                onPressed: player.toggleMute,
+                                tooltip: volume <= 0.001
+                                    ? context.l10n.playerUnmute
+                                    : context.l10n.playerMute,
+                                onPressed: volState.enabled
+                                    ? (volState.isRemote
+                                          ? connect.toggleRemoteMute
+                                          : player.toggleMute)
+                                    : null,
                                 icon: Icon(
-                                  volume == 0
+                                  volume <= 0.001
                                       ? tokens.volumeOffIcon
                                       : volume < 0.5
                                       ? tokens.volumeDownIcon
                                       : tokens.volumeUpIcon,
-                                  color: inactiveColor,
+                                  color: iconColor,
                                   size: 18,
                                 ),
                               ),
@@ -886,7 +888,11 @@ class _OriginalDesktopRightControls extends StatelessWidget {
                                 width: 88,
                                 child: _HoverVolumeSlider(
                                   value: volume,
-                                  onChanged: (value) => player.setVolume(value),
+                                  onChanged: volState.enabled
+                                      ? (value) => volState.isRemote
+                                            ? connect.setRemoteVolume(value)
+                                            : player.setVolume(value)
+                                      : null,
                                   primaryColor: primaryColor,
                                 ),
                               ),
@@ -984,7 +990,7 @@ class _OriginalMobilePlayerBarState extends State<_OriginalMobilePlayerBar> {
     final playback = context.read<PlaybackCoordinator>();
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     final colors = context.colors;

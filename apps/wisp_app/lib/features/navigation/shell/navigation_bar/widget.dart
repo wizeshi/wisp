@@ -1,6 +1,8 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
@@ -13,7 +15,9 @@ import 'package:wisp/shared/widgets/rows/generic_row.dart';
 import 'package:wisp/shared/widgets/rows/playlist_row.dart';
 import 'package:wisp/shared/widgets/rows/track_row.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/shared/widgets/display/cartridge_icon.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -62,6 +66,188 @@ class _WispNavigationState extends State<WispNavigation> {
   LocalPlaylistState? _observedLocalPlaylistState;
   List<LibraryDisplayEntry>? _cachedLibraryItems;
   LibraryView? _cachedLibraryView;
+  double _sidebarHorizontalAccum = 0.0;
+  DateTime? _lastSidebarSwitchAt;
+
+  void _cycleLibraryCartridge(
+    LibraryState libraryState,
+    List<MetadataCartridge> cartridges,
+    int delta,
+  ) {
+    if (cartridges.length <= 1) return;
+    final now = DateTime.now();
+    if (_lastSidebarSwitchAt != null &&
+        now.difference(_lastSidebarSwitchAt!) <
+            const Duration(milliseconds: 250)) {
+      return;
+    }
+    _lastSidebarSwitchAt = now;
+    _sidebarHorizontalAccum = 0.0;
+    final currentId = libraryState.selectedCartridgeId;
+    final currentIndex = cartridges.indexWhere(
+      (c) => c.cartridgeId.toLowerCase() == currentId,
+    );
+    final baseIndex = currentIndex >= 0 ? currentIndex : 0;
+    final nextIndex =
+        (baseIndex + delta + cartridges.length) % cartridges.length;
+    unawaited(
+      libraryState.setSelectedCartridge(
+        cartridges[nextIndex].cartridgeId.toLowerCase(),
+      ),
+    );
+  }
+
+  void _handleSidebarPointerSignal(
+    PointerSignalEvent event,
+    LibraryState libraryState,
+    List<MetadataCartridge> cartridges,
+  ) {
+    if (cartridges.length <= 1 || event is! PointerScrollEvent) return;
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
+    final double delta;
+    if (event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs() &&
+        event.scrollDelta.dx.abs() > 0) {
+      delta = event.scrollDelta.dx;
+    } else if (isShift && event.scrollDelta.dy.abs() > 0) {
+      delta = event.scrollDelta.dy;
+    } else {
+      return;
+    }
+    _sidebarHorizontalAccum += delta;
+    if (_sidebarHorizontalAccum.abs() >= 48.0) {
+      _cycleLibraryCartridge(
+        libraryState,
+        cartridges,
+        _sidebarHorizontalAccum > 0 ? 1 : -1,
+      );
+    }
+  }
+
+  void _handleSidebarPanZoomUpdate(
+    PointerPanZoomUpdateEvent event,
+    LibraryState libraryState,
+    List<MetadataCartridge> cartridges,
+  ) {
+    if (cartridges.length <= 1) return;
+    if (event.localPanDelta.dx.abs() <= event.localPanDelta.dy.abs()) return;
+    _sidebarHorizontalAccum -= event.localPanDelta.dx;
+    if (_sidebarHorizontalAccum.abs() >= 60.0) {
+      _cycleLibraryCartridge(
+        libraryState,
+        cartridges,
+        _sidebarHorizontalAccum > 0 ? 1 : -1,
+      );
+    }
+  }
+
+  Widget _buildSidebarCartridgeIndicator(
+    LibraryState libraryState,
+    List<MetadataCartridge> cartridges,
+  ) {
+    if (cartridges.length <= 1) {
+      return const SizedBox.shrink();
+    }
+    final colors = context.colors;
+    final primary = Theme.of(context).colorScheme.primary;
+    final activeId = libraryState.selectedCartridgeId;
+    final activeCartridge = cartridges.firstWhere(
+      (c) => c.cartridgeId.toLowerCase() == activeId,
+      orElse: () => cartridges.first,
+    );
+
+    if (_layoutCollapsed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Tooltip(
+          message: activeCartridge.displayName,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => _cycleLibraryCartridge(libraryState, cartridges, 1),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < cartridges.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    Container(
+                      width: cartridges[i].cartridgeId.toLowerCase() == activeId
+                          ? 12
+                          : 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color:
+                            cartridges[i].cartridgeId.toLowerCase() == activeId
+                            ? primary
+                            : colors.textMuted.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _cycleLibraryCartridge(libraryState, cartridges, 1),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: colors.surfaceSubtle,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: colors.borderSubtle),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CartridgeIcon(
+                cartridgeId: activeCartridge.cartridgeId.toLowerCase(),
+                type: 'metadata',
+                size: 13,
+                fallbackIcon: Icons.music_note,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  activeCartridge.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              for (var i = 0; i < cartridges.length; i++) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Container(
+                  width: cartridges[i].cartridgeId.toLowerCase() == activeId
+                      ? 10
+                      : 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: cartridges[i].cartridgeId.toLowerCase() == activeId
+                        ? primary
+                        : colors.textMuted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -162,6 +348,11 @@ class _WispNavigationState extends State<WispNavigation> {
           final libraryState = context.watch<LibraryState>();
           final folderState = context.watch<LibraryFolderState>();
           final localPlaylistState = _maybeWatchLocalPlaylists(context);
+          final libraryCartridges = context
+              .select<MetadataManager, List<MetadataCartridge>>(
+                (m) =>
+                    m.getCartridgesWithCapability(MetadataCapability.library),
+              );
           final hiddenStore = SidebarHiddenStore.instance;
           final rawLibraryItems = _getMemoizedLibraryItems(
             libraryState,
@@ -179,30 +370,54 @@ class _WispNavigationState extends State<WispNavigation> {
             }
             return true;
           }).toList(growable: false);
-          return Column(
-            crossAxisAlignment: _layoutCollapsed
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-            children: [
-              // Library view selector
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
-                child: _layoutCollapsed
-                    ? _buildCollapsedViewSelector()
-                    : _buildExpandedViewSelector(libraryState),
-              ),
-
-              if (libraryState.isRefreshing && libraryItems.isNotEmpty)
-                const RepaintBoundary(
-                  child: SizedBox(
-                    height: 2,
-                    child: LinearProgressIndicator(minHeight: 2),
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerSignal: (event) => _handleSidebarPointerSignal(
+              event,
+              libraryState,
+              libraryCartridges,
+            ),
+            onPointerPanZoomUpdate: (event) => _handleSidebarPanZoomUpdate(
+              event,
+              libraryState,
+              libraryCartridges,
+            ),
+            onPointerPanZoomEnd: (_) => _sidebarHorizontalAccum = 0.0,
+            child: Column(
+              crossAxisAlignment: _layoutCollapsed
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                // Library view selector
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 8.0),
+                  child: Column(
+                    crossAxisAlignment: _layoutCollapsed
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.start,
+                    children: [
+                      _layoutCollapsed
+                          ? _buildCollapsedViewSelector()
+                          : _buildExpandedViewSelector(libraryState),
+                      _buildSidebarCartridgeIndicator(
+                        libraryState,
+                        libraryCartridges,
+                      ),
+                    ],
                   ),
                 ),
 
-              // Library items list
-              Expanded(
-                child: WispListView.builder(
+                if (libraryState.isRefreshing && libraryItems.isNotEmpty)
+                  const RepaintBoundary(
+                    child: SizedBox(
+                      height: 2,
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  ),
+
+                // Library items list
+                Expanded(
+                  child: WispListView.builder(
                   itemCount: libraryItems.length,
                   itemBuilder: (context, index) {
                     final entry = libraryItems[index];
@@ -215,6 +430,7 @@ class _WispNavigationState extends State<WispNavigation> {
                 ),
               ),
             ],
+            ),
           );
         },
       ),

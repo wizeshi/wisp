@@ -44,13 +44,14 @@ class MobileSpotifyHome extends StatelessWidget {
           ? entry.value.skip(1).toList(growable: false)
           : entry.value;
       if (items.isEmpty) continue;
-      widgets.add(
-        buildHomeSection(
-          entry.key,
-          items,
-          showTitle: true,
-        ),
+      final sectionWidget = buildHomeSection(
+        entry.key,
+        items,
+        showTitle: true,
       );
+      if (sectionWidget != null) {
+        widgets.add(sectionWidget);
+      }
     }
     return widgets;
   }
@@ -115,6 +116,10 @@ class MobileSpotifyHome extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (data.cartridgeSelector != null) ...[
+                        const SizedBox(width: 6),
+                        data.cartridgeSelector!,
+                      ],
                       ...buildHomeMobileHeaderActions(
                         context,
                         actions,

@@ -18,14 +18,20 @@ class CommandPaletteDialog extends StatefulWidget {
   static final ValueNotifier<bool> isOpenNotifier = ValueNotifier<bool>(false);
   static bool get isOpen => isOpenNotifier.value;
   static BuildContext? _activeDialogContext;
+  static ModalRoute<dynamic>? _activeRoute;
+  static bool _isClosing = false;
+  static KeyEvent? _lastCloseEvent;
 
   static Future<void> toggle(BuildContext fallbackContext) async {
     if (isOpen) {
       close();
       return;
     }
-    final targetContext = AppRouter.rootNavigatorKey.currentContext ?? fallbackContext;
+    if (_isClosing) return;
+    final targetContext =
+        AppRouter.rootNavigatorKey.currentContext ?? fallbackContext;
     isOpenNotifier.value = true;
+    _isClosing = false;
     try {
       await showGeneralDialog<void>(
         context: targetContext,
@@ -35,6 +41,7 @@ class CommandPaletteDialog extends StatefulWidget {
         transitionDuration: const Duration(milliseconds: 140),
         pageBuilder: (dialogContext, _, _) {
           _activeDialogContext = dialogContext;
+          _activeRoute = ModalRoute.of(dialogContext);
           return const CommandPaletteDialog();
         },
         transitionBuilder: (context, animation, _, child) {
@@ -56,13 +63,35 @@ class CommandPaletteDialog extends StatefulWidget {
       );
     } finally {
       _activeDialogContext = null;
+      _activeRoute = null;
+      _isClosing = false;
       isOpenNotifier.value = false;
     }
   }
 
-  static void close() {
+  static bool consumeJustClosedOnEvent(KeyEvent event) {
+    final last = _lastCloseEvent;
+    if (last == null) return false;
+    if (identical(last, event) ||
+        (last.timeStamp == event.timeStamp &&
+            event.logicalKey == LogicalKeyboardKey.escape)) {
+      _lastCloseEvent = null;
+      return true;
+    }
+    return false;
+  }
+
+  static void close({KeyEvent? sourceEvent}) {
+    if (_isClosing) return;
     final ctx = _activeDialogContext;
-    if (ctx != null && ctx.mounted) {
+    if (ctx == null) return;
+    final route = _activeRoute;
+    _isClosing = true;
+    _activeDialogContext = null;
+    _activeRoute = null;
+    isOpenNotifier.value = false;
+    _lastCloseEvent = sourceEvent;
+    if (ctx.mounted && (route == null || route.isCurrent)) {
       Navigator.of(ctx).pop();
     }
   }
@@ -77,18 +106,27 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   final ScrollController _scrollController = ScrollController();
 
   late List<CommandPaletteItem> _allItems;
+  bool _itemsInitialized = false;
   List<CommandPaletteItem> _results = const [];
   int _selectedIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _allItems = buildCommandPaletteItems(context);
-    _recomputeResults('');
     _controller.addListener(() => _recomputeResults(_controller.text));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusNode.requestFocus();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_itemsInitialized) {
+      _itemsInitialized = true;
+      _allItems = buildCommandPaletteItems(context);
+      _recomputeResults(_controller.text);
+    }
   }
 
   @override
@@ -136,13 +174,20 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   }
 
   void _execute(CommandPaletteItem item) {
-    Navigator.of(context).pop();
+    CommandPaletteDialog.close();
     unawaited(Future.sync(item.onExecute));
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (event is KeyRepeatEvent) {
+        return KeyEventResult.handled;
+      }
+      CommandPaletteDialog.close(sourceEvent: event);
+      return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
       _moveSelection(1);
@@ -156,10 +201,6 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       if (_results.isNotEmpty && _selectedIndex < _results.length) {
         _execute(_results[_selectedIndex]);
       }
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

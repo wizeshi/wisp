@@ -1,6 +1,6 @@
 // Copyright © 2026 wizeshi
 
-/// Local playlist folder model (global across cartridges)
+/// Local playlist folder model (scoped per cartridge)
 library;
 
 class PlaylistFolder {
@@ -9,6 +9,7 @@ class PlaylistFolder {
   final String? thumbnailPath;
   final DateTime createdAt;
   final bool isPinned;
+  final String? cartridgeId;
 
   const PlaylistFolder({
     required this.id,
@@ -16,7 +17,15 @@ class PlaylistFolder {
     required this.createdAt,
     this.thumbnailPath,
     this.isPinned = false,
+    this.cartridgeId,
   });
+
+  bool belongsToCartridge(String? targetCartridgeId) {
+    final target = (targetCartridgeId ?? '').trim().toLowerCase();
+    if (target.isEmpty) return true;
+    final owner = (cartridgeId ?? '').trim().toLowerCase();
+    return owner == target;
+  }
 
   PlaylistFolder copyWith({
     String? id,
@@ -24,6 +33,7 @@ class PlaylistFolder {
     String? thumbnailPath,
     DateTime? createdAt,
     bool? isPinned,
+    String? cartridgeId,
   }) {
     return PlaylistFolder(
       id: id ?? this.id,
@@ -31,6 +41,7 @@ class PlaylistFolder {
       createdAt: createdAt ?? this.createdAt,
       thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       isPinned: isPinned ?? this.isPinned,
+      cartridgeId: cartridgeId ?? this.cartridgeId,
     );
   }
 
@@ -40,9 +51,17 @@ class PlaylistFolder {
     'thumbnail_path': thumbnailPath,
     'created_at': createdAt.toIso8601String(),
     'is_pinned': isPinned,
+    if (cartridgeId != null && cartridgeId!.trim().isNotEmpty)
+      'cartridge_id': cartridgeId!.trim().toLowerCase(),
   };
 
   factory PlaylistFolder.fromJson(Map<String, dynamic> json) {
+    final rawCartridgeId =
+        (json['cartridge_id'] ?? json['cartridgeId'])?.toString().trim();
+    final normalizedCartridgeId =
+        (rawCartridgeId != null && rawCartridgeId.isNotEmpty)
+            ? rawCartridgeId.toLowerCase()
+            : null;
     return PlaylistFolder(
       id: json['id'] as String,
       title: json['title'] as String,
@@ -50,6 +69,7 @@ class PlaylistFolder {
       createdAt: DateTime.parse(json['created_at'] as String),
       isPinned:
           (json['is_pinned'] as bool?) ?? (json['isPinned'] as bool?) ?? false,
+      cartridgeId: normalizedCartridgeId,
     );
   }
 }

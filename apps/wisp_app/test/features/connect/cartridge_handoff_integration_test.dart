@@ -143,6 +143,9 @@ class _NoopTransport implements ConnectTransport {
   Stream<ConnectCommandApply> get commandApplyStream => _emptyApply.stream;
   @override
   Stream<ConnectCommandAck> get commandAckStream => _emptyAck.stream;
+
+  @override
+  void setLocalCartridgeDeviceIds(Map<String, String> cartridgeDeviceIds) {}
   @override
   Stream<ConnectUnlinkEvent> get unlinkStream => _emptyUnlink.stream;
   @override

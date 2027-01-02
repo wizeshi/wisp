@@ -219,7 +219,8 @@ class _SearchViewState extends State<SearchView> {
   }
 
   List<String> _availableSources(MetadataManager metadataManager) {
-    return metadataManager.availableCartridges
+    return metadataManager
+        .getCartridgesWithCapability(MetadataCapability.search)
         .map((p) => p.cartridgeId.toLowerCase())
         .toList();
   }
@@ -377,7 +378,10 @@ class _SearchViewState extends State<SearchView> {
                 children: [
                   Expanded(child: _buildSearchField()),
                   const SizedBox(width: 10),
-                  _buildSourceSelector(availableSources, effectiveSource),
+                  if (availableSources.length > 1) ...[
+                    const SizedBox(width: 8),
+                    _buildSourceSelector(availableSources, effectiveSource),
+                  ],
                 ],
               ),
             ),

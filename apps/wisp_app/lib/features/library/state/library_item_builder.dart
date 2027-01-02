@@ -247,8 +247,11 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
   final artistById = <String, GenericSimpleArtist>{
     for (final a in library.artists) a.id: a,
   };
+  final activeCartridgeId =
+      library.selectedCartridgeId.isNotEmpty ? library.selectedCartridgeId : null;
+  final scopedFolders = folderState.foldersForCartridge(activeCartridgeId);
   final folderMap = <String, PlaylistFolder>{
-    for (final f in folderState.folders) f.id: f,
+    for (final f in scopedFolders) f.id: f,
   };
 
   GenericPlaylist? likedPlaylist;
@@ -381,7 +384,7 @@ List<LibraryDisplayEntry> buildLibraryDisplayEntries({
 
   // Ensure any folders, playlists, albums, or artists not represented in
   // allOrganized (e.g. locally created items or offline fallback) are included.
-  for (final folder in folderState.folders) {
+  for (final folder in scopedFolders) {
     if (seenTopLevelKeys.add('folder:${folder.id}')) {
       topLevelItems.add(folder);
     }
@@ -601,8 +604,10 @@ List<LibraryDisplayEntry> buildExpandedLibraryEntries({
   };
   final hiddenIds =
       localPlaylistState?.hiddenCartridgePlaylistIds ?? const <String>{};
+  final activeCartridgeId =
+      library.selectedCartridgeId.isNotEmpty ? library.selectedCartridgeId : null;
   final folderMap = <String, PlaylistFolder>{
-    for (final f in folderState.folders) f.id: f,
+    for (final f in folderState.foldersForCartridge(activeCartridgeId)) f.id: f,
   };
 
   if (activeFolderId != null) {

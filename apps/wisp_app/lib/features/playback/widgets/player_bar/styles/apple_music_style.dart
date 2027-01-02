@@ -39,7 +39,7 @@ class _AppleMusicDesktopPlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     final barContent = Container(
@@ -516,7 +516,7 @@ class _AppleMusicMobilePlayerBarState
     final colors = context.colors;
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     return Stack(

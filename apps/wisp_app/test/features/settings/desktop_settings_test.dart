@@ -205,7 +205,7 @@ void main() {
       final cases = <(String, String)>[
         ('credits', 'Made with <3 by wizeshi'),
         ('audio', 'Streaming quality'),
-        ('handoff', 'LAN Connect'),
+        ('handoff', 'LAN Handoff'),
         ('cache', 'Auto-cache while playing'),
         ('preferences', 'Animated canvas'),
       ];

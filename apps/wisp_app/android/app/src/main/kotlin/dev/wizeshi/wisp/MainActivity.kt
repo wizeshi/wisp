@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -24,6 +25,10 @@ class MainActivity : AudioServiceActivity() {
     // how (or whether) this feature evolves.
     private val systemUiChannelName = "dev.wizeshi.wisp/system_ui"
     private val backgroundAudioChannelName = "dev.wizeshi.wisp/background_audio"
+    private val remoteVolumeChannelName = "dev.wizeshi.wisp/remote_volume"
+
+    private var remoteVolumeChannel: MethodChannel? = null
+    private var interceptRemoteVolumeKeys: Boolean = false
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -50,6 +55,42 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        remoteVolumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, remoteVolumeChannelName).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "enable" -> {
+                        interceptRemoteVolumeKeys = true
+                        result.success(true)
+                    }
+                    "disable" -> {
+                        interceptRemoteVolumeKeys = false
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (interceptRemoteVolumeKeys &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            val delta = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05 else -0.05
+            remoteVolumeChannel?.invokeMethod("onHardwareVolumeDelta", mapOf("delta" to delta))
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (interceptRemoteVolumeKeys &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun acquireBackgroundLocks(): Boolean {

@@ -520,8 +520,8 @@ Future<void> openDesktopAudioCacheFolder(BuildContext context) async {
 
   try {
     await AudioCacheManager.instance.initialize();
-    final appDir = await getApplicationCacheDirectory();
-    final cacheDir = Directory('${appDir.path}/audio_cache');
+    final cacheDir = AudioStorageService.instance.cacheDirectory ??
+        Directory('${(await getApplicationCacheDirectory()).path}/audio_cache');
     if (!await cacheDir.exists()) {
       await cacheDir.create(recursive: true);
     }

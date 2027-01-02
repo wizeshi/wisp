@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_cartridge.dart';
 import 'package:wisp/data/sources/lyrics/lyrics_timing.dart';
@@ -188,9 +189,9 @@ class _DesktopLyricsPreviewWidgetState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (isLoading && lyrics == null)
-          const Text(
-            'Loading lyrics…',
-            style: TextStyle(color: Colors.white, fontSize: 13),
+          Text(
+            context.l10n.sidebarLoadingLyrics,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
           )
         else
           _DesktopLyricsPreviewGate(
@@ -207,7 +208,9 @@ class _DesktopLyricsPreviewWidgetState
           ),
         const SizedBox(height: 6),
         Text(
-          lyrics == null ? '' : 'Lyrics provided by ${lyrics.cartridgeLabel}',
+          lyrics == null
+              ? ''
+              : context.l10n.sidebarLyricsProvidedBy(lyrics.cartridgeLabel),
           style: const TextStyle(color: Colors.white, fontSize: 12),
         ),
       ],

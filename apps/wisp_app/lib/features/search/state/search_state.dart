@@ -24,6 +24,7 @@ class SearchState extends ChangeNotifier {
 
   static const String _keyHistory = 'search_history';
   static const String _keyRecentItems = 'search_recent_items_v1';
+  static const String _keySelectedSource = 'selected_cartridge_search';
 
   List<String> _history = [];
   List<RecentSearchItem> _recentItems = [];
@@ -46,6 +47,10 @@ class SearchState extends ChangeNotifier {
   Future<void> _loadHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final savedSource = prefs.getString(_keySelectedSource);
+      if (savedSource != null && savedSource.trim().isNotEmpty) {
+        _selectedSource = savedSource.trim().toLowerCase();
+      }
       _history = prefs.getStringList(_keyHistory) ?? [];
       final rawItems = prefs.getString(_keyRecentItems);
       if (rawItems != null && rawItems.isNotEmpty) {
@@ -206,6 +211,9 @@ class SearchState extends ChangeNotifier {
     final clean = source.trim().toLowerCase();
     if (_selectedSource == clean) return;
     _selectedSource = clean;
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setString(_keySelectedSource, clean))
+        .catchError((_) => false);
     notifyListeners();
   }
 

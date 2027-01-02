@@ -51,9 +51,18 @@ class DesktopStorageSection extends StatelessWidget {
 
             final (statusColor, statusLabel) =
                 switch (cacheManager.storageStatus) {
-                  StorageStatus.fullPaused => (Colors.redAccent, 'Cache full'),
-                  StorageStatus.warning => (amber, 'Near limit'),
-                  StorageStatus.normal => (primary, 'Operational'),
+                  StorageStatus.fullPaused => (
+                    Colors.redAccent,
+                    context.l10n.storageStatusFull,
+                  ),
+                  StorageStatus.warning => (
+                    amber,
+                    context.l10n.storageStatusWarning,
+                  ),
+                  StorageStatus.normal => (
+                    primary,
+                    context.l10n.storageStatusOperational,
+                  ),
                 };
 
             return Column(
@@ -74,7 +83,10 @@ class DesktopStorageSection extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${cacheManager.currentCacheSizeMB} MB of $maxMB MB used',
+                                      context.l10n.settingsStorageUsedOf(
+                                        cacheManager.currentCacheSizeMB,
+                                        maxMB,
+                                      ),
                                       style: TextStyle(
                                         color: colors.textPrimary,
                                         fontSize: 15,
@@ -83,7 +95,9 @@ class DesktopStorageSection extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${cacheManager.cachedTrackCount} tracks cached total',
+                                      context.l10n.storageTracksCachedTotal(
+                                        cacheManager.cachedTrackCount,
+                                      ),
                                       style: TextStyle(
                                         color: colors.textSecondary,
                                         fontSize: 12,
@@ -135,17 +149,22 @@ class DesktopStorageSection extends StatelessWidget {
                             children: [
                               _LegendItem(
                                 color: primary,
-                                label:
-                                    '${cacheManager.userDownloadCount} downloaded ($userMB MB)',
+                                label: context.l10n
+                                    .storageLegendDownloadedCount(
+                                      cacheManager.userDownloadCount,
+                                      userMB,
+                                    ),
                               ),
                               _LegendItem(
                                 color: autoCacheColor,
-                                label:
-                                    '${cacheManager.autoCacheCount} cached ($autoMB MB)',
+                                label: context.l10n.storageLegendCachedCount(
+                                  cacheManager.autoCacheCount,
+                                  autoMB,
+                                ),
                               ),
                               _LegendItem(
                                 color: colors.textMuted,
-                                label: '$freeMB MB free',
+                                label: context.l10n.storageLegendFreeMb(freeMB),
                               ),
                             ],
                           ),
@@ -157,8 +176,7 @@ class DesktopStorageSection extends StatelessWidget {
                               textColor: colors.isDark
                                   ? Colors.red[200]
                                   : Colors.red[900],
-                              message:
-                                  'Storage limit reached. Playback auto-caching is paused to protect your downloaded music. Clear cache or raise limit to resume.',
+                              message: context.l10n.storageDesktopFullBanner,
                             ),
                           ] else if (cacheManager.storageStatus ==
                               StorageStatus.warning) ...[
@@ -169,8 +187,7 @@ class DesktopStorageSection extends StatelessWidget {
                               textColor: colors.isDark
                                   ? Colors.amber[200]
                                   : Colors.amber[900],
-                              message:
-                                  'Storage is nearly full. Oldest auto-cached tracks will be pruned when new music is streamed.',
+                              message: context.l10n.storageDesktopWarningBanner,
                             ),
                           ],
                         ],
@@ -202,7 +219,9 @@ class DesktopStorageSection extends StatelessWidget {
                                 AppNavigation.instance.openDownloads(),
                             icon: const Icon(Icons.download_outlined, size: 16),
                             label: Text(
-                              'Downloads (${cacheManager.userDownloadCount})',
+                              context.l10n.storageDownloadsCountLabel(
+                                cacheManager.userDownloadCount,
+                              ),
                             ),
                             foregroundColor: colors.textPrimary,
                             side: BorderSide(color: colors.border),
@@ -269,8 +288,11 @@ class DesktopStorageSection extends StatelessWidget {
                     ),
                     DesktopSettingsSliderRow(
                       title: context.l10n.settingsPreCacheCountTitle,
-                      valueLabel: '${cacheManager.preCacheCount} tracks',
-                      valueLabelBuilder: (v) => '${v.toInt()} tracks',
+                      valueLabel: context.l10n.settingsTracksCount(
+                        cacheManager.preCacheCount,
+                      ),
+                      valueLabelBuilder: (v) =>
+                          context.l10n.settingsTracksCount(v.toInt()),
                       value: cacheManager.preCacheCount.toDouble(),
                       min: 0,
                       max: 5,

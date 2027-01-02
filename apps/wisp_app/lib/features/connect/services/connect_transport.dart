@@ -30,6 +30,8 @@ abstract class ConnectTransport {
 
   void broadcastDiscovery();
 
+  void setLocalCartridgeDeviceIds(Map<String, String> cartridgeDeviceIds);
+
   void requestPair({
     required ConnectDevice target,
     required String fromDeviceId,

@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2027-01-02T02:12:23.964Z",
+  "updatedAt": "2027-01-02T19:34:45.566Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -199,10 +199,11 @@
       "id": "spotify",
       "name": "Spotify Connect",
       "type": "handoff",
-      "version": "1.0.2",
+      "version": "1.0.5",
       "description": "Two-way Spotify Connect device discovery, transfer, and remote playback control.",
       "author": "wisp",
       "service": "spotify",
+      "minAppVersion": "27.1.1",
       "capabilities": [
         "two_way_control",
         "transfer",
@@ -326,7 +327,7 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "metadata",
-      "version": "1.7.1",
+      "version": "1.7.3",
       "description": "Spotify catalog, search, albums, artists, playlists, user library, permissions, social, credits, canvas, and AI DJ metadata cartridge.",
       "author": "wizeshi",
       "service": "spotify",

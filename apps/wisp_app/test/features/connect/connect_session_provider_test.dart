@@ -2,10 +2,16 @@
 
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:flutter/widgets.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/models/handoff_models.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:wisp/data/sources/handoff/handoff_source.dart';
+import 'package:wisp/data/sources/handoff/handoff_source_manager.dart';
+import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/features/connect/services/connect_packet_models.dart';
 import 'package:wisp/features/connect/services/connect_transport.dart';
@@ -39,6 +45,7 @@ class FakeConnectTransport implements ConnectTransport {
       StreamController.broadcast();
 
   int broadcastDiscoveryCallCount = 0;
+  Map<String, String> lastLocalCartridgeDeviceIds = const {};
   int startCallCount = 0;
   int sendSnapshotCallCount = 0;
   final List<ConnectStateDelta> sentDeltas = [];
@@ -74,6 +81,15 @@ class FakeConnectTransport implements ConnectTransport {
   Stream<ConnectUnlinkEvent> get unlinkStream => _unlinkController.stream;
   @override
   Stream<String> get deviceLeftStream => _deviceLeftController.stream;
+
+  @override
+  void setLocalCartridgeDeviceIds(Map<String, String> cartridgeDeviceIds) {
+    lastLocalCartridgeDeviceIds = Map.unmodifiable(cartridgeDeviceIds);
+  }
+
+  void emitDiscoveredDevice(ConnectDevice device) {
+    _discoveredDeviceController.add(device);
+  }
 
   @override
   Future<void> start({
@@ -232,7 +248,9 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
 
   @override
   GenericSong? get currentTrack =>
-      queueTracks.isNotEmpty ? queueTracks[currentIndex] : null;
+      (lastPassiveSnapshot?.queue.isNotEmpty ?? false)
+          ? lastPassiveSnapshot!.queue.first
+          : (queueTracks.isNotEmpty ? queueTracks[currentIndex] : null);
 
   @override
   List<AudioOutputDevice> get outputDevices => const [];
@@ -242,6 +260,48 @@ class _FakeAudioHandler extends ChangeNotifier implements WispAudioHandler {
 
   @override
   void setIsHandoffHost(bool isHost) {}
+
+  @override
+  void bindRemoteVolumeHandlers({
+    void Function(double volume01)? onSet,
+    void Function(audio_service.AndroidVolumeDirection direction)? onAdjust,
+  }) {}
+
+  @override
+  void syncRemoteAndroidPlaybackInfo({
+    required bool active,
+    double volume01 = 0.5,
+  }) {}
+
+  @override
+  bool get isLoading => false;
+
+  @override
+  PlaybackContext? get playbackContext => lastPassiveSnapshot?.playbackContext;
+
+  List<GenericSong>? lastAppendedContextTracks;
+
+  @override
+  void appendRemainingContextTracks(
+    List<GenericSong> contextTracks, {
+    required String anchorTrackId,
+    PlaybackContext? expectedContext,
+  }) {
+    lastAppendedContextTracks = contextTracks;
+  }
+
+  @override
+  void setPassiveRepeatMode(RepeatMode mode) {
+    repeatMode = mode;
+    notifyListeners();
+  }
+
+  ConnectPlaybackSnapshot? lastPassiveSnapshot;
+
+  @override
+  void applyPassiveConnectSnapshot(ConnectPlaybackSnapshot snapshot) {
+    lastPassiveSnapshot = snapshot;
+  }
 
   @override
   Future<void> setPlaybackSpeed(double speed) async {
@@ -474,4 +534,695 @@ void main() {
       provider.dispose();
     });
   });
+
+  group('Spotify Connect auto-link and remote queue hydration', () {
+    HandoffClusterSnapshot makeCluster({
+      required String activeDeviceId,
+      required bool isPlaying,
+      bool isPaused = false,
+      HandoffRemoteTrack? track,
+      List<HandoffRemoteTrack> queue = const [],
+    }) {
+      return HandoffClusterSnapshot(
+        cartridgeId: 'spotify',
+        localDeviceId: 'local_wisp',
+        activeDeviceId: activeDeviceId,
+        devices: [
+          const HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'local_wisp',
+            name: 'This Device',
+            isLocal: true,
+            isActive: false,
+            canControl: true,
+          ),
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: activeDeviceId,
+            name: 'Living Room Speaker',
+            kind: HandoffRemoteDeviceKind.speaker,
+            isLocal: false,
+            isActive: true,
+            canControl: true,
+            volume: 0.65,
+          ),
+          const HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'remote_2',
+            name: 'Bedroom Phone',
+            kind: HandoffRemoteDeviceKind.smartphone,
+            isLocal: false,
+            isActive: false,
+            canControl: true,
+            volume: 0.4,
+          ),
+        ],
+        remotePlayer: HandoffRemotePlayerState(
+          track: track ??
+              const HandoffRemoteTrack(
+                id: 'trk_1',
+                source: 'spotify',
+                uri: 'spotify:track:trk_1',
+                title: 'trk_1',
+              ),
+          queue: queue,
+          isPlaying: isPlaying,
+          isPaused: isPaused,
+          positionMs: 5000,
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+          durationMs: 180000,
+        ),
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+
+    test('auto-links when remote device is playing and local is idle, suppresses after manual unlink', () async {
+      final provider = ConnectSessionProvider(transport: FakeConnectTransport());
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      provider.bindAudioHandler(fakeAudio);
+
+      // Does not auto-link when paused
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_1', isPlaying: false, isPaused: true),
+      );
+      expect(provider.isLinked, isFalse);
+
+      // Auto-links when remote is playing and local is idle
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_1', isPlaying: true),
+      );
+      expect(provider.isLinked, isTrue);
+      expect(provider.isCartridgeHandoffActive, isTrue);
+      expect(provider.linkedDeviceId, equals('remote_1'));
+
+      // Manual unlink suppresses immediate auto-relink for remote_1
+      provider.unlink(localResumed: false, notifyPeer: true);
+      expect(provider.isLinked, isFalse);
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_1', isPlaying: true),
+      );
+      expect(provider.isLinked, isFalse);
+
+      // Switching active remote device clears suppression and auto-links
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_2', isPlaying: true),
+      );
+      expect(provider.isLinked, isTrue);
+      expect(provider.linkedDeviceId, equals('remote_2'));
+
+      // Manual unlink again, then starting/stopping local playback clears suppression
+      provider.unlink(localResumed: false, notifyPeer: true);
+      fakeAudio.isPlaying = true;
+      fakeAudio.notifyListeners();
+      // While local is playing, must NOT auto-link
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_2', isPlaying: true),
+      );
+      expect(provider.isLinked, isFalse);
+
+      // Local stops playing -> suppression cleared -> auto-links again
+      fakeAudio.isPlaying = false;
+      fakeAudio.notifyListeners();
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(activeDeviceId: 'remote_2', isPlaying: true),
+      );
+      expect(provider.isLinked, isTrue);
+      expect(provider.linkedDeviceId, equals('remote_2'));
+
+      provider.dispose();
+    });
+
+    test('hydrates remote queue tracks missing title/artist metadata via MetadataManager.getTracks', () async {
+      final provider = ConnectSessionProvider(transport: FakeConnectTransport());
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      final fakeMeta = _FakeHydratingMetadataManager();
+      provider.bindAudioHandler(fakeAudio);
+      provider.bindMetadataManager(fakeMeta);
+
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(
+          activeDeviceId: 'remote_1',
+          isPlaying: true,
+          track: const HandoffRemoteTrack(
+            id: 'trk_1',
+            source: 'spotify',
+            uri: 'spotify:track:trk_1',
+            title: 'trk_1',
+          ),
+          queue: const [
+            HandoffRemoteTrack(
+              id: 'trk_2',
+              source: 'spotify',
+              uri: 'spotify:track:trk_2',
+              title: 'trk_2',
+            ),
+          ],
+        ),
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final snap = fakeAudio.lastPassiveSnapshot;
+      expect(snap, isNotNull);
+      expect(snap!.queue.length, equals(2));
+      expect(snap.queue[0].title, equals('Hydrated Track 1'));
+      expect(snap.queue[0].artists.first.name, equals('Real Artist 1'));
+      expect(snap.queue[1].title, equals('Hydrated Track 2'));
+      expect(snap.queue[1].artists.first.name, equals('Real Artist 2'));
+
+      provider.dispose();
+    });
+
+    test('deduplicates cartridge devices matching LAN Handoff peers by exact ID or wisp prefix fallback', () async {
+      final transport = FakeConnectTransport();
+      final provider = ConnectSessionProvider(transport: transport);
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      final fakeHandoff = _FakeHandoffSourceManager();
+      provider.bindAudioHandler(fakeAudio);
+      provider.bindHandoffSourceManager(fakeHandoff);
+
+      final cluster = HandoffClusterSnapshot(
+        cartridgeId: 'spotify',
+        localDeviceId: 'local_sp',
+        activeDeviceId: 'sp_exact_match',
+        devices: const [
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'local_sp',
+            name: 'This Device',
+            isLocal: true,
+            canControl: true,
+          ),
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'sp_exact_match',
+            name: 'Renamed PC',
+            kind: HandoffRemoteDeviceKind.computer,
+            isActive: true,
+            canControl: true,
+          ),
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'sp_legacy_wisp',
+            name: 'wisp | Pixel 9',
+            kind: HandoffRemoteDeviceKind.smartphone,
+            canControl: true,
+          ),
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'sp_official_app',
+            name: 'Pixel 9',
+            kind: HandoffRemoteDeviceKind.smartphone,
+            canControl: true,
+          ),
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'sp_speaker',
+            name: 'Kitchen Speaker',
+            kind: HandoffRemoteDeviceKind.speaker,
+            canControl: true,
+          ),
+        ],
+        remotePlayer: HandoffRemotePlayerState(
+          track: const HandoffRemoteTrack(
+            id: 'trk_1',
+            source: 'spotify',
+            uri: 'spotify:track:trk_1',
+            title: 'Track 1',
+          ),
+          isPlaying: true,
+          isPaused: false,
+          positionMs: 1000,
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+          durationMs: 180000,
+        ),
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      fakeHandoff.clusters['spotify'] = cluster;
+      provider.startDiscovery();
+      await Future<void>.delayed(Duration.zero);
+
+      // Before LAN peers arrive, all 4 remote devices are visible.
+      expect(provider.cartridgeDevices.map((d) => d.id).toSet(), {
+        'sp_exact_match',
+        'sp_legacy_wisp',
+        'sp_official_app',
+        'sp_speaker',
+      });
+
+      // Emit LAN peer matching sp_exact_match by exact cartridgeDeviceIds, and Pixel 9 matching sp_legacy_wisp by prefix fallback.
+      transport.emitDiscoveredDevice(
+        ConnectDevice(
+          id: 'lan_pc',
+          name: 'Workstation',
+          platform: 'windows',
+          address: '192.168.1.20',
+          lastSeenAt: DateTime.now(),
+          cartridgeDeviceIds: const {'spotify': 'sp_exact_match'},
+        ),
+      );
+      transport.emitDiscoveredDevice(
+        ConnectDevice(
+          id: 'lan_phone',
+          name: 'Pixel 9',
+          platform: 'android',
+          address: '192.168.1.21',
+          lastSeenAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Both Wisp LAN peers are hidden; official Spotify app ("Pixel 9") and speaker stay visible.
+      expect(provider.cartridgeDevices.map((d) => d.id).toSet(), {
+        'sp_official_app',
+        'sp_speaker',
+      });
+
+      // Auto-link skips sp_exact_match because it is reachable via LAN Handoff.
+      provider.handleCartridgeClusterForTesting(cluster);
+      expect(provider.isLinked, isFalse);
+
+      // Local cartridge ID is synced to transport for LAN beacon advertising.
+      expect(transport.lastLocalCartridgeDeviceIds['spotify'], equals('local_sp'));
+
+      // If actively linked to a matching cartridge device, it remains visible so it can be disconnected.
+      await provider.selectCartridgeDevice('spotify', 'sp_exact_match');
+      expect(provider.isCartridgeHandoffActive, isTrue);
+      expect(provider.cartridgeDevices.map((d) => d.id).toSet(), {
+        'sp_exact_match',
+        'sp_official_app',
+        'sp_speaker',
+      });
+
+      provider.dispose();
+    });
+
+    test('filters non-playable URIs (spotify:delimiter) and detects display metadata hydration changes', () async {
+      final fallback = GenericSong(
+        id: 'trk_1',
+        source: 'spotify',
+        title: 'trk_1',
+        artists: [
+          GenericSimpleArtist(
+            id: '',
+            source: 'spotify',
+            name: 'Unknown Artist',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 0,
+      );
+      final hydrated = GenericSong(
+        id: 'trk_1',
+        source: 'spotify',
+        title: 'Real Title',
+        artists: [
+          GenericSimpleArtist(
+            id: 'art_1',
+            source: 'spotify',
+            name: 'Real Artist',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: 'https://example.com/cover.jpg',
+        explicit: false,
+        durationSecs: 210,
+      );
+      expect(WispAudioHandler.isSameSongDisplay(fallback, hydrated), isFalse);
+      expect(WispAudioHandler.isSameSongDisplay(hydrated, hydrated), isTrue);
+
+      final provider = ConnectSessionProvider(transport: FakeConnectTransport());
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      final fakeMeta = _FakeHydratingMetadataManager();
+      provider.bindAudioHandler(fakeAudio);
+      provider.bindMetadataManager(fakeMeta);
+
+      provider.handleCartridgeClusterForTesting(
+        makeCluster(
+          activeDeviceId: 'remote_1',
+          isPlaying: true,
+          track: const HandoffRemoteTrack(
+            id: 'trk_1',
+            source: 'spotify',
+            uri: 'spotify:track:trk_1',
+            title: 'trk_1',
+          ),
+          queue: const [
+            HandoffRemoteTrack(
+              id: 'delimiter',
+              source: 'spotify',
+              uri: 'spotify:delimiter',
+              title: 'delimiter',
+            ),
+            HandoffRemoteTrack(
+              id: 'trk_2',
+              source: 'spotify',
+              uri: 'spotify:track:trk_2',
+              title: 'trk_2',
+            ),
+          ],
+        ),
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final snap = fakeAudio.lastPassiveSnapshot;
+      expect(snap, isNotNull);
+      expect(snap!.queue.map((s) => s.id).toList(), equals(['trk_1', 'trk_2']));
+      expect(snap.queue[0].title, equals('Hydrated Track 1'));
+      expect(snap.queue[1].title, equals('Hydrated Track 2'));
+
+      provider.dispose();
+    });
+
+    test('GenericSong equality reflects metadata updates, repeat parser accepts context/track/all/one, context maps and expands on unlink', () async {
+      final base = GenericSong(
+        id: 'trk_eq',
+        source: 'spotify',
+        title: 'trk_eq',
+        artists: [
+          GenericSimpleArtist(
+            id: '',
+            source: 'spotify',
+            name: 'Unknown Artist',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: '',
+        explicit: false,
+        durationSecs: 0,
+      );
+      final updated = GenericSong(
+        id: 'trk_eq',
+        source: 'spotify',
+        title: 'Real Song',
+        artists: [
+          GenericSimpleArtist(
+            id: 'art_eq',
+            source: 'spotify',
+            name: 'Real Artist',
+            thumbnailUrl: '',
+          ),
+        ],
+        thumbnailUrl: 'https://i.scdn.co/image/abc',
+        explicit: false,
+        durationSecs: 200,
+      );
+      expect(base == updated, isFalse);
+
+      // Repeat mode parser handles both enum names and Connect names case-insensitively
+      expect(
+        WispAudioHandler.parseRepeatModeForTesting('all'),
+        equals(audio_service.AudioServiceRepeatMode.all),
+      );
+      expect(
+        WispAudioHandler.parseRepeatModeForTesting('context'),
+        equals(audio_service.AudioServiceRepeatMode.all),
+      );
+      expect(
+        WispAudioHandler.parseRepeatModeForTesting('one'),
+        equals(audio_service.AudioServiceRepeatMode.one),
+      );
+      expect(
+        WispAudioHandler.parseRepeatModeForTesting('track'),
+        equals(audio_service.AudioServiceRepeatMode.one),
+      );
+      expect(
+        WispAudioHandler.parseRepeatModeForTesting('off'),
+        equals(audio_service.AudioServiceRepeatMode.none),
+      );
+
+      // Remote context maps into PlaybackContext and expands remaining tracks on local takeover
+      final provider = ConnectSessionProvider(transport: FakeConnectTransport());
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      final fakeMeta = _FakeHydratingMetadataManager();
+      provider.bindAudioHandler(fakeAudio);
+      provider.bindMetadataManager(fakeMeta);
+
+      provider.handleCartridgeClusterForTesting(
+        HandoffClusterSnapshot(
+          cartridgeId: 'spotify',
+          localDeviceId: 'local_wisp',
+          activeDeviceId: 'remote_1',
+          devices: const [
+            HandoffRemoteDevice(
+              cartridgeId: 'spotify',
+              id: 'remote_1',
+              name: 'Speaker',
+              kind: HandoffRemoteDeviceKind.speaker,
+              isActive: true,
+              canControl: true,
+            ),
+          ],
+          remotePlayer: HandoffRemotePlayerState(
+            track: const HandoffRemoteTrack(
+              id: 'trk_1',
+              source: 'spotify',
+              uri: 'spotify:track:trk_1',
+              title: 'Track 1',
+              artists: [
+                {'id': 'a1', 'name': 'Artist 1'},
+              ],
+              thumbnailUrl: 'https://i.scdn.co/image/1',
+            ),
+            isPlaying: true,
+            repeatMode: 'context',
+            contextUri: 'spotify:playlist:pl_123',
+            contextTitle: 'Evening Chill',
+            positionMs: 3000,
+            timestampMs: DateTime.now().millisecondsSinceEpoch,
+            durationMs: 180000,
+          ),
+          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+      expect(fakeAudio.lastPassiveSnapshot?.repeatMode, equals('all'));
+      expect(fakeAudio.lastPassiveSnapshot?.playbackContext?.id, equals('pl_123'));
+      expect(fakeAudio.lastPassiveSnapshot?.playbackContext?.name, equals('Evening Chill'));
+      expect(fakeAudio.lastPassiveSnapshot?.playbackContext?.type, equals(PlaybackContextType.playlist));
+
+      // Local takeover triggers full context queue expansion
+      provider.unlink(localResumed: true, notifyPeer: false);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(fakeAudio.lastAppendedContextTracks, isNotNull);
+      expect(fakeAudio.lastAppendedContextTracks!.map((s) => s.id).toList(), equals(['trk_1', 'trk_2', 'trk_3']));
+
+      provider.dispose();
+    });
+
+    test('exposes activeHandoffCartridgeName and remote volume mute/adjust helpers', () async {
+      final transport = FakeConnectTransport();
+      final provider = ConnectSessionProvider(transport: transport);
+      final fakeAudio = _FakeAudioHandler()..isPlaying = false;
+      final fakeSource = _FakeHandoffSource(sourceName: 'Spotify Connect');
+      final fakeHandoff = _FakeHandoffSourceManager(source: fakeSource);
+      provider.bindAudioHandler(fakeAudio);
+      provider.bindHandoffSourceManager(fakeHandoff);
+
+      // LAN Handoff has no cartridge name and supports remote volume as host.
+      expect(provider.activeHandoffCartridgeName, isNull);
+      provider.markLinkedSyncingAsHost('peer_1', 'Desktop Peer');
+      expect(provider.activeHandoffCartridgeName, isNull);
+      expect(provider.canControlRemoteVolume, isTrue);
+      provider.unlink(localResumed: false, notifyPeer: false);
+
+      // Cartridge handoff exposes cartridge display name and honors supportsVolume.
+      final cluster = makeCluster(activeDeviceId: 'remote_1', isPlaying: true);
+      fakeHandoff.clusters['spotify'] = cluster;
+      provider.handleCartridgeClusterForTesting(cluster);
+      expect(provider.isCartridgeHandoffActive, isTrue);
+      expect(provider.activeHandoffCartridgeName, equals('Spotify Connect'));
+      expect(provider.canControlRemoteVolume, isTrue);
+      expect(provider.effectiveRemoteVolume, closeTo(0.65, 0.001));
+
+      // Adjust up, mute, and unmute restores the adjusted non-zero volume.
+      provider.adjustRemoteVolume(0.10);
+      expect(provider.effectiveRemoteVolume, closeTo(0.75, 0.001));
+
+      provider.toggleRemoteMute();
+      expect(provider.effectiveRemoteVolume, equals(0.0));
+
+      provider.toggleRemoteMute();
+      expect(provider.effectiveRemoteVolume, closeTo(0.75, 0.001));
+
+      // Unlinking clears cartridge name and remote volume state.
+      provider.unlink(localResumed: false, notifyPeer: false);
+      expect(provider.activeHandoffCartridgeName, isNull);
+      expect(provider.activeRemoteVolume, isNull);
+      expect(provider.canControlRemoteVolume, isFalse);
+
+      // Switching to a device with supportsVolume == false disables remote volume controls.
+      final noVolCluster = HandoffClusterSnapshot(
+        cartridgeId: 'spotify',
+        localDeviceId: 'local_wisp',
+        activeDeviceId: 'remote_novol',
+        devices: const [
+          HandoffRemoteDevice(
+            cartridgeId: 'spotify',
+            id: 'remote_novol',
+            name: 'Cast Target',
+            kind: HandoffRemoteDeviceKind.castAudio,
+            isActive: true,
+            canControl: true,
+            supportsVolume: false,
+            volume: 0.3,
+          ),
+        ],
+        remotePlayer: HandoffRemotePlayerState(
+          track: const HandoffRemoteTrack(
+            id: 'trk_1',
+            source: 'spotify',
+            uri: 'spotify:track:trk_1',
+            title: 'Track 1',
+          ),
+          isPlaying: true,
+          positionMs: 1000,
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+          durationMs: 180000,
+        ),
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      fakeHandoff.clusters['spotify'] = noVolCluster;
+      provider.handleCartridgeClusterForTesting(noVolCluster);
+      expect(provider.canControlRemoteVolume, isFalse);
+      provider.toggleRemoteMute();
+      expect(provider.effectiveRemoteVolume, closeTo(0.3, 0.001));
+      provider.adjustRemoteVolume(0.2);
+      expect(provider.effectiveRemoteVolume, closeTo(0.3, 0.001));
+
+      provider.dispose();
+    });
+  });
+}
+
+class _FakeHandoffSourceManager extends Fake implements HandoffSourceManager {
+  _FakeHandoffSourceManager({HandoffSource? source})
+    : _source = source ?? _FakeHandoffSource();
+
+  final HandoffSource _source;
+  final Map<String, HandoffClusterSnapshot> clusters = {};
+  final Map<String, HandoffConnectionStatus> statuses = {};
+  final _clusterCtrl = StreamController<HandoffClusterSnapshot>.broadcast();
+  final _statusCtrl = StreamController<HandoffConnectionStatus>.broadcast();
+  final _commandCtrl = StreamController<HandoffIncomingCommand>.broadcast();
+  final _yieldCtrl =
+      StreamController<({String cartridgeId, String reason})>.broadcast();
+
+  @override
+  Map<String, HandoffClusterSnapshot> get latestClusters => clusters;
+
+  @override
+  Map<String, HandoffConnectionStatus> get latestStatuses => statuses;
+
+  @override
+  Stream<HandoffClusterSnapshot> get onCluster => _clusterCtrl.stream;
+
+  @override
+  Stream<HandoffConnectionStatus> get onStatus => _statusCtrl.stream;
+
+  @override
+  Stream<HandoffIncomingCommand> get onCommand => _commandCtrl.stream;
+
+  @override
+  Stream<({String cartridgeId, String reason})> get onYield => _yieldCtrl.stream;
+
+  @override
+  List<HandoffSource> getEnabledSources(PreferencesProvider? prefs) => const [];
+
+  @override
+  HandoffSource? getSource(String id) => _source;
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+class _FakeHandoffSource extends Fake implements HandoffSource {
+  _FakeHandoffSource({this.sourceName = 'Spotify Connect'});
+
+  final String sourceName;
+  double? lastVolume;
+
+  @override
+  String get name => sourceName;
+
+  @override
+  bool get supportsTransfer => false;
+
+  @override
+  Future<HandoffResult> setVolume(String targetDeviceId, double volume01) async {
+    lastVolume = volume01;
+    return const HandoffResult(ok: true);
+  }
+}
+
+class _FakeHydratingMetadataManager extends MetadataManager {
+  @override
+  Future<List<GenericSong>> getTracks(
+    List<String> trackIds, {
+    String? cartridgeId,
+    String? source,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    return trackIds
+        .map(
+          (id) => GenericSong(
+            id: id,
+            source: source ?? 'spotify',
+            title: id == 'trk_1' ? 'Hydrated Track 1' : 'Hydrated Track 2',
+            artists: [
+              GenericSimpleArtist(
+                id: 'art_$id',
+                source: source ?? 'spotify',
+                name: id == 'trk_1' ? 'Real Artist 1' : 'Real Artist 2',
+                thumbnailUrl: '',
+              ),
+            ],
+            thumbnailUrl: 'https://example.com/$id.jpg',
+            explicit: false,
+            durationSecs: 200,
+          ),
+        )
+        .toList();
+  }
+
+  @override
+  Future<GenericPlaylist> getPlaylistInfo(
+    String playlistId, {
+    String? cartridgeId,
+    String? source,
+    int offset = 0,
+    int limit = 100,
+    MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
+  }) async {
+    return GenericPlaylist(
+      id: playlistId,
+      source: source ?? 'spotify',
+      title: 'Evening Chill',
+      thumbnailUrl: '',
+      durationSecs: 600,
+      author: GenericSimpleUser(
+        id: 'u1',
+        source: source ?? 'spotify',
+        displayName: 'User',
+      ),
+      songs: [
+        for (final id in ['trk_1', 'trk_2', 'trk_3'])
+          PlaylistItem(
+            id: id,
+            source: source ?? 'spotify',
+            title: 'Song $id',
+            artists: const [],
+            thumbnailUrl: '',
+            explicit: false,
+            durationSecs: 180,
+            addedAt: DateTime(2025, 1, 1),
+            trackNumber: 1,
+          ),
+      ],
+    );
+  }
 }

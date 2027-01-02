@@ -16,6 +16,7 @@ import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/connect/services/connect_models.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
+import 'package:wisp/shared/widgets/style/generic_slider.dart';
 import 'package:wisp/shared/widgets/style/generic_switch.dart';
 
 class ConnectMenu extends StatefulWidget {
@@ -61,7 +62,7 @@ class _ConnectMenuState extends State<ConnectMenu> {
             style: TextStyle(color: dialogColors.textPrimary),
           ),
           content: Text(
-            "Target device's connection security level is too low. Retry with lower, but equal, level security?",
+            dialogContext.l10n.handoffSecurityRetryBody,
             style: TextStyle(color: dialogColors.textSecondary),
           ),
           actions: [
@@ -274,14 +275,18 @@ class _ConnectMenuState extends State<ConnectMenu> {
                                 : switch (status.state) {
                                     'connected' =>
                                       remoteDevices.isEmpty
-                                          ? 'Connected — no other devices online'
+                                          ? context
+                                                .l10n
+                                                .handoffStatusConnectedNoDevices
                                           : context.l10n.connectStatusConnected,
-                                    'connecting' => 'Connecting...',
-                                    'reconnecting' => 'Reconnecting...',
+                                    'connecting' =>
+                                      context.l10n.handoffStatusConnecting,
+                                    'reconnecting' =>
+                                      context.l10n.handoffStatusReconnecting,
                                     'error' =>
                                       status.message ??
                                           context.l10n.connectStatusError,
-                                    _ => 'Disconnected',
+                                    _ => context.l10n.handoffStatusDisconnected,
                                   };
                             if (remoteDevices.isEmpty) {
                               return _ListInlineEmpty(
@@ -351,7 +356,9 @@ class _ConnectMenuHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trimmedName = deviceName.trim();
-    final title = trimmedName.isEmpty ? 'Connect' : 'Connect - $trimmedName';
+    final title = trimmedName.isEmpty
+        ? context.l10n.handoffTitle
+        : context.l10n.handoffTitleWithDevice(trimmedName);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(14, compact ? 8 : 16, 10, 10),
@@ -451,7 +458,8 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
             ? _LocalOutputIcon(accent: accent)
             : _AudioOutputIcon(device: audioDevice, accent: accent);
         final kindLabel =
-            audioDevice?.kind.label ?? context.l10n.connectAudioDevice;
+            audioDevice?.kind.localizedLabel(context.l10n) ??
+            context.l10n.connectAudioDevice;
         subtitle = context.l10n.connectThisDeviceSubtitle(kindLabel);
         final name = audioDevice?.name?.trim();
         title = (name == null || name.isEmpty) ? kindLabel : name;
@@ -471,11 +479,22 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
     final activeRemoteDevice = connect.isCartridgeHandoffActive
         ? connect.activeCartridgeDevice
         : null;
+    final isLanHandoffHost =
+        connectionKind == ConnectionKind.handoff &&
+        !connect.isCartridgeHandoffActive &&
+        connect.isHost &&
+        connect.isLinked;
     final showRemoteVolume =
-        activeRemoteDevice != null && activeRemoteDevice.supportsVolume;
+        isLanHandoffHost ||
+        (activeRemoteDevice != null && activeRemoteDevice.supportsVolume);
     final remoteVolume =
         (connect.activeRemoteVolume ?? activeRemoteDevice?.volume ?? 0.5)
             .clamp(0.0, 1.0);
+    final isCompactActionRow = isMobile || widget.compact;
+    final compactActionConstraints = isMobile
+        ? const BoxConstraints(minWidth: 36, minHeight: 36)
+        : null;
+    final compactActionPadding = isMobile ? const EdgeInsets.all(6) : null;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -507,6 +526,8 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 12,
@@ -519,6 +540,8 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
                 GenericIconButton(
                   key: _outputSwitcherKey,
                   tooltip: context.l10n.connectSwitchSystemOutput,
+                  constraints: compactActionConstraints,
+                  padding: compactActionPadding,
                   onPressed: _openOutputSwitcher,
                   icon: Icon(
                     Icons.output,
@@ -528,6 +551,8 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
                 ),
               GenericIconButton(
                 tooltip: context.l10n.connectRefreshDevices,
+                constraints: compactActionConstraints,
+                padding: compactActionPadding,
                 onPressed: connect.refreshConnectMenuData,
                 icon: Icon(
                   Icons.refresh,
@@ -536,54 +561,89 @@ class _CurrentOutputCardState extends State<_CurrentOutputCard> {
                 ),
               ),
               if (connectionKind == ConnectionKind.handoff)
-                GenericTextButton(
-                  onPressed: () => connect.unlink(localResumed: true),
-                  child: Text(context.l10n.connectUnlink),
-                ),
+                isCompactActionRow
+                    ? GenericIconButton(
+                        tooltip: context.l10n.connectUnlink,
+                        constraints: compactActionConstraints,
+                        padding: compactActionPadding,
+                        onPressed: () => connect.unlink(localResumed: true),
+                        icon: Icon(
+                          Icons.link_off_rounded,
+                          color: colors.textSecondary,
+                          size: 20,
+                        ),
+                      )
+                    : GenericTextButton(
+                        onPressed: () => connect.unlink(localResumed: true),
+                        child: Text(context.l10n.connectUnlink),
+                      ),
             ],
           ),
-          if (showRemoteVolume) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  remoteVolume <= 0.01
-                      ? Icons.volume_off
-                      : Icons.volume_up,
-                  size: 18,
-                  color: colors.textSecondary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
+          if (showRemoteVolume)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  GenericIconButton(
+                    tooltip: remoteVolume <= 0.001
+                        ? context.l10n.playerUnmute
+                        : context.l10n.playerMute,
+                    onPressed: connect.toggleRemoteMute,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      remoteVolume <= 0.001
+                          ? Icons.volume_off_rounded
+                          : remoteVolume < 0.5
+                          ? Icons.volume_down_rounded
+                          : Icons.volume_up_rounded,
+                      size: 18,
+                      color: remoteVolume <= 0.001 ? colors.textMuted : accent,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: GenericSlider(
+                      value: remoteVolume,
+                      min: 0,
+                      max: 1,
+                      divisions: 100,
+                      padding: EdgeInsets.zero,
+                      trackHeight: 4,
+                      minInteractiveHeight: isMobile ? 36 : 28,
                       thumbShape: const RoundSliderThumbShape(
                         enabledThumbRadius: 6,
                       ),
-                    ),
-                    child: Slider(
-                      value: remoteVolume,
-                      activeColor: accent,
-                      inactiveColor: colors.borderSubtle,
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                      activeTrackColor: accent,
+                      inactiveTrackColor: colors.trackInactive,
+                      thumbColor: colors.textPrimary,
+                      overlayColor: accent.withValues(alpha: 0.18),
                       onChanged: connect.setRemoteVolume,
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: 34,
-                  child: Text(
-                    '${(remoteVolume * 100).round()}%',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 11,
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 38,
+                    child: Text(
+                      '${(remoteVolume * 100).round()}%',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ],
         ],
       ),
     );
@@ -619,14 +679,36 @@ class _CartridgeDeviceCard extends StatelessWidget {
     };
   }
 
+  String _localizedDeviceKind(
+    AppLocalizations l10n,
+    HandoffRemoteDeviceKind kind,
+  ) => switch (kind) {
+    HandoffRemoteDeviceKind.computer => l10n.handoffDeviceKindComputer,
+    HandoffRemoteDeviceKind.tablet => l10n.handoffDeviceKindTablet,
+    HandoffRemoteDeviceKind.smartphone => l10n.handoffDeviceKindSmartphone,
+    HandoffRemoteDeviceKind.speaker => l10n.handoffDeviceKindSpeaker,
+    HandoffRemoteDeviceKind.tv => l10n.handoffDeviceKindTv,
+    HandoffRemoteDeviceKind.avr => l10n.handoffDeviceKindAvr,
+    HandoffRemoteDeviceKind.stb => l10n.handoffDeviceKindStb,
+    HandoffRemoteDeviceKind.audioDongle => l10n.handoffDeviceKindAudioDongle,
+    HandoffRemoteDeviceKind.gameConsole => l10n.handoffDeviceKindGameConsole,
+    HandoffRemoteDeviceKind.castVideo => l10n.handoffDeviceKindCastVideo,
+    HandoffRemoteDeviceKind.castAudio => l10n.handoffDeviceKindCastAudio,
+    HandoffRemoteDeviceKind.automobile => l10n.handoffDeviceKindAutomobile,
+    HandoffRemoteDeviceKind.smartwatch => l10n.handoffDeviceKindSmartwatch,
+    HandoffRemoteDeviceKind.chromebook => l10n.handoffDeviceKindChromebook,
+    HandoffRemoteDeviceKind.unknown => l10n.connectRemoteDevice,
+  };
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final subtitleParts = <String>[
-      device.kind.name == 'unknown'
-          ? context.l10n.connectRemoteDevice
-          : device.kind.name,
-      if (selected) context.l10n.connectStatusConnected else if (device.isActive) 'Active',
+      _localizedDeviceKind(context.l10n, device.kind),
+      if (selected)
+        context.l10n.connectStatusConnected
+      else if (device.isActive)
+        context.l10n.handoffStatusActive,
     ];
     return Material(
       color: selected ? accent.withValues(alpha: 0.18) : colors.surface,
@@ -1163,7 +1245,7 @@ class _PendingPairRequestCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'from ${request.fromDeviceName}',
+                      context.l10n.handoffFromDevice(request.fromDeviceName),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1275,7 +1357,7 @@ class _PendingTrustPromptCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Allow $deviceName to connect automatically next time.',
+                      context.l10n.handoffAllowAutoConnect(deviceName),
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 12,

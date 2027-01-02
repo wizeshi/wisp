@@ -47,6 +47,7 @@ extension MobileOriginalLibraryStyle on LibraryTabViewState {
                           ),
                         ),
                       ),
+                      buildLibraryCartridgeSelector(context),
                       buildHabitsButton(context, isMobile: true),
                       buildReactiveSortMenuButton(isMobile: true),
                       buildCreateMenuButton(isMobile: true),

@@ -13,6 +13,7 @@ import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/library_folder.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -23,6 +24,7 @@ import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
+import 'package:wisp/shared/widgets/cartridges/cartridge_selector.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/folder_card.dart';
@@ -101,12 +103,22 @@ class LibraryTabViewState extends State<LibraryTabView> {
       if (!mounted) return;
       final folderState = context.read<LibraryFolderState>();
       final library = context.read<LibraryState>();
-      folderState.syncPlaylists(library.playlists);
+      final scopedCartridgeId = library.selectedCartridgeId.isNotEmpty
+          ? library.selectedCartridgeId
+          : null;
+      folderState.syncPlaylists(
+        library.playlists,
+        cartridgeId: scopedCartridgeId,
+      );
       _expandRequestedFolder(folderState);
 
       final metadata = context.read<MetadataManager>();
+      final targetCartridgeId = library.selectedCartridgeId;
+      final isAuthed = targetCartridgeId.isNotEmpty
+          ? metadata.isAuthenticatedFor(cartridgeId: targetCartridgeId)
+          : metadata.isAuthenticated;
       if (metadata.hasEnabledCartridges &&
-          metadata.isAuthenticated &&
+          isAuthed &&
           !library.isLoading &&
           !library.isRefreshing) {
         unawaited(
@@ -323,6 +335,31 @@ class LibraryTabViewState extends State<LibraryTabView> {
     );
   }
 
+  Widget buildLibraryCartridgeSelector(
+    BuildContext context, {
+    bool compact = true,
+  }) {
+    final cartridges = context.select<MetadataManager, List<MetadataCartridge>>(
+      (m) => m.getCartridgesWithCapability(MetadataCapability.library),
+    );
+    if (cartridges.length <= 1) {
+      return const SizedBox.shrink();
+    }
+    final selectedId = context.select<LibraryState, String>(
+      (s) => s.selectedCartridgeId,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: CartridgeSelector(
+        cartridges: cartridges,
+        selectedId: selectedId,
+        compact: compact,
+        onChanged: (id) =>
+            unawaited(context.read<LibraryState>().setSelectedCartridge(id)),
+      ),
+    );
+  }
+
   Widget buildDefaultLibraryScaffold(
     BuildContext context,
     LibraryFolderState folderState,
@@ -354,6 +391,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
+                      buildLibraryCartridgeSelector(context),
                       buildHabitsButton(context, isMobile: true),
                       buildSortMenuButton(folderState, library, isMobile: true),
                       buildCreateMenuButton(isMobile: true),
@@ -372,6 +410,7 @@ class LibraryTabViewState extends State<LibraryTabView> {
                           ),
                         ),
                       ),
+                      buildLibraryCartridgeSelector(context),
                       buildReactiveSortMenuButton(isMobile: false),
                       buildReactiveRefreshButton(),
                       buildCreateMenuButton(isMobile: false),

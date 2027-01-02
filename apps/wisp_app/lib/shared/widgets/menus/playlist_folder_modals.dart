@@ -18,6 +18,7 @@ import 'package:wisp/data/models/library_folder.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/library_write_coordinator.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
+import 'package:wisp/features/library/state/library_state.dart';
 import 'package:wisp/features/library/state/local_playlists.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
@@ -72,7 +73,18 @@ class PlaylistFolderModals {
       return;
     }
     final metadataManager = context.read<MetadataManager>();
-    if (!metadataManager.isAuthenticated) {
+    final libraryState = context.read<LibraryState>();
+    final targetSource = libraryState.selectedCartridgeId.isNotEmpty
+        ? libraryState.selectedCartridgeId
+        : (metadataManager.activeCatalogCartridge?.cartridgeId ?? '');
+    if (targetSource.isEmpty) {
+      _showSyncErrorSnack(
+        context,
+        context.l10n.modalNoActiveMetadataCartridge,
+      );
+      return;
+    }
+    if (!metadataManager.isAuthenticatedFor(cartridgeId: targetSource)) {
       _showSyncErrorSnack(
         context,
         context.l10n.modalActiveCartridgeDisconnected,
@@ -80,17 +92,11 @@ class PlaylistFolderModals {
       return;
     }
     String? linkedId;
-    final activeSource = metadataManager.activeCatalogCartridge?.cartridgeId;
-    if (activeSource == null || activeSource.isEmpty) {
-      _showSyncErrorSnack(
-        context,
-        context.l10n.modalNoActiveMetadataCartridge,
-      );
-      return;
-    }
+    final activeSource = targetSource;
     try {
       linkedId = await metadataManager.createPlaylist(
         name: localPlaylist.title,
+        cartridgeId: targetSource,
       );
     } catch (e) {
       if (context.mounted) {
@@ -153,9 +159,12 @@ class PlaylistFolderModals {
     ) async {
       final title = controller.text.trim();
       if (title.isEmpty) return;
+      final selectedCartridge =
+          modalContext.read<LibraryState>().selectedCartridgeId;
       await modalContext.read<LibraryFolderState>().createFolder(
         title: title,
         thumbnailFile: selectedFile,
+        cartridgeId: selectedCartridge.isNotEmpty ? selectedCartridge : 'local',
       );
       if (modalContext.mounted) {
         Navigator.pop(modalContext);
@@ -1079,7 +1088,12 @@ class PlaylistFolderModals {
   }) async {
     final isMobile = isMobilePlatform;
     final folderState = context.read<LibraryFolderState>();
-    final folders = folderState.folders;
+    final selectedCartridge = context.read<LibraryState>().selectedCartridgeId;
+    final folderScopeId = (playlist.source.isNotEmpty &&
+            playlist.source.toLowerCase() != 'local')
+        ? playlist.source
+        : (selectedCartridge.isNotEmpty ? selectedCartridge : 'local');
+    final folders = folderState.foldersForCartridge(folderScopeId);
     final currentFolderId = folderState.folderIdForPlaylist(playlist.id);
 
     if (isMobile) {

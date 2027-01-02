@@ -56,7 +56,7 @@ class _MobilePlayerBarAnimatedState extends State<_MobilePlayerBarAnimated> {
         : primary;
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     return Stack(
@@ -616,7 +616,7 @@ class _DesktopPlayerBar extends StatelessWidget {
     final colors = context.colors;
 
     final handoffMessage = context.select<ConnectSessionProvider, String?>(
-      (connect) => _handoffStatusMessage(connect),
+      (connect) => _handoffStatusMessage(context, connect),
     );
 
     return SizedBox(
@@ -789,17 +789,17 @@ class _SpotifyDesktopTrackInfo extends StatelessWidget {
                               return const SizedBox.shrink();
                             }
 
-                            String label = 'Standard';
+                            String label = context.l10n.playerQualityStandard;
 
                             if (quality.isHiRes) {
-                              label = 'Hi-Res Lossless';
+                              label = context.l10n.playerQualityHiResLossless;
                             } else if (quality.isLossless) {
-                              label = 'Lossless';
+                              label = context.l10n.playerQualityLossless;
                             } else if (quality.bitrate != null) {
                               if (quality.bitrate! >= 320) {
-                                label = 'High Quality';
+                                label = context.l10n.playerQualityHigh;
                               } else if (quality.bitrate! < 320) {
-                                label = 'Standard';
+                                label = context.l10n.playerQualityStandard;
                               }
                             }
 

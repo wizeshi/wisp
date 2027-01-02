@@ -902,7 +902,7 @@ function fullPlaylistToGeneric(data, offset = 0, limit = 50) {
                       owner.avatar ||
                       owner.images;
   const author = {
-    id: ownerData.username || ownerData.id || owner.username || owner.id || '',
+    id: ownerData.username || ownerData.id || owner.username || owner.id || _cleanSpotifyId(ownerData.uri || owner.uri) || '',
     source: 'spotify',
     display_name: ownerData.name || ownerData.displayName || owner.name || owner.displayName || 'Spotify User',
     avatar_url: extractImageUrl(ownerAvatar)
@@ -923,7 +923,7 @@ function fullPlaylistToGeneric(data, offset = 0, limit = 50) {
     const member = rawMembers[i];
     const uData = (member && member.user && member.user.data) || (member && member.data) || null;
     if (!uData) continue;
-    const mId = uData.username || uData.id || '';
+    const mId = uData.username || uData.id || _cleanSpotifyId(uData.uri) || '';
     if (!mId) continue;
     collaborators.push({
       id: mId,
@@ -1187,6 +1187,69 @@ function simplifiedArtistToGeneric(data) {
 // Exported Cartridge Interface
 // ---------------------------------------------------------------------------
 
+const HASH_GET_TRACK = 'e7b1bf4e95cb3d733d48b442f93006e9712fd504e8b88d7a82e6e3bac9306a6b';
+
+async function _fetchTrackViaGraphQL(cleanId) {
+  const data = await queryGraphQL('getTrack', HASH_GET_TRACK, {
+    uri: 'spotify:track:' + cleanId
+  });
+  const t = data && data.data && data.data.trackUnion;
+  if (!t || !t.name) return null;
+  const albumData = t.albumOfTrack || null;
+  const sources = (albumData && albumData.coverArt && Array.isArray(albumData.coverArt.sources))
+    ? albumData.coverArt.sources
+    : [];
+  let bestCover = '';
+  let bestWidth = -1;
+  for (let i = 0; i < sources.length; i++) {
+    const s = sources[i];
+    if (!s || !s.url) continue;
+    const w = Number(s.width) || 0;
+    if (w >= bestWidth) {
+      bestWidth = w;
+      bestCover = s.url;
+    }
+  }
+  const artistItems = (t.artists && Array.isArray(t.artists.items))
+    ? t.artists.items
+    : ((t.firstArtist && Array.isArray(t.firstArtist.items)) ? t.firstArtist.items : []);
+  const artists = artistItems
+    .map(a => {
+      if (!a) return null;
+      const uri = a.uri || '';
+      const name = (a.profile && a.profile.name) || a.name || '';
+      if (!name) return null;
+      return {
+        id: uri ? _cleanSpotifyId(uri) : '',
+        name: name,
+        source: 'spotify',
+        thumbnail_url: ''
+      };
+    })
+    .filter(Boolean);
+  const albumId = albumData && albumData.uri ? _cleanSpotifyId(albumData.uri) : '';
+  const album = albumData ? {
+    id: albumId,
+    title: albumData.name || '',
+    source: 'spotify',
+    thumbnail_url: bestCover,
+    artists: artists,
+    label: '',
+    release_date: new Date(0).toISOString()
+  } : null;
+  const durationMs = (t.duration && Number(t.duration.totalMilliseconds)) || 0;
+  return {
+    id: t.uri ? _cleanSpotifyId(t.uri) : cleanId,
+    source: 'spotify',
+    title: t.name,
+    artists: artists,
+    thumbnail_url: bestCover,
+    explicit: !!(t.contentRating && t.contentRating.label === 'EXPLICIT'),
+    album: album,
+    duration_secs: Math.round(durationMs / 1000)
+  };
+}
+
 async function getTrack(trackId) {
   const cleanId = trackId.includes(':') ? trackId.split(':').pop() : trackId;
   const hexGid = spotifyIdToHexGid(cleanId);
@@ -1194,6 +1257,10 @@ async function getTrack(trackId) {
 
   const res = await fetchSpClient(endpoint);
   if (res.status !== 200) {
+    try {
+      const gqlFallback = await _fetchTrackViaGraphQL(cleanId);
+      if (gqlFallback) return gqlFallback;
+    } catch (_) {}
     throw new Error('getTrack failed: ' + res.status);
   }
 
@@ -1219,8 +1286,27 @@ async function getTrack(trackId) {
     return first ? first.file_id : '';
   }
 
-  const coverFileId = pickCoverFileId(response.cover_group);
-  const trackCoverUrl = coverFileId ? ('https://i.scdn.co/image/' + coverFileId) : '';
+  let coverFileId = pickCoverFileId(response.cover_group);
+  if (!coverFileId && albumMap) {
+    coverFileId = pickCoverFileId(albumMap.cover_group);
+    if (!coverFileId && Array.isArray(albumMap.cover)) {
+      coverFileId = pickCoverFileId({ image: albumMap.cover });
+    }
+  }
+  if (!coverFileId && Array.isArray(response.alternative)) {
+    for (let i = 0; i < response.alternative.length && !coverFileId; i++) {
+      const alt = response.alternative[i];
+      if (!alt) continue;
+      coverFileId = pickCoverFileId(alt.cover_group);
+      if (!coverFileId && alt.album) {
+        coverFileId = pickCoverFileId(alt.album.cover_group);
+        if (!coverFileId && Array.isArray(alt.album.cover)) {
+          coverFileId = pickCoverFileId({ image: alt.album.cover });
+        }
+      }
+    }
+  }
+  let trackCoverUrl = coverFileId ? ('https://i.scdn.co/image/' + coverFileId) : '';
 
   const artists = (response.artist || []).map(a => ({
     id: hexGidToSpotifyId(a.gid || ''),
@@ -1231,7 +1317,8 @@ async function getTrack(trackId) {
 
   let album = null;
   if (albumMap) {
-    const aCoverFileId = pickCoverFileId(albumMap.cover_group);
+    const aCoverFileId = pickCoverFileId(albumMap.cover_group) ||
+      (Array.isArray(albumMap.cover) ? pickCoverFileId({ image: albumMap.cover }) : '');
     album = {
       id: hexGidToSpotifyId(albumMap.gid || ''),
       title: albumMap.name || '',
@@ -1248,13 +1335,26 @@ async function getTrack(trackId) {
     };
   }
 
+  let resolvedThumb = trackCoverUrl || (album && album.thumbnail_url) || '';
+  if (!resolvedThumb) {
+    try {
+      const gqlTrack = await _fetchTrackViaGraphQL(cleanId);
+      if (gqlTrack && gqlTrack.thumbnail_url) {
+        resolvedThumb = gqlTrack.thumbnail_url;
+        if (album && !album.thumbnail_url) {
+          album.thumbnail_url = resolvedThumb;
+        }
+      }
+    } catch (_) {}
+  }
+
   const durationSecs = extractDurationSecs(response);
   return {
     id: standardId,
     source: 'spotify',
     title: response.name || '',
     artists: artists,
-    thumbnail_url: trackCoverUrl || (album && album.thumbnail_url) || '',
+    thumbnail_url: resolvedThumb,
     explicit: !!response.explicit,
     album: album,
     duration_secs: durationSecs
@@ -1533,7 +1633,7 @@ async function search(query, options = {}) {
       description: itemData.description || '',
       thumbnail_url: extractImageUrl(itemData.images),
       author: {
-        id: (owner.data && owner.data.username) || '',
+        id: (owner.data && (owner.data.username || owner.data.id || _cleanSpotifyId(owner.data.uri))) || '',
         source: 'spotify',
         display_name: (owner.data && owner.data.name) || 'Spotify User',
         avatar_url: ''
@@ -1727,7 +1827,15 @@ async function getUserHome(options = {}) {
     const convertedItems = [];
 
     for (let j = 0; j < items.length; j++) {
-      const itemData = (items[j].content && items[j].content.data) || items[j].data || items[j];
+      const outer = items[j];
+      if (!outer) continue;
+      const content = outer.content || {};
+      const rawItem = content.data || outer.data || outer;
+      if (!rawItem) continue;
+      const outerUri = outer.uri || content.uri || content._uri || '';
+      const itemData = (!rawItem.uri && outerUri)
+        ? Object.assign({}, rawItem, { uri: outerUri })
+        : rawItem;
       const typename = itemData.__typename;
       if (typename === 'Playlist' || typename === 'PlaylistResponseWrapper') {
         const pl = fullPlaylistToGeneric(itemData);
@@ -1749,10 +1857,24 @@ async function getUserHome(options = {}) {
       } else if (typename === 'Track' || typename === 'TrackResponseWrapper') {
         const t = trackToGeneric(itemData);
         if (t) convertedItems.push({ __wispType: 'GenericSong', data: t });
-      } else if (typename === 'Podcast' || typename === 'PodcastResponseWrapper' || typename === 'Audiobook') {
+      } else if (
+        typename === 'Podcast' ||
+        typename === 'PodcastResponseWrapper' ||
+        typename === 'Audiobook' ||
+        typename === 'AudiobookResponseWrapper'
+      ) {
         const sh = parseShowObject(itemData);
         if (sh) convertedItems.push({ __wispType: 'GenericShow', data: sh });
-      } else if (typename === 'Episode' || typename === 'EpisodeResponseWrapper' || typename === 'Chapter') {
+      } else if (
+        typename === 'Episode' ||
+        typename === 'EpisodeResponseWrapper' ||
+        typename === 'PodcastEpisode' ||
+        typename === 'PodcastEpisodeResponseWrapper' ||
+        typename === 'Chapter' ||
+        typename === 'ChapterResponseWrapper' ||
+        typename === 'EpisodeOrChapter' ||
+        typename === 'EpisodeOrChapterResponseWrapper'
+      ) {
         const ep = parseEpisodeData(itemData);
         if (ep) convertedItems.push({ __wispType: 'GenericEpisode', data: ep });
       }
@@ -3719,13 +3841,28 @@ function parseEpisodeData(data, fallbackShow = null) {
   if (!data) return null;
   const obj = data.data || data;
   const typename = obj.__typename || '';
-  if (typename && typename !== 'Episode' && typename !== 'Chapter' && typename !== 'EpisodeResponseWrapper') {
+  if (
+    typename &&
+    typename !== 'Episode' &&
+    typename !== 'PodcastEpisode' &&
+    typename !== 'Chapter' &&
+    typename !== 'EpisodeResponseWrapper' &&
+    typename !== 'PodcastEpisodeResponseWrapper' &&
+    typename !== 'ChapterResponseWrapper' &&
+    typename !== 'EpisodeOrChapter' &&
+    typename !== 'EpisodeOrChapterResponseWrapper'
+  ) {
     return null;
   }
   const uri = obj.uri || obj._uri || data.uri || data._uri || '';
   if (!uri) return null;
   const id = uri.includes(':') ? uri.split(':').pop() : uri;
-  const pod = (obj.podcastV2 && obj.podcastV2.data) || (obj.audiobookV2 && obj.audiobookV2.data) || {};
+  const pod =
+    (obj.podcastV2 && obj.podcastV2.data) ||
+    (obj.audiobookV2 && obj.audiobookV2.data) ||
+    (obj.podcast && (obj.podcast.data || obj.podcast)) ||
+    (obj.show && (obj.show.data || obj.show)) ||
+    {};
   const showUri = pod.uri || (fallbackShow ? ('spotify:show:' + fallbackShow.id) : '');
   const showId = showUri.includes(':') ? showUri.split(':').pop() : (fallbackShow ? fallbackShow.id : '');
   const showName = pod.name || (fallbackShow ? fallbackShow.title : '');
@@ -3786,7 +3923,14 @@ function parseShowObject(obj) {
   if (!obj) return null;
   const inner = obj.data || obj;
   const typename = inner.__typename || '';
-  if (typename && typename !== 'Podcast' && typename !== 'Audiobook' && typename !== 'Show' && typename !== 'PodcastResponseWrapper') {
+  if (
+    typename &&
+    typename !== 'Podcast' &&
+    typename !== 'Audiobook' &&
+    typename !== 'Show' &&
+    typename !== 'PodcastResponseWrapper' &&
+    typename !== 'AudiobookResponseWrapper'
+  ) {
     return null;
   }
   const uri = inner.uri || inner._uri || obj.uri || obj._uri || '';
@@ -3980,7 +4124,13 @@ async function checkEntitiesSaved(uris) {
   const results = {};
   for (let i = 0; i < uris.length; i++) {
     const entry = lookups[i];
-    results[uris[i]] = Boolean(entry && entry.data && entry.data.saved === true);
+    const entryData = entry && entry.data;
+    if (!entryData) continue;
+    if (typeof entryData.saved === 'boolean') {
+      results[uris[i]] = entryData.saved;
+    } else if (typeof entryData.following === 'boolean') {
+      results[uris[i]] = entryData.following;
+    }
   }
   return results;
 }
@@ -5341,17 +5491,33 @@ async function setTrackExcludedFromTaste(trackId, excluded) {
 
 async function getEditablePlaylistIds() {
   try {
-    const data = await queryGraphQL('editablePlaylists', HASH_EDITABLE_PLAYLISTS, {
-      offset: 0,
-      limit: 200
-    });
-    const raw = (data && data.data && data.data.me && data.data.me.editablePlaylists && data.data.me.editablePlaylists.items) || [];
     const ids = [];
-    for (let i = 0; i < raw.length; i++) {
-      const it = raw[i];
-      const uri = (it && (it.uri || (it.data && it.data.uri))) || '';
-      const id = _cleanSpotifyId(uri);
-      if (id) ids.push(id);
+    const seen = new Set();
+    const limit = 200;
+    let offset = 0;
+    const maxItems = 5000;
+    while (offset < maxItems) {
+      const data = await queryGraphQL('editablePlaylists', HASH_EDITABLE_PLAYLISTS, {
+        offset: offset,
+        limit: limit
+      });
+      const container = data && data.data && data.data.me && data.data.me.editablePlaylists;
+      const raw = (container && Array.isArray(container.items)) ? container.items : [];
+      for (let i = 0; i < raw.length; i++) {
+        const it = raw[i];
+        const uri = (it && (it.uri || (it.data && it.data.uri))) || '';
+        const id = _cleanSpotifyId(uri);
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      }
+      const total = (container && typeof container.totalCount === 'number')
+        ? container.totalCount
+        : null;
+      if (raw.length < limit) break;
+      offset += raw.length;
+      if (total !== null && offset >= total) break;
     }
     return ids;
   } catch (e) {
@@ -5405,13 +5571,41 @@ async function playlistPermissions(playlistId, context = {}) {
     if (pl) {
       const level = String(pl.basePermission || '').toUpperCase();
       if (level) isPublic = level !== 'BLOCKED';
+
+      const caps = pl.currentUserCapabilities || null;
+      if (caps) {
+        if (caps.canAdministratePermissions === true) isOwner = true;
+        if (caps.canEditItems === true && !isOwner) isCollaborator = true;
+        if (caps.canCancelMembership === true) inLibrary = true;
+      }
+
+      const members = (pl.members && Array.isArray(pl.members.items)) ? pl.members.items : [];
+      if (myId && members.length > 0) {
+        for (let i = 0; i < members.length; i++) {
+          const m = members[i];
+          if (!m) continue;
+          const uData = (m.user && m.user.data) || m.data || null;
+          const mId = String((uData && (uData.username || uData.id || _cleanSpotifyId(uData.uri))) || '').toLowerCase();
+          if (mId && mId === myId) {
+            if (m.isOwner === true) isOwner = true;
+            const pLevel = String(m.permissionLevel || '').toUpperCase();
+            if ((pLevel === 'CONTRIBUTOR' || pLevel === 'ADMIN') && !isOwner) {
+              isCollaborator = true;
+            }
+            inLibrary = true;
+            break;
+          }
+        }
+      }
+
       const perms = pl.permissions || pl.viewerPermissions || {};
       if (perms.isOwner === true) isOwner = true;
       if (perms.canEditItems === true && !isOwner) isCollaborator = true;
       if (typeof perms.inLibrary === 'boolean') inLibrary = perms.inLibrary;
+
       const oData = (pl.ownerV2 && pl.ownerV2.data) || null;
       if (oData && myId) {
-        const remoteOwner = String(oData.username || oData.id || '').toLowerCase();
+        const remoteOwner = String(oData.username || oData.id || _cleanSpotifyId(oData.uri) || '').toLowerCase();
         if (remoteOwner) isOwner = remoteOwner === myId;
       }
     }
@@ -5419,10 +5613,15 @@ async function playlistPermissions(playlistId, context = {}) {
 
   try {
     const saved = await checkEntitiesSaved(['spotify:playlist:' + cleanId]);
-    if (typeof saved['spotify:playlist:' + cleanId] === 'boolean') {
-      inLibrary = saved['spotify:playlist:' + cleanId];
+    const savedVal = saved['spotify:playlist:' + cleanId];
+    if (savedVal === true) {
+      inLibrary = true;
+    } else if (savedVal === false && !context.in_library && !isOwner && !isCollaborator) {
+      inLibrary = false;
     }
   } catch (_) {}
+
+  if (isOwner) inLibrary = true;
 
   const out = {
     is_owner: isOwner,
@@ -5634,39 +5833,126 @@ async function getRadioPlaylistId(type, id) {
 
 async function getTrackCredits(trackId) {
   const cleanId = _cleanSpotifyId(trackId);
-  const data = await queryGraphQL('queryTrackCreditsGroupedModal', HASH_TRACK_CREDITS, {
-    trackUri: 'spotify:track:' + cleanId
-  });
-  const trait = data && data.data && data.data.trackUnion && data.data.trackUnion.creditsTrait;
-  if (!trait) return { groups: [], sources: [] };
-  const rawGroups = (trait.roleGroups || trait.groups || []);
   const groups = [];
-  for (let i = 0; i < rawGroups.length; i++) {
-    const g = rawGroups[i];
-    if (!g) continue;
-    const rawPeople = g.contributors || g.people || g.credits || [];
-    const people = [];
-    for (let j = 0; j < rawPeople.length; j++) {
-      const p = rawPeople[j];
-      if (!p) continue;
-      const name = p.name || (p.artist && p.artist.profile && p.artist.profile.name) || '';
-      if (!name) continue;
-      const uri = p.uri || (p.artist && p.artist.uri) || null;
-      people.push({
-        name: name,
-        role: p.role || p.roleTitle || '',
-        uri: uri,
-        artist_id: uri && uri.indexOf(':artist:') >= 0 ? _cleanSpotifyId(uri) : null
-      });
+  const groupIndex = Object.create(null);
+  const sources = [];
+  const seenSources = Object.create(null);
+
+  function addPersonToGroup(groupName, person) {
+    if (!person || !person.name) return;
+    const key = String(groupName || 'Credits');
+    if (groupIndex[key] === undefined) {
+      groupIndex[key] = groups.length;
+      groups.push({ name: key, people: [] });
     }
-    if (people.length > 0) {
-      groups.push({
-        name: g.name || g.title || 'Credits',
-        people: people
-      });
+    const bucket = groups[groupIndex[key]].people;
+    const dup = bucket.some(
+      (p) => p.name === person.name && p.role === person.role && p.uri === person.uri
+    );
+    if (!dup) bucket.push(person);
+  }
+
+  function addSourceName(raw) {
+    const name = typeof raw === 'string' ? raw.trim() : (raw && typeof raw.name === 'string' ? raw.name.trim() : '');
+    if (!name || seenSources[name]) return;
+    seenSources[name] = true;
+    sources.push(name);
+  }
+
+  try {
+    const data = await queryGraphQL('queryTrackCreditsGroupedModal', HASH_TRACK_CREDITS, {
+      trackUri: 'spotify:track:' + cleanId
+    });
+    const trait = data && data.data && data.data.trackUnion && data.data.trackUnion.creditsTrait;
+    if (trait) {
+      const contributorItems = trait.contributors && Array.isArray(trait.contributors.items)
+        ? trait.contributors.items
+        : null;
+      if (contributorItems) {
+        for (let i = 0; i < contributorItems.length; i++) {
+          const item = contributorItems[i];
+          if (!item || !item.name) continue;
+          const uri = (typeof item.uri === 'string' && item.uri.length > 0) ? item.uri : null;
+          const groupName = (item.roleGroup && typeof item.roleGroup.name === 'string' && item.roleGroup.name)
+            ? item.roleGroup.name
+            : 'Credits';
+          addPersonToGroup(groupName, {
+            name: String(item.name),
+            role: item.role ? String(item.role) : '',
+            uri: uri,
+            artist_id: uri && uri.indexOf(':artist:') >= 0 ? _cleanSpotifyId(uri) : null
+          });
+        }
+      } else {
+        const rawGroups = trait.roleGroups || trait.groups || [];
+        for (let i = 0; i < rawGroups.length; i++) {
+          const g = rawGroups[i];
+          if (!g) continue;
+          const rawPeople = g.contributors || g.people || g.credits || [];
+          const groupName = g.name || g.title || 'Credits';
+          for (let j = 0; j < rawPeople.length; j++) {
+            const p = rawPeople[j];
+            if (!p) continue;
+            const name = p.name || (p.artist && p.artist.profile && p.artist.profile.name) || '';
+            if (!name) continue;
+            const uri = p.uri || (p.artist && p.artist.uri) || null;
+            addPersonToGroup(groupName, {
+              name: String(name),
+              role: p.role || p.roleTitle || '',
+              uri: uri,
+              artist_id: uri && uri.indexOf(':artist:') >= 0 ? _cleanSpotifyId(uri) : null
+            });
+          }
+        }
+      }
+
+      if (trait.sources && Array.isArray(trait.sources.items)) {
+        for (let i = 0; i < trait.sources.items.length; i++) {
+          addSourceName(trait.sources.items[i]);
+        }
+      } else if (Array.isArray(trait.sources)) {
+        for (let i = 0; i < trait.sources.length; i++) {
+          addSourceName(trait.sources[i]);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[Spotify/Metadata] queryTrackCreditsGroupedModal failed: ' + e);
+  }
+
+  if (groups.length === 0) {
+    try {
+      const res = await fetchSpClient('/track-credits-view/v0/experimental/' + cleanId + '/credits');
+      if (res && res.status === 200) {
+        const fallback = await res.json();
+        const roleCredits = fallback && Array.isArray(fallback.roleCredits) ? fallback.roleCredits : [];
+        for (let i = 0; i < roleCredits.length; i++) {
+          const rc = roleCredits[i];
+          if (!rc) continue;
+          const roleTitle = rc.roleTitle ? String(rc.roleTitle) : 'Credits';
+          const artists = Array.isArray(rc.artists) ? rc.artists : [];
+          for (let j = 0; j < artists.length; j++) {
+            const a = artists[j];
+            if (!a || !a.name) continue;
+            const uri = (typeof a.uri === 'string' && a.uri.length > 0) ? a.uri : null;
+            addPersonToGroup(roleTitle, {
+              name: String(a.name),
+              role: roleTitle,
+              uri: uri,
+              artist_id: uri && uri.indexOf(':artist:') >= 0 ? _cleanSpotifyId(uri) : null
+            });
+          }
+        }
+        const sourceNames = fallback && Array.isArray(fallback.sourceNames) ? fallback.sourceNames : [];
+        for (let i = 0; i < sourceNames.length; i++) {
+          addSourceName(sourceNames[i]);
+        }
+      }
+    } catch (e) {
+      console.warn('[Spotify/Metadata] track-credits-view fallback failed: ' + e);
     }
   }
-  const sources = Array.isArray(trait.sources) ? trait.sources.map(String) : [];
+
   return { groups: groups, sources: sources };
 }
 

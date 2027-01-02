@@ -9,7 +9,10 @@ import 'package:provider/provider.dart';
 import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/data/models/metadata_models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/shared/widgets/cartridges/cartridge_selector.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/shared/widgets/artwork/artwork_thumbnail.dart';
 import 'package:wisp/shared/widgets/display/smooth_scroll.dart';
@@ -53,31 +56,79 @@ class FriendsActivityPanel extends StatefulWidget {
 }
 
 class _FriendsActivityPanelState extends State<FriendsActivityPanel> {
+  static const String _prefsKeySelectedCartridge = 'selected_cartridge_friends';
+
   List<FriendActivityItem> _items = const [];
   bool _loading = true;
   String? _error;
+  String? _selectedCartridgeId;
+  int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_initAndLoad());
+  }
+
+  Future<void> _initAndLoad() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefsKeySelectedCartridge);
+      if (mounted && saved != null && saved.trim().isNotEmpty) {
+        _selectedCartridgeId = saved.trim().toLowerCase();
+      }
+    } catch (_) {}
+    if (mounted) {
+      await _load();
+    }
+  }
+
+  List<MetadataCartridge> _socialCartridges(MetadataManager metadata) =>
+      metadata.getCartridgesWithCapability(MetadataCapability.userSocial);
+
+  String _resolveCartridgeId(List<MetadataCartridge> cartridges) {
+    final saved = _selectedCartridgeId;
+    if (saved != null &&
+        cartridges.any((c) => c.cartridgeId.toLowerCase() == saved)) {
+      return saved;
+    }
+    return cartridges.isNotEmpty
+        ? cartridges.first.cartridgeId.toLowerCase()
+        : '';
+  }
+
+  void _selectCartridge(String cartridgeId) {
+    final clean = cartridgeId.trim().toLowerCase();
+    if (_selectedCartridgeId == clean) return;
+    setState(() {
+      _selectedCartridgeId = clean;
+    });
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setString(_prefsKeySelectedCartridge, clean))
+        .catchError((_) => false);
     unawaited(_load());
   }
 
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final metadata = context.read<MetadataManager>();
-      final items = await metadata.getFriendsActivity();
-      if (!mounted) return;
+      final cartridges = _socialCartridges(metadata);
+      final targetId = _resolveCartridgeId(cartridges);
+      final items = targetId.isEmpty
+          ? const <FriendActivityItem>[]
+          : await metadata.getFriendsActivity(cartridgeId: targetId);
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -98,6 +149,12 @@ class _FriendsActivityPanelState extends State<FriendsActivityPanel> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    context.select<MetadataManager, String>(
+      (m) => _socialCartridges(m).map((c) => c.cartridgeId.toLowerCase()).join(','),
+    );
+    final metadata = context.read<MetadataManager>();
+    final socialCartridges = _socialCartridges(metadata);
+    final effectiveCartridgeId = _resolveCartridgeId(socialCartridges);
     return ColoredBox(
       color: colors.sidebar,
       child: Column(
@@ -137,6 +194,15 @@ class _FriendsActivityPanelState extends State<FriendsActivityPanel> {
                     ),
                   ),
                 ),
+                if (socialCartridges.length > 1) ...[
+                  CartridgeSelector(
+                    cartridges: socialCartridges,
+                    selectedId: effectiveCartridgeId,
+                    compact: true,
+                    onChanged: _selectCartridge,
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 GenericIconButton(
                   tooltip: context.l10n.socialRefresh,
                   onPressed: _loading ? null : _load,
@@ -317,9 +383,16 @@ class _FriendsActivityPanelState extends State<FriendsActivityPanel> {
                 source: item.source.isNotEmpty ? item.source : null,
               );
             } else if (item.artistId.isNotEmpty) {
+              final socialCartridges = _socialCartridges(
+                context.read<MetadataManager>(),
+              );
+              final fallbackSource = _resolveCartridgeId(socialCartridges);
               AppNavigation.instance.openArtist(
                 context,
                 artistId: item.artistId,
+                source: item.source.isNotEmpty
+                    ? item.source
+                    : (fallbackSource.isNotEmpty ? fallbackSource : null),
               );
             }
           },

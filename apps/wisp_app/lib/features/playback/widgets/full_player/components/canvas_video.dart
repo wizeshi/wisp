@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async' show unawaited;
+import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
@@ -78,7 +79,7 @@ class _CanvasVideoState extends State<CanvasVideo> {
     final generation = ++_initGeneration;
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(widget.url),
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: !Platform.isIOS),
     );
     try {
       _initFailed = false;

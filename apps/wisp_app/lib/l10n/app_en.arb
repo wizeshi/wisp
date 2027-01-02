@@ -759,7 +759,7 @@
   "@paletteHideRightSidebar": { "description": "Command palette item title." },
   "paletteShowRightSidebar": "Show Right Sidebar",
   "@paletteShowRightSidebar": { "description": "Command palette item title." },
-  "paletteShowConnect": "Show Connect / Handoff",
+  "paletteShowConnect": "Show Handoff",
   "@paletteShowConnect": { "description": "Command palette item title." },
   "paletteOpenFullPlayer": "Open Fullscreen Player",
   "@paletteOpenFullPlayer": { "description": "Command palette item title." },
@@ -952,7 +952,7 @@
 
   "settingsLanHandoffGroup": "LAN Handoff",
   "@settingsLanHandoffGroup": { "description": "Connections settings group header for LAN handoff." },
-  "settingsLanConnectTitle": "LAN Connect",
+  "settingsLanConnectTitle": "LAN Handoff",
   "@settingsLanConnectTitle": { "description": "Toggle title for LAN Connect discovery." },
   "settingsLanConnectSubtitle": "Discover and hand off playback on your local network",
   "@settingsLanConnectSubtitle": { "description": "Subtitle for LAN Connect toggle." },
@@ -3213,6 +3213,7 @@
   "socialRefresh": "Refresh",
   "socialClose": "Close",
   "modalCreditsTitle": "Credits",
+  "modalCreditsEmpty": "No credits available for this track.",
   "modalPlaybackSpeed": "Playback speed",
   "settingsKeyboardShortcutsGroup": "Keyboard Shortcuts",
   "settingsCustomShortcutsActive": "Custom shortcuts active",
@@ -3261,5 +3262,217 @@
   },
   "settingsLicensesGplNoticeTitle": "wisp — GNU GPL v3.0 or later",
   "settingsLicensesGplNoticeBody": "Copyright © 2026 wizeshi. This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute and modify it under the terms of the GNU General Public License v3.0 or later.",
-  "settingsLicensesViewFullGpl": "View full license on GitHub"
+  "settingsLicensesViewFullGpl": "View full license on GitHub",
+  "titleBarSearchSource": "Search source",
+  "lyricsShareSelectionHint": "Select up to {max} contiguous lines ({selected} selected)",
+  "@lyricsShareSelectionHint": {
+    "placeholders": {
+      "max": { "type": "int" },
+      "selected": { "type": "int" }
+    }
+  },
+  "lyricsNoCartridgesAvailable": "No lyrics cartridges available.\nAdd some in the settings!",
+  "lyricsImportedCount": "Imported {count} lines ({syncLabel}) for \"{title}\"",
+  "@lyricsImportedCount": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "syncLabel": { "type": "String" },
+      "title": { "type": "String" }
+    }
+  },
+  "playerSourceStream": "Source Stream ({source})",
+  "@playerSourceStream": {
+    "placeholders": {
+      "source": { "type": "String" }
+    }
+  },
+  "ytEngineSummaryNone": "None",
+  "ytEngineSummaryUpdates": "Primary: {primary} • {count, plural, =1{1 update} other{{count} updates}} available",
+  "@ytEngineSummaryUpdates": {
+    "placeholders": {
+      "primary": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "ytEngineSummaryMissing": "Primary: {primary} • {count} missing",
+  "@ytEngineSummaryMissing": {
+    "placeholders": {
+      "primary": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "ytEngineSummaryActive": "Primary: {primary} • {count} active",
+  "@ytEngineSummaryActive": {
+    "placeholders": {
+      "primary": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "ytEngineInnerTubeXDesktopSubtitle": "Companion Java daemon for high-quality streams & YT Music",
+  "ytEngineInnerTubeXMobileSubtitle": "Bundled native Metrolist InnerTubeX engine",
+  "ytEngineNewPipeDesktopSubtitle": "Companion Java daemon powered by NewPipeExtractor",
+  "ytEngineNewPipeMobileSubtitle": "Bundled native NewPipeExtractor library",
+  "ytEngineYtDlpDesktopSubtitle": "External yt-dlp executable with Node.js runtime",
+  "ytEngineYtDlpMobileSubtitle": "Managed yt-dlp binary via youtubedl-android",
+  "ytEngineNotSupportedIos": "Not supported on iOS.",
+  "ytEngineAppleOnly": "Available on macOS and iOS only.",
+  "ytRuntimeJavaTitle": "Java 21 Runtime (Temurin JRE)",
+  "ytRuntimeJavaUsedBy": "Used by InnerTubeX & NewPipeExtractor",
+  "ytRuntimeNodeTitle": "Node.js Runtime",
+  "ytRuntimeNodeUsedBy": "Used by YT-DLP",
+  "ytRuntimeJavaMissing": "Java 21 missing",
+  "ytRuntimeNodeReady": "Node ready",
+  "ytRuntimeNodeMissing": "Node.js missing",
+  "ytEngineSwiftBundled": "Swift package (bundled)",
+  "ytEngineDartBundled": "Dart package (bundled)",
+  "ytEngineProgressPreparing": "Preparing...",
+  "ytEngineProgressUpdatingYtDlp": "Updating yt-dlp...",
+  "ytEngineProgressValidating": "Validating and installing...",
+  "ytEngineProgressStoppingJvm": "Stopping JVM daemons...",
+  "ytEngineProgressDownloadingNode": "Downloading Node.js...",
+  "ytEngineTestOk": "OK ({latencyMs}ms)",
+  "@ytEngineTestOk": {
+    "placeholders": {
+      "latencyMs": { "type": "int" }
+    }
+  },
+  "ytEngineTestFailed": "Failed: {error}",
+  "@ytEngineTestFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "handoffTitle": "Handoff",
+  "handoffTitleWithDevice": "Handoff - {device}",
+  "@handoffTitleWithDevice": {
+    "placeholders": {
+      "device": { "type": "String" }
+    }
+  },
+  "handoffStatusConnectedNoDevices": "Connected — no other devices online",
+  "handoffStatusConnecting": "Connecting...",
+  "handoffStatusReconnecting": "Reconnecting...",
+  "handoffStatusDisconnected": "Disconnected",
+  "handoffStatusActive": "Active",
+  "handoffStateDisconnected": "disconnected",
+  "handoffStateConnecting": "connecting",
+  "handoffStateConnected": "connected",
+  "handoffStateReconnecting": "reconnecting",
+  "handoffStateError": "error",
+  "handoffSecurityRetryBody": "Target device''s connection security level is too low. Retry with lower, but equal, level security?",
+  "handoffFromDevice": "from {deviceName}",
+  "@handoffFromDevice": {
+    "placeholders": {
+      "deviceName": { "type": "String" }
+    }
+  },
+  "handoffAllowAutoConnect": "Allow {deviceName} to connect automatically next time.",
+  "@handoffAllowAutoConnect": {
+    "placeholders": {
+      "deviceName": { "type": "String" }
+    }
+  },
+  "handoffBannerWaiting": "Handoff | Waiting for approval...",
+  "handoffBannerControllingFrom": "Handoff | Controlling from {label}",
+  "@handoffBannerControllingFrom": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "handoffBannerListeningOn": "{source} | Listening on: {label}",
+  "@handoffBannerListeningOn": {
+    "placeholders": {
+      "source": { "type": "String" },
+      "label": { "type": "String" }
+    }
+  },
+  "handoffDeviceKindComputer": "Computer",
+  "handoffDeviceKindTablet": "Tablet",
+  "handoffDeviceKindSmartphone": "Smartphone",
+  "handoffDeviceKindSpeaker": "Speaker",
+  "handoffDeviceKindTv": "TV",
+  "handoffDeviceKindAvr": "Receiver",
+  "handoffDeviceKindStb": "Set-top box",
+  "handoffDeviceKindAudioDongle": "Audio dongle",
+  "handoffDeviceKindGameConsole": "Game console",
+  "handoffDeviceKindCastVideo": "Cast video",
+  "handoffDeviceKindCastAudio": "Cast audio",
+  "handoffDeviceKindAutomobile": "Automobile",
+  "handoffDeviceKindSmartwatch": "Smartwatch",
+  "handoffDeviceKindChromebook": "Chromebook",
+  "audioOutputKindSpeakers": "Speakers",
+  "audioOutputKindHeadphones": "Headphones",
+  "audioOutputKindHeadset": "Headset",
+  "audioOutputKindEarbuds": "Earbuds",
+  "audioOutputKindHearingAid": "Hearing Aid",
+  "audioOutputKindReceiver": "Receiver",
+  "audioOutputKindAmplifier": "Amplifier",
+  "audioOutputKindSoundbar": "Soundbar",
+  "audioOutputKindTelevision": "TV",
+  "audioOutputKindLineOut": "Line Out",
+  "audioOutputKindDigitalOut": "Digital Out",
+  "audioOutputKindHdmi": "HDMI",
+  "audioOutputKindDisplayPort": "DisplayPort",
+  "audioOutputKindVirtual": "Virtual",
+  "audioOutputKindRemote": "Remote",
+  "settingsScrobblingActive": "Active: {services}",
+  "@settingsScrobblingActive": {
+    "placeholders": {
+      "services": { "type": "String" }
+    }
+  },
+  "settingsScrobblingActiveQueued": "Active: {services} · {count} queued",
+  "@settingsScrobblingActiveQueued": {
+    "placeholders": {
+      "services": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "marketplaceNewerVersion": "newer",
+  "marketplaceDepFromRepo": "• {name} ({packageKey} v{version}) — from {repoName}",
+  "@marketplaceDepFromRepo": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "packageKey": { "type": "String" },
+      "version": { "type": "String" },
+      "repoName": { "type": "String" }
+    }
+  },
+  "storageStatusFull": "Cache full",
+  "storageStatusWarning": "Near limit",
+  "storageStatusOperational": "Operational",
+  "storageTracksCachedTotal": "{count, plural, =1{1 track cached total} other{{count} tracks cached total}}",
+  "@storageTracksCachedTotal": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "storageLegendDownloadedCount": "{count} downloaded ({sizeMB} MB)",
+  "@storageLegendDownloadedCount": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "sizeMB": { "type": "int" }
+    }
+  },
+  "storageLegendCachedCount": "{count} cached ({sizeMB} MB)",
+  "@storageLegendCachedCount": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "sizeMB": { "type": "int" }
+    }
+  },
+  "storageLegendFreeMb": "{sizeMB} MB free",
+  "@storageLegendFreeMb": {
+    "placeholders": {
+      "sizeMB": { "type": "int" }
+    }
+  },
+  "storageDesktopFullBanner": "Storage limit reached. Playback auto-caching is paused to protect your downloaded music. Clear cache or raise limit to resume.",
+  "storageDesktopWarningBanner": "Storage is nearly full. Oldest auto-cached tracks will be pruned when new music is streamed.",
+  "storageDownloadsCountLabel": "Downloads ({count})",
+  "@storageDownloadsCountLabel": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  }
 }

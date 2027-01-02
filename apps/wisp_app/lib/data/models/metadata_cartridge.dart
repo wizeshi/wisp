@@ -259,7 +259,7 @@ abstract class MetadataCartridge extends ChangeNotifier {
 
   Future<void> ensureLikedTracksLoaded() async {}
 
-  void setLikedTracksFromItems(List<PlaylistItem> items) {}
+  void setLikedTracksFromItems(List<PlaylistItem> items, {bool replace = true}) {}
 
   Future<void> toggleTrackLike(GenericSong track) async {}
 

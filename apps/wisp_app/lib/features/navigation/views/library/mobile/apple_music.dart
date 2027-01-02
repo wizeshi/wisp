@@ -80,6 +80,7 @@ extension MobileAppleMusicLibraryStyle on LibraryTabViewState {
                         ),
                       ),
                     ),
+                    buildLibraryCartridgeSelector(context),
                     buildHabitsButton(context, isMobile: true),
                     buildReactiveSortMenuButton(isMobile: true),
                     buildCreateMenuButton(isMobile: true),

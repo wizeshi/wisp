@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestEntry, BoxHitTestResult, PaintingContext, RenderProxyBox;
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:material_3_expressive/material_3_expressive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +29,7 @@ class GenericSlider extends StatefulWidget {
   final int? divisions;
   final String? label;
   final AppStyle? style;
+  final double? minInteractiveHeight;
 
   const GenericSlider({
     super.key,
@@ -50,6 +53,7 @@ class GenericSlider extends StatefulWidget {
     this.divisions,
     this.label,
     this.style,
+    this.minInteractiveHeight,
   });
 
   @override
@@ -326,6 +330,87 @@ class _GenericSliderState extends State<GenericSlider> {
         result = glassSlider;
     }
 
-    return RepaintBoundary(child: result);
+    final bounded = RepaintBoundary(child: result);
+    final minHitHeight = widget.minInteractiveHeight;
+    if (minHitHeight != null && minHitHeight > 0 && widget.onChanged != null) {
+      return _ExpandedVerticalHitTarget(
+        minHitHeight: minHitHeight,
+        child: bounded,
+      );
+    }
+    return bounded;
+  }
+}
+
+class _ExpandedVerticalHitTarget extends SingleChildRenderObjectWidget {
+  final double minHitHeight;
+
+  const _ExpandedVerticalHitTarget({
+    required this.minHitHeight,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderExpandedVerticalHitTarget(minHitHeight: minHitHeight);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderExpandedVerticalHitTarget renderObject,
+  ) {
+    renderObject.minHitHeight = minHitHeight;
+  }
+}
+
+class _RenderExpandedVerticalHitTarget extends RenderProxyBox {
+  double _minHitHeight;
+
+  _RenderExpandedVerticalHitTarget({required this._minHitHeight});
+
+  double get minHitHeight => _minHitHeight;
+  set minHitHeight(double value) {
+    if (_minHitHeight == value) return;
+    _minHitHeight = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child!.layout(constraints, parentUsesSize: true);
+    final childSize = child!.size;
+    final targetHeight = math.max(childSize.height, _minHitHeight);
+    size = constraints.constrain(Size(childSize.width, targetHeight));
+  }
+
+  double get _childOffsetY =>
+      child == null ? 0.0 : (size.height - child!.size.height) / 2.0;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child != null) {
+      context.paintChild(child!, offset + Offset(0, _childOffsetY));
+    }
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    transform.translateByDouble(0.0, _childOffsetY, 0.0, 1.0);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!size.contains(position) || child == null) return false;
+    final mapped = Offset(position.dx, child!.size.height / 2.0);
+    if (hitTestChildren(result, position: mapped) || hitTestSelf(mapped)) {
+      result.add(BoxHitTestEntry(this, position));
+      return true;
+    }
+    return false;
   }
 }

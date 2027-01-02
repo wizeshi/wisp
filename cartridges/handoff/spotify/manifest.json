@@ -1,7 +1,7 @@
 {
   "id": "spotify",
   "name": "Spotify Connect",
-  "version": "1.0.2",
+  "version": "1.0.5",
   "type": "handoff",
   "entry": "index.js",
   "author": "wisp",
@@ -11,5 +11,6 @@
   "permissions": ["network", "websocket"],
   "capabilities": ["two_way_control", "transfer", "remote_volume", "device_discovery"],
   "supportedSources": ["spotify"],
+  "minAppVersion": "27.1.1",
   "files": ["manifest.json", "index.js", "icon.svg", "NOTICE.md"]
 }

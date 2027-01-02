@@ -95,15 +95,16 @@ class DesktopSpotifyHome extends StatelessWidget {
       final useSpecialCardStyle = allowSpecialCardStyle &&
           i == 0 &&
           entry.key.trim().toLowerCase() == 'new music';
-      widgets.add(
-        buildHomeSection(
-          entry.key,
-          entry.value,
-          showTitle: !useSpecialCardStyle,
-          expandCardsToRowWidth: useSpecialCardStyle,
-          useSpecialCardStyle: useSpecialCardStyle,
-        ),
+      final sectionWidget = buildHomeSection(
+        entry.key,
+        entry.value,
+        showTitle: !useSpecialCardStyle,
+        expandCardsToRowWidth: useSpecialCardStyle,
+        useSpecialCardStyle: useSpecialCardStyle,
       );
+      if (sectionWidget != null) {
+        widgets.add(sectionWidget);
+      }
     }
     return widgets;
   }
@@ -175,13 +176,23 @@ class DesktopSpotifyHome extends StatelessWidget {
       controller: data.scrollController,
       padding: const EdgeInsets.all(24),
       children: [
-        Text(
-          data.greeting,
-          style: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-            color: context.colors.textPrimary,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                data.greeting,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: context.colors.textPrimary,
+                ),
+              ),
+            ),
+            if (data.cartridgeSelector != null) ...[
+              const SizedBox(width: 12),
+              data.cartridgeSelector!,
+            ],
+          ],
         ),
         const SizedBox(height: 16),
         ?quickRows,

@@ -165,8 +165,11 @@ class _PlaylistPickerDialogState extends State<PlaylistPickerDialog> {
     final editable = _editablePlaylists(library, local, metadata);
     final q = _query.trim().toLowerCase();
 
+    final activeCartridgeId =
+        library.selectedCartridgeId.isNotEmpty ? library.selectedCartridgeId : null;
+    final scopedFolders = folderState.foldersForCartridge(activeCartridgeId);
     final folders = _activeFolder == null && q.isEmpty
-        ? folderState.folders.where((f) {
+        ? scopedFolders.where((f) {
             return editable.any(
               (p) => folderState.folderIdForPlaylist(p.id) == f.id,
             );
@@ -180,7 +183,7 @@ class _PlaylistPickerDialogState extends State<PlaylistPickerDialog> {
         return assignedFolder == _activeFolder!.id;
       }
       return assignedFolder == null ||
-          !folderState.folders.any((f) => f.id == assignedFolder);
+          !scopedFolders.any((f) => f.id == assignedFolder);
     }).toList();
 
     final headerLabel = widget.title ??

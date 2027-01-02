@@ -75,7 +75,10 @@ class MobileOriginalHome extends StatelessWidget {
           ? entry.value.skip(1).toList(growable: false)
           : entry.value;
       if (items.isEmpty) continue;
-      sections.add(buildHomeSection(entry.key, items, showTitle: true));
+      final sectionWidget = buildHomeSection(entry.key, items, showTitle: true);
+      if (sectionWidget != null) {
+        sections.add(sectionWidget);
+      }
     }
 
     return SafeArea(
@@ -130,6 +133,10 @@ class MobileOriginalHome extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (data.cartridgeSelector != null) ...[
+                          const SizedBox(width: 6),
+                          data.cartridgeSelector!,
+                        ],
                         ...buildHomeMobileHeaderActions(
                           context,
                           actions,

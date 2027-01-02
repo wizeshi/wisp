@@ -1181,6 +1181,7 @@ class LibraryWriteCoordinator extends ChangeNotifier {
       final created = await folderState.createFolder(
         title: m.name,
         idOverride: (remoteId != null && remoteId.isNotEmpty) ? remoteId : null,
+        cartridgeId: m.source,
       );
       return LibraryMutationResult.ok(m.successMessage, createdId: created.id);
     }

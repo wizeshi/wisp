@@ -1,5 +1,6 @@
 // Copyright © 2026 wizeshi
 
+import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/services/audio/wisp_audio_handler.dart';
 import 'package:wisp_audio_output_info/models/types.dart';
@@ -124,6 +125,7 @@ class ConnectDevice {
   final String platform;
   final String? address;
   final DateTime lastSeenAt;
+  final Map<String, String> cartridgeDeviceIds;
 
   const ConnectDevice({
     required this.id,
@@ -131,6 +133,7 @@ class ConnectDevice {
     required this.platform,
     required this.lastSeenAt,
     this.address,
+    this.cartridgeDeviceIds = const {},
   });
 
   ConnectDevice copyWith({
@@ -139,6 +142,7 @@ class ConnectDevice {
     String? platform,
     String? address,
     DateTime? lastSeenAt,
+    Map<String, String>? cartridgeDeviceIds,
   }) {
     return ConnectDevice(
       id: id ?? this.id,
@@ -146,6 +150,7 @@ class ConnectDevice {
       platform: platform ?? this.platform,
       address: address ?? this.address,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      cartridgeDeviceIds: cartridgeDeviceIds ?? this.cartridgeDeviceIds,
     );
   }
 
@@ -155,6 +160,8 @@ class ConnectDevice {
     'platform': platform,
     'address': address,
     'last_seen_at': lastSeenAt.toIso8601String(),
+    if (cartridgeDeviceIds.isNotEmpty)
+      'cartridge_device_ids': cartridgeDeviceIds,
   };
 
   factory ConnectDevice.fromJson(Map<String, dynamic> json) {
@@ -443,6 +450,43 @@ class ConnectPositionPulse {
 extension AudioOutputKindUi on AudioOutputKind {
   /// Display label used when a device doesn't report its own name, and as
   /// a grouping label in output-picker UIs.
+  String localizedLabel(AppLocalizations l10n) {
+    switch (this) {
+      case AudioOutputKind.speakers:
+        return l10n.audioOutputKindSpeakers;
+      case AudioOutputKind.headphones:
+        return l10n.audioOutputKindHeadphones;
+      case AudioOutputKind.headset:
+        return l10n.audioOutputKindHeadset;
+      case AudioOutputKind.earbuds:
+        return l10n.audioOutputKindEarbuds;
+      case AudioOutputKind.hearingAid:
+        return l10n.audioOutputKindHearingAid;
+      case AudioOutputKind.receiver:
+        return l10n.audioOutputKindReceiver;
+      case AudioOutputKind.amplifier:
+        return l10n.audioOutputKindAmplifier;
+      case AudioOutputKind.soundbar:
+        return l10n.audioOutputKindSoundbar;
+      case AudioOutputKind.television:
+        return l10n.audioOutputKindTelevision;
+      case AudioOutputKind.lineOut:
+        return l10n.audioOutputKindLineOut;
+      case AudioOutputKind.digitalOut:
+        return l10n.audioOutputKindDigitalOut;
+      case AudioOutputKind.hdmi:
+        return l10n.audioOutputKindHdmi;
+      case AudioOutputKind.displayPort:
+        return l10n.audioOutputKindDisplayPort;
+      case AudioOutputKind.virtual:
+        return l10n.audioOutputKindVirtual;
+      case AudioOutputKind.remote:
+        return l10n.audioOutputKindRemote;
+      case AudioOutputKind.unknown:
+        return l10n.playerDeviceLabel;
+    }
+  }
+
   String get label {
     switch (this) {
       case AudioOutputKind.speakers:

@@ -1011,9 +1011,29 @@ class EntityContextMenus {
     final localEntry = isLocal ? localPlaylists?.getById(playlist.id) : null;
     final inLibrary =
         isLocal || libraryState.isPlaylistInLibrary(playlist.id);
-    final isLikedList = isLikedSongsPlaylistId(playlist.id);
+    final normalizedId = LightweightPlaylistTracks.cleanTrackId(playlist.id);
+    final libraryMatch = (!isLocal && inLibrary)
+        ? libraryState.playlists
+              .where(
+                (p) =>
+                    p.id == playlist.id ||
+                    LightweightPlaylistTracks.cleanTrackId(p.id) ==
+                        normalizedId,
+              )
+              .firstOrNull
+        : null;
+    final resolvedPlaylist = libraryMatch == null
+        ? playlist
+        : playlist.copyWith(
+            isPinned: libraryMatch.isPinned || playlist.isPinned,
+            isPublic: playlist.isPublic ?? libraryMatch.isPublic,
+            author: playlist.author.id.isNotEmpty
+                ? playlist.author
+                : libraryMatch.author,
+          );
+    final isLikedList = isLikedSongsPlaylistId(resolvedPlaylist.id);
     final hasCustomCover =
-        PlaylistCoverStore.instance.hasCustomCover(playlist.id);
+        PlaylistCoverStore.instance.hasCustomCover(resolvedPlaylist.id);
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
     final PlaylistPermissions perms;
@@ -1021,7 +1041,7 @@ class EntityContextMenus {
       perms = PlaylistPermissions.fromState(
         isOwner: true,
         inLibrary: true,
-        isPinned: playlist.isPinned,
+        isPinned: resolvedPlaylist.isPinned,
         isLocal: true,
         isRemoteBacked: false,
       );
@@ -1029,21 +1049,38 @@ class EntityContextMenus {
       perms = PlaylistPermissions.fromState(
         isOwner: true,
         inLibrary: true,
-        isPinned: playlist.isPinned,
+        isPinned: resolvedPlaylist.isPinned,
         isSystem: true,
       );
     } else {
-      perms = await metadataManager.playlistPermissions(
-        playlist.id,
-        source: playlist.source,
-        context: playlist,
+      final fetchedPerms = await metadataManager.playlistPermissions(
+        resolvedPlaylist.id,
+        source: resolvedPlaylist.source,
+        context: resolvedPlaylist,
         inLibrary: inLibrary,
-        isPinned: playlist.isPinned,
+        isPinned: resolvedPlaylist.isPinned,
       );
+      final knownEditable = libraryState.isPlaylistEditable(resolvedPlaylist.id);
+      perms = (knownEditable && !fetchedPerms.canAddTracks)
+          ? fetchedPerms.copyWith(
+              inLibrary: true,
+              isCollaborator: !fetchedPerms.isOwner,
+              canAddTracks: true,
+              canRemoveTracks: true,
+              canReorderTracks: true,
+              canPin: true,
+              canMoveToFolder: true,
+            )
+          : fetchedPerms;
     }
     if (!context.mounted) return;
 
-    final folders = folderState.folders;
+    final selectedCartridge = libraryState.selectedCartridgeId;
+    final folderScopeId = (playlist.source.isNotEmpty &&
+            playlist.source.toLowerCase() != 'local')
+        ? playlist.source
+        : (selectedCartridge.isNotEmpty ? selectedCartridge : 'local');
+    final folders = folderState.foldersForCartridge(folderScopeId);
     final currentFolderId = folderState.folderIdForPlaylist(playlist.id);
 
     final moveChildren = <ContextMenuAction>[
@@ -1146,7 +1183,7 @@ class EntityContextMenus {
           onSelected: (_) => _runMutation(
             context,
             SavePlaylistMutation(
-              playlist: playlist,
+              playlist: resolvedPlaylist,
               saved: !perms.canRemoveFromLibrary,
             ),
           ),
@@ -1154,20 +1191,22 @@ class EntityContextMenus {
       if (perms.canPin)
         ContextMenuAction(
           id: 'toggle-pin',
-          label: playlist.isPinned
+          label: resolvedPlaylist.isPinned
               ? context.l10n.menuUnpinFromLibrary
               : context.l10n.menuPinToLibrary,
-          icon: playlist.isPinned ? Icons.push_pin_outlined : Icons.push_pin,
+          icon: resolvedPlaylist.isPinned
+              ? Icons.push_pin_outlined
+              : Icons.push_pin,
           dividerBefore:
               !(perms.canSaveToLibrary || perms.canRemoveFromLibrary),
           onSelected: (_) => _runMutation(
             context,
             PinItemMutation(
               type: 'playlist',
-              id: playlist.id,
-              source: playlist.source,
-              pinned: !playlist.isPinned,
-              playlist: playlist,
+              id: resolvedPlaylist.id,
+              source: resolvedPlaylist.source,
+              pinned: !resolvedPlaylist.isPinned,
+              playlist: resolvedPlaylist,
             ),
           ),
         ),
@@ -1209,7 +1248,7 @@ class EntityContextMenus {
           dividerBefore: true,
           onSelected: (_) => PlaylistFolderModals.showEditPlaylistDetailsDialog(
             context,
-            playlist,
+            resolvedPlaylist,
             permissions: perms,
           ),
         ),
@@ -1469,7 +1508,8 @@ class EntityContextMenus {
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
     final canToggleAlbumLib =
-        isSaved ? perms.canRemoveFromLibrary : perms.canSaveToLibrary;
+        perms.canSaveToLibrary || perms.canRemoveFromLibrary;
+    final albumIsSaved = perms.canRemoveFromLibrary || (isSaved && !perms.canSaveToLibrary);
     final hasAlbumRadio = metadataManager.hasCapability(
       MetadataCapability.radio,
       source: resolvedAlbum.source,
@@ -1500,16 +1540,16 @@ class EntityContextMenus {
       if (canToggleAlbumLib)
         ContextMenuAction(
           id: 'toggle-library',
-          label: isSaved
+          label: albumIsSaved
               ? context.l10n.menuRemoveFromLibrary
               : context.l10n.menuAddToLibrary,
-          icon: isSaved ? Icons.bookmark_remove : Icons.bookmark_add,
-          iconColor: isSaved ? activeIconColor : null,
+          icon: albumIsSaved ? Icons.bookmark_remove : Icons.bookmark_add,
+          iconColor: albumIsSaved ? activeIconColor : null,
           dividerBefore: true,
           onSelected: (_) => _runMutation(
             context,
-            SaveAlbumMutation(album: resolvedAlbum, saved: !isSaved),
-            successOverride: isSaved
+            SaveAlbumMutation(album: resolvedAlbum, saved: !albumIsSaved),
+            successOverride: albumIsSaved
                 ? context.l10n.menuAlbumRemovedFromLibrary
                 : context.l10n.menuAlbumSaved,
           ),
@@ -1712,23 +1752,26 @@ class EntityContextMenus {
     if (!context.mounted) return;
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
+    final canToggleFollow = perms.canFollow || perms.canUnfollow;
+    final artistIsFollowed =
+        perms.canUnfollow || (isFollowed && !perms.canFollow);
     final actions = <ContextMenuAction>[
       // 1. Library
-      if (isFollowed ? perms.canUnfollow : perms.canFollow)
+      if (canToggleFollow)
         ContextMenuAction(
           id: 'follow-toggle',
-          label: isFollowed
+          label: artistIsFollowed
               ? context.l10n.commonUnfollow
               : context.l10n.commonFollow,
-          icon: isFollowed ? Icons.person_remove : Icons.person_add,
-          iconColor: isFollowed ? activeIconColor : null,
+          icon: artistIsFollowed ? Icons.person_remove : Icons.person_add,
+          iconColor: artistIsFollowed ? activeIconColor : null,
           onSelected: (_) => _runMutation(
             context,
             FollowArtistMutation(
               artist: resolvedArtist,
-              following: !isFollowed,
+              following: !artistIsFollowed,
             ),
-            successOverride: isFollowed
+            successOverride: artistIsFollowed
                 ? context.l10n.menuArtistUnfollowed
                 : context.l10n.menuArtistFollowed,
           ),
@@ -2155,18 +2198,22 @@ class EntityContextMenus {
     if (!context.mounted) return;
     final activeIconColor = Theme.of(context).colorScheme.primary;
 
+    final canToggleShow =
+        perms.canSaveToLibrary || perms.canRemoveFromLibrary;
+    final showIsSaved =
+        perms.canRemoveFromLibrary || (isSaved && !perms.canSaveToLibrary);
     final actions = <ContextMenuAction>[
-      if (isSaved ? perms.canRemoveFromLibrary : perms.canSaveToLibrary)
+      if (canToggleShow)
         ContextMenuAction(
           id: 'toggle-follow',
-          label: isSaved
+          label: showIsSaved
               ? context.l10n.commonUnfollow
               : context.l10n.commonFollow,
-          icon: isSaved ? Icons.bookmark_remove : Icons.bookmark_add,
-          iconColor: isSaved ? activeIconColor : null,
+          icon: showIsSaved ? Icons.bookmark_remove : Icons.bookmark_add,
+          iconColor: showIsSaved ? activeIconColor : null,
           onSelected: (_) => _runMutation(
             context,
-            SaveShowMutation(show: show, saved: !isSaved),
+            SaveShowMutation(show: show, saved: !showIsSaved),
           ),
         ),
       if (perms.canPin)

@@ -1773,7 +1773,7 @@ class _SpotifySingleLineLyricsGateState
                   positionMs: effectivePosition,
                   isActive: effectivePosition >= line.startTimeMs,
                   maxLines: 2,
-                  overflow: TextOverflow.clip,
+                  overflow: TextOverflow.ellipsis,
                   textAlign:
                       line.isRightSpeaker ? TextAlign.right : TextAlign.left,
                   textStyle: const TextStyle(
@@ -1898,31 +1898,29 @@ class _SpotifyMobileProgressScrubberState
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: GenericSlider(
-            padding: EdgeInsets.zero,
-            value: displayedProgress,
-            secondaryTrackValue: bufferedProgress,
-            trackHeight: 4,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
-            activeTrackColor: widget.bgColor,
-            secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.28),
-            inactiveTrackColor: Colors.grey[800],
-            thumbColor: Colors.white,
-            overlayColor: widget.overlayColor,
-            onChanged: (value) {
-              setState(() => _dragProgress = value);
-            },
-            onChangeEnd: (value) {
-              setState(() => _dragProgress = null);
-              final newPosition = Duration(
-                milliseconds: (value * duration.inMilliseconds).toInt(),
-              );
-              widget.coordinator.seek(newPosition);
-            },
-          ),
+        GenericSlider(
+          padding: EdgeInsets.zero,
+          minInteractiveHeight: 44,
+          value: displayedProgress,
+          secondaryTrackValue: bufferedProgress,
+          trackHeight: 4,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 6),
+          activeTrackColor: widget.bgColor,
+          secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.28),
+          inactiveTrackColor: Colors.grey[800],
+          thumbColor: Colors.white,
+          overlayColor: widget.overlayColor,
+          onChanged: (value) {
+            setState(() => _dragProgress = value);
+          },
+          onChangeEnd: (value) {
+            setState(() => _dragProgress = null);
+            final newPosition = Duration(
+              milliseconds: (value * duration.inMilliseconds).toInt(),
+            );
+            widget.coordinator.seek(newPosition);
+          },
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2151,9 +2149,9 @@ class _SpotifyPreviewPositionGateState
               ),
             ),
             if (widget.isLoading && lyrics == null)
-              const Text(
-                'Loading lyrics…',
-                style: TextStyle(color: Colors.white, fontSize: 13),
+              Text(
+                context.l10n.sidebarLoadingLyrics,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
               )
             else
               AnimatedLyricsPreviewList(
@@ -2171,7 +2169,7 @@ class _SpotifyPreviewPositionGateState
             Text(
               lyrics == null
                   ? ''
-                  : 'Lyrics provided by ${lyrics.cartridgeLabel}',
+                  : context.l10n.sidebarLyricsProvidedBy(lyrics.cartridgeLabel),
               style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           ],

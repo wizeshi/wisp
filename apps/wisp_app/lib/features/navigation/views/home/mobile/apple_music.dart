@@ -35,13 +35,14 @@ class MobileAppleMusicHome extends StatelessWidget {
       } else {
         entry = MapEntry(entry.key, items);
       }
-      widgets.add(
-        buildHomeSection(
-          entry.key,
-          entry.value,
-          showTitle: true,
-        ),
+      final sectionWidget = buildHomeSection(
+        entry.key,
+        entry.value,
+        showTitle: true,
       );
+      if (sectionWidget != null) {
+        widgets.add(sectionWidget);
+      }
     }
     return widgets;
   }
@@ -93,6 +94,10 @@ class MobileAppleMusicHome extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (data.cartridgeSelector != null) ...[
+                        const SizedBox(width: 6),
+                        data.cartridgeSelector!,
+                      ],
                       ...buildHomeMobileHeaderActions(
                         context,
                         actions,

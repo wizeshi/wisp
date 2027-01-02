@@ -309,6 +309,8 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
         _isRefreshing = false;
         _playlist = null;
         _album = null;
+        _playlistPermissions = null;
+        _albumPermissions = null;
         _sortedIndices = [];
         _cachedItems = const [];
         _cachedSongsList = const [];
@@ -1610,6 +1612,14 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
           unawaited(_refreshEntityPermissions());
         }
       });
+    } else if (widget.type == SharedListType.album &&
+        _album != null &&
+        _albumPermissions == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _albumPermissions == null) {
+          unawaited(_refreshEntityPermissions());
+        }
+      });
     }
 
     final hasEnabledCartridges = context.select<MetadataManager, bool>(
@@ -2385,17 +2395,24 @@ class _SharedListDetailViewState extends State<SharedListDetailView> {
     if (widget.type == SharedListType.playlist) {
       final isLikedSongs = isLikedSongsPlaylistId(widget.id);
       final folderState = context.read<LibraryFolderState>();
-      final folders = folderState.folders;
+      final isLocal = _localPlaylists.isLocalPlaylistId(widget.id);
+      final pl = _playlist;
+      final selectedCartridge = context.read<LibraryState>().selectedCartridgeId;
+      final folderScopeId = (!isLocal &&
+              pl != null &&
+              pl.source.isNotEmpty &&
+              pl.source.toLowerCase() != 'local')
+          ? pl.source
+          : (selectedCartridge.isNotEmpty ? selectedCartridge : 'local');
+      final folders = folderState.foldersForCartridge(folderScopeId);
       final currentFolderId = folderState.folderIdForPlaylist(widget.id);
       final perms = _effectivePlaylistPermissions().applyWriteGate(
         _metadataManager.allowWriting,
       );
-      final isLocal = _localPlaylists.isLocalPlaylistId(widget.id);
       final localEntry = isLocal ? _localPlaylists.getById(widget.id) : null;
       final hasCustomCover = PlaylistCoverStore.instance.hasCustomCover(
         widget.id,
       );
-      final pl = _playlist;
 
       final moveToFolderChildren = <ContextMenuAction>[
         ContextMenuAction(

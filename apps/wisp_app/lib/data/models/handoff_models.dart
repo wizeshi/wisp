@@ -339,6 +339,7 @@ class HandoffRemotePlayerState {
   final bool shuffle;
   final String repeatMode; // 'off' | 'context' | 'track'
   final String? contextUri;
+  final String? contextTitle;
   final double? volume;
 
   const HandoffRemotePlayerState({
@@ -353,6 +354,7 @@ class HandoffRemotePlayerState {
     this.shuffle = false,
     this.repeatMode = 'off',
     this.contextUri,
+    this.contextTitle,
     this.volume,
   });
 
@@ -402,9 +404,26 @@ class HandoffRemotePlayerState {
       shuffle: json['shuffle'] == true,
       repeatMode: (json['repeatMode'] ?? 'off').toString().toLowerCase(),
       contextUri: json['contextUri']?.toString(),
+      contextTitle: json['contextTitle']?.toString(),
       volume: rawVol?.clamp(0.0, 1.0),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    if (track != null) 'track': track!.toJson(),
+    'queue': queue.map((q) => q.toJson()).toList(),
+    'isPlaying': isPlaying,
+    'isPaused': isPaused,
+    'isBuffering': isBuffering,
+    'positionMs': positionMs,
+    'timestampMs': timestampMs,
+    'durationMs': durationMs,
+    'shuffle': shuffle,
+    'repeatMode': repeatMode,
+    if (contextUri != null) 'contextUri': contextUri,
+    if (contextTitle != null) 'contextTitle': contextTitle,
+    if (volume != null) 'volume': volume,
+  };
 }
 
 /// Full cluster snapshot emitted by a handoff cartridge.

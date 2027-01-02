@@ -233,8 +233,32 @@ class YouTubeEnginesService extends ChangeNotifier {
   bool get isJvmBusy => _jvmBusy;
   bool get isNodeBusy => _nodeBusy;
 
-  SharedRuntimeSnapshot get javaRuntime => _javaRuntime;
-  SharedRuntimeSnapshot get nodeRuntime => _nodeRuntime;
+  AppLocalizations get _l10n => lookupAppLocalizations(
+    AppLocaleService.instance.current.uiLocale,
+  );
+
+  SharedRuntimeSnapshot get javaRuntime => SharedRuntimeSnapshot(
+    id: _javaRuntime.id,
+    name: _l10n.ytRuntimeJavaTitle,
+    usedBy: _l10n.ytRuntimeJavaUsedBy,
+    installed: _javaRuntime.installed,
+    path: _javaRuntime.path,
+    version: _javaRuntime.version,
+    isBusy: _javaRuntime.isBusy,
+    progress: _javaRuntime.progress,
+    lastError: _javaRuntime.lastError,
+  );
+  SharedRuntimeSnapshot get nodeRuntime => SharedRuntimeSnapshot(
+    id: _nodeRuntime.id,
+    name: _l10n.ytRuntimeNodeTitle,
+    usedBy: _l10n.ytRuntimeNodeUsedBy,
+    installed: _nodeRuntime.installed,
+    path: _nodeRuntime.path,
+    version: _nodeRuntime.version,
+    isBusy: _nodeRuntime.isBusy,
+    progress: _nodeRuntime.progress,
+    lastError: _nodeRuntime.lastError,
+  );
 
   YouTubeEngineSnapshot snapshotFor(YouTubeEngine engine) =>
       _snapshots[engine] ?? _initialSnapshot(engine);
@@ -256,6 +280,7 @@ class YouTubeEnginesService extends ChangeNotifier {
       .length;
 
   String buildSummaryLabel(PreferencesProvider prefs) {
+    final l10n = _l10n;
     final ordered = YouTubeCartridge.resolveEngineOrder(
       prefs.youtubeEngineOrder,
       prefs.disabledYouTubeEngines,
@@ -263,7 +288,7 @@ class YouTubeEnginesService extends ChangeNotifier {
 
     final primary = ordered.isNotEmpty
         ? snapshotFor(ordered.first).displayName
-        : 'None';
+        : l10n.ytEngineSummaryNone;
     final updates = updatesAvailableCount;
     final missing = ordered.where((e) {
       final st = snapshotFor(e).status;
@@ -272,12 +297,12 @@ class YouTubeEnginesService extends ChangeNotifier {
     }).length;
 
     if (updates > 0) {
-      return 'Primary: $primary • $updates ${updates == 1 ? 'update' : 'updates'} available';
+      return l10n.ytEngineSummaryUpdates(primary, updates);
     }
     if (missing > 0) {
-      return 'Primary: $primary • $missing missing';
+      return l10n.ytEngineSummaryMissing(primary, missing);
     }
-    return 'Primary: $primary • ${ordered.length} active';
+    return l10n.ytEngineSummaryActive(primary, ordered.length);
   }
 
   @visibleForTesting
@@ -300,15 +325,18 @@ class YouTubeEnginesService extends ChangeNotifier {
   static YouTubeEngineSnapshot _initialSnapshot(YouTubeEngine engine) {
     final supported = YouTubeCartridge.isEngineSupportedOnCurrentPlatform(engine);
     final isDesktop = isDesktopPlatform;
+    final l10n = lookupAppLocalizations(
+      AppLocaleService.instance.current.uiLocale,
+    );
     return switch (engine) {
       YouTubeEngine.InnerTubeX => YouTubeEngineSnapshot(
           engine: engine,
           displayName: 'InnerTubeX (Metrolist)',
           subtitle: isDesktop
-              ? 'Companion Java daemon for high-quality streams & YT Music'
-              : 'Bundled native Metrolist InnerTubeX engine',
+              ? l10n.ytEngineInnerTubeXDesktopSubtitle
+              : l10n.ytEngineInnerTubeXMobileSubtitle,
           isSupportedOnPlatform: supported,
-          unsupportedReason: supported ? null : 'Not supported on iOS.',
+          unsupportedReason: supported ? null : l10n.ytEngineNotSupportedIos,
           status: supported
               ? YouTubeEngineHealthStatus.unknown
               : YouTubeEngineHealthStatus.unsupported,
@@ -322,10 +350,10 @@ class YouTubeEnginesService extends ChangeNotifier {
           engine: engine,
           displayName: 'NewPipeExtractor',
           subtitle: isDesktop
-              ? 'Companion Java daemon powered by NewPipeExtractor'
-              : 'Bundled native NewPipeExtractor library',
+              ? l10n.ytEngineNewPipeDesktopSubtitle
+              : l10n.ytEngineNewPipeMobileSubtitle,
           isSupportedOnPlatform: supported,
-          unsupportedReason: supported ? null : 'Not supported on iOS.',
+          unsupportedReason: supported ? null : l10n.ytEngineNotSupportedIos,
           status: supported
               ? YouTubeEngineHealthStatus.unknown
               : YouTubeEngineHealthStatus.unsupported,
@@ -339,10 +367,10 @@ class YouTubeEnginesService extends ChangeNotifier {
           engine: engine,
           displayName: 'YT-DLP',
           subtitle: isDesktop
-              ? 'External yt-dlp executable with Node.js runtime'
-              : 'Managed yt-dlp binary via youtubedl-android',
+              ? l10n.ytEngineYtDlpDesktopSubtitle
+              : l10n.ytEngineYtDlpMobileSubtitle,
           isSupportedOnPlatform: supported,
-          unsupportedReason: supported ? null : 'Not supported on iOS.',
+          unsupportedReason: supported ? null : l10n.ytEngineNotSupportedIos,
           status: supported
               ? YouTubeEngineHealthStatus.unknown
               : YouTubeEngineHealthStatus.unsupported,
@@ -355,12 +383,9 @@ class YouTubeEnginesService extends ChangeNotifier {
       YouTubeEngine.YouTubeKit => YouTubeEngineSnapshot(
           engine: engine,
           displayName: 'YouTubeKit',
-          subtitle: lookupAppLocalizations(
-            AppLocaleService.instance.current.uiLocale,
-          ).ytEngineSwiftSubtitle,
+          subtitle: l10n.ytEngineSwiftSubtitle,
           isSupportedOnPlatform: supported,
-          unsupportedReason:
-              supported ? null : 'Available on macOS and iOS only.',
+          unsupportedReason: supported ? null : l10n.ytEngineAppleOnly,
           status: supported
               ? YouTubeEngineHealthStatus.ready
               : YouTubeEngineHealthStatus.unsupported,
@@ -454,7 +479,7 @@ class YouTubeEnginesService extends ChangeNotifier {
           'Metrolist ${info.metrolistVersion}',
         if (info.isRunning && info.localPort != null)
           'Port ${info.localPort}',
-        if (!info.bundled && !info.jvmInstalled) 'Java 21 missing',
+        if (!info.bundled && !info.jvmInstalled) _l10n.ytRuntimeJavaMissing,
         if (!info.bundled && info.jvmInstalled) 'Java 21',
       ];
       _snapshots[engine] = current.copyWith(
@@ -493,7 +518,7 @@ class YouTubeEnginesService extends ChangeNotifier {
       final details = <String>[
         if (info.bundled && info.version != null)
           'NewPipeExtractor ${info.version}',
-        if (!info.bundled && !info.jvmInstalled) 'Java 21 missing',
+        if (!info.bundled && !info.jvmInstalled) _l10n.ytRuntimeJavaMissing,
         if (!info.bundled && info.jvmInstalled) 'Java 21',
       ];
       _snapshots[engine] = current.copyWith(
@@ -537,8 +562,8 @@ class YouTubeEnginesService extends ChangeNotifier {
         if (Platform.isAndroid && info.jsRuntime != null)
           'JS: ${info.jsRuntime}',
         if (isDesktopPlatform && info.nodeExists)
-          info.nodeVersion != null ? 'Node ${info.nodeVersion}' : 'Node ready',
-        if (isDesktopPlatform && !info.nodeExists) 'Node.js missing',
+          info.nodeVersion != null ? 'Node ${info.nodeVersion}' : _l10n.ytRuntimeNodeReady,
+        if (isDesktopPlatform && !info.nodeExists) _l10n.ytRuntimeNodeMissing,
       ];
       _snapshots[engine] = current.copyWith(
         status: status,
@@ -567,7 +592,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     _snapshots[engine] = current.copyWith(
       status: YouTubeEngineHealthStatus.ready,
       installedVersion: version,
-      secondaryDetail: 'Swift package (bundled)',
+      secondaryDetail: _l10n.ytEngineSwiftBundled,
       source: 'bundled',
       clearError: true,
     );
@@ -579,7 +604,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     _snapshots[engine] = current.copyWith(
       status: YouTubeEngineHealthStatus.ready,
       installedVersion: youtubeExplodeVersion,
-      secondaryDetail: 'Dart package (bundled)',
+      secondaryDetail: _l10n.ytEngineDartBundled,
       source: 'bundled',
       clearError: true,
     );
@@ -681,7 +706,7 @@ class YouTubeEnginesService extends ChangeNotifier {
           ? YouTubeEngineHealthStatus.installing
           : YouTubeEngineHealthStatus.updating,
       busyAction: isInstall ? 'installing' : 'updating',
-      progress: const EngineInstallProgress('Preparing...'),
+      progress: EngineInstallProgress(_l10n.ytEngineProgressPreparing),
       clearError: true,
     );
     notifyListeners();
@@ -721,7 +746,7 @@ class YouTubeEnginesService extends ChangeNotifier {
         case YouTubeEngine.YT_DLP:
           if (Platform.isAndroid) {
             _snapshots[engine] = snapshotFor(engine).copyWith(
-              progress: const EngineInstallProgress('Updating yt-dlp...'),
+              progress: EngineInstallProgress(_l10n.ytEngineProgressUpdatingYtDlp),
             );
             notifyListeners();
             await WispYtdlpManager.instance.updateYtDlpAndroid();
@@ -775,7 +800,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     _snapshots[engine] = current.copyWith(
       status: YouTubeEngineHealthStatus.updating,
       busyAction: 'manual',
-      progress: const EngineInstallProgress('Validating and installing...'),
+      progress: EngineInstallProgress(_l10n.ytEngineProgressValidating),
       clearError: true,
     );
     notifyListeners();
@@ -871,7 +896,7 @@ class YouTubeEnginesService extends ChangeNotifier {
       final latency = await cartridge.testEngine(engine);
       _snapshots[engine] = snapshotFor(engine).copyWith(
         clearBusyAction: true,
-        lastTestResult: 'OK (${latency.inMilliseconds}ms)',
+        lastTestResult: _l10n.ytEngineTestOk(latency.inMilliseconds),
         lastTestSucceeded: true,
       );
       if (engine == YouTubeEngine.InnerTubeX) await _refreshInnerTubeX();
@@ -879,7 +904,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     } catch (e) {
       _snapshots[engine] = snapshotFor(engine).copyWith(
         clearBusyAction: true,
-        lastTestResult: 'Failed: $e',
+        lastTestResult: _l10n.ytEngineTestFailed('$e'),
         lastTestSucceeded: false,
       );
     } finally {
@@ -901,7 +926,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     _jvmBusy = true;
     _javaRuntime = _javaRuntime.copyWith(
       isBusy: true,
-      progress: const EngineInstallProgress('Stopping JVM daemons...'),
+      progress: EngineInstallProgress(_l10n.ytEngineProgressStoppingJvm),
       clearError: true,
     );
     notifyListeners();
@@ -952,7 +977,7 @@ class YouTubeEnginesService extends ChangeNotifier {
     _nodeBusy = true;
     _nodeRuntime = _nodeRuntime.copyWith(
       isBusy: true,
-      progress: const EngineInstallProgress('Downloading Node.js...'),
+      progress: EngineInstallProgress(_l10n.ytEngineProgressDownloadingNode),
       clearError: true,
     );
     notifyListeners();

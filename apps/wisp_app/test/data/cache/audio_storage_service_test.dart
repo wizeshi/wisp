@@ -436,6 +436,73 @@ void main() {
       expect(service.isTrackCached('spotify:track:spotify_vid_999'), isTrue);
       expect(service.getCachedPath('spotify:track:spotify_vid_999'), equals(testFile.path));
     });
+
+    test('migrates audio files from legacy cache directory before orphan reconciliation', () async {
+      final service = AudioStorageService.instance;
+      service.resetForTesting();
+
+      final supportDir = Directory('${tempDir.path}/support_migrate')
+        ..createSync(recursive: true);
+      final destParentDir = Directory('${tempDir.path}/dest_migrate')
+        ..createSync(recursive: true);
+      final legacyAudioDir = Directory('${tempDir.path}/legacy_cache/audio_cache')
+        ..createSync(recursive: true);
+      final legacyFile = File('${legacyAudioDir.path}/migrated_song.m4a')
+        ..writeAsStringSync('audio payload');
+
+      final entry = AudioCacheEntry(
+        trackId: 'migrated_track',
+        videoId: 'migrated_vid',
+        filePath: 'migrated_song.m4a',
+        fileSize: legacyFile.lengthSync(),
+        trackTitle: 'Migrated Song',
+        artistName: 'Artist',
+        downloadDate: DateTime.now(),
+        lastPlayedDate: DateTime.now(),
+        isUserDownload: true,
+      );
+      File('${supportDir.path}/audio_cache_index.json').writeAsStringSync(
+        json.encode({'migrated_track': entry.toJson()}),
+      );
+
+      await service.initialize(
+        supportDirectory: supportDir,
+        cacheDirectory: destParentDir,
+        legacyCacheDirectory: legacyAudioDir,
+      );
+
+      expect(service.isTrackCached('migrated_track'), isTrue);
+      expect(
+        File('${destParentDir.path}/audio_cache/migrated_song.m4a').existsSync(),
+        isTrue,
+      );
+      expect(legacyFile.existsSync(), isFalse);
+      expect(legacyAudioDir.existsSync(), isFalse);
+    });
+
+    test('refuses to overwrite corrupt index backup with empty map on flush', () async {
+      final service = AudioStorageService.instance;
+      service.resetForTesting();
+
+      final supportDir = Directory('${tempDir.path}/support_corrupt')
+        ..createSync(recursive: true);
+      final cacheDir = Directory('${tempDir.path}/cache_corrupt')
+        ..createSync(recursive: true);
+
+      final indexFile = File('${supportDir.path}/audio_cache_index.json')
+        ..writeAsStringSync('{not valid json');
+      final backupFile = File('${supportDir.path}/audio_cache_index.json.bak')
+        ..writeAsStringSync('{also corrupt');
+
+      await service.initialize(
+        supportDirectory: supportDir,
+        cacheDirectory: cacheDir,
+      );
+      await service.flush();
+
+      expect(indexFile.readAsStringSync(), '{not valid json');
+      expect(backupFile.readAsStringSync(), '{also corrupt');
+    });
   });
 }
 

@@ -272,43 +272,46 @@ class _PlayerBarTopProgressBarState
                   valueListenable: _hoverRelativeXNotifier,
                   builder: (context, hoverRelX, _) {
                     if (hoverRelX == null) return const SizedBox.shrink();
-                    final screenWidth = MediaQuery.sizeOf(context).width;
-                    return Positioned(
-                      top: 10,
-                      left: (hoverRelX * (screenWidth - 60))
-                          .clamp(8.0, screenWidth - 68),
+                    return Positioned.fill(
                       child: IgnorePointer(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
+                        child: CustomSingleChildLayout(
+                          delegate: _CenteredHoverTooltipDelegate(
+                            relativeX: hoverRelX,
+                            topOffset: 10.0,
+                            edgeMargin: 8.0,
                           ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceElevated,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: colors.borderSubtle,
-                              width: 0.6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: colors.shadow,
-                                blurRadius: 4,
+                            decoration: BoxDecoration(
+                              color: colors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: colors.borderSubtle,
+                                width: 0.6,
                               ),
-                            ],
-                          ),
-                          child: Text(
-                            _formatDuration(
-                              Duration(
-                                milliseconds:
-                                    (hoverRelX * duration.inMilliseconds)
-                                        .round(),
-                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: colors.shadow,
+                                  blurRadius: 4,
+                                ),
+                              ],
                             ),
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                            child: Text(
+                              _formatDuration(
+                                Duration(
+                                  milliseconds:
+                                      (hoverRelX * duration.inMilliseconds)
+                                          .round(),
+                                ),
+                              ),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
@@ -322,6 +325,37 @@ class _PlayerBarTopProgressBarState
       ),
     );
   }
+}
+
+class _CenteredHoverTooltipDelegate extends SingleChildLayoutDelegate {
+  final double relativeX;
+  final double topOffset;
+  final double edgeMargin;
+
+  const _CenteredHoverTooltipDelegate({
+    required this.relativeX,
+    required this.topOffset,
+    required this.edgeMargin,
+  });
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(maxWidth: constraints.maxWidth);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final anchorX = relativeX * size.width;
+    final maxLeft =
+        (size.width - childSize.width - edgeMargin).clamp(edgeMargin, double.infinity);
+    final left = (anchorX - childSize.width / 2).clamp(edgeMargin, maxLeft);
+    return Offset(left, topOffset);
+  }
+
+  @override
+  bool shouldRelayout(_CenteredHoverTooltipDelegate oldDelegate) =>
+      oldDelegate.relativeX != relativeX ||
+      oldDelegate.topOffset != topOffset ||
+      oldDelegate.edgeMargin != edgeMargin;
 }
 
 class _PlayerBarCircularProgressRing extends StatelessWidget {

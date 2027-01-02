@@ -130,16 +130,24 @@ class _MobileHandoffCartridgesSection extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([?manager]),
       builder: (context, _) {
+        final l10n = context.l10n;
         final active = manager == null
             ? const <String>[]
             : manager
                 .getEnabledSources(prefs)
                 .map((s) {
-                  final st = manager.latestStatuses[s.id]?.state ?? 'disconnected';
-                  return '${s.name} ($st)';
+                  final raw =
+                      manager.latestStatuses[s.id]?.state ?? 'disconnected';
+                  final localized = switch (raw) {
+                    'connected' => l10n.handoffStateConnected,
+                    'connecting' => l10n.handoffStateConnecting,
+                    'reconnecting' => l10n.handoffStateReconnecting,
+                    'error' => l10n.handoffStateError,
+                    _ => l10n.handoffStateDisconnected,
+                  };
+                  return '${s.name} ($localized)';
                 })
                 .toList(growable: false);
-        final l10n = context.l10n;
         final subtitle = active.isEmpty
             ? l10n.settingsNoHandoffCartridges
             : active.join(' · ');
@@ -196,8 +204,12 @@ class _MobileScrobblingSection extends StatelessWidget {
         final l10n = context.l10n;
         final subtitle = activeNames.isEmpty
             ? l10n.settingsNoScrobblingCartridges
-            : 'Active: ${activeNames.join(', ')}'
-                  '${pendingCount > 0 ? ' · $pendingCount queued' : ''}';
+            : (pendingCount > 0
+                  ? l10n.settingsScrobblingActiveQueued(
+                      activeNames.join(', '),
+                      pendingCount,
+                    )
+                  : l10n.settingsScrobblingActive(activeNames.join(', ')));
 
         return Column(
           mainAxisSize: MainAxisSize.min,

@@ -46,6 +46,7 @@ extension DesktopOriginalLibraryStyle on LibraryTabViewState {
                           ),
                         ),
                       ),
+                      buildLibraryCartridgeSelector(context),
                       buildReactiveSortMenuButton(isMobile: false),
                       buildReactiveRefreshButton(),
                       buildCreateMenuButton(isMobile: false),

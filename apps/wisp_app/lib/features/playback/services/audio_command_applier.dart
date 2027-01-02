@@ -54,6 +54,13 @@ class AudioCommandApplier {
           await audio.setPlaybackSpeed(speed.clamp(0.5, 2.0));
         }
         break;
+      case 'set_volume':
+      case 'volume':
+        final volume = (payload['volume'] as num?)?.toDouble();
+        if (volume != null && volume.isFinite) {
+          await audio.setVolume(volume.clamp(0.0, 1.0));
+        }
+        break;
       case 'play_queue_index':
         final index = (payload['index'] as int?) ?? -1;
         if (index >= 0 && index < audio.queueTracks.length) {

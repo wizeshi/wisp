@@ -12,6 +12,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/library_folder.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -23,6 +24,7 @@ import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
 import 'package:wisp/shared/widgets/cards/folder_card.dart';
+import 'package:wisp/shared/widgets/cartridges/cartridge_selector.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/cards/track_card.dart';
@@ -408,9 +410,22 @@ class _ExpandedLibraryViewState extends State<ExpandedLibraryView> {
       );
     }
 
+    final libraryCartridges = context
+        .select<MetadataManager, List<MetadataCartridge>>(
+          (m) => m.getCartridgesWithCapability(MetadataCapability.library),
+        );
     return Row(
       children: [
         Expanded(child: leftTitle),
+        if (libraryCartridges.length > 1) ...[
+          CartridgeSelector(
+            cartridges: libraryCartridges,
+            selectedId: libraryState.selectedCartridgeId,
+            compact: true,
+            onChanged: (id) => unawaited(libraryState.setSelectedCartridge(id)),
+          ),
+          const SizedBox(width: 6),
+        ],
         GenericIconButton(
           tooltip: l10n.navRefreshLibrary,
           padding: EdgeInsets.zero,

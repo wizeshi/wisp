@@ -744,6 +744,9 @@ class MediaKitPlaybackEngine implements WispPlaybackEngine {
         await platform.setProperty('sub', 'no');
         await platform.setProperty('vo', 'null');
         if (Platform.isIOS) {
+          try {
+            await platform.setProperty('audiounit-skip-session-management', 'yes');
+          } catch (_) {}
           final mpvConfig = await platform.getProperty('mpv-configuration');
           if (mpvBuildLacksIosAudioDriver(mpvConfig) ||
               (mpvConfig.isEmpty && isIosSimulator)) {

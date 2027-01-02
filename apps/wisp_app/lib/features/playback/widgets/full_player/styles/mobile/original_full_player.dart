@@ -1550,7 +1550,7 @@ class _OriginalSingleLineLyricsGateState
               positionMs: effectivePosition,
               isActive: effectivePosition >= line.startTimeMs,
               maxLines: 2,
-              overflow: TextOverflow.clip,
+              overflow: TextOverflow.ellipsis,
               textAlign: line.isRightSpeaker ? TextAlign.right : TextAlign.left,
               textStyle: const TextStyle(
                 color: Colors.white,
@@ -1689,31 +1689,29 @@ class _OriginalMobileProgressScrubberState
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: GenericSlider(
-            padding: EdgeInsets.zero,
-            value: displayedProgress,
-            secondaryTrackValue: bufferedProgress,
-            trackHeight: 4,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            activeTrackColor: widget.primaryColor,
-            secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.32),
-            inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
-            thumbColor: Colors.white,
-            overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-            onChanged: (value) {
-              setState(() => _dragProgress = value);
-            },
-            onChangeEnd: (value) {
-              setState(() => _dragProgress = null);
-              final newPosition = Duration(
-                milliseconds: (value * duration.inMilliseconds).toInt(),
-              );
-              widget.coordinator.seek(newPosition);
-            },
-          ),
+        GenericSlider(
+          padding: EdgeInsets.zero,
+          minInteractiveHeight: 44,
+          value: displayedProgress,
+          secondaryTrackValue: bufferedProgress,
+          trackHeight: 4,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+          activeTrackColor: widget.primaryColor,
+          secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.32),
+          inactiveTrackColor: Colors.white.withValues(alpha: 0.18),
+          thumbColor: Colors.white,
+          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+          onChanged: (value) {
+            setState(() => _dragProgress = value);
+          },
+          onChangeEnd: (value) {
+            setState(() => _dragProgress = null);
+            final newPosition = Duration(
+              milliseconds: (value * duration.inMilliseconds).toInt(),
+            );
+            widget.coordinator.seek(newPosition);
+          },
         ),
         _buildDurationRow(displayedElapsed, duration),
       ],

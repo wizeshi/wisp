@@ -131,10 +131,12 @@ class TextParser {
     TextAlign textAlign = TextAlign.start,
     TextDirection? textDirection,
     bool softWrap = true,
-    TextOverflow overflow = TextOverflow.clip,
+    TextOverflow? overflow,
     int? maxLines,
   }) {
     final baseStyle = style ?? DefaultTextStyle.of(context).style;
+    final effectiveOverflow =
+        overflow ?? (maxLines != null ? TextOverflow.ellipsis : TextOverflow.clip);
     return Text.rich(
       TextSpan(
         style: baseStyle,
@@ -143,7 +145,7 @@ class TextParser {
       textAlign: textAlign,
       textDirection: textDirection,
       softWrap: softWrap,
-      overflow: overflow,
+      overflow: effectiveOverflow,
       maxLines: maxLines,
     );
   }
@@ -323,7 +325,7 @@ Widget buildParsedText(
   TextAlign textAlign = TextAlign.start,
   TextDirection? textDirection,
   bool softWrap = true,
-  TextOverflow overflow = TextOverflow.clip,
+  TextOverflow? overflow,
   int? maxLines,
 }) {
   return TextParser.build(

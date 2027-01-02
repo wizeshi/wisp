@@ -113,6 +113,11 @@ class _FakeMetadataManager extends Fake implements MetadataManager {
   List<MetadataCartridge> get availableCartridges => _cartridges;
 
   @override
+  List<MetadataCartridge> getCartridgesWithCapability(
+    MetadataCapability capability,
+  ) => _cartridges;
+
+  @override
   bool get isAuthenticated => false;
 
   @override

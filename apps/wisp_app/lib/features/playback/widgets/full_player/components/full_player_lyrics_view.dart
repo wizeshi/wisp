@@ -195,7 +195,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
     if (lyricsCartridge.isInitialized && !lyricsCartridge.hasSources) {
       return Center(
         child: Text(
-          'No lyrics cartridges available.\nAdd some in the settings!',
+          context.l10n.lyricsNoCartridgesAvailable,
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
         ),
@@ -210,7 +210,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
       return Center(
         child: Text(
           noCartridges
-              ? 'No lyrics cartridges available.\nAdd some in the settings!'
+              ? context.l10n.lyricsNoCartridgesAvailable
               : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
@@ -224,7 +224,7 @@ class FullPlayerLyricsSection extends StatelessWidget {
       return Center(
         child: Text(
           noCartridges
-              ? 'No lyrics cartridges available.\nAdd some in the settings!'
+              ? context.l10n.lyricsNoCartridgesAvailable
               : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.grey[400], fontSize: 16, height: 1.4),
@@ -973,7 +973,9 @@ class _FullPlayerSyncedLyricsViewState extends State<FullPlayerSyncedLyricsView>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Lyrics provided by ${widget.lyrics.cartridgeLabel}',
+                          context.l10n.sidebarLyricsProvidedBy(
+                            widget.lyrics.cartridgeLabel,
+                          ),
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.6),
                             fontSize: 12,

@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart' as audio_service;
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
@@ -619,29 +620,47 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
 
   /// Applies remote snapshot metadata without reloading audio sources.
   ///
+  static bool isSameSongDisplay(GenericSong? a, GenericSong? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.id != b.id ||
+        a.title != b.title ||
+        a.thumbnailUrl != b.thumbnailUrl ||
+        a.durationSecs != b.durationSecs ||
+        a.album?.title != b.album?.title ||
+        a.artists.length != b.artists.length) {
+      return false;
+    }
+    for (var i = 0; i < a.artists.length; i++) {
+      if (a.artists[i].name != b.artists[i].name) return false;
+    }
+    return true;
+  }
+
+  /// Applies a passive playback snapshot without triggering local audio loading.
   /// Used by host/controller devices in linked modes so UI stays in sync
   /// without triggering stream URL fetching on every snapshot refresh.
   void applyPassiveConnectSnapshot(ConnectPlaybackSnapshot snapshot) {
     logger.d(
       '[Handoff] WispAudioHandler.applyPassiveConnectSnapshot: incoming passive snapshot queue=${snapshot.queue.length} index=${snapshot.currentIndex} playing=${snapshot.isPlaying}',
     );
-    bool sameQueueById(List<GenericSong> a, List<GenericSong> b) {
+    bool sameQueueDisplay(List<GenericSong> a, List<GenericSong> b) {
       if (identical(a, b)) return true;
       if (a.length != b.length) return false;
       for (var i = 0; i < a.length; i++) {
-        if (a[i].id != b[i].id) return false;
+        if (!isSameSongDisplay(a[i], b[i])) return false;
       }
       return true;
     }
 
     var changed = false;
 
-    if (!sameQueueById(_queue, snapshot.queue)) {
+    if (!sameQueueDisplay(_queue, snapshot.queue)) {
       _queue = List<GenericSong>.from(snapshot.queue);
       changed = true;
     }
 
-    if (!sameQueueById(_originalQueue, snapshot.originalQueue)) {
+    if (!sameQueueDisplay(_originalQueue, snapshot.originalQueue)) {
       _originalQueue = List<GenericSong>.from(snapshot.originalQueue);
       changed = true;
     }
@@ -661,7 +680,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     final nextTrack = (_currentIndex >= 0 && _currentIndex < _queue.length)
         ? _queue[_currentIndex]
         : null;
-    if (_currentTrack?.id != nextTrack?.id) {
+    if (!isSameSongDisplay(_currentTrack, nextTrack)) {
       _currentTrack = nextTrack;
       changed = true;
     }
@@ -875,10 +894,103 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     }
   }
 
+  static const MethodChannel _systemUiChannel = MethodChannel(
+    'dev.wizeshi.wisp/system_ui',
+  );
+
+  void Function(double volume01)? _onAndroidSetRemoteVolume;
+  void Function(audio_service.AndroidVolumeDirection direction)?
+  _onAndroidAdjustRemoteVolume;
+  bool _remoteAndroidPlaybackActive = false;
+
+  void bindRemoteVolumeHandlers({
+    void Function(double volume01)? onSet,
+    void Function(audio_service.AndroidVolumeDirection direction)? onAdjust,
+  }) {
+    _onAndroidSetRemoteVolume = onSet;
+    _onAndroidAdjustRemoteVolume = onAdjust;
+  }
+
+  void syncRemoteAndroidPlaybackInfo({
+    required bool active,
+    double volume01 = 0.5,
+  }) {
+    if (!Platform.isAndroid) return;
+    try {
+      if (active) {
+        _remoteAndroidPlaybackActive = true;
+        final clamped = volume01.clamp(0.0, 1.0);
+        androidPlaybackInfo.add(
+          audio_service.RemoteAndroidPlaybackInfo(
+            volumeControlType: audio_service.AndroidVolumeControlType.absolute,
+            maxVolume: 20,
+            volume: (clamped * 20).round(),
+          ),
+        );
+      } else if (_remoteAndroidPlaybackActive) {
+        _remoteAndroidPlaybackActive = false;
+        androidPlaybackInfo.add(audio_service.LocalAndroidPlaybackInfo());
+      }
+    } catch (e) {
+      logger.d('[Audio/RemoteVolume] syncRemoteAndroidPlaybackInfo failed: $e');
+    }
+  }
+
+  @override
+  Future<void> androidSetRemoteVolume(int volumeIndex) async {
+    final normalized = (volumeIndex / 20.0).clamp(0.0, 1.0).toDouble();
+    _onAndroidSetRemoteVolume?.call(normalized);
+  }
+
+  @override
+  Future<void> androidAdjustRemoteVolume(
+    audio_service.AndroidVolumeDirection direction,
+  ) async {
+    _onAndroidAdjustRemoteVolume?.call(direction);
+  }
+
+  Future<void> _reassertIosPlaybackSession({
+    bool refreshNowPlaying = false,
+  }) async {
+    if (!Platform.isIOS) return;
+    try {
+      await _systemUiChannel.invokeMethod<bool>('assertPlaybackAudioSession');
+      if (kDebugMode) {
+        final info = await _systemUiChannel.invokeMapMethod<String, dynamic>(
+          'getAudioSessionDebugInfo',
+        );
+        logger.d('[Audio/iOS] AudioSession state: $info');
+      }
+    } catch (e) {
+      logger.d('[Audio/iOS] assertPlaybackAudioSession failed: $e');
+    }
+    if (refreshNowPlaying) {
+      _updateMediaItem();
+      _broadcastPlaybackState();
+    }
+  }
+
   Future<void> _configureAudioSession() async {
     final session = await AudioSession.instance;
     _audioSession = session;
-    await session.configure(const AudioSessionConfiguration.music());
+    await session.configure(
+      AudioSessionConfiguration(
+        avAudioSessionCategory: AVAudioSessionCategory.playback,
+        avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.none,
+        avAudioSessionMode: AVAudioSessionMode.defaultMode,
+        avAudioSessionRouteSharingPolicy:
+            AVAudioSessionRouteSharingPolicy.longFormAudio,
+        avAudioSessionSetActiveOptions: AVAudioSessionSetActiveOptions.none,
+        androidAudioAttributes: const AndroidAudioAttributes(
+          contentType: AndroidAudioContentType.music,
+          flags: AndroidAudioFlags.none,
+          usage: AndroidAudioUsage.media,
+        ),
+        androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+        androidWillPauseWhenDucked: false,
+      ),
+    );
+    await _reassertIosPlaybackSession();
 
     await _interruptionSubscription?.cancel();
     _interruptionSubscription = session.interruptionEventStream.listen((event) {
@@ -1736,6 +1848,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   audio_service.AudioProcessingState _mapProcessingState() {
+    if (_isHandoffHost) {
+      return audio_service.AudioProcessingState.ready;
+    }
     if (_state == PlaybackState.error) {
       return audio_service.AudioProcessingState.error;
     }
@@ -1937,6 +2052,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   Future<void> _prepareCurrentTrackOnStartup() async {
+    if (_disposed || _currentTrack == null || _engine.state.source != null) {
+      return;
+    }
+    try {
+      await AudioCacheManager.instance.initialize();
+    } catch (_) {}
     if (_disposed || _currentTrack == null || _engine.state.source != null) {
       return;
     }
@@ -2169,6 +2290,9 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       final nextState = play ? PlaybackState.playing : PlaybackState.paused;
       final stateChanged = _state != nextState;
       _setState(nextState);
+      if (play) {
+        unawaited(_reassertIosPlaybackSession(refreshNowPlaying: true));
+      }
       if (!stateChanged) {
         _broadcastPlaybackState();
         if (play) {
@@ -2831,13 +2955,84 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
     );
   }
 
-  audio_service.AudioServiceRepeatMode _repeatModeFromString(String value) {
-    switch (value) {
-      case 'RepeatMode.one':
+  void setPassiveRepeatMode(RepeatMode mode) {
+    if (_repeatMode == mode) return;
+    _repeatMode = mode;
+    _broadcastPlaybackState();
+    notifyListeners();
+  }
+
+  void appendRemainingContextTracks(
+    List<GenericSong> contextTracks, {
+    required String anchorTrackId,
+    PlaybackContext? expectedContext,
+  }) {
+    if (_isHandoffHost || _currentTrack == null || contextTracks.isEmpty) {
+      return;
+    }
+    if (_currentTrack!.id != anchorTrackId) return;
+    if (expectedContext != null &&
+        _playbackContext != null &&
+        _playbackContext!.id.isNotEmpty &&
+        expectedContext.id.isNotEmpty &&
+        _playbackContext!.id != expectedContext.id) {
+      return;
+    }
+
+    final existingIds = <String>{for (final s in _queue) s.id};
+    final anchorIdx = contextTracks.indexWhere((s) => s.id == anchorTrackId);
+    final candidates = <GenericSong>[];
+    if (anchorIdx >= 0) {
+      for (var i = anchorIdx + 1; i < contextTracks.length; i++) {
+        candidates.add(contextTracks[i]);
+      }
+      if (_shuffleEnabled) {
+        for (var i = 0; i < anchorIdx; i++) {
+          candidates.add(contextTracks[i]);
+        }
+      }
+    } else {
+      candidates.addAll(contextTracks);
+    }
+
+    var addedCount = 0;
+    for (final song in candidates) {
+      if (song.id.isEmpty || existingIds.contains(song.id)) continue;
+      existingIds.add(song.id);
+      _queue.add(song);
+      _originalQueue.add(song);
+      addedCount++;
+    }
+    if (addedCount == 0) return;
+    _refreshCachedQueues();
+    _broadcastQueue();
+    _saveQueue();
+    notifyListeners();
+    logger.d(
+      '[Handoff] Appended $addedCount remaining context tracks after "$anchorTrackId".',
+    );
+  }
+
+  @visibleForTesting
+  static audio_service.AudioServiceRepeatMode parseRepeatModeForTesting(
+    String value,
+  ) => _repeatModeFromString(value);
+
+  static audio_service.AudioServiceRepeatMode _repeatModeFromString(
+    String value,
+  ) {
+    switch (value.trim().toLowerCase()) {
+      case 'repeatmode.one':
+      case 'one':
+      case 'track':
         return audio_service.AudioServiceRepeatMode.one;
-      case 'RepeatMode.all':
+      case 'repeatmode.all':
+      case 'all':
+      case 'context':
         return audio_service.AudioServiceRepeatMode.all;
-      case 'RepeatMode.off':
+      case 'repeatmode.off':
+      case 'off':
+      case 'none':
       default:
         return audio_service.AudioServiceRepeatMode.none;
     }
@@ -2893,6 +3088,7 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
       return;
     }
     _setState(PlaybackState.playing);
+    unawaited(_reassertIosPlaybackSession(refreshNowPlaying: true));
     _ensureRpcTimer();
     _ensureMprisTimer();
     _updateDiscordPresence(force: true);
@@ -3034,12 +3230,12 @@ class WispAudioHandler extends audio_service.BaseAudioHandler
   }
 
   Future<void> toggleMute() async {
-    final current = _engineVolume;
-    if (current == 0) {
+    final current = _savedVolume ?? _engineVolume;
+    if (current <= 0) {
       final restore = _lastVolume <= 0 ? 1.0 : _lastVolume.clamp(0.0, 1.0);
       await setVolume(restore);
     } else {
-      _lastVolume = current;
+      _lastVolume = current.clamp(0.0, 1.0);
       await setVolume(0);
     }
   }

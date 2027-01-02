@@ -180,6 +180,41 @@ void main() {
       expect(l6.content, contains('buscá-los'));
       expect(l6.background.first.content, contains('buscá-los'));
     });
+
+    test('joins adjacent BetterLyrics syllable spans without inserting spaces', () {
+      const xml = '''<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+  <body>
+    <div>
+      <p begin="5.125" end="8.397" ttm:agent="v1"><span begin="5.125" end="5.578">Don't</span> <span begin="5.578" end="5.928">you</span> <span begin="5.928" end="6.843">no</span><span begin="6.843" end="7.203">tice</span> <span begin="7.203" end="8.397">how</span></p>
+      <p begin="9.000" end="12.000" ttm:agent="v1"><span begin="9.000" end="9.500">awkward</span> <span begin="9.500" end="9.900">si</span><span begin="9.900" end="10.400">lence</span> <span begin="10.400" end="10.700">don</span><span begin="10.700" end="11.000">'t</span><span ttm:role="x-bg" begin="10.800" end="11.900"><span begin="10.800" end="11.200">(bur</span><span begin="11.200" end="11.600">ning</span> <span begin="11.600" end="11.900">bright)</span></span></p>
+    </div>
+  </body>
+</tt>''';
+
+      final result = TtmlParser.parse(xml);
+      expect(result.syncMode, equals(LyricsSyncMode.word));
+      expect(result.lines.length, equals(2));
+
+      final l1 = result.lines[0];
+      expect(l1.content, equals("Don't you notice how"));
+      expect(l1.words[2].content, equals('no'));
+      expect(l1.words[2].partOfWord, isTrue);
+      expect(l1.words[3].content, equals('tice'));
+      expect(l1.words[3].partOfWord, isFalse);
+
+      final l2 = result.lines[1];
+      expect(l2.content, equals("awkward silence don't"));
+      expect(l2.words[1].content, equals('si'));
+      expect(l2.words[1].partOfWord, isTrue);
+      expect(l2.words[3].content, equals('don'));
+      expect(l2.words[3].partOfWord, isTrue);
+      expect(l2.words[4].content, equals("'t"));
+      expect(l2.background.length, equals(1));
+      expect(l2.background.first.content, equals('(burning bright)'));
+      expect(l2.background.first.words[0].partOfWord, isTrue);
+      expect(l2.background.first.words[1].partOfWord, isFalse);
+    });
   });
 }
 

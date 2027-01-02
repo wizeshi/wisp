@@ -546,15 +546,37 @@ class GenericSong {
   }
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GenericSong &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          source == other.source;
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! GenericSong || runtimeType != other.runtimeType) return false;
+    if (id != other.id ||
+        source != other.source ||
+        title != other.title ||
+        thumbnailUrl != other.thumbnailUrl ||
+        durationSecs != other.durationSecs ||
+        album?.title != other.album?.title ||
+        artists.length != other.artists.length) {
+      return false;
+    }
+    for (var i = 0; i < artists.length; i++) {
+      if (artists[i].id != other.artists[i].id ||
+          artists[i].name != other.artists[i].name) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => id.hashCode ^ source.hashCode;
+  int get hashCode => Object.hash(
+    id,
+    source,
+    title,
+    thumbnailUrl,
+    durationSecs,
+    album?.title,
+    Object.hashAll(artists.map((a) => Object.hash(a.id, a.name))),
+  );
 }
 
 class GenericAlbum {

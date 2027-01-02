@@ -16,6 +16,7 @@ import 'package:audio_service_mpris/audio_service_mpris.dart';
 import 'package:fvp/fvp.dart' as fvp;
 import 'package:wisp/data/sources/audio/audio_source_manager.dart';
 import 'package:wisp/data/sources/auth/auth_source_manager.dart';
+import 'package:wisp/features/connect/widgets/remote_volume_hud.dart';
 import 'package:wisp/services/system/protocol_registrar.dart';
 import 'package:wisp_assets/wisp_assets.dart';
 import 'package:wisp_innertubex_manager/wisp_innertubex_manager.dart';
@@ -133,6 +134,9 @@ void main() async {
       androidStopForegroundOnPause: false,
     ),
   );
+  AudioService.asyncError.listen((error) {
+    logger.e('[AudioService] Async platform error', error: error);
+  });
   final playbackCoordinator = PlaybackCoordinator();
   playbackCoordinator.bindAudioHandler(handler);
   SleepTimerService.instance.bindCoordinator(playbackCoordinator);
@@ -351,11 +355,13 @@ class _WispAppState extends State<WispApp>
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
         unawaited(EpisodeProgressStore.instance.flush());
         unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
+        unawaited(AudioStorageService.instance.flush());
       },
       onHide: () {
         unawaited(PlaybackSessionStore.instance.flush(syncToDisk: true));
         unawaited(EpisodeProgressStore.instance.flush());
         unawaited(ScrobbleTrackerService.instance.flushOnLifecycle());
+        unawaited(AudioStorageService.instance.flush());
       },
     );
   }
@@ -894,7 +900,14 @@ class _WispAppState extends State<WispApp>
                   : rawMediaQuery;
 
               final toastHost = WispToastHost(
-                child: child ?? const SizedBox.shrink(),
+                child: isDesktopPlatform
+                    ? (child ?? const SizedBox.shrink())
+                    : Stack(
+                        children: [
+                          child ?? const SizedBox.shrink(),
+                          const RemoteVolumeHudOverlay(),
+                        ],
+                      ),
               );
               Widget themedChild = toastHost;
               if (themeSlice.style == AppStyle.Original) {

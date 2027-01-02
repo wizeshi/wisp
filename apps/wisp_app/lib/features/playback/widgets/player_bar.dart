@@ -1031,19 +1031,6 @@ class _DesktopRightControls extends StatelessWidget {
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!isFullScreenOpen && !isDJMode) ...[
-                  GenericIconButton(
-                    style: appStyle,
-                    tooltip: context.l10n.playerDjLabel,
-                    icon: Icon(
-                      Symbols.headphones,
-                      color: inactiveColor,
-                      size: 20,
-                    ),
-                    onPressed: openOrToggleDJ,
-                  ),
-                  SizedBox(width: controlSpacing),
-                ],
                 if (!isFullScreenOpen) ...[
                   GenericIconButton(
                     style: appStyle,
@@ -1209,11 +1196,18 @@ class _DesktopRightControls extends StatelessWidget {
                   borderRadius: tokens.buttonRadius,
                 ),
                 SizedBox(width: controlSpacing / 2),
-                Selector<global_audio_player.WispAudioHandler, double>(
-                  selector: (context, player) => player.userVolume,
-                  builder: (context, volume, child) {
+                Selector2<
+                  global_audio_player.WispAudioHandler,
+                  ConnectSessionProvider,
+                  _VolumeControlState
+                >(
+                  selector: (context, player, connect) =>
+                      _VolumeControlState.from(player, connect),
+                  builder: (context, volState, child) {
                     final player = context
                         .read<global_audio_player.WispAudioHandler>();
+                    final connect = context.read<ConnectSessionProvider>();
+                    final volume = volState.volume;
                     if (!showVolumeSlider) {
                       return _VolumePopupButton(
                         inactiveColor: inactiveColor,
@@ -1221,21 +1215,33 @@ class _DesktopRightControls extends StatelessWidget {
                       );
                     }
 
+                    final iconColor = volState.enabled
+                        ? inactiveColor
+                        : inactiveColor.withValues(alpha: 0.4);
+
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         GenericIconButton(
                           style: appStyle,
-                          mouseCursor: SystemMouseCursors.click,
-                          tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
-                          onPressed: player.toggleMute,
+                          mouseCursor: volState.enabled
+                              ? SystemMouseCursors.click
+                              : SystemMouseCursors.basic,
+                          tooltip: volume <= 0.001
+                              ? context.l10n.playerUnmute
+                              : context.l10n.playerMute,
+                          onPressed: volState.enabled
+                              ? (volState.isRemote
+                                    ? connect.toggleRemoteMute
+                                    : player.toggleMute)
+                              : null,
                           icon: Icon(
-                            volume == 0
+                            volume <= 0.001
                                 ? tokens.volumeOffIcon
                                 : volume < 0.5
                                 ? tokens.volumeDownIcon
                                 : tokens.volumeUpIcon,
-                            color: inactiveColor,
+                            color: iconColor,
                             size: 20,
                           ),
                         ),
@@ -1244,7 +1250,11 @@ class _DesktopRightControls extends StatelessWidget {
                           width: 100,
                           child: _HoverVolumeSlider(
                             value: volume,
-                            onChanged: (value) => player.setVolume(value),
+                            onChanged: volState.enabled
+                                ? (value) => volState.isRemote
+                                      ? connect.setRemoteVolume(value)
+                                      : player.setVolume(value)
+                                : null,
                             primaryColor: activeColor,
                           ),
                         ),
@@ -1434,6 +1444,46 @@ class _ConnectMenuButton extends StatelessWidget {
   }
 }
 
+class _VolumeControlState {
+  final double volume;
+  final bool isRemote;
+  final bool enabled;
+
+  const _VolumeControlState({
+    required this.volume,
+    required this.isRemote,
+    required this.enabled,
+  });
+
+  factory _VolumeControlState.from(
+    global_audio_player.WispAudioHandler player,
+    ConnectSessionProvider connect,
+  ) {
+    if (connect.isHost && connect.isLinked) {
+      return _VolumeControlState(
+        volume: connect.effectiveRemoteVolume,
+        isRemote: true,
+        enabled: connect.canControlRemoteVolume,
+      );
+    }
+    return _VolumeControlState(
+      volume: player.userVolume,
+      isRemote: false,
+      enabled: true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _VolumeControlState &&
+      other.volume == volume &&
+      other.isRemote == isRemote &&
+      other.enabled == enabled;
+
+  @override
+  int get hashCode => Object.hash(volume, isRemote, enabled);
+}
+
 class _VolumePopupButton extends StatelessWidget {
   final Color? inactiveColor;
   final Color? accentColor;
@@ -1442,20 +1492,29 @@ class _VolumePopupButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<global_audio_player.WispAudioHandler, double>(
-      selector: (context, player) => player.userVolume,
-      builder: (context, volume, child) {
+    return Selector2<
+      global_audio_player.WispAudioHandler,
+      ConnectSessionProvider,
+      _VolumeControlState
+    >(
+      selector: (context, player, connect) =>
+          _VolumeControlState.from(player, connect),
+      builder: (context, volState, child) {
+        final volume = volState.volume;
+        final baseColor = inactiveColor ?? context.colors.textSecondary;
         return GenericIconButton(
           mouseCursor: SystemMouseCursors.click,
           tooltip: context.l10n.playerVolume,
           onPressed: () => _openVolumeMenu(context, accentColor: accentColor),
           icon: Icon(
-            volume == 0
+            volume <= 0.001
                 ? Icons.volume_off
                 : volume < 0.5
                 ? Icons.volume_down
                 : Icons.volume_up,
-            color: inactiveColor ?? context.colors.textSecondary,
+            color: volState.enabled
+                ? baseColor
+                : baseColor.withValues(alpha: 0.4),
             size: 20,
           ),
         );
@@ -1545,11 +1604,18 @@ class _VolumeQuickPanel extends StatelessWidget {
                   horizontal: 0,
                   vertical: 16,
                 ),
-                child: Selector<global_audio_player.WispAudioHandler, double>(
-                  selector: (context, player) => player.userVolume,
-                  builder: (context, volume, child) {
+                child: Selector2<
+                  global_audio_player.WispAudioHandler,
+                  ConnectSessionProvider,
+                  _VolumeControlState
+                >(
+                  selector: (context, player, connect) =>
+                      _VolumeControlState.from(player, connect),
+                  builder: (context, volState, child) {
                     final player = context
                         .read<global_audio_player.WispAudioHandler>();
+                    final connect = context.read<ConnectSessionProvider>();
+                    final volume = volState.volume;
                     final colors = context.colors;
                     return Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1560,7 +1626,9 @@ class _VolumeQuickPanel extends StatelessWidget {
                             '${(volume * 100).round()}%',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: colors.textSecondary,
+                              color: volState.enabled
+                                  ? colors.textSecondary
+                                  : colors.textSecondary.withValues(alpha: 0.45),
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1572,21 +1640,33 @@ class _VolumeQuickPanel extends StatelessWidget {
                             quarterTurns: 3,
                             child: _HoverVolumeSlider(
                               value: volume,
-                              onChanged: (value) => player.setVolume(value),
+                              onChanged: volState.enabled
+                                  ? (value) => volState.isRemote
+                                        ? connect.setRemoteVolume(value)
+                                        : player.setVolume(value)
+                                  : null,
                               primaryColor: themePrimary,
                             ),
                           ),
                         ),
                         GenericIconButton(
-                          tooltip: volume == 0 ? context.l10n.playerUnmute : context.l10n.playerMute,
-                          onPressed: player.toggleMute,
+                          tooltip: volume <= 0.001
+                              ? context.l10n.playerUnmute
+                              : context.l10n.playerMute,
+                          onPressed: volState.enabled
+                              ? (volState.isRemote
+                                    ? connect.toggleRemoteMute
+                                    : player.toggleMute)
+                              : null,
                           icon: Icon(
-                            volume == 0
+                            volume <= 0.001
                                 ? Icons.volume_off
                                 : volume < 0.5
                                 ? Icons.volume_down
                                 : Icons.volume_up,
-                            color: colors.textSecondary,
+                            color: volState.enabled
+                                ? colors.textSecondary
+                                : colors.textSecondary.withValues(alpha: 0.4),
                             size: 18,
                           ),
                           constraints: const BoxConstraints(
@@ -1610,7 +1690,7 @@ class _VolumeQuickPanel extends StatelessWidget {
 
 class _HoverVolumeSlider extends StatefulWidget {
   final double value;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
   final Color primaryColor;
 
   const _HoverVolumeSlider({
@@ -1629,28 +1709,32 @@ class _HoverVolumeSliderState extends State<_HoverVolumeSlider> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final activeColor = _isHovering ? widget.primaryColor : colors.textMuted;
+    final enabled = widget.onChanged != null;
+    final activeColor =
+        enabled && _isHovering ? widget.primaryColor : colors.textMuted;
+
+    final slider = GenericSlider(
+      min: 0,
+      max: 1,
+      value: widget.value,
+      divisions: 100,
+      label: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
+      trackHeight: 4,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+      activeTrackColor: activeColor,
+      inactiveTrackColor: colors.trackInactive,
+      thumbColor: colors.textPrimary,
+      overlayColor: widget.primaryColor.withValues(alpha: 0.2),
+      onChanged: widget.onChanged,
+    );
 
     return RepaintBoundary(
       child: MouseRegion(
         onEnter: (_) => setState(() => _isHovering = true),
         onExit: (_) => setState(() => _isHovering = false),
-        cursor: SystemMouseCursors.click,
-        child: GenericSlider(
-          min: 0,
-          max: 1,
-          value: widget.value,
-          divisions: 100,
-          label: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
-          trackHeight: 4,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-          activeTrackColor: activeColor,
-          inactiveTrackColor: colors.trackInactive,
-          thumbColor: colors.textPrimary,
-          overlayColor: widget.primaryColor.withValues(alpha: 0.2),
-          onChanged: widget.onChanged,
-        ),
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: enabled ? slider : Opacity(opacity: 0.45, child: slider),
       ),
     );
   }
@@ -1678,17 +1762,22 @@ String? _linkedDeviceLabel(ConnectSessionProvider connect) {
   return 'Device $linkedId';
 }
 
-String? _handoffStatusMessage(ConnectSessionProvider connect) {
+String? _handoffStatusMessage(
+  BuildContext context,
+  ConnectSessionProvider connect,
+) {
+  final l10n = context.l10n;
   if (connect.phase == ConnectPhase.pairing && !connect.isLinked) {
-    return 'Handoff | Waiting for approval...';
+    return l10n.handoffBannerWaiting;
   }
 
   if (connect.isLinked) {
-    final label = _linkedDeviceLabel(connect) ?? 'Device';
+    final label = _linkedDeviceLabel(connect) ?? l10n.playerDeviceLabel;
     if (connect.isTarget) {
-      return 'Handoff | Controlling from $label';
+      return l10n.handoffBannerControllingFrom(label);
     }
-    return 'Handoff | Listening on: $label';
+    final source = connect.activeHandoffCartridgeName ?? l10n.handoffTitle;
+    return l10n.handoffBannerListeningOn(source, label);
   }
 
   return null;

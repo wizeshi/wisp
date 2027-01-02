@@ -156,7 +156,7 @@ class _TrackCreditsModalState extends State<TrackCreditsModal> {
     if (credits == null || credits.groups.isEmpty) {
       return Center(
         child: Text(
-          'No credits available for this track.',
+          context.l10n.modalCreditsEmpty,
           style: TextStyle(color: colors.textSecondary),
         ),
       );

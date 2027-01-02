@@ -115,15 +115,22 @@ class JsMetadataSource extends MetadataCartridge {
   }
 
   @override
-  void setLikedTracksFromItems(List<PlaylistItem> items) {
-    _likedTrackIds.clear();
+  void setLikedTracksFromItems(
+    List<PlaylistItem> items, {
+    bool replace = true,
+  }) {
+    if (replace) {
+      _likedTrackIds.clear();
+    }
     for (final item in items) {
       if (item.id.isNotEmpty) {
         _likedTrackIds.add(item.id);
         _likedTrackIds.add(_cleanId(item.id));
       }
     }
-    _likedTracksTotalCount = items.length;
+    if (replace || _likedTracksTotalCount == null || items.length > _likedTracksTotalCount!) {
+      _likedTracksTotalCount = items.length;
+    }
     _likedTracksLoaded = true;
     notifyListeners();
   }

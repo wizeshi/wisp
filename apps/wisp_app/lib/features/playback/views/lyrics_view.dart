@@ -974,7 +974,11 @@ class _LyricsViewState extends State<LyricsView>
       _onSyncModeChanged(imported.syncMode);
 
       context.showSuccessAlert(
-        'Imported ${imported.lines.length} lines ($syncLabel) for "${track.title}"',
+        context.l10n.lyricsImportedCount(
+          imported.lines.length,
+          syncLabel,
+          track.title,
+        ),
       );
     } catch (e) {
       logger.e('[LyricsView] Error importing TTML file', error: e);
@@ -1273,7 +1277,7 @@ class _LyricsViewState extends State<LyricsView>
       _stopPositionTimer();
       return Center(
         child: Text(
-          'No lyrics cartridges available.\nAdd some in the settings!',
+          context.l10n.lyricsNoCartridgesAvailable,
           textAlign: TextAlign.center,
           style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
         ),
@@ -1292,7 +1296,7 @@ class _LyricsViewState extends State<LyricsView>
       return Center(
         child: Text(
           noCartridges
-              ? 'No lyrics cartridges available.\nAdd some in the settings!'
+              ? context.l10n.lyricsNoCartridgesAvailable
               : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
@@ -1307,7 +1311,7 @@ class _LyricsViewState extends State<LyricsView>
       return Center(
         child: Text(
           noCartridges
-              ? 'No lyrics cartridges available.\nAdd some in the settings!'
+              ? context.l10n.lyricsNoCartridgesAvailable
               : context.l10n.lyricsNoneFound,
           textAlign: TextAlign.center,
           style: TextStyle(color: ink.withValues(alpha: 0.65), height: 1.4),
@@ -1564,7 +1568,9 @@ class _LyricsViewState extends State<LyricsView>
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Lyrics provided by ${lyrics.cartridgeLabel}',
+                                        context.l10n.sidebarLyricsProvidedBy(
+                                          lyrics.cartridgeLabel,
+                                        ),
                                         style: TextStyle(
                                           color: ink.withValues(
                                             alpha: 0.65,
@@ -1711,7 +1717,9 @@ class _LyricsViewState extends State<LyricsView>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Lyrics provided by ${lyrics.cartridgeLabel}',
+                        context.l10n.sidebarLyricsProvidedBy(
+                          lyrics.cartridgeLabel,
+                        ),
                         style: TextStyle(
                           color: ink.withValues(alpha: 0.6),
                           fontSize: 11,
@@ -2261,6 +2269,7 @@ class _MobileLyricsProgressScrubberState
         children: [
           GenericSlider(
             value: progress,
+            minInteractiveHeight: 44,
             trackHeight: 3,
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),

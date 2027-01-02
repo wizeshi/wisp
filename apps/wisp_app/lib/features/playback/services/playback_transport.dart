@@ -22,6 +22,7 @@ abstract class PlaybackTransport implements Listenable {
   Future<void> sendToggleShuffleCommand();
   Future<void> sendToggleRepeatCommand();
   Future<void> sendSetPlaybackSpeedCommand(double speed);
+  Future<void> sendSetVolumeCommand(double volume01);
   Future<void> sendPlayQueueIndexCommand(int index);
   Future<void> sendRemoveFromQueueCommand(int index);
   Future<void> sendClearQueueCommand();

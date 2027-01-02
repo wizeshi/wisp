@@ -10,6 +10,7 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/library_folder.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -104,6 +105,19 @@ class _StubAudioHandler extends ChangeNotifier implements WispAudioHandler {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeCartridge extends Fake implements MetadataCartridge {
+  @override
+  String get cartridgeId => 'spotify';
+
+  @override
+  String get name => 'Spotify';
+
+  @override
+  Set<MetadataCapability> get capabilities => const {
+    MetadataCapability.library,
+  };
+}
+
 class _FakeMetadataManager extends MetadataManager {
   bool shouldFailPin = false;
   final List<String> pinnedUris = [];
@@ -115,6 +129,20 @@ class _FakeMetadataManager extends MetadataManager {
 
   @override
   bool get hasEnabledCartridges => true;
+
+  @override
+  List<MetadataCartridge> getCartridgesWithCapability(
+    MetadataCapability capability,
+  ) => [_FakeCartridge()];
+
+  @override
+  bool isAuthenticatedFor({String? cartridgeId, String? source}) => true;
+
+  @override
+  String? userIdFor(String? cartridgeId) => 'user_1';
+
+  @override
+  String? userDisplayNameFor(String? cartridgeId) => 'Tester';
 
   @override
   bool hasCapability(

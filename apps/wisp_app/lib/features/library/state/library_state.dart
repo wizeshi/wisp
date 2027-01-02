@@ -3,12 +3,14 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback, listEquals, setEquals;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/data/cache/cache_manager.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
 import 'package:wisp/data/models/library_folder.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_folders.dart';
@@ -97,11 +99,15 @@ class LibraryState extends ChangeNotifier {
   Set<String>? _cachedSavedAlbumIds;
   Set<String>? _cachedSavedShowIds;
 
+  static const String _prefsKeySelectedCartridge = 'selected_cartridge_library';
+
   bool _isLoading = false;
   bool _isRefreshing = false;
-  bool _isFetchingData = false;
   bool _wasAuthenticated = false;
   bool _hasInitialLoaded = false;
+  String? _selectedCartridgeId;
+  bool _loadedSelectedCartridgePref = false;
+  int _loadSequence = 0;
 
   MetadataManager? _metadataManager;
   LibraryFolderState? _folderState;
@@ -115,6 +121,70 @@ class LibraryState extends ChangeNotifier {
   List<dynamic>? get allOrganized => _allOrganized;
   bool get isLoading => _isLoading;
   bool get isRefreshing => _isRefreshing;
+
+  List<MetadataCartridge> get availableLibraryCartridges =>
+      _metadataManager?.getCartridgesWithCapability(MetadataCapability.library) ??
+      const <MetadataCartridge>[];
+
+  String get selectedCartridgeId {
+    final cartridges = availableLibraryCartridges;
+    final saved = _selectedCartridgeId;
+    if (saved != null &&
+        cartridges.any((c) => c.cartridgeId.toLowerCase() == saved)) {
+      return saved;
+    }
+    if (cartridges.isNotEmpty) {
+      return cartridges.first.cartridgeId.toLowerCase();
+    }
+    return _metadataManager?.activeCatalogCartridge?.cartridgeId.toLowerCase() ??
+        '';
+  }
+
+  Future<void> _ensureSelectedCartridgeLoaded() async {
+    if (_loadedSelectedCartridgePref) return;
+    _loadedSelectedCartridgePref = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefsKeySelectedCartridge);
+      if (saved != null && saved.trim().isNotEmpty) {
+        _selectedCartridgeId = saved.trim().toLowerCase();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setSelectedCartridge(String cartridgeId) async {
+    final clean = cartridgeId.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    final previousEffective = selectedCartridgeId;
+    _selectedCartridgeId = clean;
+    _loadedSelectedCartridgePref = true;
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setString(_prefsKeySelectedCartridge, clean))
+        .catchError((_) => false);
+    if (clean == previousEffective) {
+      notifyListeners();
+      return;
+    }
+    _clearRemoteItems();
+    _wasAuthenticated =
+        _metadataManager?.isAuthenticatedFor(cartridgeId: clean) ?? false;
+    notifyListeners();
+    await loadLibrary(policy: MetadataFetchPolicy.refreshIfExpired);
+  }
+
+  void _clearRemoteItems() {
+    _remotePlaylists = [];
+    _albums = [];
+    _artists = [];
+    _shows = [];
+    _allOrganized = null;
+    _editablePlaylistIds.clear();
+    _playlistTrackIndex.clear();
+    _cachedMergedPlaylists = null;
+    _cachedFollowedArtistIds = null;
+    _cachedSavedAlbumIds = null;
+    _cachedSavedShowIds = null;
+  }
 
   void _invalidateMergedPlaylists() {
     _cachedMergedPlaylists = null;
@@ -149,24 +219,40 @@ class LibraryState extends ChangeNotifier {
         _metadataManager?.removeListener(_authListener!);
       }
       _metadataManager = metadataManager;
-      _wasAuthenticated = metadataManager.isAuthenticated;
       _authListener = _handleAuthChange;
       metadataManager.addListener(_authListener!);
-
-      if (metadataManager.isAuthenticated && !_hasInitialLoaded) {
+      unawaited(_ensureSelectedCartridgeLoaded().then((_) {
+        final targetId = selectedCartridgeId;
+        final isAuthed = targetId.isNotEmpty
+            ? metadataManager.isAuthenticatedFor(cartridgeId: targetId)
+            : metadataManager.isAuthenticated;
+        _wasAuthenticated = isAuthed;
+        if (isAuthed && !_hasInitialLoaded) {
+          _hasInitialLoaded = true;
+          unawaited(loadLibrary());
+        } else {
+          notifyListeners();
+        }
+      }));
+    } else if (!_hasInitialLoaded) {
+      final targetId = selectedCartridgeId;
+      final isAuthed = targetId.isNotEmpty
+          ? metadataManager.isAuthenticatedFor(cartridgeId: targetId)
+          : metadataManager.isAuthenticated;
+      if (isAuthed) {
         _hasInitialLoaded = true;
         Future.microtask(() => loadLibrary());
       }
-    } else if (metadataManager.isAuthenticated && !_hasInitialLoaded) {
-      _hasInitialLoaded = true;
-      Future.microtask(() => loadLibrary());
     }
   }
 
   void _handleAuthChange() {
     final manager = _metadataManager;
     if (manager == null) return;
-    final isAuthenticated = manager.isAuthenticated;
+    final targetId = selectedCartridgeId;
+    final isAuthenticated = targetId.isNotEmpty
+        ? manager.isAuthenticatedFor(cartridgeId: targetId)
+        : manager.isAuthenticated;
     if (isAuthenticated && !_wasAuthenticated) {
       _wasAuthenticated = true;
       _hasInitialLoaded = true;
@@ -174,7 +260,8 @@ class LibraryState extends ChangeNotifier {
     } else if (!isAuthenticated && _wasAuthenticated) {
       _wasAuthenticated = false;
       _hasInitialLoaded = false;
-      clear();
+      _clearRemoteItems();
+      notifyListeners();
     }
   }
 
@@ -185,19 +272,28 @@ class LibraryState extends ChangeNotifier {
   Future<void> loadLibrary({
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    if (_isFetchingData) return;
     final manager = _metadataManager;
     if (manager == null) return;
 
+    await _ensureSelectedCartridgeLoaded();
+
     if (!manager.hasEnabledCartridges ||
-        !manager.hasCapability(MetadataCapability.library)) {
+        !manager.hasAnyCapability(MetadataCapability.library)) {
       _isLoading = false;
       _isRefreshing = false;
       notifyListeners();
       return;
     }
 
-    _isFetchingData = true;
+    final targetCartridgeId = selectedCartridgeId;
+    if (targetCartridgeId.isEmpty) {
+      _isLoading = false;
+      _isRefreshing = false;
+      notifyListeners();
+      return;
+    }
+
+    final requestSeq = ++_loadSequence;
     final hasData = _remotePlaylists.isNotEmpty ||
         _albums.isNotEmpty ||
         _artists.isNotEmpty;
@@ -210,12 +306,13 @@ class LibraryState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      if (!manager.isAuthenticated) {
-        await manager.checkAuthState();
+      if (!manager.isAuthenticatedFor(cartridgeId: targetCartridgeId)) {
+        await manager.checkAuthState(cartridgeId: targetCartridgeId);
       }
+      if (requestSeq != _loadSequence) return;
 
-      if (!manager.isAuthenticated) {
-        clear();
+      if (!manager.isAuthenticatedFor(cartridgeId: targetCartridgeId)) {
+        _clearRemoteItems();
         _isLoading = false;
         _isRefreshing = false;
         notifyListeners();
@@ -228,14 +325,16 @@ class LibraryState extends ChangeNotifier {
       if (!hasData) {
         try {
           final cachedLib = await manager.getUserLibrary(
+            cartridgeId: targetCartridgeId,
             sortMode: sortMode,
             policy: MetadataFetchPolicy.cacheFirst,
           );
+          if (requestSeq != _loadSequence) return;
           if (cachedLib != null) {
             final initialLikedPlaylist = buildLikedSongsPlaylist(
-              userDisplayName: manager.userDisplayName,
-              total: manager.likedTracksTotalCount,
-              source: manager.activeCatalogCartridge?.cartridgeId ?? '',
+              userDisplayName: manager.userDisplayNameFor(targetCartridgeId),
+              total: manager.likedTracksTotalCountFor(targetCartridgeId),
+              source: targetCartridgeId,
             );
             final intPlaylists = cachedLib.saved_playlists;
             final plWithLiked = [
@@ -275,6 +374,7 @@ class LibraryState extends ChangeNotifier {
       }
 
       final isOnline = await ConnectivityService.instance.checkOnline();
+      if (requestSeq != _loadSequence) return;
       if (!isOnline) {
         _isLoading = false;
         _isRefreshing = false;
@@ -282,34 +382,49 @@ class LibraryState extends ChangeNotifier {
         return;
       }
 
-      await manager.fetchUserProfile();
+      await manager.fetchUserProfile(cartridgeId: targetCartridgeId);
+      if (requestSeq != _loadSequence) return;
 
       List<PlaylistItem> cachedLiked = const [];
       if (policy == MetadataFetchPolicy.refreshAlways) {
         cachedLiked = await manager.getUserSavedTracks(
+          cartridgeId: targetCartridgeId,
           limit: 50,
           offset: 0,
           policy: policy,
         );
-        manager.setLikedTracksFromItems(cachedLiked);
+        if (requestSeq != _loadSequence) return;
+        manager.setLikedTracksFromItems(
+          cachedLiked,
+          cartridgeId: targetCartridgeId,
+          replace: false,
+        );
       } else {
         cachedLiked = await manager.getUserSavedTracks(
+          cartridgeId: targetCartridgeId,
           limit: 50,
           offset: 0,
           policy: MetadataFetchPolicy.refreshIfExpired,
         );
+        if (requestSeq != _loadSequence) return;
         if (cachedLiked.isNotEmpty) {
-          manager.setLikedTracksFromItems(cachedLiked);
+          manager.setLikedTracksFromItems(
+            cachedLiked,
+            cartridgeId: targetCartridgeId,
+            replace: false,
+          );
         }
       }
 
       final likedPlaylist = buildLikedSongsPlaylist(
-        userDisplayName: manager.userDisplayName,
-        total: manager.likedTracksTotalCount ?? cachedLiked.length,
-        source: manager.activeCatalogCartridge?.cartridgeId ?? '',
+        userDisplayName: manager.userDisplayNameFor(targetCartridgeId),
+        total: manager.likedTracksTotalCountFor(targetCartridgeId) ??
+            cachedLiked.length,
+        source: targetCartridgeId,
       );
 
       final userLibrary = await manager.getUserLibrary(
+            cartridgeId: targetCartridgeId,
             sortMode: sortMode,
             policy: MetadataFetchPolicy.refreshAlways,
           ) ??
@@ -318,10 +433,12 @@ class LibraryState extends ChangeNotifier {
             saved_playlists: [],
             saved_artists: [],
           );
+      if (requestSeq != _loadSequence) return;
 
       final folderState = _folderState;
       if (folderState != null) {
         try {
+          await folderState.migrateUnscopedFolders(targetCartridgeId);
           final all = userLibrary.all_organized;
           if (all != null && all.isNotEmpty) {
             final remoteFolders = <PlaylistFolder>[];
@@ -339,13 +456,17 @@ class LibraryState extends ChangeNotifier {
                       title: name,
                       isPinned: isPinned,
                       createdAt: DateTime.now(),
+                      cartridgeId: targetCartridgeId,
                     ),
                   );
                 }
               }
             }
             if (remoteFolders.isNotEmpty) {
-              await folderState.importRemoteFolders(remoteFolders);
+              await folderState.importRemoteFolders(
+                remoteFolders,
+                cartridgeId: targetCartridgeId,
+              );
             }
           }
 
@@ -363,11 +484,12 @@ class LibraryState extends ChangeNotifier {
       }
 
       final editableFuture = manager
-          .getEditablePlaylistIds()
+          .getEditablePlaylistIds(cartridgeId: targetCartridgeId)
           .catchError((_) => const <String>{});
 
       final internalPlaylists = userLibrary.saved_playlists;
       final editableIds = await editableFuture;
+      if (requestSeq != _loadSequence) return;
       _editablePlaylistIds
         ..clear()
         ..addAll(editableIds);
@@ -402,61 +524,77 @@ class LibraryState extends ChangeNotifier {
           )
           .toList();
       _allOrganized = allWithLiked;
+      manager.permissionsCache.clear();
 
       folderState?.syncPlaylists(playlists);
     } catch (e) {
       logger.e('[LibraryState] Failed to load library data', error: e);
     } finally {
-      _isLoading = false;
-      _isRefreshing = false;
-      _isFetchingData = false;
-      notifyListeners();
-      unawaited(_hydrateEditablePlaylistTracks());
+      if (requestSeq == _loadSequence) {
+        _isLoading = false;
+        _isRefreshing = false;
+        notifyListeners();
+        unawaited(_hydrateEditablePlaylistTracks());
+      }
     }
   }
 
+  String _normalizeEntityId(String id) =>
+      LightweightPlaylistTracks.cleanTrackId(id);
+
   bool isArtistFollowed(String artistId) {
     final ids = _cachedFollowedArtistIds ??=
-        _artists.map((artist) => artist.id).toSet();
-    return ids.contains(artistId);
+        _artists.map((artist) => _normalizeEntityId(artist.id)).toSet();
+    return ids.contains(_normalizeEntityId(artistId));
   }
 
   bool isAlbumSaved(String albumId) {
     final ids = _cachedSavedAlbumIds ??=
-        _albums.map((album) => album.id).toSet();
-    return ids.contains(albumId);
+        _albums.map((album) => _normalizeEntityId(album.id)).toSet();
+    return ids.contains(_normalizeEntityId(albumId));
   }
 
   bool isShowSaved(String showId) {
     final ids = _cachedSavedShowIds ??=
-        _shows.map((show) => show.id).toSet();
-    return ids.contains(showId);
+        _shows.map((show) => _normalizeEntityId(show.id)).toSet();
+    return ids.contains(_normalizeEntityId(showId));
   }
 
   bool isPlaylistInLibrary(String playlistId) {
-    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
+    final clean = _normalizeEntityId(playlistId);
     return _remotePlaylists.any(
-          (p) => p.id == playlistId || LightweightPlaylistTracks.cleanTrackId(p.id) == clean,
+          (p) => p.id == playlistId || _normalizeEntityId(p.id) == clean,
         ) ||
-        _localPlaylists.any((p) => p.id == playlistId);
+        _localPlaylists.any(
+          (p) => p.id == playlistId || _normalizeEntityId(p.id) == clean,
+        );
   }
 
   bool isPlaylistEditable(String playlistId) {
-    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
-    if (_localPlaylists.any((p) => p.id == playlistId)) return true;
+    final clean = _normalizeEntityId(playlistId);
+    if (_localPlaylists.any(
+      (p) => p.id == playlistId || _normalizeEntityId(p.id) == clean,
+    )) {
+      return true;
+    }
     return _editablePlaylistIds.contains(clean) ||
         _editablePlaylistIds.contains(playlistId);
   }
 
   void markPlaylistEditable(String playlistId) {
-    final clean = LightweightPlaylistTracks.cleanTrackId(playlistId);
+    final clean = _normalizeEntityId(playlistId);
     if (_editablePlaylistIds.add(clean)) {
       notifyListeners();
     }
   }
 
   void addPlaylist(GenericPlaylist playlist) {
-    if (_remotePlaylists.any((p) => p.id == playlist.id)) return;
+    final clean = _normalizeEntityId(playlist.id);
+    if (_remotePlaylists.any(
+      (p) => p.id == playlist.id || _normalizeEntityId(p.id) == clean,
+    )) {
+      return;
+    }
     _remotePlaylists = [..._remotePlaylists, _indexAndStripSongs(playlist)];
     _invalidateMergedPlaylists();
     notifyListeners();
@@ -551,59 +689,76 @@ class LibraryState extends ChangeNotifier {
   void addArtist(GenericSimpleArtist artist) {
     if (isArtistFollowed(artist.id)) return;
     _artists = [..._artists, artist];
-    _cachedFollowedArtistIds?.add(artist.id);
+    _cachedFollowedArtistIds?.add(_normalizeEntityId(artist.id));
     notifyListeners();
   }
 
   void removeArtist(String artistId) {
-    final next = _artists.where((artist) => artist.id != artistId).toList();
+    final clean = _normalizeEntityId(artistId);
+    final next = _artists
+        .where((artist) => _normalizeEntityId(artist.id) != clean)
+        .toList();
     if (next.length == _artists.length) return;
     _artists = next;
-    _cachedFollowedArtistIds?.remove(artistId);
+    _cachedFollowedArtistIds?.remove(clean);
     notifyListeners();
   }
 
   void addAlbum(GenericAlbum album) {
     if (isAlbumSaved(album.id)) return;
     _albums = [..._albums, album];
-    _cachedSavedAlbumIds?.add(album.id);
+    _cachedSavedAlbumIds?.add(_normalizeEntityId(album.id));
     notifyListeners();
   }
 
   void removeAlbum(String albumId) {
-    final next = _albums.where((album) => album.id != albumId).toList();
+    final clean = _normalizeEntityId(albumId);
+    final next = _albums
+        .where((album) => _normalizeEntityId(album.id) != clean)
+        .toList();
     if (next.length == _albums.length) return;
     _albums = next;
-    _cachedSavedAlbumIds?.remove(albumId);
+    _cachedSavedAlbumIds?.remove(clean);
     notifyListeners();
   }
 
   void addShow(GenericShow show) {
     if (isShowSaved(show.id)) return;
     _shows = [..._shows, show];
-    _cachedSavedShowIds?.add(show.id);
+    _cachedSavedShowIds?.add(_normalizeEntityId(show.id));
     notifyListeners();
   }
 
   void removeShow(String showId) {
-    final next = _shows.where((show) => show.id != showId).toList();
+    final clean = _normalizeEntityId(showId);
+    final next = _shows
+        .where((show) => _normalizeEntityId(show.id) != clean)
+        .toList();
     if (next.length == _shows.length) return;
     _shows = next;
-    _cachedSavedShowIds?.remove(showId);
+    _cachedSavedShowIds?.remove(clean);
     notifyListeners();
   }
 
   void removePlaylist(String playlistId) {
+    final clean = _normalizeEntityId(playlistId);
     _playlistTrackIndex.remove(playlistId);
-    _remotePlaylists =
-        _remotePlaylists.where((p) => p.id != playlistId).toList();
+    _playlistTrackIndex.remove(clean);
+    _remotePlaylists = _remotePlaylists
+        .where(
+          (p) => p.id != playlistId && _normalizeEntityId(p.id) != clean,
+        )
+        .toList();
     _invalidateMergedPlaylists();
     if (_allOrganized != null) {
       _allOrganized = _allOrganized!.where((item) {
-        if (item is GenericPlaylist && item.id == playlistId) return false;
+        if (item is GenericPlaylist &&
+            (item.id == playlistId || _normalizeEntityId(item.id) == clean)) {
+          return false;
+        }
         if (item is Map<String, dynamic> &&
             (item['id'] == playlistId ||
-                item['uri']?.toString().contains(playlistId) == true)) {
+                item['uri']?.toString().contains(clean) == true)) {
           return false;
         }
         return true;
@@ -800,9 +955,17 @@ class LibraryState extends ChangeNotifier {
 
   Future<void> _hydrateEditablePlaylistTracks() async {
     final manager = _metadataManager;
-    if (manager == null || !manager.isAuthenticated) return;
-    final userDisplayName = manager.userDisplayName?.trim().toLowerCase() ?? '';
-    final userId = manager.userId?.trim().toLowerCase() ?? '';
+    final targetCartridgeId = selectedCartridgeId;
+    if (manager == null ||
+        targetCartridgeId.isEmpty ||
+        !manager.isAuthenticatedFor(cartridgeId: targetCartridgeId)) {
+      return;
+    }
+    final userDisplayName =
+        manager.userDisplayNameFor(targetCartridgeId)?.trim().toLowerCase() ??
+        '';
+    final userId =
+        manager.userIdFor(targetCartridgeId)?.trim().toLowerCase() ?? '';
 
     final editable = _remotePlaylists.where((p) {
       if (isLikedSongsPlaylistId(p.id)) return false;

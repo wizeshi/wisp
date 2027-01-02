@@ -38,9 +38,11 @@ class DesktopAppleMusicHome extends StatelessWidget {
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
       if (entry.value.isEmpty) continue;
-      final sectionItems = (featuredCard != null && i == newMusicIndex)
-          ? entry.value.skip(1).toList(growable: false)
-          : entry.value;
+      final sectionItems = ((featuredCard != null && i == newMusicIndex)
+              ? entry.value.skip(1)
+              : entry.value)
+          .where(isRenderableHomeItem)
+          .toList(growable: false);
       if (sectionItems.isEmpty) continue;
       final title = i == 0 ? context.l10n.homeRecentlyPlayed : entry.key;
       rails.add(
@@ -59,14 +61,24 @@ class DesktopAppleMusicHome extends StatelessWidget {
       controller: data.scrollController,
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 28),
       children: [
-        Text(
-          context.l10n.homeTitle,
-          style: TextStyle(
-            fontSize: 34,
-            fontWeight: FontWeight.bold,
-            color: colors.textPrimary,
-            letterSpacing: -0.5,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.l10n.homeTitle,
+                style: TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ),
+            if (data.cartridgeSelector != null) ...[
+              const SizedBox(width: 12),
+              data.cartridgeSelector!,
+            ],
+          ],
         ),
         const SizedBox(height: 8),
         Divider(color: colors.borderSubtle, height: 1),

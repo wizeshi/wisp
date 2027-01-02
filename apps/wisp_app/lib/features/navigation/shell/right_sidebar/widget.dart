@@ -1,6 +1,7 @@
 // Copyright © 2026 wizeshi
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
@@ -1330,7 +1331,7 @@ class _CanvasBackgroundState extends State<_CanvasBackground> {
     final generation = ++_initGeneration;
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(widget.url),
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: !Platform.isIOS),
     );
     try {
       _initFailed = false;
@@ -1603,9 +1604,16 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
         final artist = track?.artists.isNotEmpty == true
             ? track!.artists.first
             : null;
+        final hasResolvableArtist = artist != null && artist.id.trim().isNotEmpty;
+
+        if (!hasResolvableArtist) {
+          _artistId = null;
+          _trackId = track?.id;
+          _artistFuture = null;
+        }
 
         final shouldRefetch =
-            artist != null &&
+            hasResolvableArtist &&
             (artist.id != _artistId ||
                 track?.id != _trackId ||
                 (isAuthenticated && !_wasAuthenticated));
@@ -1618,7 +1626,7 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
 
         _wasAuthenticated = isAuthenticated;
 
-        if (artist == null) {
+        if (!hasResolvableArtist) {
           return const SizedBox.shrink();
         }
 
@@ -1768,6 +1776,7 @@ class _ArtistInfoCardState extends State<_ArtistInfoCard> {
                                   context,
                                   data.description!,
                                   maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: colors.textMuted,
                                     fontSize: 12,
@@ -2414,7 +2423,7 @@ class _NowPlayingData {
   @override
   bool operator ==(Object other) =>
       other is _NowPlayingData &&
-      other.track?.id == track?.id &&
+      WispAudioHandler.isSameSongDisplay(other.track, track) &&
       other.playbackContextName == playbackContextName &&
       other.playbackContextType == playbackContextType &&
       other.playbackContextID == playbackContextID &&
@@ -2423,6 +2432,9 @@ class _NowPlayingData {
   @override
   int get hashCode => Object.hash(
     track?.id,
+    track?.title,
+    track?.thumbnailUrl,
+    track?.artists.length,
     playbackContextName,
     playbackContextType,
     playbackContextID,
@@ -2449,7 +2461,10 @@ class _QueuePreviewData {
   ) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].$1 != b[i].$1 || a[i].$2.id != b[i].$2.id) return false;
+      if (a[i].$1 != b[i].$1 ||
+          !WispAudioHandler.isSameSongDisplay(a[i].$2, b[i].$2)) {
+        return false;
+      }
     }
     return true;
   }
@@ -2467,6 +2482,17 @@ class _QueuePreviewData {
     queueLength,
     currentIndex,
     currentTrackId,
-    Object.hashAll(upcoming.map((e) => Object.hash(e.$1, e.$2.id))),
+    Object.hashAll(
+      upcoming.map(
+        (e) => Object.hash(
+          e.$1,
+          e.$2.id,
+          e.$2.title,
+          e.$2.thumbnailUrl,
+          e.$2.artists.length,
+          e.$2.artists.map((a) => a.name).join(','),
+        ),
+      ),
+    ),
   );
 }

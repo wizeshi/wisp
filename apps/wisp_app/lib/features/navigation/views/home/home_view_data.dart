@@ -9,6 +9,7 @@ class HomeViewData {
   final Map<String, List<dynamic>> homeSections;
   final String greeting;
   final ScrollController scrollController;
+  final Widget? cartridgeSelector;
 
   const HomeViewData({
     required this.savedAlbums,
@@ -16,6 +17,7 @@ class HomeViewData {
     required this.homeSections,
     required this.greeting,
     required this.scrollController,
+    this.cartridgeSelector,
   });
 }
 

@@ -112,6 +112,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                 isHome ? tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
+                tooltip: context.l10n.navHome,
               ),
               const SizedBox(width: 8),
             ],
@@ -121,6 +122,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
           Icons.chevron_left,
           canGoBack ? () => NavigationHistory.instance.goBack() : null,
           enabled: canGoBack,
+          tooltip: context.l10n.shortcutNavBack,
         ),
         const SizedBox(width: 8),
         _buildNavButton(
@@ -128,6 +130,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
           Icons.chevron_right,
           canGoForward ? () => NavigationHistory.instance.goForward() : null,
           enabled: canGoForward,
+          tooltip: context.l10n.shortcutNavForward,
         ),
         // Build the home button on the right on non-Mac.
         if (!Platform.isMacOS)
@@ -139,6 +142,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                 isHome ? tokens.homeIcon : Icons.home_outlined,
                 !isHome ? () => onHomeTap?.call() : null,
                 enabled: !isHome,
+                tooltip: context.l10n.navHome,
               ),
               const SizedBox(width: 16),
             ],
@@ -158,7 +162,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
       (prefs) => prefs.debugModeEnabled,
     );
     final supportsSocial = context.select<MetadataManager, bool>(
-      (m) => m.hasCapability(MetadataCapability.userSocial),
+      (m) => m.hasAnyCapability(MetadataCapability.userSocial),
     );
 
     return Container(
@@ -281,6 +285,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
                           onSettingsTap!();
                         }
                       },
+                      tooltip: context.l10n.settingsTitle,
                     ),
 
                     if (isMac) ...[
@@ -382,9 +387,14 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   Widget _buildDebugButton(BuildContext context) {
-    return _buildActionButton(context, Icons.bug_report_outlined, () {
-      AppNavigation.instance.openDebug(context);
-    });
+    return _buildActionButton(
+      context,
+      Icons.bug_report_outlined,
+      () {
+        AppNavigation.instance.openDebug(context);
+      },
+      tooltip: context.l10n.settingsDebugGroup,
+    );
   }
 
   Widget _buildNavButton(
@@ -392,6 +402,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     IconData icon,
     VoidCallback? onPressed, {
     bool enabled = true,
+    String? tooltip,
   }) {
     final isEnabled = enabled && onPressed != null;
     final colors = context.colors;
@@ -399,6 +410,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
     return GenericIconButton(
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+      tooltip: tooltip,
       icon: Icon(
         icon,
         color: isEnabled ? colors.textPrimary : colors.textMuted,
@@ -411,11 +423,13 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
   Widget _buildActionButton(
     BuildContext context,
     IconData icon,
-    VoidCallback onPressed,
-  ) {
+    VoidCallback onPressed, {
+    String? tooltip,
+  }) {
     return GenericIconButton(
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+      tooltip: tooltip,
       icon: Icon(icon, color: context.colors.textSecondary, size: 16),
       onPressed: onPressed,
     );
@@ -433,6 +447,7 @@ class WispTitleBar extends StatelessWidget implements PreferredSizeWidget {
               GenericIconButton(
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+                tooltip: context.l10n.titleBarNotifications,
                 icon: Icon(
                   Icons.notifications_none,
                   color: colors.textSecondary,
@@ -855,7 +870,7 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
 
   Widget _buildPill(BuildContext context) {
     final controller = _controller!;
-    final showSourcePicker = widget.availableSources.isNotEmpty;
+    final showSourcePicker = widget.availableSources.length > 1;
     final colors = context.colors;
 
     return Container(
@@ -914,15 +929,18 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
     BuildContext context,
     TextEditingController controller,
   ) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        controller.clear();
-        widget.onSearchCleared?.call();
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Icon(Icons.close, color: context.colors.textMuted, size: 15),
+    return Tooltip(
+      message: context.l10n.navClearSearch,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          controller.clear();
+          widget.onSearchCleared?.call();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(Icons.close, color: context.colors.textMuted, size: 15),
+        ),
       ),
     );
   }
@@ -933,45 +951,48 @@ class _TitleBarSearchHistoryState extends State<_TitleBarSearchHistory> {
     final selected = sources.contains(widget.selectedSource)
         ? widget.selectedSource
         : sources.first;
-    return SizedBox(
-      height: _pillHeight,
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: selected,
-          dropdownColor: colors.surfaceElevated,
-          iconEnabledColor: colors.textSecondary,
-          iconSize: 16,
-          isDense: true,
-          alignment: AlignmentDirectional.center,
-          selectedItemBuilder: (_) => sources
-              .map(
-                (s) => Center(
-                  child: CartridgeIcon(
-                    cartridgeId: s,
-                    type: 'metadata',
-                    size: 15,
-                    fallbackIcon: Icons.music_note,
+    return Tooltip(
+      message: context.l10n.titleBarSearchSource,
+      child: SizedBox(
+        height: _pillHeight,
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: selected,
+            dropdownColor: colors.surfaceElevated,
+            iconEnabledColor: colors.textSecondary,
+            iconSize: 16,
+            isDense: true,
+            alignment: AlignmentDirectional.center,
+            selectedItemBuilder: (_) => sources
+                .map(
+                  (s) => Center(
+                    child: CartridgeIcon(
+                      cartridgeId: s,
+                      type: 'metadata',
+                      size: 15,
+                      fallbackIcon: Icons.music_note,
+                    ),
                   ),
-                ),
-              )
-              .toList(),
-          items: sources
-              .map(
-                (s) => DropdownMenuItem<String>(
-                  value: s,
-                  child: CartridgeIcon(
-                    cartridgeId: s,
-                    type: 'metadata',
-                    size: 15,
-                    fallbackIcon: Icons.music_note,
+                )
+                .toList(),
+            items: sources
+                .map(
+                  (s) => DropdownMenuItem<String>(
+                    value: s,
+                    child: CartridgeIcon(
+                      cartridgeId: s,
+                      type: 'metadata',
+                      size: 15,
+                      fallbackIcon: Icons.music_note,
+                    ),
                   ),
-                ),
-              )
-              .toList(),
-          onChanged: (v) {
-            if (v == null) return;
-            widget.onSourceChanged?.call(v);
-          },
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v == null) return;
+              widget.onSourceChanged?.call(v);
+            },
+          ),
         ),
       ),
     );
@@ -1100,12 +1121,15 @@ class _HistoryDropdownItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => searchState.removeFromHistory(query),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Icon(Icons.close, size: 12, color: colors.textMuted),
+            Tooltip(
+              message: context.l10n.commonClose,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => searchState.removeFromHistory(query),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Icon(Icons.close, size: 12, color: colors.textMuted),
+                ),
               ),
             ),
           ],
@@ -1282,6 +1306,7 @@ class _NotificationDropdown extends StatelessWidget {
                                     width: 24,
                                     height: 24,
                                   ),
+                                  tooltip: context.l10n.commonClose,
                                   icon: Icon(
                                     Icons.close,
                                     size: 16,

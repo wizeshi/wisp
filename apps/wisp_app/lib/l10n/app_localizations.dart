@@ -1677,7 +1677,7 @@ abstract class AppLocalizations {
   /// Command palette item title.
   ///
   /// In en, this message translates to:
-  /// **'Show Connect / Handoff'**
+  /// **'Show Handoff'**
   String get paletteShowConnect;
 
   /// Command palette item title.
@@ -2157,7 +2157,7 @@ abstract class AppLocalizations {
   /// Toggle title for LAN Connect discovery.
   ///
   /// In en, this message translates to:
-  /// **'LAN Connect'**
+  /// **'LAN Handoff'**
   String get settingsLanConnectTitle;
 
   /// Subtitle for LAN Connect toggle.
@@ -7434,6 +7434,12 @@ abstract class AppLocalizations {
   /// **'Credits'**
   String get modalCreditsTitle;
 
+  /// No description provided for @modalCreditsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No credits available for this track.'**
+  String get modalCreditsEmpty;
+
   /// No description provided for @modalPlaybackSpeed.
   ///
   /// In en, this message translates to:
@@ -7661,6 +7667,575 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View full license on GitHub'**
   String get settingsLicensesViewFullGpl;
+
+  /// No description provided for @titleBarSearchSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Search source'**
+  String get titleBarSearchSource;
+
+  /// No description provided for @lyricsShareSelectionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Select up to {max} contiguous lines ({selected} selected)'**
+  String lyricsShareSelectionHint(int max, int selected);
+
+  /// No description provided for @lyricsNoCartridgesAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No lyrics cartridges available.\nAdd some in the settings!'**
+  String get lyricsNoCartridgesAvailable;
+
+  /// No description provided for @lyricsImportedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {count} lines ({syncLabel}) for \"{title}\"'**
+  String lyricsImportedCount(int count, String syncLabel, String title);
+
+  /// No description provided for @playerSourceStream.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Stream ({source})'**
+  String playerSourceStream(String source);
+
+  /// No description provided for @ytEngineSummaryNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get ytEngineSummaryNone;
+
+  /// No description provided for @ytEngineSummaryUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary: {primary} • {count, plural, =1{1 update} other{{count} updates}} available'**
+  String ytEngineSummaryUpdates(String primary, int count);
+
+  /// No description provided for @ytEngineSummaryMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary: {primary} • {count} missing'**
+  String ytEngineSummaryMissing(String primary, int count);
+
+  /// No description provided for @ytEngineSummaryActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary: {primary} • {count} active'**
+  String ytEngineSummaryActive(String primary, int count);
+
+  /// No description provided for @ytEngineInnerTubeXDesktopSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion Java daemon for high-quality streams & YT Music'**
+  String get ytEngineInnerTubeXDesktopSubtitle;
+
+  /// No description provided for @ytEngineInnerTubeXMobileSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bundled native Metrolist InnerTubeX engine'**
+  String get ytEngineInnerTubeXMobileSubtitle;
+
+  /// No description provided for @ytEngineNewPipeDesktopSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Companion Java daemon powered by NewPipeExtractor'**
+  String get ytEngineNewPipeDesktopSubtitle;
+
+  /// No description provided for @ytEngineNewPipeMobileSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bundled native NewPipeExtractor library'**
+  String get ytEngineNewPipeMobileSubtitle;
+
+  /// No description provided for @ytEngineYtDlpDesktopSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'External yt-dlp executable with Node.js runtime'**
+  String get ytEngineYtDlpDesktopSubtitle;
+
+  /// No description provided for @ytEngineYtDlpMobileSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Managed yt-dlp binary via youtubedl-android'**
+  String get ytEngineYtDlpMobileSubtitle;
+
+  /// No description provided for @ytEngineNotSupportedIos.
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported on iOS.'**
+  String get ytEngineNotSupportedIos;
+
+  /// No description provided for @ytEngineAppleOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Available on macOS and iOS only.'**
+  String get ytEngineAppleOnly;
+
+  /// No description provided for @ytRuntimeJavaTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Java 21 Runtime (Temurin JRE)'**
+  String get ytRuntimeJavaTitle;
+
+  /// No description provided for @ytRuntimeJavaUsedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Used by InnerTubeX & NewPipeExtractor'**
+  String get ytRuntimeJavaUsedBy;
+
+  /// No description provided for @ytRuntimeNodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Node.js Runtime'**
+  String get ytRuntimeNodeTitle;
+
+  /// No description provided for @ytRuntimeNodeUsedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Used by YT-DLP'**
+  String get ytRuntimeNodeUsedBy;
+
+  /// No description provided for @ytRuntimeJavaMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Java 21 missing'**
+  String get ytRuntimeJavaMissing;
+
+  /// No description provided for @ytRuntimeNodeReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Node ready'**
+  String get ytRuntimeNodeReady;
+
+  /// No description provided for @ytRuntimeNodeMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Node.js missing'**
+  String get ytRuntimeNodeMissing;
+
+  /// No description provided for @ytEngineSwiftBundled.
+  ///
+  /// In en, this message translates to:
+  /// **'Swift package (bundled)'**
+  String get ytEngineSwiftBundled;
+
+  /// No description provided for @ytEngineDartBundled.
+  ///
+  /// In en, this message translates to:
+  /// **'Dart package (bundled)'**
+  String get ytEngineDartBundled;
+
+  /// No description provided for @ytEngineProgressPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing...'**
+  String get ytEngineProgressPreparing;
+
+  /// No description provided for @ytEngineProgressUpdatingYtDlp.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating yt-dlp...'**
+  String get ytEngineProgressUpdatingYtDlp;
+
+  /// No description provided for @ytEngineProgressValidating.
+  ///
+  /// In en, this message translates to:
+  /// **'Validating and installing...'**
+  String get ytEngineProgressValidating;
+
+  /// No description provided for @ytEngineProgressStoppingJvm.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping JVM daemons...'**
+  String get ytEngineProgressStoppingJvm;
+
+  /// No description provided for @ytEngineProgressDownloadingNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading Node.js...'**
+  String get ytEngineProgressDownloadingNode;
+
+  /// No description provided for @ytEngineTestOk.
+  ///
+  /// In en, this message translates to:
+  /// **'OK ({latencyMs}ms)'**
+  String ytEngineTestOk(int latencyMs);
+
+  /// No description provided for @ytEngineTestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: {error}'**
+  String ytEngineTestFailed(String error);
+
+  /// No description provided for @handoffTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff'**
+  String get handoffTitle;
+
+  /// No description provided for @handoffTitleWithDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff - {device}'**
+  String handoffTitleWithDevice(String device);
+
+  /// No description provided for @handoffStatusConnectedNoDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected — no other devices online'**
+  String get handoffStatusConnectedNoDevices;
+
+  /// No description provided for @handoffStatusConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting...'**
+  String get handoffStatusConnecting;
+
+  /// No description provided for @handoffStatusReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnecting...'**
+  String get handoffStatusReconnecting;
+
+  /// No description provided for @handoffStatusDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get handoffStatusDisconnected;
+
+  /// No description provided for @handoffStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get handoffStatusActive;
+
+  /// No description provided for @handoffStateDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'disconnected'**
+  String get handoffStateDisconnected;
+
+  /// No description provided for @handoffStateConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'connecting'**
+  String get handoffStateConnecting;
+
+  /// No description provided for @handoffStateConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'connected'**
+  String get handoffStateConnected;
+
+  /// No description provided for @handoffStateReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'reconnecting'**
+  String get handoffStateReconnecting;
+
+  /// No description provided for @handoffStateError.
+  ///
+  /// In en, this message translates to:
+  /// **'error'**
+  String get handoffStateError;
+
+  /// No description provided for @handoffSecurityRetryBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Target device\'\'s connection security level is too low. Retry with lower, but equal, level security?'**
+  String get handoffSecurityRetryBody;
+
+  /// No description provided for @handoffFromDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'from {deviceName}'**
+  String handoffFromDevice(String deviceName);
+
+  /// No description provided for @handoffAllowAutoConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow {deviceName} to connect automatically next time.'**
+  String handoffAllowAutoConnect(String deviceName);
+
+  /// No description provided for @handoffBannerWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff | Waiting for approval...'**
+  String get handoffBannerWaiting;
+
+  /// No description provided for @handoffBannerControllingFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff | Controlling from {label}'**
+  String handoffBannerControllingFrom(String label);
+
+  /// No description provided for @handoffBannerListeningOn.
+  ///
+  /// In en, this message translates to:
+  /// **'{source} | Listening on: {label}'**
+  String handoffBannerListeningOn(String source, String label);
+
+  /// No description provided for @handoffDeviceKindComputer.
+  ///
+  /// In en, this message translates to:
+  /// **'Computer'**
+  String get handoffDeviceKindComputer;
+
+  /// No description provided for @handoffDeviceKindTablet.
+  ///
+  /// In en, this message translates to:
+  /// **'Tablet'**
+  String get handoffDeviceKindTablet;
+
+  /// No description provided for @handoffDeviceKindSmartphone.
+  ///
+  /// In en, this message translates to:
+  /// **'Smartphone'**
+  String get handoffDeviceKindSmartphone;
+
+  /// No description provided for @handoffDeviceKindSpeaker.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaker'**
+  String get handoffDeviceKindSpeaker;
+
+  /// No description provided for @handoffDeviceKindTv.
+  ///
+  /// In en, this message translates to:
+  /// **'TV'**
+  String get handoffDeviceKindTv;
+
+  /// No description provided for @handoffDeviceKindAvr.
+  ///
+  /// In en, this message translates to:
+  /// **'Receiver'**
+  String get handoffDeviceKindAvr;
+
+  /// No description provided for @handoffDeviceKindStb.
+  ///
+  /// In en, this message translates to:
+  /// **'Set-top box'**
+  String get handoffDeviceKindStb;
+
+  /// No description provided for @handoffDeviceKindAudioDongle.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio dongle'**
+  String get handoffDeviceKindAudioDongle;
+
+  /// No description provided for @handoffDeviceKindGameConsole.
+  ///
+  /// In en, this message translates to:
+  /// **'Game console'**
+  String get handoffDeviceKindGameConsole;
+
+  /// No description provided for @handoffDeviceKindCastVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast video'**
+  String get handoffDeviceKindCastVideo;
+
+  /// No description provided for @handoffDeviceKindCastAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast audio'**
+  String get handoffDeviceKindCastAudio;
+
+  /// No description provided for @handoffDeviceKindAutomobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Automobile'**
+  String get handoffDeviceKindAutomobile;
+
+  /// No description provided for @handoffDeviceKindSmartwatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Smartwatch'**
+  String get handoffDeviceKindSmartwatch;
+
+  /// No description provided for @handoffDeviceKindChromebook.
+  ///
+  /// In en, this message translates to:
+  /// **'Chromebook'**
+  String get handoffDeviceKindChromebook;
+
+  /// No description provided for @audioOutputKindSpeakers.
+  ///
+  /// In en, this message translates to:
+  /// **'Speakers'**
+  String get audioOutputKindSpeakers;
+
+  /// No description provided for @audioOutputKindHeadphones.
+  ///
+  /// In en, this message translates to:
+  /// **'Headphones'**
+  String get audioOutputKindHeadphones;
+
+  /// No description provided for @audioOutputKindHeadset.
+  ///
+  /// In en, this message translates to:
+  /// **'Headset'**
+  String get audioOutputKindHeadset;
+
+  /// No description provided for @audioOutputKindEarbuds.
+  ///
+  /// In en, this message translates to:
+  /// **'Earbuds'**
+  String get audioOutputKindEarbuds;
+
+  /// No description provided for @audioOutputKindHearingAid.
+  ///
+  /// In en, this message translates to:
+  /// **'Hearing Aid'**
+  String get audioOutputKindHearingAid;
+
+  /// No description provided for @audioOutputKindReceiver.
+  ///
+  /// In en, this message translates to:
+  /// **'Receiver'**
+  String get audioOutputKindReceiver;
+
+  /// No description provided for @audioOutputKindAmplifier.
+  ///
+  /// In en, this message translates to:
+  /// **'Amplifier'**
+  String get audioOutputKindAmplifier;
+
+  /// No description provided for @audioOutputKindSoundbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Soundbar'**
+  String get audioOutputKindSoundbar;
+
+  /// No description provided for @audioOutputKindTelevision.
+  ///
+  /// In en, this message translates to:
+  /// **'TV'**
+  String get audioOutputKindTelevision;
+
+  /// No description provided for @audioOutputKindLineOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Line Out'**
+  String get audioOutputKindLineOut;
+
+  /// No description provided for @audioOutputKindDigitalOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Digital Out'**
+  String get audioOutputKindDigitalOut;
+
+  /// No description provided for @audioOutputKindHdmi.
+  ///
+  /// In en, this message translates to:
+  /// **'HDMI'**
+  String get audioOutputKindHdmi;
+
+  /// No description provided for @audioOutputKindDisplayPort.
+  ///
+  /// In en, this message translates to:
+  /// **'DisplayPort'**
+  String get audioOutputKindDisplayPort;
+
+  /// No description provided for @audioOutputKindVirtual.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual'**
+  String get audioOutputKindVirtual;
+
+  /// No description provided for @audioOutputKindRemote.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote'**
+  String get audioOutputKindRemote;
+
+  /// No description provided for @settingsScrobblingActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active: {services}'**
+  String settingsScrobblingActive(String services);
+
+  /// No description provided for @settingsScrobblingActiveQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Active: {services} · {count} queued'**
+  String settingsScrobblingActiveQueued(String services, int count);
+
+  /// No description provided for @marketplaceNewerVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'newer'**
+  String get marketplaceNewerVersion;
+
+  /// No description provided for @marketplaceDepFromRepo.
+  ///
+  /// In en, this message translates to:
+  /// **'• {name} ({packageKey} v{version}) — from {repoName}'**
+  String marketplaceDepFromRepo(
+    String name,
+    String packageKey,
+    String version,
+    String repoName,
+  );
+
+  /// No description provided for @storageStatusFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache full'**
+  String get storageStatusFull;
+
+  /// No description provided for @storageStatusWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Near limit'**
+  String get storageStatusWarning;
+
+  /// No description provided for @storageStatusOperational.
+  ///
+  /// In en, this message translates to:
+  /// **'Operational'**
+  String get storageStatusOperational;
+
+  /// No description provided for @storageTracksCachedTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 track cached total} other{{count} tracks cached total}}'**
+  String storageTracksCachedTotal(int count);
+
+  /// No description provided for @storageLegendDownloadedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} downloaded ({sizeMB} MB)'**
+  String storageLegendDownloadedCount(int count, int sizeMB);
+
+  /// No description provided for @storageLegendCachedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cached ({sizeMB} MB)'**
+  String storageLegendCachedCount(int count, int sizeMB);
+
+  /// No description provided for @storageLegendFreeMb.
+  ///
+  /// In en, this message translates to:
+  /// **'{sizeMB} MB free'**
+  String storageLegendFreeMb(int sizeMB);
+
+  /// No description provided for @storageDesktopFullBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage limit reached. Playback auto-caching is paused to protect your downloaded music. Clear cache or raise limit to resume.'**
+  String get storageDesktopFullBanner;
+
+  /// No description provided for @storageDesktopWarningBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage is nearly full. Oldest auto-cached tracks will be pruned when new music is streamed.'**
+  String get storageDesktopWarningBanner;
+
+  /// No description provided for @storageDownloadsCountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads ({count})'**
+  String storageDownloadsCountLabel(int count);
 }
 
 class _AppLocalizationsDelegate

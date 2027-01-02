@@ -9,13 +9,17 @@ import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/liked_songs.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
+import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/social/widgets/friends_activity_panel.dart';
 import 'package:wisp/features/social/widgets/whats_new_sheet.dart';
 import 'package:wisp/shared/widgets/cards/album_card.dart';
 import 'package:wisp/shared/widgets/cards/artist_card.dart';
+import 'package:wisp/shared/widgets/cards/episode_card.dart';
 import 'package:wisp/shared/widgets/cards/playlist_card.dart';
 import 'package:wisp/shared/widgets/cards/show_card.dart';
 import 'package:wisp/shared/widgets/cards/special_card.dart';
+import 'package:wisp/shared/widgets/cards/track_card.dart';
+import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/rails/card_rail.dart';
 import 'package:wisp/shared/widgets/rows/album_row.dart';
 import 'package:wisp/shared/widgets/rows/artist_row.dart';
@@ -26,6 +30,17 @@ import 'package:wisp/shared/widgets/rows/song_row.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'home_view_data.dart';
+
+bool isRenderableHomeItem(dynamic item) => switch (item) {
+  GenericPlaylist() => true,
+  GenericAlbum() => true,
+  GenericSimpleArtist() => true,
+  GenericShow() => true,
+  GenericSimpleShow() => true,
+  GenericEpisode() => true,
+  GenericSong() => true,
+  _ => false,
+};
 
 Widget? buildHomeCard(
   dynamic item, {
@@ -49,20 +64,58 @@ Widget? buildHomeCard(
     GenericSimpleArtist artist => ArtistCard(artist: artist),
     GenericShow show => ShowCard(show: show),
     GenericSimpleShow show => ShowCard.fromSimpleShow(show: show),
+    GenericEpisode episode => EpisodeCard(episode: episode),
+    GenericSong song => _HomeTrackCard(track: song),
     _ => null,
   };
 }
 
-Widget buildHomeSection(
+class _HomeTrackCard extends StatelessWidget {
+  final GenericSong track;
+
+  const _HomeTrackCard({required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    void play() {
+      context.read<PlaybackCoordinator>().setQueue(
+        [track],
+        startIndex: 0,
+        play: true,
+      );
+    }
+
+    return TrackCard(
+      track: track,
+      onTap: play,
+      onPlay: play,
+      onLongPress: () => EntityContextMenus.showTrackMenu(
+        context,
+        track: track,
+      ),
+      onSecondaryTapDown: (details) => EntityContextMenus.showTrackMenu(
+        context,
+        track: track,
+        globalPosition: details.globalPosition,
+      ),
+    );
+  }
+}
+
+Widget? buildHomeSection(
   String title,
   List<dynamic> items, {
   bool showTitle = true,
   bool expandCardsToRowWidth = false,
   bool useSpecialCardStyle = false,
 }) {
+  final renderableItems = items.where(isRenderableHomeItem).toList(growable: false);
+  if (renderableItems.isEmpty) {
+    return null;
+  }
   return CardRail<dynamic>(
     title: title,
-    items: items,
+    items: renderableItems,
     showTitle: showTitle,
     expandItemsToRailWidth: expandCardsToRowWidth,
     itemWidth: 200,
@@ -288,7 +341,7 @@ Widget buildHomeMobileQuickActionPills(
           onTap: actions.onOpenDJ,
         ),
         Selector<MetadataManager, bool>(
-          selector: (_, m) => m.hasCapability(MetadataCapability.userSocial),
+          selector: (_, m) => m.hasAnyCapability(MetadataCapability.userSocial),
           builder: (context, supportsSocial, _) {
             if (!supportsSocial) return const SizedBox.shrink();
             return Row(

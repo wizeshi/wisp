@@ -46,6 +46,7 @@ class LibraryFolderState extends ChangeNotifier {
   final Map<String, DateTime> _playlistLastPlayed = {};
   final List<String> _originalPlaylistOrder = [];
   final List<String> _originalFolderOrder = [];
+  final Map<String, List<String>> _originalFolderOrderByCartridge = {};
   final Set<String> _collapsedFolderIds = {};
 
   LibrarySortMode _sortMode = LibrarySortMode.recent;
@@ -56,6 +57,15 @@ class LibraryFolderState extends ChangeNotifier {
   }
 
   List<PlaylistFolder> get folders => List.unmodifiable(_folders);
+
+  List<PlaylistFolder> foldersForCartridge(String? cartridgeId) {
+    final norm = (cartridgeId ?? '').trim().toLowerCase();
+    if (norm.isEmpty) return List.unmodifiable(_folders);
+    return List.unmodifiable(
+      _folders.where((f) => f.belongsToCartridge(norm)),
+    );
+  }
+
   LibrarySortMode get sortMode => _sortMode;
   bool isFolderCollapsed(String folderId) =>
       _collapsedFolderIds.contains(folderId);
@@ -65,9 +75,10 @@ class LibraryFolderState extends ChangeNotifier {
   }
 
   List<PlaylistFolder> sortFolders(
-    Map<String, List<GenericPlaylist>> assigned,
-  ) {
-    return _orderFolders(assigned);
+    Map<String, List<GenericPlaylist>> assigned, {
+    String? cartridgeId,
+  }) {
+    return _orderFolders(assigned, cartridgeId: cartridgeId);
   }
 
   Future<void> _loadPrefs() async {
@@ -79,7 +90,11 @@ class LibraryFolderState extends ChangeNotifier {
       final list = json.decode(foldersJson) as List;
       _folders.clear();
       for (final item in list) {
-        final folder = PlaylistFolder.fromJson(item as Map<String, dynamic>);
+        var folder = PlaylistFolder.fromJson(item as Map<String, dynamic>);
+        if (folder.cartridgeId == null && folder.id.startsWith('spotify:')) {
+          folder = folder.copyWith(cartridgeId: 'spotify');
+          migratedFolderThumbs = true;
+        }
         final rawPath = folder.thumbnailPath;
         if (rawPath != null && rawPath.isNotEmpty) {
           final portable = FolderThumbnailStore.instance.toPortableThumbnailPath(
@@ -183,7 +198,26 @@ class LibraryFolderState extends ChangeNotifier {
     }
   }
 
-  void syncPlaylists(List<GenericPlaylist> playlists) {
+  Future<void> migrateUnscopedFolders(String defaultCartridgeId) async {
+    final norm = defaultCartridgeId.trim().toLowerCase();
+    if (norm.isEmpty) return;
+    var changed = false;
+    for (var i = 0; i < _folders.length; i++) {
+      final f = _folders[i];
+      if (f.cartridgeId != null && f.cartridgeId!.trim().isNotEmpty) continue;
+      final inferred = f.id.startsWith('spotify:') ? 'spotify' : norm;
+      _folders[i] = f.copyWith(cartridgeId: inferred);
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+      await _savePrefs(keys: const {_prefsFolders});
+    }
+  }
+
+  void syncPlaylists(List<GenericPlaylist> playlists, {String? cartridgeId}) {
+    final scopedCartridge = (cartridgeId ?? '').trim().toLowerCase();
+    final isScoped = scopedCartridge.isNotEmpty;
     final nextOrder = <String>[
       for (final p in playlists)
         if (!isLikedSongsPlaylistId(p.id)) p.id,
@@ -202,8 +236,21 @@ class LibraryFolderState extends ChangeNotifier {
 
     final prevAssignmentsLen = _playlistFolderIds.length;
     final prevLastPlayedLen = _playlistLastPlayed.length;
-    _playlistFolderIds.removeWhere((key, value) => !playlistIds.contains(key));
-    _playlistLastPlayed.removeWhere((key, value) => !playlistIds.contains(key));
+    if (isScoped) {
+      final folderById = <String, PlaylistFolder>{
+        for (final f in _folders) f.id: f,
+      };
+      _playlistFolderIds.removeWhere((playlistId, folderId) {
+        if (playlistIds.contains(playlistId)) return false;
+        if (folderId == null) return false;
+        final folder = folderById[folderId];
+        if (folder == null) return false;
+        return folder.belongsToCartridge(scopedCartridge);
+      });
+    } else {
+      _playlistFolderIds.removeWhere((key, value) => !playlistIds.contains(key));
+      _playlistLastPlayed.removeWhere((key, value) => !playlistIds.contains(key));
+    }
     final assignmentsChanged = _playlistFolderIds.length != prevAssignmentsLen;
     final lastPlayedChanged = _playlistLastPlayed.length != prevLastPlayedLen;
 
@@ -250,10 +297,12 @@ class LibraryFolderState extends ChangeNotifier {
     required String title,
     File? thumbnailFile,
     String? idOverride,
+    String? cartridgeId,
   }) async {
     final id = (idOverride != null && idOverride.trim().isNotEmpty)
         ? idOverride.trim()
         : _generateId();
+    final normCartridgeId = (cartridgeId ?? '').trim().toLowerCase();
     String? thumbnailPath;
     if (thumbnailFile != null) {
       thumbnailPath = await FolderThumbnailStore.instance.saveThumbnail(
@@ -267,6 +316,7 @@ class LibraryFolderState extends ChangeNotifier {
       title: title.trim(),
       thumbnailPath: thumbnailPath,
       createdAt: DateTime.now(),
+      cartridgeId: normCartridgeId.isNotEmpty ? normCartridgeId : null,
     );
 
     _folders.add(folder);
@@ -397,24 +447,38 @@ class LibraryFolderState extends ChangeNotifier {
 
   /// Import remote folders (e.g. from Spotify). Adds any folders that don't
   /// yet exist locally. Uses the remote id as the local `PlaylistFolder.id`.
-  Future<void> importRemoteFolders(List<PlaylistFolder> remoteFolders) async {
+  Future<void> importRemoteFolders(
+    List<PlaylistFolder> remoteFolders, {
+    String? cartridgeId,
+  }) async {
+    final normCartridgeId = (cartridgeId ?? '').trim().toLowerCase();
+    final orderedIds = remoteFolders.map((f) => f.id).toList();
+    if (normCartridgeId.isNotEmpty) {
+      _originalFolderOrderByCartridge[normCartridgeId] = orderedIds;
+    }
     _originalFolderOrder
       ..clear()
-      ..addAll(remoteFolders.map((f) => f.id));
+      ..addAll(orderedIds);
 
     var changed = false;
-    for (final folder in remoteFolders) {
+    for (final rawFolder in remoteFolders) {
+      final folder = (rawFolder.cartridgeId == null && normCartridgeId.isNotEmpty)
+          ? rawFolder.copyWith(cartridgeId: normCartridgeId)
+          : rawFolder;
       final index = _folders.indexWhere((f) => f.id == folder.id);
       if (index < 0) {
         _folders.add(folder);
         changed = true;
       } else {
         final existing = _folders[index];
+        final nextCartridgeId = existing.cartridgeId ?? folder.cartridgeId;
         if (existing.isPinned != folder.isPinned ||
-            existing.title != folder.title) {
+            existing.title != folder.title ||
+            existing.cartridgeId != nextCartridgeId) {
           _folders[index] = existing.copyWith(
             title: folder.title,
             isPinned: folder.isPinned,
+            cartridgeId: nextCartridgeId,
           );
           changed = true;
         }
@@ -444,18 +508,31 @@ class LibraryFolderState extends ChangeNotifier {
     notifyListeners();
     await _savePrefs(keys: const {_prefsFolders});
 
-    if (metadataManager != null &&
+    final folderCartridgeId = (original.cartridgeId ?? '').trim().toLowerCase();
+    final isLocalOnly = folderCartridgeId == 'local';
+    final scopedCartridgeId =
+        (folderCartridgeId.isNotEmpty && !isLocalOnly) ? folderCartridgeId : null;
+
+    if (!isLocalOnly &&
+        metadataManager != null &&
         metadataManager.canWriteTo(
+          cartridgeId: scopedCartridgeId,
           requiredCapability: MetadataCapability.libraryWrite,
         )) {
       try {
         final uri = folderId;
         if (targetPinned) {
-          await metadataManager.pinLibraryItem(uri: uri);
+          await metadataManager.pinLibraryItem(
+            uri: uri,
+            cartridgeId: scopedCartridgeId,
+          );
         } else {
-          await metadataManager.unpinLibraryItem(uri: uri);
+          await metadataManager.unpinLibraryItem(
+            uri: uri,
+            cartridgeId: scopedCartridgeId,
+          );
         }
-        await metadataManager.evictLibraryCache();
+        await metadataManager.evictLibraryCache(cartridgeId: scopedCartridgeId);
       } catch (_) {
         final revertIndex = _folders.indexWhere((f) => f.id == folderId);
         if (revertIndex >= 0) {
@@ -501,9 +578,13 @@ class LibraryFolderState extends ChangeNotifier {
     await _savePrefs(keys: const {_prefsCollapsedFolders});
   }
 
-  LibraryPlaylistGroups buildPlaylistGroups(List<GenericPlaylist> playlists) {
+  LibraryPlaylistGroups buildPlaylistGroups(
+    List<GenericPlaylist> playlists, {
+    String? cartridgeId,
+  }) {
+    final scopedFolders = foldersForCartridge(cartridgeId);
     final folderMap = <String, PlaylistFolder>{
-      for (final folder in _folders) folder.id: folder,
+      for (final folder in scopedFolders) folder.id: folder,
     };
     final assigned = <String, List<GenericPlaylist>>{};
     final unassigned = <GenericPlaylist>[];
@@ -520,7 +601,7 @@ class LibraryFolderState extends ChangeNotifier {
       }
     }
 
-    final orderedFolders = _orderFolders(assigned);
+    final orderedFolders = _orderFolders(assigned, cartridgeId: cartridgeId);
     final folderGroups = <LibraryFolderGroup>[];
     for (final folder in orderedFolders) {
       final list = assigned[folder.id] ?? [];
@@ -536,21 +617,29 @@ class LibraryFolderState extends ChangeNotifier {
   }
 
   List<PlaylistFolder> _orderFolders(
-    Map<String, List<GenericPlaylist>> assigned,
-  ) {
+    Map<String, List<GenericPlaylist>> assigned, {
+    String? cartridgeId,
+  }) {
+    final normCartridgeId = (cartridgeId ?? '').trim().toLowerCase();
+    final orderList = (normCartridgeId.isNotEmpty &&
+            _originalFolderOrderByCartridge.containsKey(normCartridgeId))
+        ? _originalFolderOrderByCartridge[normCartridgeId]!
+        : _originalFolderOrder;
     final folderOrderIndex = <String, int>{};
-    for (var i = 0; i < _originalFolderOrder.length; i++) {
-      folderOrderIndex[_originalFolderOrder[i]] = i;
+    for (var i = 0; i < orderList.length; i++) {
+      folderOrderIndex[orderList[i]] = i;
     }
 
+    final baseFolders = foldersForCartridge(cartridgeId);
     final lastPlayedByFolder = <String, DateTime?>{
-      for (final folder in _folders) folder.id: _folderLastPlayed(assigned[folder.id]),
+      for (final folder in baseFolders)
+        folder.id: _folderLastPlayed(assigned[folder.id]),
     };
     final lowerTitleByFolder = <String, String>{
-      for (final folder in _folders) folder.id: folder.title.toLowerCase(),
+      for (final folder in baseFolders) folder.id: folder.title.toLowerCase(),
     };
 
-    final folders = List<PlaylistFolder>.from(_folders);
+    final folders = List<PlaylistFolder>.from(baseFolders);
     folders.sort((a, b) {
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;

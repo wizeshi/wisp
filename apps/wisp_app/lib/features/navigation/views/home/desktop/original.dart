@@ -106,7 +106,10 @@ class DesktopOriginalHome extends StatelessWidget {
           ? entry.value.skip(1).toList(growable: false)
           : entry.value;
       if (items.isEmpty) continue;
-      sections.add(buildHomeSection(entry.key, items, showTitle: true));
+      final sectionWidget = buildHomeSection(entry.key, items, showTitle: true);
+      if (sectionWidget != null) {
+        sections.add(sectionWidget);
+      }
     }
 
     return WispListView(
@@ -114,14 +117,24 @@ class DesktopOriginalHome extends StatelessWidget {
       controller: data.scrollController,
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
       children: [
-        Text(
-          data.greeting,
-          style: TextStyle(
-            fontSize: 30,
-            fontWeight: FontWeight.bold,
-            color: colors.textPrimary,
-            letterSpacing: -0.3,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                data.greeting,
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                  color: colors.textPrimary,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ),
+            if (data.cartridgeSelector != null) ...[
+              const SizedBox(width: 12),
+              data.cartridgeSelector!,
+            ],
+          ],
         ),
         const SizedBox(height: 16),
         ?quickRows,

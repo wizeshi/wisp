@@ -675,7 +675,9 @@ function decodeRemoteState(bytes) {
     isPaused: false,
     isBuffering: false,
     options: { shufflingContext: false, repeatingContext: false, repeatingTrack: false },
-    nextTracks: []
+    nextTracks: [],
+    contextMetadata: {},
+    pageMetadata: {}
   };
   while (!r.eof()) {
     var t = r.readTag();
@@ -691,7 +693,13 @@ function decodeRemoteState(bytes) {
     else if (t.field === 14 && t.wire === 0) st.isBuffering = r.readVarint() !== 0;
     else if (t.field === 16 && t.wire === 2) st.options = decodePlayerOptions(r.readBytes());
     else if (t.field === 20 && t.wire === 2) st.nextTracks.push(decodeProvidedTrack(r.readBytes()));
-    else r.skip(t.wire);
+    else if (t.field === 21 && t.wire === 2) {
+      var cm = decodeMapStringEntry(r.readBytes());
+      if (cm.key) st.contextMetadata[cm.key] = cm.value;
+    } else if (t.field === 22 && t.wire === 2) {
+      var pm = decodeMapStringEntry(r.readBytes());
+      if (pm.key) st.pageMetadata[pm.key] = pm.value;
+    } else r.skip(t.wire);
   }
   return st;
 }
@@ -891,10 +899,15 @@ function normalizeImageUrlToSpotifyUri(url) {
 
 function spotifyImageUriToUrl(uri) {
   if (!uri) return null;
-  if (uri.indexOf('https://') === 0 || uri.indexOf('http://') === 0) return uri;
+  var s = String(uri).trim();
+  if (!s) return null;
+  if (s.indexOf('https://') === 0 || s.indexOf('http://') === 0) return s;
   var prefix = 'spotify:image:';
-  if (uri.indexOf(prefix) === 0) {
-    return 'https://i.scdn.co/image/' + uri.slice(prefix.length);
+  if (s.indexOf(prefix) === 0) {
+    return 'https://i.scdn.co/image/' + s.slice(prefix.length);
+  }
+  if (/^[0-9a-f]{20,}$/i.test(s)) {
+    return 'https://i.scdn.co/image/' + s;
   }
   return null;
 }
@@ -1091,33 +1104,53 @@ function encodePutStateRequest(reason, isActive, volumeRaw, localState) {
 // Cluster normalization & event emission
 // ---------------------------------------------------------------------------
 function normalizeTrackView(pt) {
-  if (!pt || !pt.uri) return null;
+  if (!pt || !pt.uri || !isValidSpotifyItemUri(pt.uri)) return null;
   var parts = pt.uri.split(':');
   var id = parts.length >= 3 ? parts[parts.length - 1] : pt.uri;
   var md = pt.metadata || {};
-  var artistName = md.artist_name || '';
-  var artistId = '';
-  if (pt.artistUri) {
-    var ap = pt.artistUri.split(':');
-    artistId = ap[ap.length - 1] || '';
+  var artists = [];
+  var seenArtistNames = Object.create(null);
+  function addArtistName(name, uriOrId) {
+    var cleanName = name ? String(name).trim() : '';
+    if (!cleanName || seenArtistNames[cleanName]) return;
+    seenArtistNames[cleanName] = true;
+    var aid = '';
+    if (uriOrId && typeof uriOrId === 'string') {
+      var ap = uriOrId.split(':');
+      aid = ap[ap.length - 1] || '';
+    }
+    artists.push({ id: aid, name: cleanName });
+  }
+  addArtistName(md.artist_name, pt.artistUri || md.artist_uri || '');
+  for (var ai = 1; ai <= 5; ai++) {
+    addArtistName(md['artist_name_' + ai], md['artist_uri_' + ai] || '');
+  }
+  if (artists.length === 0 && md.album_artist_name) {
+    addArtistName(md.album_artist_name, md.album_artist_uri || '');
   }
   var album = null;
   if (md.album_title) {
     var albumId = '';
-    if (pt.albumUri) {
-      var alp = pt.albumUri.split(':');
+    if (pt.albumUri || md.album_uri) {
+      var alp = String(pt.albumUri || md.album_uri).split(':');
       albumId = alp[alp.length - 1] || '';
     }
     album = { id: albumId, name: md.album_title };
   }
+  var imageUri =
+    md.image_xlarge_url ||
+    md.image_large_url ||
+    md.image_url ||
+    md.image_small_url ||
+    '';
   return {
     id: id,
     source: 'spotify',
     uri: pt.uri,
     title: md.title || id,
-    artists: artistName ? [{ id: artistId, name: artistName }] : [],
+    artists: artists,
     album: album,
-    thumbnailUrl: spotifyImageUriToUrl(md.image_url),
+    thumbnailUrl: spotifyImageUriToUrl(imageUri),
     durationMs: Number(md.duration) || 0
   };
 }
@@ -1153,10 +1186,18 @@ function normalizeClusterSnapshot(cluster) {
     else if (ps.options && ps.options.repeatingContext) repeatMode = 'context';
     var queue = [];
     var nexts = ps.nextTracks || [];
-    for (var j = 0; j < nexts.length && j < 20; j++) {
+    for (var j = 0; j < nexts.length && queue.length < 24; j++) {
       var nt = normalizeTrackView(nexts[j]);
       if (nt) queue.push(nt);
     }
+    var ctxMeta = ps.contextMetadata || {};
+    var pageMeta = ps.pageMetadata || {};
+    var contextTitle =
+      ctxMeta.context_description ||
+      ctxMeta.context_title ||
+      pageMeta.context_description ||
+      pageMeta.context_title ||
+      null;
     remotePlayer = {
       track: normalizeTrackView(ps.track),
       queue: queue,
@@ -1168,7 +1209,8 @@ function normalizeClusterSnapshot(cluster) {
       durationMs: ps.duration || 0,
       shuffle: Boolean(ps.options && ps.options.shufflingContext),
       repeatMode: repeatMode,
-      contextUri: ps.contextUri || null
+      contextUri: ps.contextUri || null,
+      contextTitle: contextTitle
     };
   }
 
@@ -1831,16 +1873,30 @@ async function sendCommand(cmdObj) {
   else if (action === 'set_shuffle') commandBody = { endpoint: 'set_shuffling_context', value: Boolean(payload.enabled) };
   else if (action === 'set_repeat') {
     var mode = String(payload.mode || 'off').toLowerCase();
+    var optRes = await connectRequest('POST', 'player/command/from/' + _localDeviceId + '/to/' + target, {
+      jsonBody: {
+        command: {
+          endpoint: 'set_options',
+          repeating_context: mode === 'context',
+          repeating_track: mode === 'track'
+        },
+        connection_type: 'CONNECT',
+        intent_id: generateUuid()
+      }
+    });
+    if (optRes.ok) {
+      return { ok: true, status: optRes.status };
+    }
     var r1 = await connectRequest('POST', 'player/command/from/' + _localDeviceId + '/to/' + target, {
       jsonBody: {
-        command: { endpoint: 'set_repeating_track', value: mode === 'track' },
+        command: { endpoint: 'set_repeating_context', value: mode === 'context' },
         connection_type: 'CONNECT',
         intent_id: generateUuid()
       }
     });
     var r2 = await connectRequest('POST', 'player/command/from/' + _localDeviceId + '/to/' + target, {
       jsonBody: {
-        command: { endpoint: 'set_repeating_context', value: mode === 'context' },
+        command: { endpoint: 'set_repeating_track', value: mode === 'track' },
         connection_type: 'CONNECT',
         intent_id: generateUuid()
       }

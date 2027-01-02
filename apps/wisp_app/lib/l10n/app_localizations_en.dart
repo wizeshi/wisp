@@ -929,7 +929,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paletteShowRightSidebar => 'Show Right Sidebar';
 
   @override
-  String get paletteShowConnect => 'Show Connect / Handoff';
+  String get paletteShowConnect => 'Show Handoff';
 
   @override
   String get paletteOpenFullPlayer => 'Open Fullscreen Player';
@@ -1199,7 +1199,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLanHandoffGroup => 'LAN Handoff';
 
   @override
-  String get settingsLanConnectTitle => 'LAN Connect';
+  String get settingsLanConnectTitle => 'LAN Handoff';
 
   @override
   String get settingsLanConnectSubtitle =>
@@ -4298,6 +4298,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modalCreditsTitle => 'Credits';
 
   @override
+  String get modalCreditsEmpty => 'No credits available for this track.';
+
+  @override
   String get modalPlaybackSpeed => 'Playback speed';
 
   @override
@@ -4428,4 +4431,356 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsLicensesViewFullGpl => 'View full license on GitHub';
+
+  @override
+  String get titleBarSearchSource => 'Search source';
+
+  @override
+  String lyricsShareSelectionHint(int max, int selected) {
+    return 'Select up to $max contiguous lines ($selected selected)';
+  }
+
+  @override
+  String get lyricsNoCartridgesAvailable =>
+      'No lyrics cartridges available.\nAdd some in the settings!';
+
+  @override
+  String lyricsImportedCount(int count, String syncLabel, String title) {
+    return 'Imported $count lines ($syncLabel) for \"$title\"';
+  }
+
+  @override
+  String playerSourceStream(String source) {
+    return 'Source Stream ($source)';
+  }
+
+  @override
+  String get ytEngineSummaryNone => 'None';
+
+  @override
+  String ytEngineSummaryUpdates(String primary, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count updates',
+      one: '1 update',
+    );
+    return 'Primary: $primary • $_temp0 available';
+  }
+
+  @override
+  String ytEngineSummaryMissing(String primary, int count) {
+    return 'Primary: $primary • $count missing';
+  }
+
+  @override
+  String ytEngineSummaryActive(String primary, int count) {
+    return 'Primary: $primary • $count active';
+  }
+
+  @override
+  String get ytEngineInnerTubeXDesktopSubtitle =>
+      'Companion Java daemon for high-quality streams & YT Music';
+
+  @override
+  String get ytEngineInnerTubeXMobileSubtitle =>
+      'Bundled native Metrolist InnerTubeX engine';
+
+  @override
+  String get ytEngineNewPipeDesktopSubtitle =>
+      'Companion Java daemon powered by NewPipeExtractor';
+
+  @override
+  String get ytEngineNewPipeMobileSubtitle =>
+      'Bundled native NewPipeExtractor library';
+
+  @override
+  String get ytEngineYtDlpDesktopSubtitle =>
+      'External yt-dlp executable with Node.js runtime';
+
+  @override
+  String get ytEngineYtDlpMobileSubtitle =>
+      'Managed yt-dlp binary via youtubedl-android';
+
+  @override
+  String get ytEngineNotSupportedIos => 'Not supported on iOS.';
+
+  @override
+  String get ytEngineAppleOnly => 'Available on macOS and iOS only.';
+
+  @override
+  String get ytRuntimeJavaTitle => 'Java 21 Runtime (Temurin JRE)';
+
+  @override
+  String get ytRuntimeJavaUsedBy => 'Used by InnerTubeX & NewPipeExtractor';
+
+  @override
+  String get ytRuntimeNodeTitle => 'Node.js Runtime';
+
+  @override
+  String get ytRuntimeNodeUsedBy => 'Used by YT-DLP';
+
+  @override
+  String get ytRuntimeJavaMissing => 'Java 21 missing';
+
+  @override
+  String get ytRuntimeNodeReady => 'Node ready';
+
+  @override
+  String get ytRuntimeNodeMissing => 'Node.js missing';
+
+  @override
+  String get ytEngineSwiftBundled => 'Swift package (bundled)';
+
+  @override
+  String get ytEngineDartBundled => 'Dart package (bundled)';
+
+  @override
+  String get ytEngineProgressPreparing => 'Preparing...';
+
+  @override
+  String get ytEngineProgressUpdatingYtDlp => 'Updating yt-dlp...';
+
+  @override
+  String get ytEngineProgressValidating => 'Validating and installing...';
+
+  @override
+  String get ytEngineProgressStoppingJvm => 'Stopping JVM daemons...';
+
+  @override
+  String get ytEngineProgressDownloadingNode => 'Downloading Node.js...';
+
+  @override
+  String ytEngineTestOk(int latencyMs) {
+    return 'OK (${latencyMs}ms)';
+  }
+
+  @override
+  String ytEngineTestFailed(String error) {
+    return 'Failed: $error';
+  }
+
+  @override
+  String get handoffTitle => 'Handoff';
+
+  @override
+  String handoffTitleWithDevice(String device) {
+    return 'Handoff - $device';
+  }
+
+  @override
+  String get handoffStatusConnectedNoDevices =>
+      'Connected — no other devices online';
+
+  @override
+  String get handoffStatusConnecting => 'Connecting...';
+
+  @override
+  String get handoffStatusReconnecting => 'Reconnecting...';
+
+  @override
+  String get handoffStatusDisconnected => 'Disconnected';
+
+  @override
+  String get handoffStatusActive => 'Active';
+
+  @override
+  String get handoffStateDisconnected => 'disconnected';
+
+  @override
+  String get handoffStateConnecting => 'connecting';
+
+  @override
+  String get handoffStateConnected => 'connected';
+
+  @override
+  String get handoffStateReconnecting => 'reconnecting';
+
+  @override
+  String get handoffStateError => 'error';
+
+  @override
+  String get handoffSecurityRetryBody =>
+      'Target device\'s connection security level is too low. Retry with lower, but equal, level security?';
+
+  @override
+  String handoffFromDevice(String deviceName) {
+    return 'from $deviceName';
+  }
+
+  @override
+  String handoffAllowAutoConnect(String deviceName) {
+    return 'Allow $deviceName to connect automatically next time.';
+  }
+
+  @override
+  String get handoffBannerWaiting => 'Handoff | Waiting for approval...';
+
+  @override
+  String handoffBannerControllingFrom(String label) {
+    return 'Handoff | Controlling from $label';
+  }
+
+  @override
+  String handoffBannerListeningOn(String source, String label) {
+    return '$source | Listening on: $label';
+  }
+
+  @override
+  String get handoffDeviceKindComputer => 'Computer';
+
+  @override
+  String get handoffDeviceKindTablet => 'Tablet';
+
+  @override
+  String get handoffDeviceKindSmartphone => 'Smartphone';
+
+  @override
+  String get handoffDeviceKindSpeaker => 'Speaker';
+
+  @override
+  String get handoffDeviceKindTv => 'TV';
+
+  @override
+  String get handoffDeviceKindAvr => 'Receiver';
+
+  @override
+  String get handoffDeviceKindStb => 'Set-top box';
+
+  @override
+  String get handoffDeviceKindAudioDongle => 'Audio dongle';
+
+  @override
+  String get handoffDeviceKindGameConsole => 'Game console';
+
+  @override
+  String get handoffDeviceKindCastVideo => 'Cast video';
+
+  @override
+  String get handoffDeviceKindCastAudio => 'Cast audio';
+
+  @override
+  String get handoffDeviceKindAutomobile => 'Automobile';
+
+  @override
+  String get handoffDeviceKindSmartwatch => 'Smartwatch';
+
+  @override
+  String get handoffDeviceKindChromebook => 'Chromebook';
+
+  @override
+  String get audioOutputKindSpeakers => 'Speakers';
+
+  @override
+  String get audioOutputKindHeadphones => 'Headphones';
+
+  @override
+  String get audioOutputKindHeadset => 'Headset';
+
+  @override
+  String get audioOutputKindEarbuds => 'Earbuds';
+
+  @override
+  String get audioOutputKindHearingAid => 'Hearing Aid';
+
+  @override
+  String get audioOutputKindReceiver => 'Receiver';
+
+  @override
+  String get audioOutputKindAmplifier => 'Amplifier';
+
+  @override
+  String get audioOutputKindSoundbar => 'Soundbar';
+
+  @override
+  String get audioOutputKindTelevision => 'TV';
+
+  @override
+  String get audioOutputKindLineOut => 'Line Out';
+
+  @override
+  String get audioOutputKindDigitalOut => 'Digital Out';
+
+  @override
+  String get audioOutputKindHdmi => 'HDMI';
+
+  @override
+  String get audioOutputKindDisplayPort => 'DisplayPort';
+
+  @override
+  String get audioOutputKindVirtual => 'Virtual';
+
+  @override
+  String get audioOutputKindRemote => 'Remote';
+
+  @override
+  String settingsScrobblingActive(String services) {
+    return 'Active: $services';
+  }
+
+  @override
+  String settingsScrobblingActiveQueued(String services, int count) {
+    return 'Active: $services · $count queued';
+  }
+
+  @override
+  String get marketplaceNewerVersion => 'newer';
+
+  @override
+  String marketplaceDepFromRepo(
+    String name,
+    String packageKey,
+    String version,
+    String repoName,
+  ) {
+    return '• $name ($packageKey v$version) — from $repoName';
+  }
+
+  @override
+  String get storageStatusFull => 'Cache full';
+
+  @override
+  String get storageStatusWarning => 'Near limit';
+
+  @override
+  String get storageStatusOperational => 'Operational';
+
+  @override
+  String storageTracksCachedTotal(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tracks cached total',
+      one: '1 track cached total',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String storageLegendDownloadedCount(int count, int sizeMB) {
+    return '$count downloaded ($sizeMB MB)';
+  }
+
+  @override
+  String storageLegendCachedCount(int count, int sizeMB) {
+    return '$count cached ($sizeMB MB)';
+  }
+
+  @override
+  String storageLegendFreeMb(int sizeMB) {
+    return '$sizeMB MB free';
+  }
+
+  @override
+  String get storageDesktopFullBanner =>
+      'Storage limit reached. Playback auto-caching is paused to protect your downloaded music. Clear cache or raise limit to resume.';
+
+  @override
+  String get storageDesktopWarningBanner =>
+      'Storage is nearly full. Oldest auto-cached tracks will be pruned when new music is streamed.';
+
+  @override
+  String storageDownloadsCountLabel(int count) {
+    return 'Downloads ($count)';
+  }
 }

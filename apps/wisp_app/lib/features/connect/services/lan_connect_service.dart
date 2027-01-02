@@ -105,6 +105,29 @@ class LanConnectService implements ConnectTransport {
   String? _localDeviceId;
   String? _localDeviceName;
   String? _localPlatform;
+  Map<String, String> _localCartridgeDeviceIds = const {};
+
+  @override
+  void setLocalCartridgeDeviceIds(Map<String, String> cartridgeDeviceIds) {
+    final normalized = <String, String>{};
+    cartridgeDeviceIds.forEach((key, value) {
+      final k = key.trim().toLowerCase();
+      final v = value.trim();
+      if (k.isNotEmpty && v.isNotEmpty) {
+        normalized[k] = v;
+      }
+    });
+    if (normalized.length == _localCartridgeDeviceIds.length &&
+        normalized.entries.every(
+          (e) => _localCartridgeDeviceIds[e.key] == e.value,
+        )) {
+      return;
+    }
+    _localCartridgeDeviceIds = Map.unmodifiable(normalized);
+    if (_started && !_stopping) {
+      broadcastDiscovery();
+    }
+  }
 
   /// permission_handler needs a live Android Activity attached to the
   /// Flutter engine to check/request permissions — Android's underlying
@@ -1055,12 +1078,27 @@ class LanConnectService implements ConnectTransport {
         _replyToDiscoveryHello(datagram.address.address, deviceId);
       }
 
+      final rawCartridgeIds = payload['cartridge_device_ids'];
+      final cartridgeDeviceIds = <String, String>{};
+      if (rawCartridgeIds is Map) {
+        rawCartridgeIds.forEach((key, value) {
+          final k = key?.toString().trim().toLowerCase() ?? '';
+          final v = value?.toString().trim() ?? '';
+          if (k.isNotEmpty && v.isNotEmpty) {
+            cartridgeDeviceIds[k] = v;
+          }
+        });
+      }
+
       final device = ConnectDevice(
         id: deviceId,
         name: (payload['name'] as String?) ?? 'Unknown device',
         platform: (payload['platform'] as String?) ?? 'unknown',
         address: datagram.address.address,
         lastSeenAt: DateTime.now(),
+        cartridgeDeviceIds: cartridgeDeviceIds.isEmpty
+            ? const {}
+            : Map.unmodifiable(cartridgeDeviceIds),
       );
 
       _discoveredDeviceController.add(device);
@@ -1106,6 +1144,8 @@ class LanConnectService implements ConnectTransport {
         'name': localDeviceName,
         'platform': localPlatform,
         'control_port': _controlPort,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
       },
       metadata: {'ts': now.toIso8601String()},
     );
@@ -1117,6 +1157,8 @@ class LanConnectService implements ConnectTransport {
         'name': localDeviceName,
         'platform': localPlatform,
         'control_port': _controlPort,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
         'ts': now.toIso8601String(),
       });
 
@@ -1219,6 +1261,8 @@ class LanConnectService implements ConnectTransport {
         'device_id': localDeviceId,
         'name': localDeviceName,
         'platform': localPlatform,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
       },
       metadata: {'ts': DateTime.now().toIso8601String()},
     );
@@ -1228,6 +1272,8 @@ class LanConnectService implements ConnectTransport {
         'device_id': localDeviceId,
         'name': localDeviceName,
         'platform': localPlatform,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
         'ts': DateTime.now().toIso8601String(),
       });
 
@@ -1419,6 +1465,8 @@ class LanConnectService implements ConnectTransport {
         'name': localDeviceName,
         'platform': localPlatform,
         'control_port': _controlPort,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
       },
       metadata: {'ts': DateTime.now().toIso8601String()},
     );
@@ -1429,6 +1477,8 @@ class LanConnectService implements ConnectTransport {
         'name': localDeviceName,
         'platform': localPlatform,
         'control_port': _controlPort,
+        if (_localCartridgeDeviceIds.isNotEmpty)
+          'cartridge_device_ids': _localCartridgeDeviceIds,
         'ts': DateTime.now().toIso8601String(),
       });
 

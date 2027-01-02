@@ -59,6 +59,9 @@ class _FakePlaybackTransport extends ChangeNotifier
   Future<void> sendReorderQueueCommand(int oldIndex, int newIndex) async {}
 
   @override
+  Future<void> sendSetVolumeCommand(double volume01) async {}
+
+  @override
   Future<void> sendSeekCommand(Duration position) async {}
 
   @override

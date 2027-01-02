@@ -18,6 +18,7 @@ import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 import 'package:wisp/features/command_palette/command_palette_dialog.dart';
+import 'package:wisp/features/connect/state/connect_session_provider.dart';
 import 'package:wisp/features/navigation/shell/navigation_state.dart';
 import 'package:wisp/features/search/state/search_state.dart';
 import 'package:wisp/features/shell/navigation/app_navigation.dart';
@@ -118,8 +119,9 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (logicalKey == LogicalKeyboardKey.escape) {
-      if (CommandPaletteDialog.isOpen) {
-        CommandPaletteDialog.close();
+      if (CommandPaletteDialog.isOpen ||
+          CommandPaletteDialog.consumeJustClosedOnEvent(event)) {
+        CommandPaletteDialog.close(sourceEvent: event);
         return true;
       }
       if (_isDesktop && context.read<NavigationState>().leftSidebarExpanded) {
@@ -201,13 +203,28 @@ class _AppShellState extends State<AppShell> {
         unawaited(handler.seek(dur > Duration.zero && next > dur ? dur : next));
         return true;
       case WispShortcutAction.volumeUp:
-        unawaited(handler.setVolume((handler.volume + 0.05).clamp(0.0, 1.0)));
+        final connect = context.read<ConnectSessionProvider>();
+        if (connect.isHost && connect.isLinked) {
+          connect.adjustRemoteVolume(0.05);
+        } else {
+          unawaited(handler.setVolume((handler.volume + 0.05).clamp(0.0, 1.0)));
+        }
         return true;
       case WispShortcutAction.volumeDown:
-        unawaited(handler.setVolume((handler.volume - 0.05).clamp(0.0, 1.0)));
+        final connect = context.read<ConnectSessionProvider>();
+        if (connect.isHost && connect.isLinked) {
+          connect.adjustRemoteVolume(-0.05);
+        } else {
+          unawaited(handler.setVolume((handler.volume - 0.05).clamp(0.0, 1.0)));
+        }
         return true;
       case WispShortcutAction.mute:
-        unawaited(handler.setVolume(handler.volume > 0 ? 0.0 : 1.0));
+        final connect = context.read<ConnectSessionProvider>();
+        if (connect.isHost && connect.isLinked) {
+          connect.toggleRemoteMute();
+        } else {
+          unawaited(handler.toggleMute());
+        }
         return true;
       case WispShortcutAction.toggleShuffle:
         unawaited(coordinator.toggleShuffle());
@@ -226,7 +243,25 @@ class _AppShellState extends State<AppShell> {
         }
         return true;
       case WispShortcutAction.toggleQueue:
-        context.read<NavigationState>().toggleRightSidebar();
+        final navState = context.read<NavigationState>();
+        final currentRouteName = NavigationHistory.instance.currentRouteName;
+        final isFullPlayerOpen =
+            _isDesktop &&
+            (currentRouteName == '/player' || navState.desktopImmersiveMode);
+        if (isFullPlayerOpen) {
+          if (AppNavigation.instance.fullPlayerDesktopMode.value ==
+              FullPlayerDesktopMode.queue) {
+            AppNavigation.instance.restorePreviousFullPlayerDesktopMode();
+          } else {
+            AppNavigation.instance.setFullPlayerDesktopMode(
+              FullPlayerDesktopMode.queue,
+            );
+          }
+        } else if (currentRouteName == '/queue') {
+          NavigationHistory.instance.goBack();
+        } else {
+          AppNavigation.instance.openQueue(context);
+        }
         return true;
       case WispShortcutAction.search:
         unawaited(CommandPaletteDialog.toggle(context));
@@ -390,7 +425,8 @@ class _AppShellState extends State<AppShell> {
     );
     final searchController = context.read<SearchState>().controller;
     final availableSourcesKey = context.select<MetadataManager, String>(
-      (m) => m.availableCartridges
+      (m) => m
+          .getCartridgesWithCapability(MetadataCapability.search)
           .map((p) => p.cartridgeId.toLowerCase())
           .join('\u0001'),
     );

@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wisp/core/l10n/l10n.dart';
 import 'package:wisp/core/theme/app_theme.dart';
 import 'package:wisp/core/utils/logger.dart';
 import 'package:wisp/core/utils/platform_utils.dart';
 import 'package:wisp/features/shell/navigation/navigation_history.dart';
 import 'package:wisp/data/cache/metadata_cache.dart';
+import 'package:wisp/data/models/metadata_cartridge.dart';
 import 'package:wisp/data/models/metadata_models.dart';
 import 'package:wisp/data/sources/metadata/metadata_manager.dart';
 import 'package:wisp/features/library/state/library_state.dart';
@@ -19,12 +21,14 @@ import 'package:wisp/features/shell/navigation/app_navigation.dart';
 import 'package:wisp/features/playback/services/playback_coordinator.dart';
 import 'package:wisp/features/settings/state/preferences_provider.dart';
 import 'package:wisp/services/system/connectivity_service.dart';
+import 'package:wisp/shared/widgets/cartridges/cartridge_selector.dart';
 import 'package:wisp/shared/widgets/display/cartridge_disabled_state.dart';
 import 'package:wisp/shared/widgets/menus/entity_context_menus.dart';
 import 'package:wisp/shared/widgets/style/generic_button.dart';
 import 'package:wisp/shared/widgets/alert/wisp_alert_extensions.dart';
 
 import 'home_view_data.dart';
+import 'home_widgets.dart';
 import 'desktop/spotify.dart';
 import 'desktop/apple_music.dart';
 import 'desktop/original.dart';
@@ -44,7 +48,6 @@ class HomePage extends StatefulWidget {
 class HomePageState extends State<HomePage> {
   bool _isLoading = true;
   bool _isRefreshing = false;
-  bool _isFetchingData = false;
   final ScrollController _scrollController = ScrollController();
   Map<String, List<dynamic>> _homeSections = {};
 
@@ -52,16 +55,67 @@ class HomePageState extends State<HomePage> {
   bool _wasAuthenticated = false;
   VoidCallback? _refreshListener;
   VoidCallback? _localeListener;
+  static const String _prefsKeySelectedCartridge = 'selected_cartridge_home';
+
   String _lastContentLocaleSignature =
       AppLocaleService.instance.current.contentLocaleSignature;
   int _lastRefreshTick = 0;
   bool _restoredScrollOffset = false;
+  String? _selectedCartridgeId;
+  int _loadSequence = 0;
+
+  List<MetadataCartridge> _homeCartridges(MetadataManager manager) =>
+      manager.getCartridgesWithCapability(MetadataCapability.home);
+
+  String _resolveHomeCartridgeId(MetadataManager manager) {
+    final cartridges = _homeCartridges(manager);
+    final saved = _selectedCartridgeId;
+    if (saved != null &&
+        cartridges.any((c) => c.cartridgeId.toLowerCase() == saved)) {
+      return saved;
+    }
+    if (cartridges.isNotEmpty) {
+      return cartridges.first.cartridgeId.toLowerCase();
+    }
+    return manager.activeCatalogCartridge?.cartridgeId.toLowerCase() ?? '';
+  }
+
+  void _selectHomeCartridge(String cartridgeId) {
+    final clean = cartridgeId.trim().toLowerCase();
+    if (_selectedCartridgeId == clean) return;
+    setState(() {
+      _selectedCartridgeId = clean;
+      _homeSections = {};
+      _isLoading = true;
+      _isRefreshing = false;
+    });
+    _wasAuthenticated = _metadataManager.isAuthenticatedFor(cartridgeId: clean);
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setString(_prefsKeySelectedCartridge, clean))
+        .catchError((_) => false);
+    unawaited(_loadData(policy: MetadataFetchPolicy.refreshIfExpired));
+  }
+
+  Widget? _buildCartridgeSelector(MetadataManager manager) {
+    final cartridges = _homeCartridges(manager);
+    if (cartridges.length <= 1) return null;
+    final selectedId = _resolveHomeCartridgeId(manager);
+    return CartridgeSelector(
+      cartridges: cartridges,
+      selectedId: selectedId,
+      compact: true,
+      onChanged: _selectHomeCartridge,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _metadataManager = context.read<MetadataManager>();
-    _wasAuthenticated = _metadataManager.isAuthenticated;
+    final initialId = _resolveHomeCartridgeId(_metadataManager);
+    _wasAuthenticated = initialId.isNotEmpty
+        ? _metadataManager.isAuthenticatedFor(cartridgeId: initialId)
+        : _metadataManager.isAuthenticated;
     _metadataManager.addListener(_handleAuthChange);
     _localeListener = () {
       if (!mounted) return;
@@ -84,11 +138,22 @@ class HomePageState extends State<HomePage> {
       refreshSignal.addListener(_refreshListener!);
     }
 
-    Future.delayed(const Duration(milliseconds: 100), () {
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = prefs.getString(_prefsKeySelectedCartridge);
+        if (mounted && saved != null && saved.trim().isNotEmpty) {
+          _selectedCartridgeId = saved.trim().toLowerCase();
+          final targetId = _resolveHomeCartridgeId(_metadataManager);
+          _wasAuthenticated = targetId.isNotEmpty
+              ? _metadataManager.isAuthenticatedFor(cartridgeId: targetId)
+              : _metadataManager.isAuthenticated;
+        }
+      } catch (_) {}
       if (mounted) {
-        _loadData();
+        await _loadData();
       }
-    });
+    }());
   }
 
   @override
@@ -108,7 +173,10 @@ class HomePageState extends State<HomePage> {
   }
 
   void _handleAuthChange() {
-    final isAuthenticated = _metadataManager.isAuthenticated;
+    final targetId = _resolveHomeCartridgeId(_metadataManager);
+    final isAuthenticated = targetId.isNotEmpty
+        ? _metadataManager.isAuthenticatedFor(cartridgeId: targetId)
+        : _metadataManager.isAuthenticated;
     if (isAuthenticated && !_wasAuthenticated) {
       _wasAuthenticated = true;
       _loadData();
@@ -126,14 +194,20 @@ class HomePageState extends State<HomePage> {
   Future<void> _loadData({
     MetadataFetchPolicy policy = MetadataFetchPolicy.refreshIfExpired,
   }) async {
-    if (_isFetchingData) return;
-    _isFetchingData = true;
+    final requestSeq = ++_loadSequence;
 
     try {
       final metadataManager = context.read<MetadataManager>();
       if (!metadataManager.hasEnabledCartridges ||
-          !metadataManager.hasCapability(MetadataCapability.home)) {
-        if (mounted) {
+          !metadataManager.hasAnyCapability(MetadataCapability.home)) {
+        if (mounted && requestSeq == _loadSequence) {
+          setState(() => _isLoading = false);
+        }
+        return;
+      }
+      final targetCartridgeId = _resolveHomeCartridgeId(metadataManager);
+      if (targetCartridgeId.isEmpty) {
+        if (mounted && requestSeq == _loadSequence) {
           setState(() => _isLoading = false);
         }
         return;
@@ -148,15 +222,17 @@ class HomePageState extends State<HomePage> {
         }
       }
 
-      if (!metadataManager.isAuthenticated) {
-        await metadataManager.checkAuthState();
+      if (!metadataManager.isAuthenticatedFor(cartridgeId: targetCartridgeId)) {
+        await metadataManager.checkAuthState(cartridgeId: targetCartridgeId);
       }
+      if (requestSeq != _loadSequence) return;
 
-      if (!metadataManager.isAuthenticated) {
+      if (!metadataManager.isAuthenticatedFor(cartridgeId: targetCartridgeId)) {
         if (mounted) {
           setState(() {
             _homeSections = {};
             _isLoading = false;
+            _isRefreshing = false;
           });
         }
         return;
@@ -165,8 +241,10 @@ class HomePageState extends State<HomePage> {
       if (_homeSections.isEmpty) {
         try {
           final cachedHome = await metadataManager.getUserHome(
+            cartridgeId: targetCartridgeId,
             policy: MetadataFetchPolicy.cacheFirst,
           );
+          if (requestSeq != _loadSequence) return;
           if (cachedHome != null && mounted) {
             setState(() {
               _homeSections = _sanitizeHomeSections(cachedHome.sections);
@@ -178,6 +256,7 @@ class HomePageState extends State<HomePage> {
       }
 
       final isOnline = await ConnectivityService.instance.checkOnline();
+      if (requestSeq != _loadSequence) return;
       if (!isOnline) {
         if (mounted) {
           setState(() {
@@ -189,9 +268,11 @@ class HomePageState extends State<HomePage> {
       }
 
       final userHome = await metadataManager.getUserHome(
+            cartridgeId: targetCartridgeId,
             policy: policy,
           ) ??
           const GenericHome(sections: {});
+      if (requestSeq != _loadSequence) return;
 
       if (mounted) {
         setState(() {
@@ -210,8 +291,6 @@ class HomePageState extends State<HomePage> {
         });
         context.showErrorAlert(context.l10n.homeFailedToLoad('$e'));
       }
-    } finally {
-      _isFetchingData = false;
     }
   }
 
@@ -249,6 +328,7 @@ class HomePageState extends State<HomePage> {
       final filtered = <dynamic>[];
       for (final item in items) {
         if (_isUnknownHomeItem(item)) continue;
+        if (!isRenderableHomeItem(item)) continue;
         filtered.add(item);
       }
       if (filtered.isNotEmpty) {
@@ -269,10 +349,11 @@ class HomePageState extends State<HomePage> {
         _unknownHomeTitles.contains(title.trim().toLowerCase());
   }
 
-  String _getRandomGreeting(BuildContext context) {
+  String _getRandomGreeting(BuildContext context, {String? cartridgeId}) {
     final l10n = context.l10n;
     final userName =
-        _metadataManager.userDisplayName ?? l10n.homeGreetingUserFallback;
+        _metadataManager.userDisplayNameFor(cartridgeId) ??
+        l10n.homeGreetingUserFallback;
     final hour = DateTime.now().hour;
     final String timeGreeting;
     if (hour >= 5 && hour < 12) {
@@ -311,15 +392,23 @@ class HomePageState extends State<HomePage> {
     }
 
     final supportsHome = context.select<MetadataManager, bool>(
-      (m) => m.hasCapability(MetadataCapability.home),
+      (m) => m.hasAnyCapability(MetadataCapability.home),
     );
     if (!supportsHome) {
       return _buildUnsupportedHomeView();
     }
 
+    context.select<MetadataManager, String>(
+      (m) => _homeCartridges(m).map((c) => c.cartridgeId.toLowerCase()).join(','),
+    );
+    final metadataManager = context.read<MetadataManager>();
+    final targetCartridgeId = _resolveHomeCartridgeId(metadataManager);
+
     final bool isDesktop = isDesktopPlatform;
     final isAuthenticated = context.select<MetadataManager, bool>(
-      (metadata) => metadata.isAuthenticated,
+      (metadata) => targetCartridgeId.isNotEmpty
+          ? metadata.isAuthenticatedFor(cartridgeId: targetCartridgeId)
+          : metadata.isAuthenticated,
     );
     if (!isAuthenticated) {
       return _buildUnauthenticatedView();
@@ -330,8 +419,21 @@ class HomePageState extends State<HomePage> {
           '${s.playlists.map((p) => '${p.id}:${p.title}').join(',')}|${s.albums.length}|${s.artists.length}',
     );
     final libraryState = context.read<LibraryState>();
-    final savedAlbums = libraryState.albums;
-    final savedPlaylists = libraryState.playlists;
+    // Scope quick tiles to Home's selected cartridge so sources never mix.
+    final savedAlbums = libraryState.albums
+        .where(
+          (a) =>
+              targetCartridgeId.isEmpty ||
+              a.source.toLowerCase() == targetCartridgeId,
+        )
+        .toList(growable: false);
+    final savedPlaylists = libraryState.playlists
+        .where(
+          (p) =>
+              targetCartridgeId.isEmpty ||
+              p.source.toLowerCase() == targetCartridgeId,
+        )
+        .toList(growable: false);
 
     final hasData = savedAlbums.isNotEmpty ||
         savedPlaylists.isNotEmpty ||
@@ -345,8 +447,9 @@ class HomePageState extends State<HomePage> {
       savedAlbums: savedAlbums,
       savedPlaylists: savedPlaylists,
       homeSections: _homeSections,
-      greeting: _getRandomGreeting(context),
+      greeting: _getRandomGreeting(context, cartridgeId: targetCartridgeId),
       scrollController: _scrollController,
+      cartridgeSelector: _buildCartridgeSelector(metadataManager),
     );
 
     final actions = HomeViewActions(
@@ -472,15 +575,23 @@ class HomePageState extends State<HomePage> {
 
   Widget _buildUnauthenticatedView() {
     final theme = Theme.of(context);
+    final metadataManager = context.read<MetadataManager>();
+    final targetId = _resolveHomeCartridgeId(metadataManager);
     final cartridgeName =
-        context.read<MetadataManager>().activeCatalogCartridge?.displayName ??
-            context.l10n.homeMusicServiceFallback;
+        metadataManager.getCartridge(targetId)?.displayName ??
+        metadataManager.activeCatalogCartridge?.displayName ??
+        context.l10n.homeMusicServiceFallback;
+    final cartridgeSelector = _buildCartridgeSelector(metadataManager);
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            if (cartridgeSelector != null) ...[
+              cartridgeSelector,
+              const SizedBox(height: 20),
+            ],
             Icon(
               Symbols.music_note_rounded,
               size: 64,
