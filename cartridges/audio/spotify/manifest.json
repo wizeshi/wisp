@@ -1,7 +1,7 @@
 {
   "id": "spotify",
   "name": "Spotify",
-  "version": "2.0.8",
+  "version": "2.1.0",
   "type": "audio",
   "entry": "index.js",
   "author": "wizeshi",
@@ -11,6 +11,7 @@
   "service": "spotify",
   "dependencies": ["auth/spotify"],
   "supportedQualities": ["standard", "high", "lossless", "hiRes"],
+  "minAppVersion": "27.1.1",
   "files": [
     "icon.svg",
     "index.js",

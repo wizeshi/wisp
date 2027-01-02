@@ -1,6 +1,6 @@
 {
   "indexVersion": 1,
-  "updatedAt": "2026-12-30T23:12:00.000Z",
+  "updatedAt": "2027-01-02T02:12:23.964Z",
   "cartridges": [
     {
       "id": "deezer",
@@ -88,10 +88,11 @@
       "id": "spotify",
       "name": "Spotify",
       "type": "audio",
-      "version": "2.0.8",
+      "version": "2.1.0",
       "description": "Direct audio streaming from Spotify via PlayPlay v5 (Free & Premium, Ogg & Lossless FLAC).",
       "author": "wizeshi",
       "service": "spotify",
+      "minAppVersion": "27.1.1",
       "priority": 75,
       "supportedQualities": [
         "standard",
