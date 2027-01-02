@@ -10,7 +10,7 @@ $repoRoot        = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $installerDir    = Join-Path $repoRoot "apps\wisp_installer"
 $appPayloadDir   = Join-Path $repoRoot "dist\windows\app"
 $installerBuildRoot = Join-Path $installerDir "build\windows\x64\runner\Release"
-$distDir            = Join-Path $repoRoot "dist"
+$releaseDir         = Join-Path $repoRoot "dist\release"
 $toolsDir           = Join-Path $PSScriptRoot "tools"
 $sevenZrExe         = Join-Path $toolsDir "7zip\7zr.exe"
 $sfxStub            = Join-Path $toolsDir "7zip\7zSD.sfx"
@@ -83,8 +83,8 @@ foreach ($requiredAsset in @($sfxManifest, $installerIcon)) {
     }
 }
 
-New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-$outputExe = Join-Path $distDir "wisp_installer-windows.exe"
+New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+$outputExe = Join-Path $releaseDir "wisp_windows_x64.exe"
 
 $sfxWorkDir = Join-Path $env:TEMP ("wisp_sfx_" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $sfxWorkDir | Out-Null
@@ -112,7 +112,7 @@ try {
         --set-version-string "FileDescription" "wisp Setup" `
         --set-version-string "InternalName" "wisp_installer" `
         --set-version-string "LegalCopyright" "Copyright © 2026 dev.wizeshi." `
-        --set-version-string "OriginalFilename" "wisp_installer-windows.exe" `
+        --set-version-string "OriginalFilename" "wisp_windows_x64.exe" `
         --set-version-string "ProductName" "wisp Setup" `
         --set-version-string "ProductVersion" $Version
     if ($LASTEXITCODE -ne 0) { throw "rcedit failed (exit code $LASTEXITCODE)" }

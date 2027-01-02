@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 APP_DIR="${REPO_ROOT}/apps/wisp_app"
-DIST_DIR="${REPO_ROOT}/dist/ios"
+RELEASE_DIR="${REPO_ROOT}/dist/release"
 
 SIMULATOR=false
 RELEASE=false
@@ -20,7 +20,7 @@ BUILD_NUMBER=""
 usage() {
   cat >&2 <<'EOF'
 Usage: build_ios.sh [options]
-  --ipa                  Package unsigned Release .ipa into dist/ios/ (implies --release --no-codesign unless --codesign is passed)
+  --ipa                  Package unsigned Release .ipa into dist/release/wisp_ios_arm64.ipa (implies --release --no-codesign unless --codesign is passed)
   --simulator            Build for the iOS Simulator (incompatible with --ipa)
   --release              Build Release configuration (default is Debug unless --ipa is set)
   --no-codesign          Build without code signing
@@ -207,30 +207,16 @@ if [[ "$PACKAGE_IPA" == "true" ]]; then
     exit 1
   fi
 
-  APP_VERSION="$BUILD_NAME"
-  if [[ -z "$APP_VERSION" ]]; then
-    APP_VERSION="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' "${APP_DIR}/pubspec.yaml" | head -n 1 || true)"
-  fi
-
-  if [[ "$NO_CODESIGN" == "true" ]]; then
-    SIGN_SUFFIX="unsigned"
-  else
-    SIGN_SUFFIX="signed"
-  fi
-  if [[ -n "$APP_VERSION" ]]; then
-    IPA_NAME="wisp-${APP_VERSION}-${SIGN_SUFFIX}.ipa"
-  else
-    IPA_NAME="wisp-${SIGN_SUFFIX}.ipa"
-  fi
+  IPA_NAME="wisp_ios_arm64.ipa"
 
   STAGE_DIR="$(mktemp -d)"
   trap 'rm -rf "$STAGE_DIR"' EXIT
 
-  echo "[build_ios] Packaging Payload/Runner.app -> ${DIST_DIR}/${IPA_NAME}..."
-  mkdir -p "${STAGE_DIR}/Payload" "$DIST_DIR"
+  echo "[build_ios] Packaging Payload/Runner.app -> ${RELEASE_DIR}/${IPA_NAME}..."
+  mkdir -p "${STAGE_DIR}/Payload" "$RELEASE_DIR"
   ditto "$APP_BUNDLE" "${STAGE_DIR}/Payload/Runner.app"
 
-  IPA_PATH="${DIST_DIR}/${IPA_NAME}"
+  IPA_PATH="${RELEASE_DIR}/${IPA_NAME}"
   rm -f "$IPA_PATH"
   (cd "$STAGE_DIR" && zip -qry "$IPA_PATH" Payload)
 

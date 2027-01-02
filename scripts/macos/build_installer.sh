@@ -6,7 +6,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 INSTALLER_DIR="${REPO_ROOT}/apps/wisp_installer"
 APP_PAYLOAD="${REPO_ROOT}/dist/macos/app/wisp.app"
 STAGING_DIR="${REPO_ROOT}/dist/macos/installer"
-DIST_DIR="${REPO_ROOT}/dist"
+RELEASE_DIR="${REPO_ROOT}/dist/release"
+
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  arm64|aarch64) ARCH="arm64" ;;
+  x86_64|amd64)  ARCH="x64" ;;
+  *)             ARCH="$HOST_ARCH" ;;
+esac
 
 SKIP_SETUP=false
 SKIP_APP_BUILD=false
@@ -95,8 +102,8 @@ echo "[build_installer] Re-signing installer bundle (ad-hoc) after embedding pay
 codesign --force --deep --sign - "$DEST_APP"
 
 if [[ "$NO_ZIP" != "true" ]]; then
-  ZIP_OUT="${DIST_DIR}/wisp_installer-macos.zip"
-  mkdir -p "$DIST_DIR"
+  ZIP_OUT="${RELEASE_DIR}/wisp_macos_${ARCH}.zip"
+  mkdir -p "$RELEASE_DIR"
   rm -f "$ZIP_OUT"
   echo "[build_installer] Packaging ZIP with ditto..."
   ditto -c -k --sequesterRsrc --keepParent "$DEST_APP" "$ZIP_OUT"
@@ -108,8 +115,8 @@ else
 fi
 
 if [[ "$CREATE_DMG" == "true" ]]; then
-  DMG_OUT="${DIST_DIR}/wisp_installer-macos.dmg"
-  mkdir -p "$DIST_DIR"
+  DMG_OUT="${RELEASE_DIR}/wisp_macos_${ARCH}.dmg"
+  mkdir -p "$RELEASE_DIR"
   rm -f "$DMG_OUT"
 
   if command -v create-dmg >/dev/null 2>&1; then

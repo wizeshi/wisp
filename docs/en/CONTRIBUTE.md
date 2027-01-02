@@ -42,7 +42,7 @@ The following instructions are for building the entire project. You'll most like
 
 #### WINDOWS
 
-For Windows, there's not really much you need to do yourself. Just run the setup powershell script in scripts/windows, and it'll install everything needed.
+For Windows, there's not really much you need to do yourself. Just run the setup powershell script in scripts/windows, and it'll install everything needed. Then run `scripts/windows/build_installer.ps1` to build `dist/release/wisp_windows_x64.exe`.
 
 If, for some reason, you can't or it won't work, here's the dependency list:
 - NuGet
@@ -54,12 +54,21 @@ If, for some reason, you can't or it won't work, here's the dependency list:
 On macOS, install Xcode from the App Store (plus `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`), Homebrew, and Flutter, then run:
 - `scripts/macos/setup.sh` - verifies Xcode/Flutter, installs `git-lfs` and `cocoapods`, pulls Git LFS Discord SDK native binaries, and runs `flutter pub get`.
 - `scripts/macos/build_app.sh` - builds `apps/wisp_app` for macOS release and stages `dist/macos/app/wisp.app`.
-- `scripts/macos/build_installer.sh` - builds `apps/wisp_installer`, embeds `wisp.app` into `Contents/Resources/wisp.app`, ad-hoc signs it, and archives it into `dist/wisp_installer-macos.zip` (pass `--dmg` if you explicitly want a DMG).
+- `scripts/macos/build_installer.sh` - builds `apps/wisp_installer`, embeds `wisp.app` into `Contents/Resources/wisp.app`, ad-hoc signs it, and archives it into `dist/release/wisp_macos_arm64.zip` on Apple Silicon (pass `--dmg` if you explicitly want a DMG).
 - `scripts/macos/build_ios.sh --simulator` - installs iOS pods and builds `apps/wisp_app` for the iOS Simulator.
+- `scripts/macos/build_ios.sh --ipa` - builds `apps/wisp_app` for iOS release (unsigned by default) and packages `dist/release/wisp_ios_arm64.ipa`.
 
 Signing note for free personal Apple accounts:
 - Local development uses `CODE_SIGN_STYLE = Automatic` with your personal Apple team in Xcode.
 - Restricted entitlements such as `com.apple.developer.networking.multicast` (iOS 14+ UDP broadcast for LAN Connect) require a paid Apple Developer Program account and are intentionally omitted from `apps/wisp_app/ios/` so free accounts can sign and run locally.
+
+#### ANDROID
+
+To build the Android ARM64 release APK into `dist/release/wisp_android_arm64.apk`:
+- Windows: `scripts/android/build_apk.ps1`
+- macOS / Linux: `scripts/android/build_apk.sh`
+
+Both scripts accept optional `--build-name`/`-BuildName`, `--build-number`/`-BuildNumber`, and `--bump-build`/`-BumpBuild` flags.
 
 ### Do's and Don'ts
 
